@@ -16,6 +16,7 @@ pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     diagnostics: Vec<Diagnostic>,
+    anon_classes: Vec<ClassDecl>,
 }
 
 impl Parser {
@@ -24,6 +25,7 @@ impl Parser {
             tokens,
             pos: 0,
             diagnostics: Vec::new(),
+            anon_classes: Vec::new(),
         }
     }
 
@@ -131,6 +133,7 @@ impl Parser {
             }
         }
 
+        classes.extend(self.anon_classes);
         if self.diagnostics.is_empty() {
             Ok(Program {
                 globals,
@@ -2262,6 +2265,19 @@ impl Parser {
                 }
                 TokenKind::Dot => {
                     self.advance(); // '.'
+                    if self.peek_kind() == &TokenKind::KwClass {
+                        let end_span = self.current_span();
+                        self.advance();
+                        let name = match &expr.kind {
+                            ExprKind::Ident(s) => s.clone(),
+                            _ => "Object".to_string(),
+                        };
+                        expr = Expr {
+                            kind: ExprKind::StringLit(name),
+                            span: expr.span.merge(end_span),
+                        };
+                        continue;
+                    }
                     let (member, member_span) = self.expect_ident("メンバー名")?;
                     if self.peek_kind() == &TokenKind::LParen {
                         let args = self.parse_arg_list()?;
@@ -2479,13 +2495,86 @@ impl Parser {
             });
         }
 
-        // Object construction: `new ClassName<...>(args...)`
+        // Functional interface anonymous class: `new Runnable() { public void run() { ... } }`
+        // or `new Comparator<T>() { public int compare(T a, T b) { ... } }`
+        if matches!(
+            base,
+            TypeAnn::Runnable
+                | TypeAnn::Comparator
+                | TypeAnn::Predicate
+                | TypeAnn::Function
+                | TypeAnn::BiFunction
+                | TypeAnn::UnaryOperator
+                | TypeAnn::BinaryOperator
+                | TypeAnn::Consumer
+                | TypeAnn::Supplier
+        ) {
+            if self.peek_kind() == &TokenKind::Lt {
+                self.skip_type_args();
+            }
+            if self.peek_kind() == &TokenKind::LParen {
+                let _ = self.parse_arg_list()?;
+            }
+            if self.peek_kind() == &TokenKind::LBrace {
+                let (_fields, methods) = self.parse_anon_body()?;
+                let end = self.prev_span();
+                if let Some(m) = methods.into_iter().next() {
+                    let params: Vec<String> = m.params.into_iter().map(|p| p.name).collect();
+                    return Some(Expr {
+                        kind: ExprKind::Lambda {
+                            params,
+                            body: LambdaBody::Block(m.body),
+                        },
+                        span: start.merge(end),
+                    });
+                }
+                return Some(Expr {
+                    kind: ExprKind::Lambda {
+                        params: vec![],
+                        body: LambdaBody::Block(vec![]),
+                    },
+                    span: start.merge(end),
+                });
+            }
+        }
+
+        // Object construction: `new ClassName<...>(args...)` or anonymous class `new ClassName(args...) { ... }`
         if let TypeAnn::Named(ref class_name) = base {
             if self.peek_kind() == &TokenKind::Lt {
                 self.skip_type_args();
             }
             if self.peek_kind() == &TokenKind::LParen {
                 let args = self.parse_arg_list()?;
+                if self.peek_kind() == &TokenKind::LBrace {
+                    let (fields, methods) = self.parse_anon_body()?;
+                    let end = self.prev_span();
+                    let anon_name = format!("__Anon_{}", self.anon_classes.len());
+                    self.anon_classes.push(ClassDecl {
+                        name: anon_name.clone(),
+                        type_params: Vec::new(),
+                        super_class: Some(class_name.clone()),
+                        interfaces: Vec::new(),
+                        is_record: false,
+                        is_enum: false,
+                        is_interface: false,
+                        is_abstract: false,
+                        is_final: true,
+                        is_sealed: false,
+                        is_non_sealed: false,
+                        permits: Vec::new(),
+                        fields,
+                        constructors: Vec::new(),
+                        methods,
+                        span: start.merge(end),
+                    });
+                    return Some(Expr {
+                        kind: ExprKind::NewObject {
+                            class_name: anon_name,
+                            args,
+                        },
+                        span: start.merge(end),
+                    });
+                }
                 let end = self.prev_span();
                 return Some(Expr {
                     kind: ExprKind::NewObject {
@@ -2535,6 +2624,69 @@ impl Parser {
             },
             span: start.merge(end),
         })
+    }
+
+    fn parse_anon_body(&mut self) -> Option<(Vec<FieldDecl>, Vec<MethodDecl>)> {
+        self.expect(&TokenKind::LBrace, "'{'");
+        let mut fields = Vec::new();
+        let mut methods = Vec::new();
+        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+            let start_pos = self.pos;
+            let mods = self.consume_modifiers_and_annotations();
+            if self.peek_kind() == &TokenKind::Lt || self.is_type_start() {
+                let mstart = self.current_span();
+                let m_tp = if self.peek_kind() == &TokenKind::Lt {
+                    self.parse_type_param_list()
+                } else {
+                    Vec::new()
+                };
+                if let Some(mut ty) = self.parse_type_ref() {
+                    if let Some((mname, mspan)) = self.expect_ident("メンバー名") {
+                        if !mods.is_final && self.peek_kind() == &TokenKind::LParen {
+                            if let Some(mut m) = self.parse_method_rest(
+                                ty,
+                                mname,
+                                mstart.merge(mspan),
+                                mods.is_static,
+                                mods.is_override,
+                                false,
+                            ) {
+                                m.type_params = m_tp;
+                                methods.push(m);
+                            }
+                        } else {
+                            while self.peek_kind() == &TokenKind::LBracket {
+                                self.advance();
+                                self.expect(&TokenKind::RBracket, "']'");
+                                ty.dims += 1;
+                            }
+                            let init = if self.peek_kind() == &TokenKind::Eq {
+                                self.advance();
+                                self.parse_expr_or_array_lit()
+                            } else {
+                                None
+                            };
+                            self.expect(&TokenKind::Semicolon, "';'");
+                            fields.push(FieldDecl {
+                                is_static: mods.is_static,
+                                is_final: mods.is_final,
+                                ty,
+                                name: mname,
+                                init,
+                                span: mstart.merge(mspan),
+                            });
+                        }
+                    }
+                }
+            } else {
+                self.advance();
+            }
+            if self.pos == start_pos && !self.is_eof() {
+                self.advance();
+            }
+        }
+        self.expect(&TokenKind::RBrace, "'}'");
+        Some((fields, methods))
     }
 
     fn is_lambda_start(&self) -> bool {
@@ -2862,6 +3014,13 @@ impl Parser {
                 // `Type x`, `List<T> x`, `Type[] x`, `Type[][] x`
                 match self.peek_kind_at(1) {
                     TokenKind::Ident(_) => true,
+                    TokenKind::Dot => {
+                        matches!(self.peek_kind_at(2), TokenKind::Ident(_))
+                            && matches!(
+                                self.peek_kind_at(3),
+                                TokenKind::Ident(_) | TokenKind::Lt | TokenKind::LBracket
+                            )
+                    }
                     TokenKind::Lt => {
                         // Look ahead past `<T>` or `<K, V>` for an identifier (disambiguate from `a < b`)
                         let mut depth = 0usize;
@@ -3030,8 +3189,8 @@ impl Parser {
             {
                 Some(TypeAnn::List)
             }
-            TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" => Some(TypeAnn::Set),
-            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" => Some(TypeAnn::Map),
+            TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" || s == "EnumSet" => Some(TypeAnn::Set),
+            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),
             TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" || s == "DoubleStream" => Some(TypeAnn::Stream),
             TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
@@ -3044,7 +3203,22 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "Supplier" => Some(TypeAnn::Supplier),
             TokenKind::Ident(ref s) if s == "Comparator" => Some(TypeAnn::Comparator),
             TokenKind::Ident(ref s) if s == "Runnable" => Some(TypeAnn::Runnable),
-            TokenKind::Ident(s) => Some(TypeAnn::Named(s)),
+            TokenKind::Ident(mut s) => {
+                // Qualified nested type name: `Outer.Inner` -> `Inner` (keep `Base64.Encoder` etc.)
+                while self.peek_kind() == &TokenKind::Dot
+                    && matches!(self.peek_kind_at(1), TokenKind::Ident(_))
+                {
+                    self.advance(); // '.'
+                    if let TokenKind::Ident(inner) = self.advance().kind.clone() {
+                        if s == "Base64" && (inner == "Encoder" || inner == "Decoder") {
+                            s = format!("Base64.{}", inner);
+                        } else {
+                            s = inner;
+                        }
+                    }
+                }
+                Some(TypeAnn::Named(s))
+            }
             _ => {
                 self.error(
                     "型名（int, double, char, boolean, String, List<T>, void, var）が必要です",

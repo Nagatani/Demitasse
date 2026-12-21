@@ -1920,6 +1920,67 @@ fn custom_exceptions_and_print_stack_trace() {
     );
 }
 
+#[test]
+fn anonymous_classes_qualified_nested_types_and_enum_collections() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        interface Greeter {
+            String greet(String name);
+        }
+
+        class Outer {
+            static class Inner {
+                int val;
+                Inner(int val) { this.val = val; }
+                int get() { return val; }
+            }
+        }
+
+        enum Color { RED, GREEN, BLUE }
+
+        void main() {
+            Greeter g = new Greeter() {
+                @Override
+                public String greet(String name) {
+                    return "Hello, " + name + "!";
+                }
+            };
+            IO.println(g.greet("Espresso"));
+
+            Runnable r = new Runnable() {
+                @Override
+                public void run() {
+                    IO.println("ran!");
+                }
+            };
+            r.run();
+
+            var words = new ArrayList<String>(List.of("bbb", "a", "cc"));
+            words.sort(new Comparator<String>() {
+                @Override
+                public int compare(String a, String b) {
+                    return a.length() - b.length();
+                }
+            });
+            IO.println(words);
+
+            Outer.Inner inner = new Outer.Inner(42);
+            IO.println(inner.get());
+
+            Set<Color> all = EnumSet.allOf(Color.class);
+            IO.println(all.size());
+            Map<Color, String> cmap = new EnumMap<>(Color.class);
+            cmap.put(Color.RED, "赤");
+            IO.println(cmap.get(Color.RED));
+        }
+        "#,
+    );
+    assert_eq!(out, "Hello, Espresso!\nran!\n[a, cc, bbb]\n42\n3\n赤\n");
+}
+
+
 
 
 

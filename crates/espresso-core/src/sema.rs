@@ -434,8 +434,13 @@ impl Analyzer {
                         );
                     }
                     Some(pid) => {
-                        self.classes[i].parent = Some(pid);
                         let parent_decl = &program.classes[pid as usize];
+                        if parent_decl.is_interface {
+                            // Anonymous class implementing an interface (`new Greeter() { ... }`)
+                            self.classes[i].interfaces.push(pid);
+                        } else {
+                            self.classes[i].parent = Some(pid);
+                        }
                         if parent_decl.is_final && !parent_decl.is_interface {
                             self.error(
                                 format!("final クラス '{}' は継承できません", sup_name),
@@ -2795,13 +2800,25 @@ impl Analyzer {
                     None => Type::Error,
                 };
                 if let Some(ti) = typed_init {
-                    TypedExpr {
-                        kind: TypedExprKind::CallNative {
-                            name: "Map::copy".to_string(),
-                            args: vec![ti],
-                        },
-                        ty,
-                        line,
+                    if matches!(ti.ty, Type::Map(_, _)) {
+                        TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "Map::copy".to_string(),
+                                args: vec![ti],
+                            },
+                            ty,
+                            line,
+                        }
+                    } else {
+                        // e.g. `new EnumMap<>(Day.class)` where arg is a Class token string
+                        TypedExpr {
+                            kind: TypedExprKind::CallBuiltin {
+                                builtin: BuiltinId::MapNew,
+                                args: vec![],
+                            },
+                            ty,
+                            line,
+                        }
                     }
                 } else {
                     TypedExpr {
@@ -3410,6 +3427,51 @@ impl Analyzer {
             }
             if q == "Set" && name == "of" {
                 return self.analyze_set_of(args, expected, span);
+            }
+            if q == "EnumSet" {
+                if name == "of" {
+                    return self.analyze_set_of(args, expected, span);
+                }
+                if name == "noneOf" {
+                    let elem = match expected {
+                        Some(Type::Set(e)) => e,
+                        _ => ElemType::Object,
+                    };
+                    return TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::SetNew,
+                            args: vec![],
+                        },
+                        ty: Type::Set(elem),
+                        line,
+                    };
+                }
+                if name == "allOf" && args.len() == 1 {
+                    if let ExprKind::StringLit(ref enum_name) = args[0].kind {
+                        if let Some(&cid) = self.class_name_to_id.get(enum_name) {
+                            if let Some(candidates) = self.classes[cid as usize].static_methods.get("values").cloned() {
+                                if let Some(minfo) = candidates.first() {
+                                    let vals_arr = TypedExpr {
+                                        kind: TypedExprKind::CallUser {
+                                            func_id: minfo.func_id,
+                                            args: vec![],
+                                        },
+                                        ty: Type::Array(ElemType::Class(cid), 1),
+                                        line,
+                                    };
+                                    return TypedExpr {
+                                        kind: TypedExprKind::CallNative {
+                                            name: "Set::copyOf".to_string(),
+                                            args: vec![vals_arr],
+                                        },
+                                        ty: Type::Set(ElemType::Class(cid)),
+                                        line,
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if q == "Map" && name == "of" {
                 return self.analyze_map_of(args, expected, span);
