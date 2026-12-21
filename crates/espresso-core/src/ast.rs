@@ -80,10 +80,23 @@ pub enum StmtKind {
         update: Option<Expr>,
         body: Box<Stmt>,
     },
+    Switch {
+        selector: Expr,
+        arms: Vec<SwitchArm>,
+    },
     Break,
     Continue,
     Return(Option<Expr>),
     Empty,
+}
+
+#[derive(Debug, Clone)]
+pub struct SwitchArm {
+    /// 空なら `default`
+    pub labels: Vec<Expr>,
+    pub is_arrow: bool,
+    pub body: Vec<Stmt>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]

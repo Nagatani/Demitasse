@@ -55,10 +55,22 @@ pub enum TypedStmtKind {
         update: Option<TypedExpr>,
         body: Box<TypedStmt>,
     },
+    Switch {
+        selector: TypedExpr,
+        selector_slot: u16,
+        arms: Vec<TypedSwitchArm>,
+    },
     Break,
     Continue,
     Return(Option<TypedExpr>),
     Empty,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypedSwitchArm {
+    pub labels: Vec<TypedExpr>,
+    pub is_arrow: bool,
+    pub body: Vec<TypedStmt>,
 }
 
 #[derive(Debug, Clone)]
@@ -160,6 +172,7 @@ pub struct Analyzer {
     max_slot: u16,
     current_return_type: Type,
     loop_depth: u32,
+    switch_depth: u32,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -172,6 +185,7 @@ impl Analyzer {
             max_slot: 0,
             current_return_type: Type::Void,
             loop_depth: 0,
+            switch_depth: 0,
             diagnostics: Vec::new(),
         }
     }
@@ -265,6 +279,7 @@ impl Analyzer {
         self.max_slot = 0;
         self.current_return_type = sig.return_type;
         self.loop_depth = 0;
+        self.switch_depth = 0;
 
         self.push_scope();
         let param_count = if sig.is_main_with_args {
@@ -430,9 +445,75 @@ impl Analyzer {
                     body: tb,
                 }
             }
+            StmtKind::Switch { selector, arms } => {
+                let ts = self.analyze_expr(selector);
+                let sel_ty = ts.ty;
+                if !matches!(sel_ty, Type::Int | Type::Char | Type::String | Type::Error) {
+                    self.error(
+                        format!(
+                            "switch 文の対象には int / char / String 型のみ使用できます（実際は {} 型です）",
+                            sel_ty
+                        ),
+                        selector.span,
+                    );
+                }
+
+                // Allocate a dedicated hidden slot for the switch selector
+                let selector_slot = self.next_slot;
+                self.next_slot += 1;
+                if self.next_slot > self.max_slot {
+                    self.max_slot = self.next_slot;
+                }
+
+                self.switch_depth += 1;
+                self.push_scope();
+                let mut typed_arms = Vec::with_capacity(arms.len());
+                let mut has_default = false;
+                for arm in arms {
+                    if arm.labels.is_empty() {
+                        if has_default {
+                            self.error("switch 文に default ラベルが重複しています", arm.span);
+                        }
+                        has_default = true;
+                    }
+                    let mut typed_labels = Vec::with_capacity(arm.labels.len());
+                    for lbl in &arm.labels {
+                        let tl = self.analyze_expr(lbl);
+                        let tl = self.coerce_for_assignment(tl, sel_ty, lbl.span, "case ラベル");
+                        typed_labels.push(tl);
+                    }
+                    if arm.is_arrow {
+                        self.push_scope();
+                    }
+                    let mut typed_body = Vec::with_capacity(arm.body.len());
+                    for s in &arm.body {
+                        typed_body.push(self.analyze_stmt(s));
+                    }
+                    if arm.is_arrow {
+                        self.pop_scope();
+                    }
+                    typed_arms.push(TypedSwitchArm {
+                        labels: typed_labels,
+                        is_arrow: arm.is_arrow,
+                        body: typed_body,
+                    });
+                }
+                self.pop_scope();
+                self.switch_depth -= 1;
+                self.next_slot -= 1;
+
+                TypedStmtKind::Switch {
+                    selector: ts,
+                    selector_slot,
+                    arms: typed_arms,
+                }
+            }
             StmtKind::Break => {
-                if self.loop_depth == 0 {
-                    self.error("break 文はループ（for / while / do-while）の中でのみ使用できます", stmt.span);
+                if self.loop_depth == 0 && self.switch_depth == 0 {
+                    self.error(
+                        "break 文はループまたは switch 文の中でのみ使用できます",
+                        stmt.span,
+                    );
                 }
                 TypedStmtKind::Break
             }
@@ -1233,11 +1314,18 @@ impl Analyzer {
             }
         }
 
-        if target.is_some() {
-            self.error(
-                format!("未対応のメソッド呼び出し '.{}' です", name),
-                span,
-            );
+        if let Some(target_expr) = target {
+            let tt = self.analyze_expr(target_expr);
+            let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+            if tt.ty == Type::String {
+                return self.analyze_string_method(tt, name, typed_args, args, span);
+            }
+            if tt.ty != Type::Error {
+                self.error(
+                    format!("{} 型にメソッド '.{}' は存在しません", tt.ty, name),
+                    span,
+                );
+            }
             return TypedExpr {
                 kind: TypedExprKind::NullLit,
                 ty: Type::Error,
@@ -1248,6 +1336,254 @@ impl Analyzer {
         // User-defined method call
         let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
         self.analyze_user_call(name, typed_args, args, span)
+    }
+
+    fn analyze_string_method(
+        &mut self,
+        receiver: TypedExpr,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        match name {
+            "length" => {
+                if !typed_args.is_empty() {
+                    self.error("String.length() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrLength,
+                        args: vec![receiver],
+                    },
+                    ty: Type::Int,
+                    line,
+                }
+            }
+            "isEmpty" => {
+                if !typed_args.is_empty() {
+                    self.error("String.isEmpty() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrIsEmpty,
+                        args: vec![receiver],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "toUpperCase" => {
+                if !typed_args.is_empty() {
+                    self.error("String.toUpperCase() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrToUpperCase,
+                        args: vec![receiver],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            "toLowerCase" => {
+                if !typed_args.is_empty() {
+                    self.error("String.toLowerCase() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrToLowerCase,
+                        args: vec![receiver],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            "trim" => {
+                if !typed_args.is_empty() {
+                    self.error("String.trim() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrTrim,
+                        args: vec![receiver],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            "charAt" => {
+                if typed_args.len() != 1 {
+                    self.error("String.charAt の引数は 1個（int）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Char, line };
+                }
+                let idx = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::Int,
+                    raw_args[0].span,
+                    "String.charAt の引数",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrCharAt,
+                        args: vec![receiver, idx],
+                    },
+                    ty: Type::Char,
+                    line,
+                }
+            }
+            "substring" => match typed_args.len() {
+                1 => {
+                    let a0 = self.coerce_for_assignment(
+                        typed_args.into_iter().next().unwrap(),
+                        Type::Int,
+                        raw_args[0].span,
+                        "String.substring の開始位置",
+                    );
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::StrSubstring1,
+                            args: vec![receiver, a0],
+                        },
+                        ty: Type::String,
+                        line,
+                    }
+                }
+                2 => {
+                    let mut it = typed_args.into_iter();
+                    let a0 = self.coerce_for_assignment(
+                        it.next().unwrap(),
+                        Type::Int,
+                        raw_args[0].span,
+                        "String.substring の開始位置",
+                    );
+                    let a1 = self.coerce_for_assignment(
+                        it.next().unwrap(),
+                        Type::Int,
+                        raw_args[1].span,
+                        "String.substring の終了位置",
+                    );
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::StrSubstring2,
+                            args: vec![receiver, a0, a1],
+                        },
+                        ty: Type::String,
+                        line,
+                    }
+                }
+                _ => {
+                    self.error("String.substring の引数は 1個または 2個である必要があります", span);
+                    TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line }
+                }
+            },
+            "equals" | "equalsIgnoreCase" | "contains" => {
+                if typed_args.len() != 1 {
+                    self.error(format!("String.{} の引数は 1個（String）である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
+                }
+                let other = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::String,
+                    raw_args[0].span,
+                    &format!("String.{} の引数", name),
+                );
+                let builtin = match name {
+                    "equals" => BuiltinId::StrEquals,
+                    "equalsIgnoreCase" => BuiltinId::StrEqualsIgnoreCase,
+                    "contains" => BuiltinId::StrContains,
+                    _ => unreachable!(),
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![receiver, other],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "indexOf" => {
+                if typed_args.len() != 1 {
+                    self.error("String.indexOf の引数は 1個（String または char）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Int, line };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                let arg = if arg.ty == Type::Char {
+                    to_string_if_needed(arg)
+                } else {
+                    self.coerce_for_assignment(arg, Type::String, raw_args[0].span, "String.indexOf の引数")
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrIndexOf,
+                        args: vec![receiver, arg],
+                    },
+                    ty: Type::Int,
+                    line,
+                }
+            }
+            "replace" => {
+                if typed_args.len() != 2 {
+                    self.error("String.replace の引数は 2個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
+                }
+                let mut it = typed_args.into_iter();
+                let a0 = it.next().unwrap();
+                let a1 = it.next().unwrap();
+                let a0 = if a0.ty == Type::Char {
+                    to_string_if_needed(a0)
+                } else {
+                    self.coerce_for_assignment(a0, Type::String, raw_args[0].span, "String.replace の第1引数")
+                };
+                let a1 = if a1.ty == Type::Char {
+                    to_string_if_needed(a1)
+                } else {
+                    self.coerce_for_assignment(a1, Type::String, raw_args[1].span, "String.replace の第2引数")
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrReplace,
+                        args: vec![receiver, a0, a1],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            "split" => {
+                if typed_args.len() != 1 {
+                    self.error("String.split の引数は 1個（String）である必要があります", span);
+                    return TypedExpr {
+                        kind: TypedExprKind::NullLit,
+                        ty: Type::Array(ElemType::String, 1),
+                        line,
+                    };
+                }
+                let sep = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::String,
+                    raw_args[0].span,
+                    "String.split の引数",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrSplit,
+                        args: vec![receiver, sep],
+                    },
+                    ty: Type::Array(ElemType::String, 1),
+                    line,
+                }
+            }
+            _ => {
+                self.error(format!("String 型にメソッド '.{}' は存在しません", name), span);
+                TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Error,
+                    line,
+                }
+            }
+        }
     }
 
     fn analyze_io_print_like(

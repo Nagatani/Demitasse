@@ -750,6 +750,198 @@ impl Vm {
                     _ => None,
                 }
             }
+            BuiltinId::StrLength => {
+                let s = match self.pop_non_null_string(line, "length") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Int(s.chars().count() as i32));
+                None
+            }
+            BuiltinId::StrIsEmpty => {
+                let s = match self.pop_non_null_string(line, "isEmpty") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Bool(s.is_empty()));
+                None
+            }
+            BuiltinId::StrToUpperCase => {
+                let s = match self.pop_non_null_string(line, "toUpperCase") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Str(s.to_uppercase()));
+                None
+            }
+            BuiltinId::StrToLowerCase => {
+                let s = match self.pop_non_null_string(line, "toLowerCase") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Str(s.to_lowercase()));
+                None
+            }
+            BuiltinId::StrTrim => {
+                let s = match self.pop_non_null_string(line, "trim") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Str(s.trim().to_string()));
+                None
+            }
+            BuiltinId::StrCharAt => {
+                let idx = self.pop_int();
+                let s = match self.pop_non_null_string(line, "charAt") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let chars: Vec<char> = s.chars().collect();
+                if idx < 0 || (idx as usize) >= chars.len() {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!(
+                            "charAt({}) が文字列の範囲外です（長さ: {}）",
+                            idx,
+                            chars.len()
+                        ),
+                        line,
+                    )));
+                }
+                self.stack.push(Value::Char(chars[idx as usize]));
+                None
+            }
+            BuiltinId::StrSubstring1 => {
+                let begin = self.pop_int();
+                let s = match self.pop_non_null_string(line, "substring") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let chars: Vec<char> = s.chars().collect();
+                if begin < 0 || (begin as usize) > chars.len() {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!(
+                            "substring({}) が文字列の範囲外です（長さ: {}）",
+                            begin,
+                            chars.len()
+                        ),
+                        line,
+                    )));
+                }
+                let sub: String = chars[begin as usize..].iter().collect();
+                self.stack.push(Value::Str(sub));
+                None
+            }
+            BuiltinId::StrSubstring2 => {
+                let end = self.pop_int();
+                let begin = self.pop_int();
+                let s = match self.pop_non_null_string(line, "substring") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let chars: Vec<char> = s.chars().collect();
+                if begin < 0 || end < begin || (end as usize) > chars.len() {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!(
+                            "substring({}, {}) が文字列の範囲外です（長さ: {}）",
+                            begin,
+                            end,
+                            chars.len()
+                        ),
+                        line,
+                    )));
+                }
+                let sub: String = chars[begin as usize..end as usize].iter().collect();
+                self.stack.push(Value::Str(sub));
+                None
+            }
+            BuiltinId::StrEquals => {
+                let other = self.stack.pop().unwrap_or(Value::Null);
+                let s = match self.pop_non_null_string(line, "equals") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let res = matches!(other, Value::Str(ref o) if o == &s);
+                self.stack.push(Value::Bool(res));
+                None
+            }
+            BuiltinId::StrEqualsIgnoreCase => {
+                let other = self.stack.pop().unwrap_or(Value::Null);
+                let s = match self.pop_non_null_string(line, "equalsIgnoreCase") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let res = matches!(other, Value::Str(ref o) if o.to_lowercase() == s.to_lowercase());
+                self.stack.push(Value::Bool(res));
+                None
+            }
+            BuiltinId::StrContains => {
+                let sub = match self.pop_non_null_string(line, "contains の引数") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let s = match self.pop_non_null_string(line, "contains") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Bool(s.contains(&sub)));
+                None
+            }
+            BuiltinId::StrIndexOf => {
+                let sub = match self.pop_non_null_string(line, "indexOf の引数") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let s = match self.pop_non_null_string(line, "indexOf") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let idx = match s.find(&sub) {
+                    Some(byte_idx) => s[..byte_idx].chars().count() as i32,
+                    None => -1,
+                };
+                self.stack.push(Value::Int(idx));
+                None
+            }
+            BuiltinId::StrReplace => {
+                let replacement = match self.pop_non_null_string(line, "replace の第2引数") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let target = match self.pop_non_null_string(line, "replace の第1引数") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let s = match self.pop_non_null_string(line, "replace") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Str(s.replace(&target, &replacement)));
+                None
+            }
+            BuiltinId::StrSplit => {
+                let sep = match self.pop_non_null_string(line, "split の引数") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let s = match self.pop_non_null_string(line, "split") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let mut parts: Vec<Value> = if sep.is_empty() {
+                    s.chars().map(|c| Value::Str(c.to_string())).collect()
+                } else {
+                    s.split(&sep).map(|p| Value::Str(p.to_string())).collect()
+                };
+                // Java String.split(regex) drops trailing empty strings
+                while matches!(parts.last(), Some(Value::Str(last)) if last.is_empty()) {
+                    parts.pop();
+                }
+                self.stack.push(Value::new_array(parts));
+                None
+            }
         }
     }
 
@@ -774,6 +966,19 @@ impl Vm {
             .pop()
             .and_then(|v| v.as_double())
             .unwrap_or(0.0)
+    }
+
+    fn pop_non_null_string(&mut self, line: u32, ctx: &str) -> Result<String, VmOutcome> {
+        match self.stack.pop().unwrap_or(Value::Null) {
+            Value::Str(s) => Ok(s),
+            _ => {
+                self.finished = true;
+                Err(VmOutcome::RuntimeError(Diagnostic::runtime(
+                    format!("null に対して {} を呼び出しました（NullPointerException）", ctx),
+                    line,
+                )))
+            }
+        }
     }
 
     fn pop_bool(&mut self) -> bool {

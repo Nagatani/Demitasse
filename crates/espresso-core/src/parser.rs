@@ -202,6 +202,7 @@ impl Parser {
                 })
             }
             TokenKind::KwIf => self.parse_if(),
+            TokenKind::KwSwitch => self.parse_switch(),
             TokenKind::KwWhile => self.parse_while(),
             TokenKind::KwDo => self.parse_do_while(),
             TokenKind::KwFor => self.parse_for(),
@@ -338,6 +339,89 @@ impl Parser {
                 then_branch,
                 else_branch,
             },
+            span: start,
+        })
+    }
+
+    fn parse_switch(&mut self) -> Option<Stmt> {
+        let start = self.current_span();
+        self.advance(); // 'switch'
+        self.expect(&TokenKind::LParen, "'('");
+        let selector = self.parse_expr()?;
+        self.expect(&TokenKind::RParen, "')'");
+        if !self.expect(&TokenKind::LBrace, "'{'") {
+            return None;
+        }
+
+        let mut arms = Vec::new();
+        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+            let arm_start = self.current_span();
+            let labels = match self.peek_kind() {
+                TokenKind::KwCase => {
+                    self.advance();
+                    let mut ls = Vec::new();
+                    loop {
+                        ls.push(self.parse_expr()?);
+                        if self.peek_kind() == &TokenKind::Comma {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    ls
+                }
+                TokenKind::KwDefault => {
+                    self.advance();
+                    Vec::new()
+                }
+                _ => {
+                    self.error("switch ブロック内には 'case' または 'default' が必要です", arm_start);
+                    self.advance();
+                    continue;
+                }
+            };
+
+            let (is_arrow, body) = if self.peek_kind() == &TokenKind::Arrow {
+                self.advance();
+                let stmt = self.parse_stmt()?;
+                (true, vec![stmt])
+            } else if self.peek_kind() == &TokenKind::Colon {
+                self.advance();
+                let mut stmts = Vec::new();
+                while !self.is_eof()
+                    && !matches!(
+                        self.peek_kind(),
+                        TokenKind::KwCase | TokenKind::KwDefault | TokenKind::RBrace
+                    )
+                {
+                    let prev_pos = self.pos;
+                    if let Some(s) = self.parse_stmt() {
+                        stmts.push(s);
+                    } else {
+                        self.synchronize_stmt();
+                    }
+                    if self.pos == prev_pos && !self.is_eof() {
+                        self.advance();
+                    }
+                }
+                (false, stmts)
+            } else {
+                let sp = self.current_span();
+                self.error("case / default の後ろには ':' または '->' が必要です", sp);
+                return None;
+            };
+
+            arms.push(SwitchArm {
+                labels,
+                is_arrow,
+                body,
+                span: arm_start,
+            });
+        }
+
+        self.expect(&TokenKind::RBrace, "'}'");
+        Some(Stmt {
+            kind: StmtKind::Switch { selector, arms },
             span: start,
         })
     }

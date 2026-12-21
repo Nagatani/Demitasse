@@ -480,5 +480,80 @@ fn array_out_of_bounds_error() {
     }
 }
 
+#[test]
+fn string_methods_comprehensive() {
+    let out = run_ok(
+        r#"
+        void main() {
+            String s = "  Hello, Java 25!  ";
+            String t = s.trim();
+            IO.println(t);
+            IO.println(t.length());
+            IO.println(t.charAt(7));
+            IO.println(t.substring(7));
+            IO.println(t.substring(7, 11));
+            IO.println(t.equals("Hello, Java 25!"));
+            IO.println(t.equalsIgnoreCase("hello, java 25!"));
+            IO.println(t.contains("Java"));
+            IO.println(t.indexOf("Java"));
+            IO.println(t.indexOf("Rust"));
+            IO.println(t.replace("Java", "Espresso"));
+            IO.println("abc".toUpperCase());
+            IO.println("XYZ".toLowerCase());
+            IO.println("".isEmpty());
+            IO.println(t.isEmpty());
+
+            String[] parts = "apple,banana,cherry".split(",");
+            IO.println(parts.length);
+            IO.println(Arrays.toString(parts));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "Hello, Java 25!\n15\nJ\nJava 25!\nJava\ntrue\ntrue\ntrue\n7\n-1\nHello, Espresso 25!\nABC\nxyz\ntrue\nfalse\n3\n[apple, banana, cherry]\n"
+    );
+}
+
+#[test]
+fn switch_classic_and_arrow_syntax() {
+    let out = run_ok(
+        r#"
+        void main() {
+            // Classic switch with fallthrough & break
+            for (int i = 1; i <= 4; i++) {
+                switch (i) {
+                    case 1:
+                    case 2:
+                        IO.println("small:" + i);
+                        break;
+                    case 3:
+                        IO.print("three-");
+                    default:
+                        IO.println("other:" + i);
+                }
+            }
+
+            // Arrow switch with String and multiple labels
+            String[] days = { "Mon", "Sat", "Sun", "Wed" };
+            for (int i = 0; i < days.length; i++) {
+                switch (days[i]) {
+                    case "Sat", "Sun" -> IO.println(days[i] + "=weekend");
+                    case "Mon" -> {
+                        IO.println("Monday!");
+                    }
+                    default -> IO.println(days[i] + "=weekday");
+                }
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "small:1\nsmall:2\nthree-other:3\nother:4\nMonday!\nSat=weekend\nSun=weekend\nWed=weekday\n"
+    );
+}
+
+
 
 

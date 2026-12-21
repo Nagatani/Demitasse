@@ -25,6 +25,20 @@ pub enum BuiltinId {
     ArraysToString,
     ArraysDeepToString,
     ArraysSort,
+    StrLength,
+    StrCharAt,
+    StrSubstring1,
+    StrSubstring2,
+    StrEquals,
+    StrEqualsIgnoreCase,
+    StrContains,
+    StrIndexOf,
+    StrReplace,
+    StrToUpperCase,
+    StrToLowerCase,
+    StrTrim,
+    StrSplit,
+    StrIsEmpty,
 }
 
 /// 定数プールに格納される値

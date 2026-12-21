@@ -23,6 +23,9 @@ pub enum TokenKind {
     KwNull,
     KwIf,
     KwElse,
+    KwSwitch,
+    KwCase,
+    KwDefault,
     KwFor,
     KwWhile,
     KwDo,
@@ -63,6 +66,7 @@ pub enum TokenKind {
     Bang,         // !
     Question,     // ?
     Colon,        // :
+    Arrow,        // ->
 
     // Delimiters
     LParen,       // (
@@ -253,6 +257,9 @@ impl<'a> Lexer<'a> {
                 } else if self.peek_byte() == Some(b'=') {
                     self.advance_char();
                     TokenKind::MinusEq
+                } else if self.peek_byte() == Some(b'>') {
+                    self.advance_char();
+                    TokenKind::Arrow
                 } else {
                     TokenKind::Minus
                 }
@@ -589,6 +596,9 @@ impl<'a> Lexer<'a> {
             "null" => TokenKind::KwNull,
             "if" => TokenKind::KwIf,
             "else" => TokenKind::KwElse,
+            "switch" => TokenKind::KwSwitch,
+            "case" => TokenKind::KwCase,
+            "default" => TokenKind::KwDefault,
             "for" => TokenKind::KwFor,
             "while" => TokenKind::KwWhile,
             "do" => TokenKind::KwDo,

@@ -9,6 +9,8 @@ struct LoopContext {
     /// If Some(target), `continue` jumps directly backwards to `target`.
     /// If None, `continue` jumps are patched later (for `for` update / `do-while` cond).
     continue_target: Option<usize>,
+    /// `true` for `switch` (captures `break` only; `continue` targets enclosing loop)
+    is_switch: bool,
 }
 
 pub struct Compiler {
@@ -123,6 +125,7 @@ impl Compiler {
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: Some(loop_start),
+                    is_switch: false,
                 });
 
                 self.compile_stmt(body);
@@ -140,6 +143,7 @@ impl Compiler {
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: None,
+                    is_switch: false,
                 });
 
                 self.compile_stmt(body);
@@ -177,6 +181,7 @@ impl Compiler {
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: None,
+                    is_switch: false,
                 });
 
                 self.compile_stmt(body);
@@ -202,6 +207,71 @@ impl Compiler {
                     self.patch_jump(bj);
                 }
             }
+            TypedStmtKind::Switch {
+                selector,
+                selector_slot,
+                arms,
+            } => {
+                // 1. Evaluate selector and store in hidden local slot
+                self.compile_expr(selector);
+                self.emit(OpCode::StoreLocal(*selector_slot), selector.line);
+
+                // 2. Emit dispatch comparisons (placeholder jumps to each arm body)
+                let mut arm_dispatch_jumps: Vec<Vec<usize>> = vec![Vec::new(); arms.len()];
+                let mut default_arm_idx: Option<usize> = None;
+
+                for (i, arm) in arms.iter().enumerate() {
+                    if arm.labels.is_empty() {
+                        default_arm_idx = Some(i);
+                    } else {
+                        for lbl in &arm.labels {
+                            self.emit(OpCode::LoadLocal(*selector_slot), lbl.line);
+                            self.compile_expr(lbl);
+                            self.emit(OpCode::Eq, lbl.line);
+                            let j = self.emit_jump(OpCode::JumpIfTrue(0), lbl.line);
+                            arm_dispatch_jumps[i].push(j);
+                        }
+                    }
+                }
+
+                // If nothing matched, jump to default arm (or end of switch)
+                let default_or_end_jump = self.emit_jump(OpCode::Jump(0), line);
+
+                // 3. Emit arm bodies
+                self.loops.push(LoopContext {
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                    continue_target: None,
+                    is_switch: true,
+                });
+
+                let mut end_jumps = Vec::new();
+                for (i, arm) in arms.iter().enumerate() {
+                    for j in &arm_dispatch_jumps[i] {
+                        self.patch_jump(*j);
+                    }
+                    if default_arm_idx == Some(i) {
+                        self.patch_jump(default_or_end_jump);
+                    }
+                    for s in &arm.body {
+                        self.compile_stmt(s);
+                    }
+                    if arm.is_arrow {
+                        end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
+                    }
+                }
+
+                let ctx = self.loops.pop().unwrap();
+                if default_arm_idx.is_none() {
+                    self.patch_jump(default_or_end_jump);
+                }
+                for ej in end_jumps {
+                    self.patch_jump(ej);
+                }
+                for bj in ctx.break_jumps {
+                    self.patch_jump(bj);
+                }
+            }
             TypedStmtKind::Break => {
                 let j = self.emit_jump(OpCode::Jump(0), line);
                 if let Some(ctx) = self.loops.last_mut() {
@@ -209,12 +279,12 @@ impl Compiler {
                 }
             }
             TypedStmtKind::Continue => {
-                if let Some(ctx) = self.loops.last_mut() {
-                    if let Some(target) = ctx.continue_target {
+                if let Some(loop_idx) = self.loops.iter().rposition(|c| !c.is_switch) {
+                    if let Some(target) = self.loops[loop_idx].continue_target {
                         self.emit_loop(target, line);
                     } else {
                         let j = self.emit_jump(OpCode::Jump(0), line);
-                        self.loops.last_mut().unwrap().continue_jumps.push(j);
+                        self.loops[loop_idx].continue_jumps.push(j);
                     }
                 }
             }
