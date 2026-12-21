@@ -2294,6 +2294,76 @@ fn exercises_coverage_arrays_records_iterator_enums_and_stdlib() {
     );
 }
 
+#[test]
+fn stdin_system_in_eof_and_crlf() {
+    // 1. IO.readln() with CRLF, no trailing newline, and EOF -> null
+    let prog1 = compile(
+        r#"
+        void main() {
+            String line;
+            while ((line = IO.readln()) != null) {
+                IO.println(line.length() + ":" + line);
+            }
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm1 = Vm::new(prog1, VmConfig::default());
+    vm1.set_stdin("abc\r\ndef\nghi".to_string());
+    assert!(matches!(vm1.run(), VmOutcome::Finished { .. }));
+    assert_eq!(vm1.take_output(), "3:abc\n3:def\n3:ghi\n");
+
+    // 2. Interactive provide_input with CRLF + provide_eof()
+    let prog2 = compile(
+        r#"
+        void main() {
+            String a = IO.readln();
+            String b = IO.readln();
+            IO.println(a.length() + ":" + a + ":" + (b == null));
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm2 = Vm::new(prog2, VmConfig::default());
+    assert!(matches!(vm2.run(), VmOutcome::WaitingForInput { .. }));
+    vm2.provide_input("hello\r\n".to_string());
+    assert!(matches!(vm2.run(), VmOutcome::WaitingForInput { .. }));
+    vm2.provide_eof();
+    assert!(matches!(vm2.run(), VmOutcome::Finished { .. }));
+    assert_eq!(vm2.take_output(), "5:hello:true\n");
+
+    // 3. Scanner(System.in) and BufferedReader(new InputStreamReader(System.in))
+    let prog3 = compile(
+        r#"
+        import java.util.Scanner;
+        import java.io.BufferedReader;
+        import java.io.InputStreamReader;
+
+        void main() {
+            Scanner sc = new Scanner(System.in);
+            int sum = 0;
+            while (sc.hasNextInt()) {
+                sum += sc.nextInt();
+            }
+            IO.println("sum=" + sum);
+
+            BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
+            String line;
+            int lines = 0;
+            while ((line = br.readLine()) != null) {
+                lines++;
+            }
+            IO.println("lines=" + lines);
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm3 = Vm::new(prog3, VmConfig::default());
+    vm3.set_stdin("10 20\r\n30\r\n".to_string());
+    assert!(matches!(vm3.run(), VmOutcome::Finished { .. }));
+    assert_eq!(vm3.take_output(), "sum=60\nlines=2\n");
+}
+
 
 
 

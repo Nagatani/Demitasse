@@ -2320,6 +2320,16 @@ impl Analyzer {
                     if q == "Long" && name == "MIN_VALUE" {
                         return TypedExpr { kind: TypedExprKind::IntLit(i32::MIN), ty: Type::Int, line };
                     }
+                    if q == "System" && name == "in" {
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "System::in".to_string(),
+                                args: vec![],
+                            },
+                            ty: Type::String,
+                            line,
+                        };
+                    }
                     if q == "Locale" || q == "ResolverStyle" {
                         return TypedExpr {
                             kind: TypedExprKind::StringLit(name.clone()),
