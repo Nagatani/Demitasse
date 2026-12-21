@@ -67,6 +67,9 @@ pub(crate) fn dispatch_time(
             let pat = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             Some(Ok(Value::Native(NativeValue::DateTimeFormatter(pat))))
         }
+        "DateTimeFormatter::withResolverStyle" | "DateTimeFormatter::withLocale" => {
+            Some(Ok(args.first().cloned().unwrap_or(Value::Null)))
+        }
         "DateTimeFormatter::format" => {
             if let (Some(Value::Native(NativeValue::DateTimeFormatter(pat))), Some(temporal)) =
                 (args.first(), args.get(1))

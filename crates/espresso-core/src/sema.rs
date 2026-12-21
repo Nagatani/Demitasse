@@ -506,6 +506,11 @@ impl Analyzer {
                             }
                         }
                     }
+                } else if matches!(
+                    iname.as_str(),
+                    "AutoCloseable" | "Closeable" | "Serializable" | "Cloneable" | "Comparable" | "Runnable" | "Callable"
+                ) {
+                    // Built-in standard marker/functional interfaces
                 } else {
                     self.error(
                         format!("インターフェース '{}' が見つかりません", iname),
@@ -1984,6 +1989,46 @@ impl Analyzer {
                     }
                 }
                 None => {
+                    if let Some(cid) = self.current_class {
+                        if let Some(finfo) = self.classes[cid as usize]
+                            .fields
+                            .iter()
+                            .find(|f| f.name == *name)
+                            .cloned()
+                        {
+                            let assign_op = match op {
+                                UpdateOp::Inc => AssignOp::AddAssign,
+                                UpdateOp::Dec => AssignOp::SubAssign,
+                            };
+                            let one = if finfo.ty == Type::Double {
+                                TypedExpr {
+                                    kind: TypedExprKind::DoubleLit(1.0),
+                                    ty: Type::Double,
+                                    line,
+                                }
+                            } else {
+                                TypedExpr {
+                                    kind: TypedExprKind::IntLit(1),
+                                    ty: Type::Int,
+                                    line,
+                                }
+                            };
+                            return TypedExpr {
+                                kind: TypedExprKind::SetField {
+                                    target: Box::new(TypedExpr {
+                                        kind: TypedExprKind::LocalGet(0),
+                                        ty: Type::Class(cid),
+                                        line,
+                                    }),
+                                    field_idx: finfo.idx,
+                                    op: assign_op,
+                                    value: Box::new(one),
+                                },
+                                ty: finfo.ty,
+                                line,
+                            };
+                        }
+                    }
                     if let Some(gvar) = self.lookup_global_or_static_field(name) {
                         if gvar.is_final {
                             self.error(
@@ -2155,6 +2200,23 @@ impl Analyzer {
                     || (tt.ty == Type::Null && te.ty == Type::String)
                 {
                     (Type::String, tt, te)
+                } else if let (Type::List(a), Type::List(b)) = (tt.ty, te.ty) {
+                    let elem = if a == ElemType::Object { b } else { a };
+                    (Type::List(elem), tt, te)
+                } else if let (Type::Set(a), Type::Set(b)) = (tt.ty, te.ty) {
+                    let elem = if a == ElemType::Object { b } else { a };
+                    (Type::Set(elem), tt, te)
+                } else if let (Type::Map(k1, v1), Type::Map(k2, v2)) = (tt.ty, te.ty) {
+                    let k = if k1 == ElemType::Object { k2 } else { k1 };
+                    let v = if v1 == ElemType::Object { v2 } else { v1 };
+                    (Type::Map(k, v), tt, te)
+                } else if let (Type::Optional(a), Type::Optional(b)) = (tt.ty, te.ty) {
+                    let elem = if a == ElemType::Object { b } else { a };
+                    (Type::Optional(elem), tt, te)
+                } else if tt.ty.is_reference() && te.ty == Type::Null {
+                    (tt.ty, tt, te)
+                } else if tt.ty == Type::Null && te.ty.is_reference() {
+                    (te.ty, tt, te)
                 } else {
                     self.error(
                         format!(
@@ -2206,7 +2268,7 @@ impl Analyzer {
                     if q == "Long" && name == "MIN_VALUE" {
                         return TypedExpr { kind: TypedExprKind::IntLit(i32::MIN), ty: Type::Int, line };
                     }
-                    if q == "Locale" {
+                    if q == "Locale" || q == "ResolverStyle" {
                         return TypedExpr {
                             kind: TypedExprKind::StringLit(name.clone()),
                             ty: Type::String,
@@ -2616,8 +2678,10 @@ impl Analyzer {
                         line,
                     };
                 }
-                if let Some(bc) = BuiltinClass::from_name(class_name) {
-                    return self.analyze_builtin_new(bc, args, expr.span);
+                if !self.class_name_to_id.contains_key(class_name) {
+                    if let Some(bc) = BuiltinClass::from_name(class_name) {
+                        return self.analyze_builtin_new(bc, args, expr.span);
+                    }
                 }
                 if is_builtin_exception_name(class_name) {
                     let msg = if let Some(first) = args.first() {
@@ -4101,6 +4165,13 @@ impl Analyzer {
 
         // Unqualified method call: check current class instance methods first
         if let Some(cid) = self.current_class {
+            if name == "getClass" && args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::StringLit(self.classes[cid as usize].name.clone()),
+                    ty: Type::String,
+                    line,
+                };
+            }
             if self.classes[cid as usize].methods.contains_key(name) {
                 let receiver = TypedExpr {
                     kind: TypedExprKind::LocalGet(0),
@@ -4189,6 +4260,14 @@ impl Analyzer {
                     args: vec![receiver],
                 },
                 ty: Type::Int,
+                line,
+            };
+        }
+        if name == "getClass" && typed_args.is_empty() {
+            let cname = self.classes[cid as usize].name.clone();
+            return TypedExpr {
+                kind: TypedExprKind::StringLit(cname),
+                ty: Type::String,
                 line,
             };
         }
@@ -6211,6 +6290,7 @@ impl Analyzer {
                 ty: Type::Stream(ElemType::String),
                 line,
             },
+            "getSimpleName" | "getName" if typed_args.is_empty() => receiver,
             "stripIndent" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "String::stripIndent".to_string(),
@@ -7000,6 +7080,19 @@ impl Analyzer {
         {
             return expr;
         }
+        if matches!(
+            (expr.ty, target),
+            (Type::List(ElemType::Object), Type::List(_))
+                | (Type::List(_), Type::List(ElemType::Object))
+                | (Type::Set(ElemType::Object), Type::Set(_))
+                | (Type::Set(_), Type::Set(ElemType::Object))
+                | (Type::Map(ElemType::Object, ElemType::Object), Type::Map(_, _))
+                | (Type::Map(_, _), Type::Map(ElemType::Object, ElemType::Object))
+                | (Type::Optional(ElemType::Object), Type::Optional(_))
+                | (Type::Optional(_), Type::Optional(ElemType::Object))
+        ) {
+            return expr;
+        }
         if let (Type::Class(sub), Type::Class(sup)) = (expr.ty, target) {
             if self.is_subclass(sub, sup) {
                 return expr;
@@ -7200,7 +7293,13 @@ impl Analyzer {
         match ann {
             TypeAnn::Int | TypeAnn::Long | TypeAnn::Short | TypeAnn::Byte => Type::Int,
             TypeAnn::Double | TypeAnn::Float => Type::Double,
-            TypeAnn::Char => Type::Char,
+            TypeAnn::Char => {
+                if let Some(&cid) = self.class_name_to_id.get("Character") {
+                    Type::Class(cid)
+                } else {
+                    Type::Char
+                }
+            }
             TypeAnn::Boolean => Type::Boolean,
             TypeAnn::String => Type::String,
             TypeAnn::StringBuilder => Type::StringBuilder,
@@ -7711,7 +7810,7 @@ impl Analyzer {
                     line,
                 })
             }
-            (Type::Supplier(t), "get") => Some(TypedExpr {
+            (Type::Supplier(t), "get" | "call") => Some(TypedExpr {
                 kind: TypedExprKind::CallClosure {
                     callee: Box::new(receiver.clone()),
                     args: vec![],
@@ -8221,6 +8320,9 @@ impl Analyzer {
             (BuiltinClass::Period, "isZero" | "isNegative") => Type::Boolean,
 
             (BuiltinClass::DateTimeFormatter, "format") => Type::String,
+            (BuiltinClass::DateTimeFormatter, "withResolverStyle" | "withLocale") => {
+                Type::Builtin(BuiltinClass::DateTimeFormatter)
+            }
             (BuiltinClass::DayOfWeek, "getValue") => Type::Int,
             (BuiltinClass::DayOfWeek, "name") => Type::String,
             (BuiltinClass::Month, "getValue" | "length") => Type::Int,

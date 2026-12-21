@@ -767,6 +767,90 @@ impl Parser {
             is_abstract: false,
             span: start,
         });
+        // `public static EnumName valueOf(String __n)`
+        methods.push(MethodDecl {
+            name: "valueOf".to_string(),
+            type_params: Vec::new(),
+            params: vec![Param {
+                name: "__n".to_string(),
+                ty: TypeRef::scalar(TypeAnn::String),
+                is_varargs: false,
+                span: start,
+            }],
+            return_type: TypeRef::scalar(TypeAnn::Named(enum_name.clone())),
+            body: vec![
+                Stmt {
+                    kind: StmtKind::ForEach {
+                        is_final: false,
+                        ty: TypeRef::scalar(TypeAnn::Var),
+                        name: "__v".to_string(),
+                        iterable: Expr {
+                            kind: ExprKind::MethodCall {
+                                target: Some(Box::new(Expr {
+                                    kind: ExprKind::Ident(enum_name.clone()),
+                                    span: start,
+                                })),
+                                name: "values".to_string(),
+                                args: vec![],
+                            },
+                            span: start,
+                        },
+                        body: Box::new(Stmt {
+                            kind: StmtKind::If {
+                                cond: Expr {
+                                    kind: ExprKind::MethodCall {
+                                        target: Some(Box::new(Expr {
+                                            kind: ExprKind::MethodCall {
+                                                target: Some(Box::new(Expr {
+                                                    kind: ExprKind::Ident("__v".to_string()),
+                                                    span: start,
+                                                })),
+                                                name: "name".to_string(),
+                                                args: vec![],
+                                            },
+                                            span: start,
+                                        })),
+                                        name: "equals".to_string(),
+                                        args: vec![Expr {
+                                            kind: ExprKind::Ident("__n".to_string()),
+                                            span: start,
+                                        }],
+                                    },
+                                    span: start,
+                                },
+                                then_branch: Box::new(Stmt {
+                                    kind: StmtKind::Return(Some(Expr {
+                                        kind: ExprKind::Ident("__v".to_string()),
+                                        span: start,
+                                    })),
+                                    span: start,
+                                }),
+                                else_branch: None,
+                            },
+                            span: start,
+                        }),
+                    },
+                    span: start,
+                },
+                Stmt {
+                    kind: StmtKind::Throw(Expr {
+                        kind: ExprKind::NewObject {
+                            class_name: "IllegalArgumentException".to_string(),
+                            args: vec![Expr {
+                                kind: ExprKind::Ident("__n".to_string()),
+                                span: start,
+                            }],
+                        },
+                        span: start,
+                    }),
+                    span: start,
+                },
+            ],
+            is_static: true,
+            is_override: false,
+            is_abstract: false,
+            span: start,
+        });
 
         Some(ClassDecl {
             name: enum_name,
@@ -936,15 +1020,42 @@ impl Parser {
                             } else {
                                 None
                             };
-                            self.expect(&TokenKind::Semicolon, "';'");
                             fields.push(FieldDecl {
                                 is_static,
                                 is_final,
-                                ty,
+                                ty: ty.clone(),
                                 name: member_name,
                                 init,
                                 span: member_start.merge(member_name_span),
                             });
+                            while self.peek_kind() == &TokenKind::Comma {
+                                self.advance();
+                                if let Some((next_name, next_span)) = self.expect_ident("フィールド名") {
+                                    let mut next_ty = ty.clone();
+                                    while self.peek_kind() == &TokenKind::LBracket {
+                                        self.advance();
+                                        self.expect(&TokenKind::RBracket, "']'");
+                                        next_ty.dims += 1;
+                                    }
+                                    let next_init = if self.peek_kind() == &TokenKind::Eq {
+                                        self.advance();
+                                        self.parse_expr_or_array_lit()
+                                    } else {
+                                        None
+                                    };
+                                    fields.push(FieldDecl {
+                                        is_static,
+                                        is_final,
+                                        ty: next_ty,
+                                        name: next_name,
+                                        init: next_init,
+                                        span: member_start.merge(next_span),
+                                    });
+                                } else {
+                                    break;
+                                }
+                            }
+                            self.expect(&TokenKind::Semicolon, "';'");
                         }
                     } else {
                         self.synchronize_top_level();
@@ -2428,6 +2539,18 @@ impl Parser {
             });
         }
 
+        if base == TypeAnn::Char && self.peek_kind() == &TokenKind::LParen {
+            let args = self.parse_arg_list()?;
+            let end = self.prev_span();
+            return Some(Expr {
+                kind: ExprKind::NewObject {
+                    class_name: "Character".to_string(),
+                    args,
+                },
+                span: start.merge(end),
+            });
+        }
+
         if base == TypeAnn::String && self.peek_kind() == &TokenKind::LParen {
             let args = self.parse_arg_list()?;
             let end = self.prev_span();
@@ -3200,7 +3323,7 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "UnaryOperator" => Some(TypeAnn::UnaryOperator),
             TokenKind::Ident(ref s) if s == "BinaryOperator" => Some(TypeAnn::BinaryOperator),
             TokenKind::Ident(ref s) if s == "Consumer" => Some(TypeAnn::Consumer),
-            TokenKind::Ident(ref s) if s == "Supplier" => Some(TypeAnn::Supplier),
+            TokenKind::Ident(ref s) if s == "Supplier" || s == "Callable" => Some(TypeAnn::Supplier),
             TokenKind::Ident(ref s) if s == "Comparator" => Some(TypeAnn::Comparator),
             TokenKind::Ident(ref s) if s == "Runnable" => Some(TypeAnn::Runnable),
             TokenKind::Ident(mut s) => {
