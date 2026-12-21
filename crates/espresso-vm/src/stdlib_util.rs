@@ -746,6 +746,174 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
+        "List::iterator" => {
+            if let Some(Value::List(rc)) = args.first() {
+                return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(
+                    RefCell::new(crate::value::IteratorState {
+                        backing: rc.clone(),
+                        index: 0,
+                        can_remove: false,
+                    }),
+                )))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Set::iterator" => {
+            if let Some(Value::Set(rc)) = args.first() {
+                return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(
+                    RefCell::new(crate::value::IteratorState {
+                        backing: rc.clone(),
+                        index: 0,
+                        can_remove: false,
+                    }),
+                )))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Iterator::hasNext" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                let st = it.borrow();
+                let len = st.backing.borrow().len();
+                return Some(Ok(Value::Bool(st.index < len)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Iterator::next" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                let mut st = it.borrow_mut();
+                let item = st.backing.borrow().get(st.index).cloned();
+                if let Some(v) = item {
+                    st.index += 1;
+                    st.can_remove = true;
+                    return Some(Ok(v));
+                }
+                return Some(match vm.raise_exception(
+                    "NoSuchElementException",
+                    "イテレータに次の要素がありません".to_string(),
+                    line,
+                ) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Null),
+                });
+            }
+            Some(Ok(Value::Null))
+        }
+        "Iterator::remove" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                let mut st = it.borrow_mut();
+                if st.can_remove && st.index > 0 {
+                    st.index -= 1;
+                    let idx = st.index;
+                    {
+                        let mut b = st.backing.borrow_mut();
+                        if idx < b.len() {
+                            b.remove(idx);
+                        }
+                    }
+                    st.can_remove = false;
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::removeAll" => {
+            let mut changed = false;
+            if let (Some(Value::List(rc)), Some(other)) = (args.first(), args.get(1)) {
+                let to_remove = extract_collection(Some(other));
+                let mut list = rc.borrow_mut();
+                let before = list.len();
+                list.retain(|x| !to_remove.iter().any(|y| vm.values_equal(x, y)));
+                changed = list.len() != before;
+            }
+            Some(Ok(Value::Bool(changed)))
+        }
+        "List::retainAll" => {
+            let mut changed = false;
+            if let (Some(Value::List(rc)), Some(other)) = (args.first(), args.get(1)) {
+                let to_keep = extract_collection(Some(other));
+                let mut list = rc.borrow_mut();
+                let before = list.len();
+                list.retain(|x| to_keep.iter().any(|y| vm.values_equal(x, y)));
+                changed = list.len() != before;
+            }
+            Some(Ok(Value::Bool(changed)))
+        }
+        "List::containsAll" | "Set::containsAll" => {
+            if let (Some(coll), Some(other)) = (args.first(), args.get(1)) {
+                let items = extract_collection(Some(coll));
+                let req = extract_collection(Some(other));
+                let ok = req.iter().all(|r| items.iter().any(|x| vm.values_equal(x, r)));
+                return Some(Ok(Value::Bool(ok)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Map::descendingMap" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let mut entries = rc.borrow().clone();
+                entries.sort_by(|(k1, _), (k2, _)| compare_sortable_values(k2, k1));
+                return Some(Ok(Value::new_map(entries)));
+            }
+            Some(Ok(Value::new_map(Vec::new())))
+        }
+        "Map::firstKey" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let entries = rc.borrow();
+                if let Some((k, _)) = entries.iter().min_by(|(k1, _), (k2, _)| compare_sortable_values(k1, k2)) {
+                    return Some(Ok(k.clone()));
+                }
+                return Some(match vm.raise_exception(
+                    "NoSuchElementException",
+                    "空の Map に対して firstKey() を呼び出しました".to_string(),
+                    line,
+                ) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Null),
+                });
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::lastKey" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let entries = rc.borrow();
+                if let Some((k, _)) = entries.iter().max_by(|(k1, _), (k2, _)| compare_sortable_values(k1, k2)) {
+                    return Some(Ok(k.clone()));
+                }
+                return Some(match vm.raise_exception(
+                    "NoSuchElementException",
+                    "空の Map に対して lastKey() を呼び出しました".to_string(),
+                    line,
+                ) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Null),
+                });
+            }
+            Some(Ok(Value::Null))
+        }
+        "EnumSet::range" => {
+            if let (Some(Value::Array(all)), Some(from), Some(to)) = (args.first(), args.get(1), args.get(2)) {
+                let vals = all.borrow();
+                let start = vals.iter().position(|v| vm.values_equal(v, from));
+                let end = vals.iter().position(|v| vm.values_equal(v, to));
+                if let (Some(s), Some(e)) = (start, end) {
+                    if s <= e {
+                        return Some(Ok(Value::new_set(vals[s..=e].to_vec())));
+                    }
+                }
+            }
+            Some(Ok(Value::new_set(Vec::new())))
+        }
+        "EnumSet::complementOf" => {
+            if let (Some(Value::Array(all)), Some(existing)) = (args.first(), args.get(1)) {
+                let ex = extract_collection(Some(existing));
+                let comp: Vec<Value> = all
+                    .borrow()
+                    .iter()
+                    .filter(|v| !ex.iter().any(|x| vm.values_equal(v, x)))
+                    .cloned()
+                    .collect();
+                return Some(Ok(Value::new_set(comp)));
+            }
+            Some(Ok(Value::new_set(Vec::new())))
+        }
         "Dynamic::stream" => match args.first() {
             Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
                 Some(Ok(Value::Stream(rc.borrow().clone())))

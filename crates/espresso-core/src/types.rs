@@ -45,6 +45,7 @@ pub enum BuiltinClass {
     ZoneId,
     ZonedDateTime,
     MapEntry,
+    Iterator,
 }
 
 impl BuiltinClass {
@@ -92,6 +93,7 @@ impl BuiltinClass {
             "ZoneId" => Some(Self::ZoneId),
             "ZonedDateTime" => Some(Self::ZonedDateTime),
             "Map.Entry" => Some(Self::MapEntry),
+            "Iterator" => Some(Self::Iterator),
             _ => None,
         }
     }
@@ -140,6 +142,7 @@ impl BuiltinClass {
             Self::ZoneId => "ZoneId",
             Self::ZonedDateTime => "ZonedDateTime",
             Self::MapEntry => "Map.Entry",
+            Self::Iterator => "Iterator",
         }
     }
 }

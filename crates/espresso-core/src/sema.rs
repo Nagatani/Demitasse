@@ -2855,11 +2855,7 @@ impl Analyzer {
                         _ => None,
                     }
                 } else {
-                    self.error(
-                        "HashSet の要素型を推論できません（例: new HashSet<String>() のように型を指定してください）",
-                        expr.span,
-                    );
-                    None
+                    Some(ElemType::Object)
                 };
                 let ty = match resolved_elem {
                     Some(e) => Type::Set(e),
@@ -2901,13 +2897,7 @@ impl Analyzer {
                         Some(Type::Map(ke, ve)) => Some((ke, ve)),
                         _ => match typed_init.as_ref().map(|t| t.ty) {
                             Some(Type::Map(ke, ve)) => Some((ke, ve)),
-                            _ => {
-                                self.error(
-                                    "HashMap のキー・値型を推論できません（例: new HashMap<String, Integer>() のように型を指定してください）",
-                                    expr.span,
-                                );
-                                None
-                            }
+                            _ => Some((ElemType::Object, ElemType::Object)),
                         },
                     },
                 };
@@ -3649,6 +3639,72 @@ impl Analyzer {
                         ty: Type::Set(elem),
                         line,
                     };
+                }
+                if name == "copyOf" && args.len() == 1 {
+                    let arg = self.analyze_expr(&args[0]);
+                    let elem = match arg.ty {
+                        Type::Set(e) | Type::List(e) => e,
+                        _ => ElemType::Object,
+                    };
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Set::copyOf".to_string(),
+                            args: vec![arg],
+                        },
+                        ty: Type::Set(elem),
+                        line,
+                    };
+                }
+                if name == "range" && args.len() == 2 {
+                    let a0 = self.analyze_expr(&args[0]);
+                    let a1 = self.analyze_expr(&args[1]);
+                    if let Type::Class(cid) = a0.ty {
+                        if let Some(candidates) = self.classes[cid as usize].static_methods.get("values").cloned() {
+                            if let Some(minfo) = candidates.first() {
+                                let vals_arr = TypedExpr {
+                                    kind: TypedExprKind::CallUser {
+                                        func_id: minfo.func_id,
+                                        args: vec![],
+                                    },
+                                    ty: Type::Array(ElemType::Class(cid), 1),
+                                    line,
+                                };
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallNative {
+                                        name: "EnumSet::range".to_string(),
+                                        args: vec![vals_arr, a0, a1],
+                                    },
+                                    ty: Type::Set(ElemType::Class(cid)),
+                                    line,
+                                };
+                            }
+                        }
+                    }
+                }
+                if name == "complementOf" && args.len() == 1 {
+                    let arg = self.analyze_expr(&args[0]);
+                    if let Type::Set(ElemType::Class(cid)) = arg.ty {
+                        if let Some(candidates) = self.classes[cid as usize].static_methods.get("values").cloned() {
+                            if let Some(minfo) = candidates.first() {
+                                let vals_arr = TypedExpr {
+                                    kind: TypedExprKind::CallUser {
+                                        func_id: minfo.func_id,
+                                        args: vec![],
+                                    },
+                                    ty: Type::Array(ElemType::Class(cid), 1),
+                                    line,
+                                };
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallNative {
+                                        name: "EnumSet::complementOf".to_string(),
+                                        args: vec![vals_arr, arg],
+                                    },
+                                    ty: Type::Set(ElemType::Class(cid)),
+                                    line,
+                                };
+                            }
+                        }
+                    }
                 }
                 if name == "allOf" && args.len() == 1 {
                     if let ExprKind::StringLit(ref enum_name) = args[0].kind {
@@ -4790,7 +4846,15 @@ impl Analyzer {
                 ty: Type::Void,
                 line,
             },
-            "addAll" | "removeAll" | "retainAll" => {
+            "iterator" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Set::iterator".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Builtin(BuiltinClass::Iterator),
+                line,
+            },
+            "addAll" | "removeAll" | "retainAll" | "containsAll" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
                 TypedExpr {
@@ -4957,6 +5021,22 @@ impl Analyzer {
                     args: vec![receiver],
                 },
                 ty: Type::List(v),
+                line,
+            },
+            "descendingMap" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Map::descendingMap".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Map(k, v),
+                line,
+            },
+            "firstKey" | "lastKey" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: format!("Map::{}", name),
+                    args: vec![receiver],
+                },
+                ty: k.to_type(),
                 line,
             },
             "entrySet" => TypedExpr {
@@ -5226,12 +5306,20 @@ impl Analyzer {
                 ty: elem_ty,
                 line,
             },
-            "addAll" => {
+            "iterator" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "List::iterator".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Builtin(BuiltinClass::Iterator),
+                line,
+            },
+            "addAll" | "removeAll" | "retainAll" | "containsAll" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
                 TypedExpr {
                     kind: TypedExprKind::CallNative {
-                        name: "List::addAll".to_string(),
+                        name: format!("List::{}", name),
                         args: call_args,
                     },
                     ty: Type::Boolean,
@@ -7050,11 +7138,10 @@ impl Analyzer {
                 }
                 let arg = typed_args.into_iter().next().unwrap();
                 match arg.ty {
-                    Type::Array(ElemType::Int | ElemType::Double | ElemType::Char | ElemType::String, 1)
-                    | Type::Error => {}
+                    Type::Array(_, 1) | Type::Error => {}
                     _ => {
                         self.error(
-                            format!("Arrays.sort は 1次元配列（int[] / double[] / char[] / String[]）に対応しています（実際は {} 型です）", arg.ty),
+                            format!("Arrays.sort は 1次元配列に対応しています（実際は {} 型です）", arg.ty),
                             args[0].span,
                         );
                     }
@@ -8778,6 +8865,9 @@ impl Analyzer {
             (BuiltinClass::ZonedDateTime, "toLocalTime") => Type::Builtin(BuiltinClass::LocalTime),
             (BuiltinClass::ZonedDateTime, "getZone") => Type::Builtin(BuiltinClass::ZoneId),
             (BuiltinClass::MapEntry, "getKey" | "getValue") => Type::Any,
+            (BuiltinClass::Iterator, "hasNext") => Type::Boolean,
+            (BuiltinClass::Iterator, "next") => Type::Any,
+            (BuiltinClass::Iterator, "remove") => Type::Void,
             _ => {
                 self.error(
                     format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),

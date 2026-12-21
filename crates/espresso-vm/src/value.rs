@@ -167,6 +167,13 @@ pub struct MatcherState {
 }
 
 #[derive(Debug, Clone)]
+pub struct IteratorState {
+    pub backing: Rc<RefCell<Vec<Value>>>,
+    pub index: usize,
+    pub can_remove: bool,
+}
+
+#[derive(Debug, Clone)]
 pub enum NativeValue {
     Random(Rc<RefCell<u64>>),
     Uuid(String),
@@ -263,6 +270,7 @@ pub enum NativeValue {
         zone: String,
     },
     MapEntry(Box<(Value, Value)>),
+    Iterator(Rc<RefCell<IteratorState>>),
 }
 
 impl NativeValue {
@@ -310,6 +318,7 @@ impl NativeValue {
             NativeValue::ZoneId(_) => BuiltinClass::ZoneId,
             NativeValue::ZonedDateTime { .. } => BuiltinClass::ZonedDateTime,
             NativeValue::MapEntry(_) => BuiltinClass::MapEntry,
+            NativeValue::Iterator(_) => BuiltinClass::Iterator,
         }
     }
 
@@ -420,6 +429,7 @@ impl NativeValue {
             NativeValue::MapEntry(pair) => {
                 format!("{}={}", pair.0.to_java_string(), pair.1.to_java_string())
             }
+            NativeValue::Iterator(_) => "Iterator".to_string(),
         }
     }
 
