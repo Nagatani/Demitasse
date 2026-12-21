@@ -51,6 +51,18 @@ impl StringJoinerState {
 }
 
 #[derive(Debug, Clone)]
+pub struct StringReaderState {
+    pub chars: Vec<char>,
+    pub pos: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct ByteInState {
+    pub bytes: Vec<u8>,
+    pub pos: usize,
+}
+
+#[derive(Debug, Clone)]
 pub struct ScannerState {
     pub text: String,
     pub pos: usize,
@@ -227,6 +239,13 @@ pub enum NativeValue {
     DoubleSummaryStatistics(Rc<RefCell<DoubleStatsState>>),
     OptionalInt(Option<i32>),
     OptionalDouble(Option<f64>),
+    StringReader(Rc<RefCell<StringReaderState>>),
+    BufferedReader(Rc<RefCell<StringReaderState>>),
+    StringWriter(Rc<RefCell<String>>),
+    PrintWriter(Rc<RefCell<String>>),
+    ByteArrayInputStream(Rc<RefCell<ByteInState>>),
+    ByteArrayOutputStream(Rc<RefCell<Vec<u8>>>),
+    Charset(String),
 }
 
 impl NativeValue {
@@ -259,6 +278,13 @@ impl NativeValue {
             NativeValue::DoubleSummaryStatistics(_) => BuiltinClass::DoubleSummaryStatistics,
             NativeValue::OptionalInt(_) => BuiltinClass::OptionalInt,
             NativeValue::OptionalDouble(_) => BuiltinClass::OptionalDouble,
+            NativeValue::StringReader(_) => BuiltinClass::StringReader,
+            NativeValue::BufferedReader(_) => BuiltinClass::BufferedReader,
+            NativeValue::StringWriter(_) => BuiltinClass::StringWriter,
+            NativeValue::PrintWriter(_) => BuiltinClass::PrintWriter,
+            NativeValue::ByteArrayInputStream(_) => BuiltinClass::ByteArrayInputStream,
+            NativeValue::ByteArrayOutputStream(_) => BuiltinClass::ByteArrayOutputStream,
+            NativeValue::Charset(_) => BuiltinClass::Charset,
         }
     }
 
@@ -343,6 +369,13 @@ impl NativeValue {
                 Some(d) => format!("OptionalDouble[{}]", format_java_double(*d)),
                 None => "OptionalDouble.empty".to_string(),
             },
+            NativeValue::StringReader(_) => "java.io.StringReader".to_string(),
+            NativeValue::BufferedReader(_) => "java.io.BufferedReader".to_string(),
+            NativeValue::StringWriter(rc) => rc.borrow().clone(),
+            NativeValue::PrintWriter(rc) => rc.borrow().clone(),
+            NativeValue::ByteArrayInputStream(_) => "java.io.ByteArrayInputStream".to_string(),
+            NativeValue::ByteArrayOutputStream(rc) => String::from_utf8_lossy(&rc.borrow()).into_owned(),
+            NativeValue::Charset(s) => s.clone(),
         }
     }
 
@@ -397,6 +430,7 @@ impl NativeValue {
             (NativeValue::BitSet(a), NativeValue::BitSet(b)) => a.borrow().bits == b.borrow().bits,
             (NativeValue::OptionalInt(a), NativeValue::OptionalInt(b)) => a == b,
             (NativeValue::OptionalDouble(a), NativeValue::OptionalDouble(b)) => a == b,
+            (NativeValue::Charset(a), NativeValue::Charset(b)) => a == b,
             _ => false,
         }
     }

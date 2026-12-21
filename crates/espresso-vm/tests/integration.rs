@@ -1545,6 +1545,42 @@ fn java_util_scanner_base64_hexformat_bitset_stats() {
     );
 }
 
+#[test]
+fn java_io_in_memory_and_charsets() {
+    let out = run_ok(
+        r#"
+        import java.io.*;
+        import java.nio.charset.StandardCharsets;
+
+        void main() {
+            var sw = new StringWriter();
+            var pw = new PrintWriter(sw);
+            pw.println("line1");
+            pw.println("line2");
+            pw.print("line3");
+
+            var br = new BufferedReader(new StringReader(sw.toString()));
+            IO.println(br.readLine());
+            IO.println(br.lines().toList());
+
+            var baos = new ByteArrayOutputStream();
+            baos.write("Hello".getBytes(StandardCharsets.UTF_8));
+            baos.write(33);
+            IO.println(baos.size() + ":" + baos.toString(StandardCharsets.UTF_8));
+
+            var bais = new ByteArrayInputStream(baos.toByteArray());
+            IO.println(bais.available() + ":" + new String(bais.readAllBytes(), StandardCharsets.UTF_8));
+            IO.println(StandardCharsets.UTF_8.name());
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "line1\n[line2, line3]\n6:Hello!\n6:Hello!\nUTF-8\n"
+    );
+}
+
+
 
 
 

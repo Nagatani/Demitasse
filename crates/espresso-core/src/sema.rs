@@ -2154,6 +2154,27 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if q == "StandardCharsets" {
+                        let cs = match name.as_str() {
+                            "UTF_8" => Some("UTF-8"),
+                            "US_ASCII" => Some("US-ASCII"),
+                            "ISO_8859_1" => Some("ISO-8859-1"),
+                            "UTF_16" => Some("UTF-16"),
+                            "UTF_16BE" => Some("UTF-16BE"),
+                            "UTF_16LE" => Some("UTF-16LE"),
+                            _ => None,
+                        };
+                        if let Some(c) = cs {
+                            return TypedExpr {
+                                kind: TypedExprKind::CallNative {
+                                    name: "Charset::const".to_string(),
+                                    args: vec![TypedExpr { kind: TypedExprKind::StringLit(c.to_string()), ty: Type::String, line }],
+                                },
+                                ty: Type::Builtin(BuiltinClass::Charset),
+                                line,
+                            };
+                        }
+                    }
                     if q == "Pattern" {
                         let f = match name.as_str() {
                             "CASE_INSENSITIVE" => Some(2),
@@ -3413,6 +3434,7 @@ impl Analyzer {
                     | "HexFormat"
                     | "OptionalInt"
                     | "OptionalDouble"
+                    | "Charset"
             ) {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
@@ -7230,6 +7252,54 @@ impl Analyzer {
                 ty: Type::Builtin(BuiltinClass::DoubleSummaryStatistics),
                 line,
             },
+            BuiltinClass::StringReader => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "StringReader::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::StringReader),
+                line,
+            },
+            BuiltinClass::BufferedReader => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "BufferedReader::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::BufferedReader),
+                line,
+            },
+            BuiltinClass::StringWriter => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "StringWriter::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::StringWriter),
+                line,
+            },
+            BuiltinClass::PrintWriter => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "PrintWriter::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::PrintWriter),
+                line,
+            },
+            BuiltinClass::ByteArrayInputStream => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "ByteArrayInputStream::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::ByteArrayInputStream),
+                line,
+            },
+            BuiltinClass::ByteArrayOutputStream => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "ByteArrayOutputStream::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::ByteArrayOutputStream),
+                line,
+            },
             _ => {
                 self.error(
                     format!("{} は new で直接インスタンス化できません", bc.display_name()),
@@ -7369,6 +7439,7 @@ impl Analyzer {
             ("HexFormat", "of" | "ofDelimiter") => Type::Builtin(BuiltinClass::HexFormat),
             ("OptionalInt", "of" | "empty") => Type::Builtin(BuiltinClass::OptionalInt),
             ("OptionalDouble", "of" | "empty") => Type::Builtin(BuiltinClass::OptionalDouble),
+            ("Charset", "forName" | "defaultCharset") => Type::Builtin(BuiltinClass::Charset),
 
             ("Character", "isDigit" | "isLetter" | "isLetterOrDigit" | "isWhitespace" | "isUpperCase" | "isLowerCase") => Type::Boolean,
             ("Character", "toUpperCase" | "toLowerCase") => Type::Char,
@@ -7592,6 +7663,30 @@ impl Analyzer {
             (BuiltinClass::OptionalInt, "getAsInt" | "orElse") => Type::Int,
             (BuiltinClass::OptionalDouble, "isPresent" | "isEmpty") => Type::Boolean,
             (BuiltinClass::OptionalDouble, "getAsDouble" | "orElse") => Type::Double,
+
+            (BuiltinClass::Charset, "name") => Type::String,
+
+            (BuiltinClass::StringReader, "read") => Type::Int,
+            (BuiltinClass::StringReader, "close") => Type::Void,
+
+            (BuiltinClass::BufferedReader, "read") => Type::Int,
+            (BuiltinClass::BufferedReader, "readLine") => Type::String,
+            (BuiltinClass::BufferedReader, "lines") => Type::Stream(ElemType::String),
+            (BuiltinClass::BufferedReader, "close") => Type::Void,
+
+            (BuiltinClass::StringWriter, "write" | "flush" | "close") => Type::Void,
+            (BuiltinClass::StringWriter, "append") => Type::Builtin(BuiltinClass::StringWriter),
+
+            (BuiltinClass::PrintWriter, "print" | "println" | "flush" | "close") => Type::Void,
+
+            (BuiltinClass::ByteArrayInputStream, "read" | "available") => Type::Int,
+            (BuiltinClass::ByteArrayInputStream, "readAllBytes") => Type::Array(ElemType::Int, 1),
+            (BuiltinClass::ByteArrayInputStream, "reset" | "close") => Type::Void,
+
+            (BuiltinClass::ByteArrayOutputStream, "write" | "reset" | "close") => Type::Void,
+            (BuiltinClass::ByteArrayOutputStream, "size") => Type::Int,
+            (BuiltinClass::ByteArrayOutputStream, "toByteArray") => Type::Array(ElemType::Int, 1),
+            (BuiltinClass::ByteArrayOutputStream, "toString") => Type::String,
             _ => {
                 self.error(
                     format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),
