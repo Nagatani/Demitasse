@@ -1914,6 +1914,23 @@ impl Analyzer {
                             line,
                         }
                     }
+                    UnaryOp::BitNot => {
+                        let to = if to.ty == Type::Char { promote_char_to_int(to) } else { to };
+                        if to.ty != Type::Int && to.ty != Type::Error {
+                            self.error(
+                                format!("'~' 演算子は整数型にのみ使用できます（実際は {} 型です）", to.ty),
+                                expr.span,
+                            );
+                        }
+                        TypedExpr {
+                            kind: TypedExprKind::Unary {
+                                op: UnaryOp::BitNot,
+                                operand: Box::new(to),
+                            },
+                            ty: Type::Int,
+                            line,
+                        }
+                    }
                 }
             }
             ExprKind::Update {
@@ -3253,6 +3270,50 @@ impl Analyzer {
                         right: Box::new(tr),
                     },
                     ty: Type::Boolean,
+                    line,
+                }
+            }
+            BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => {
+                if tl.ty == Type::Boolean && tr.ty == Type::Boolean {
+                    TypedExpr {
+                        kind: TypedExprKind::Binary {
+                            op,
+                            left: Box::new(tl),
+                            right: Box::new(tr),
+                        },
+                        ty: Type::Boolean,
+                        line,
+                    }
+                } else {
+                    let tl = if tl.ty == Type::Char { promote_char_to_int(tl) } else { tl };
+                    let tr = if tr.ty == Type::Char { promote_char_to_int(tr) } else { tr };
+                    if tl.ty != Type::Int || tr.ty != Type::Int {
+                        self.error("ビット演算子には整数型または boolean 型が必要です", span);
+                    }
+                    TypedExpr {
+                        kind: TypedExprKind::Binary {
+                            op,
+                            left: Box::new(tl),
+                            right: Box::new(tr),
+                        },
+                        ty: Type::Int,
+                        line,
+                    }
+                }
+            }
+            BinaryOp::Shl | BinaryOp::Shr | BinaryOp::Ushr => {
+                let tl = if tl.ty == Type::Char { promote_char_to_int(tl) } else { tl };
+                let tr = if tr.ty == Type::Char { promote_char_to_int(tr) } else { tr };
+                if tl.ty != Type::Int || tr.ty != Type::Int {
+                    self.error("シフト演算子には整数型が必要です", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::Binary {
+                        op,
+                        left: Box::new(tl),
+                        right: Box::new(tr),
+                    },
+                    ty: Type::Int,
                     line,
                 }
             }

@@ -191,6 +191,13 @@ pub enum OpCode {
     DivInt,
     ModInt,
     NegInt,
+    BitAnd,
+    BitOr,
+    BitXor,
+    BitNot,
+    ShlInt,
+    ShrInt,
+    UshrInt,
 
     AddDouble,
     SubDouble,

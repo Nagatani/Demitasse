@@ -610,6 +610,36 @@ impl<'a> Lexer<'a> {
         let col = self.column;
         let mut is_float = false;
 
+        // Hex (`0x...`) or Binary (`0b...`) integer literals
+        if self.peek_byte() == Some(b'0')
+            && matches!(self.peek_byte_at(1), Some(b'x' | b'X' | b'b' | b'B'))
+        {
+            self.advance_char(); // '0'
+            let prefix = self.advance_char().unwrap();
+            let radix = if prefix == 'x' || prefix == 'X' { 16 } else { 2 };
+            let digits_start = self.pos;
+            while let Some(b) = self.peek_byte() {
+                if (radix == 16 && b.is_ascii_hexdigit())
+                    || (radix == 2 && (b == b'0' || b == b'1'))
+                    || b == b'_'
+                {
+                    self.advance_char();
+                } else {
+                    break;
+                }
+            }
+            let raw = self.src[digits_start..self.pos].replace('_', "");
+            if matches!(self.peek_byte(), Some(b'l' | b'L')) {
+                self.advance_char();
+            }
+            let span = Span::new(start, self.pos, line, col);
+            let val = u64::from_str_radix(&raw, radix).unwrap_or(0) as i32;
+            return Some(Token {
+                kind: TokenKind::IntLit(val),
+                span,
+            });
+        }
+
         while let Some(b) = self.peek_byte() {
             if b.is_ascii_digit() || b == b'_' {
                 self.advance_char();

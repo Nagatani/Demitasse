@@ -293,6 +293,49 @@ impl Vm {
                 let a = self.pop_int();
                 self.stack.push(Value::Int(a.wrapping_neg()));
             }
+            OpCode::BitAnd => {
+                let b = self.stack.pop().unwrap_or(Value::Int(0));
+                let a = self.stack.pop().unwrap_or(Value::Int(0));
+                match (a, b) {
+                    (Value::Bool(x), Value::Bool(y)) => self.stack.push(Value::Bool(x & y)),
+                    (x, y) => self.stack.push(Value::Int(x.as_int().unwrap_or(0) & y.as_int().unwrap_or(0))),
+                }
+            }
+            OpCode::BitOr => {
+                let b = self.stack.pop().unwrap_or(Value::Int(0));
+                let a = self.stack.pop().unwrap_or(Value::Int(0));
+                match (a, b) {
+                    (Value::Bool(x), Value::Bool(y)) => self.stack.push(Value::Bool(x | y)),
+                    (x, y) => self.stack.push(Value::Int(x.as_int().unwrap_or(0) | y.as_int().unwrap_or(0))),
+                }
+            }
+            OpCode::BitXor => {
+                let b = self.stack.pop().unwrap_or(Value::Int(0));
+                let a = self.stack.pop().unwrap_or(Value::Int(0));
+                match (a, b) {
+                    (Value::Bool(x), Value::Bool(y)) => self.stack.push(Value::Bool(x ^ y)),
+                    (x, y) => self.stack.push(Value::Int(x.as_int().unwrap_or(0) ^ y.as_int().unwrap_or(0))),
+                }
+            }
+            OpCode::BitNot => {
+                let a = self.pop_int();
+                self.stack.push(Value::Int(!a));
+            }
+            OpCode::ShlInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.wrapping_shl(b as u32)));
+            }
+            OpCode::ShrInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.wrapping_shr(b as u32)));
+            }
+            OpCode::UshrInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Int(((a as u32).wrapping_shr(b as u32)) as i32));
+            }
             OpCode::AddDouble => {
                 let b = self.pop_double();
                 let a = self.pop_double();

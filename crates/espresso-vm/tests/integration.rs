@@ -1826,6 +1826,22 @@ fn varargs_unnamed_variables_and_try_with_resources() {
     );
 }
 
+#[test]
+fn bitwise_and_shift_operators() {
+    let out = run_ok(
+        r#"
+        void main() {
+            IO.println((0xF0 & 0x0F) + ":" + (0xF0 | 0x0F) + ":" + (0b1010 ^ 0b1100));
+            IO.println(~0);
+            IO.println((1 << 4) + ":" + (32 >> 2) + ":" + (-1 >>> 24));
+            IO.println((true ^ false) + ":" + (true ^ true));
+        }
+        "#,
+    );
+    assert_eq!(out, "0:255:6\n-1\n16:8:255\ntrue:false\n");
+}
+
+
 
 
 

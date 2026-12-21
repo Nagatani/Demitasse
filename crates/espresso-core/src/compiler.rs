@@ -571,6 +571,7 @@ impl Compiler {
                         }
                     }
                     UnaryOp::Not => self.emit(OpCode::Not, line),
+                    UnaryOp::BitNot => self.emit(OpCode::BitNot, line),
                 }
             }
             TypedExprKind::Update {
@@ -680,6 +681,12 @@ impl Compiler {
                         BinaryOp::Gt => OpCode::GtInt,
                         BinaryOp::Ge if is_double => OpCode::GeDouble,
                         BinaryOp::Ge => OpCode::GeInt,
+                        BinaryOp::BitAnd => OpCode::BitAnd,
+                        BinaryOp::BitOr => OpCode::BitOr,
+                        BinaryOp::BitXor => OpCode::BitXor,
+                        BinaryOp::Shl => OpCode::ShlInt,
+                        BinaryOp::Shr => OpCode::ShrInt,
+                        BinaryOp::Ushr => OpCode::UshrInt,
                         BinaryOp::And | BinaryOp::Or => unreachable!(),
                     };
                     self.emit(opcode, line);

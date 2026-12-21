@@ -1811,14 +1811,68 @@ impl Parser {
     }
 
     fn parse_and(&mut self) -> Option<Expr> {
-        let mut left = self.parse_equality()?;
+        let mut left = self.parse_bit_or()?;
         while self.peek_kind() == &TokenKind::AmpAmp {
+            self.advance();
+            let right = self.parse_bit_or()?;
+            let span = left.span.merge(right.span);
+            left = Expr {
+                kind: ExprKind::Binary {
+                    op: BinaryOp::And,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Some(left)
+    }
+
+    fn parse_bit_or(&mut self) -> Option<Expr> {
+        let mut left = self.parse_bit_xor()?;
+        while self.peek_kind() == &TokenKind::Pipe {
+            self.advance();
+            let right = self.parse_bit_xor()?;
+            let span = left.span.merge(right.span);
+            left = Expr {
+                kind: ExprKind::Binary {
+                    op: BinaryOp::BitOr,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Some(left)
+    }
+
+    fn parse_bit_xor(&mut self) -> Option<Expr> {
+        let mut left = self.parse_bit_and()?;
+        while self.peek_kind() == &TokenKind::Caret {
+            self.advance();
+            let right = self.parse_bit_and()?;
+            let span = left.span.merge(right.span);
+            left = Expr {
+                kind: ExprKind::Binary {
+                    op: BinaryOp::BitXor,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Some(left)
+    }
+
+    fn parse_bit_and(&mut self) -> Option<Expr> {
+        let mut left = self.parse_equality()?;
+        while self.peek_kind() == &TokenKind::Amp {
             self.advance();
             let right = self.parse_equality()?;
             let span = left.span.merge(right.span);
             left = Expr {
                 kind: ExprKind::Binary {
-                    op: BinaryOp::And,
+                    op: BinaryOp::BitAnd,
                     left: Box::new(left),
                     right: Box::new(right),
                 },
@@ -1852,7 +1906,7 @@ impl Parser {
     }
 
     fn parse_relational(&mut self) -> Option<Expr> {
-        let mut left = self.parse_additive()?;
+        let mut left = self.parse_shift()?;
         loop {
             if self.peek_kind() == &TokenKind::KwInstanceof {
                 self.advance();
@@ -1896,6 +1950,42 @@ impl Parser {
                 _ => break,
             };
             self.advance();
+            let right = self.parse_shift()?;
+            let span = left.span.merge(right.span);
+            left = Expr {
+                kind: ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Some(left)
+    }
+
+    fn parse_shift(&mut self) -> Option<Expr> {
+        let mut left = self.parse_additive()?;
+        loop {
+            let op = if self.peek_kind() == &TokenKind::Lt && self.peek_kind_at(1) == &TokenKind::Lt {
+                self.advance();
+                self.advance();
+                BinaryOp::Shl
+            } else if self.peek_kind() == &TokenKind::Gt
+                && self.peek_kind_at(1) == &TokenKind::Gt
+                && self.peek_kind_at(2) == &TokenKind::Gt
+            {
+                self.advance();
+                self.advance();
+                self.advance();
+                BinaryOp::Ushr
+            } else if self.peek_kind() == &TokenKind::Gt && self.peek_kind_at(1) == &TokenKind::Gt {
+                self.advance();
+                self.advance();
+                BinaryOp::Shr
+            } else {
+                break;
+            };
             let right = self.parse_additive()?;
             let span = left.span.merge(right.span);
             left = Expr {
@@ -1991,6 +2081,18 @@ impl Parser {
                 Some(Expr {
                     kind: ExprKind::Unary {
                         op: UnaryOp::Not,
+                        operand: Box::new(operand),
+                    },
+                    span,
+                })
+            }
+            TokenKind::Tilde => {
+                self.advance();
+                let operand = self.parse_unary()?;
+                let span = start.merge(operand.span);
+                Some(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::BitNot,
                         operand: Box::new(operand),
                     },
                     span,
