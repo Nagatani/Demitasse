@@ -65,12 +65,17 @@ impl Parser {
                 } else {
                     self.synchronize_top_level();
                 }
-            } else if self.is_type_start() {
+            } else if self.peek_kind() == &TokenKind::Lt || self.is_type_start() {
                 let decl_start = self.current_span();
+                let m_type_params = if self.peek_kind() == &TokenKind::Lt {
+                    self.parse_type_param_list()
+                } else {
+                    Vec::new()
+                };
                 if let Some(mut ty) = self.parse_type_ref() {
                     if let Some((name, name_span)) = self.expect_ident("メソッド名または変数名") {
                         if !is_final && self.peek_kind() == &TokenKind::LParen {
-                            if let Some(m) = self.parse_method_rest(
+                            if let Some(mut m) = self.parse_method_rest(
                                 ty,
                                 name,
                                 decl_start.merge(name_span),
@@ -78,6 +83,7 @@ impl Parser {
                                 is_override,
                                 is_abstract,
                             ) {
+                                m.type_params = m_type_params;
                                 methods.push(m);
                             } else {
                                 self.synchronize_top_level();
@@ -140,6 +146,11 @@ impl Parser {
         let start = self.current_span();
         self.advance(); // 'record'
         let (name, name_span) = self.expect_ident("record 名")?;
+        let type_params = if self.peek_kind() == &TokenKind::Lt {
+            self.parse_type_param_list()
+        } else {
+            Vec::new()
+        };
         if !self.expect(&TokenKind::LParen, "'('") {
             return None;
         }
@@ -191,6 +202,7 @@ impl Parser {
                 // Accessor method: `Type field() { return this.field; }`
                 methods.push(MethodDecl {
                     name: f_name.clone(),
+                    type_params: Vec::new(),
                     params: vec![],
                     return_type: ty,
                     body: vec![Stmt {
@@ -226,6 +238,7 @@ impl Parser {
             self.advance();
             loop {
                 if let Some((iname, _)) = self.expect_ident("インターフェース名") {
+                    self.skip_type_args();
                     interfaces.push(iname);
                 } else {
                     break;
@@ -280,6 +293,7 @@ impl Parser {
 
         Some(ClassDecl {
             name,
+            type_params,
             super_class: None,
             interfaces,
             is_record: true,
@@ -311,11 +325,17 @@ impl Parser {
         let start = self.current_span();
         self.advance(); // 'interface'
         let (iface_name, name_span) = self.expect_ident("インターフェース名")?;
+        let type_params = if self.peek_kind() == &TokenKind::Lt {
+            self.parse_type_param_list()
+        } else {
+            Vec::new()
+        };
         let mut interfaces = Vec::new();
         if self.peek_kind() == &TokenKind::KwExtends {
             self.advance();
             loop {
                 if let Some((parent, _)) = self.expect_ident("親インターフェース名") {
+                    self.skip_type_args();
                     interfaces.push(parent);
                 } else {
                     break;
@@ -359,12 +379,17 @@ impl Parser {
                 } else {
                     self.synchronize_top_level();
                 }
-            } else if self.is_type_start() {
+            } else if self.peek_kind() == &TokenKind::Lt || self.is_type_start() {
                 let mstart = self.current_span();
+                let m_tp = if self.peek_kind() == &TokenKind::Lt {
+                    self.parse_type_param_list()
+                } else {
+                    Vec::new()
+                };
                 if let Some(mut ty) = self.parse_type_ref() {
                     if let Some((mname, mspan)) = self.expect_ident("メンバー名") {
                         if self.peek_kind() == &TokenKind::LParen {
-                            if let Some(m) = self.parse_method_rest(
+                            if let Some(mut m) = self.parse_method_rest(
                                 ty,
                                 mname,
                                 mstart.merge(mspan),
@@ -372,6 +397,7 @@ impl Parser {
                                 is_override,
                                 true,
                             ) {
+                                m.type_params = m_tp;
                                 methods.push(m);
                             } else {
                                 self.synchronize_top_level();
@@ -416,6 +442,7 @@ impl Parser {
 
         Some(ClassDecl {
             name: iface_name,
+            type_params,
             super_class: None,
             interfaces,
             is_record: false,
@@ -632,6 +659,7 @@ impl Parser {
         let has_to_string = methods.iter().any(|m| m.name == "toString");
         methods.push(MethodDecl {
             name: "name".to_string(),
+            type_params: Vec::new(),
             params: vec![],
             return_type: TypeRef::scalar(TypeAnn::String),
             body: vec![Stmt {
@@ -651,6 +679,7 @@ impl Parser {
         });
         methods.push(MethodDecl {
             name: "ordinal".to_string(),
+            type_params: Vec::new(),
             params: vec![],
             return_type: TypeRef::scalar(TypeAnn::Int),
             body: vec![Stmt {
@@ -671,6 +700,7 @@ impl Parser {
         if !has_to_string {
             methods.push(MethodDecl {
                 name: "toString".to_string(),
+                type_params: Vec::new(),
                 params: vec![],
                 return_type: TypeRef::scalar(TypeAnn::String),
                 body: vec![Stmt {
@@ -705,6 +735,7 @@ impl Parser {
             .collect();
         methods.push(MethodDecl {
             name: "values".to_string(),
+            type_params: Vec::new(),
             params: vec![],
             return_type: TypeRef {
                 base: TypeAnn::Named(enum_name.clone()),
@@ -733,6 +764,7 @@ impl Parser {
 
         Some(ClassDecl {
             name: enum_name,
+            type_params: Vec::new(),
             super_class: None,
             interfaces: Vec::new(),
             is_record: false,
@@ -772,9 +804,16 @@ impl Parser {
                 return;
             }
         };
+        let type_params = if self.peek_kind() == &TokenKind::Lt {
+            self.parse_type_param_list()
+        } else {
+            Vec::new()
+        };
         let super_class = if self.peek_kind() == &TokenKind::KwExtends {
             self.advance();
-            self.expect_ident("親クラス名").map(|(n, _)| n)
+            let sup = self.expect_ident("親クラス名").map(|(n, _)| n);
+            self.skip_type_args();
+            sup
         } else {
             None
         };
@@ -783,6 +822,7 @@ impl Parser {
             self.advance();
             loop {
                 if let Some((iname, _)) = self.expect_ident("インターフェース名") {
+                    self.skip_type_args();
                     interfaces.push(iname);
                 } else {
                     break;
@@ -845,13 +885,18 @@ impl Parser {
                 } else {
                     self.synchronize_top_level();
                 }
-            } else if self.is_type_start() {
+            } else if self.peek_kind() == &TokenKind::Lt || self.is_type_start() {
                 let member_start = self.current_span();
+                let m_tp = if self.peek_kind() == &TokenKind::Lt {
+                    self.parse_type_param_list()
+                } else {
+                    Vec::new()
+                };
                 if let Some(mut ty) = self.parse_type_ref() {
                     if let Some((member_name, member_name_span)) = self.expect_ident("メンバー名") {
                         if !is_final && self.peek_kind() == &TokenKind::LParen {
                             // Method declaration
-                            if let Some(m) = self.parse_method_rest(
+                            if let Some(mut m) = self.parse_method_rest(
                                 ty,
                                 member_name,
                                 member_start.merge(member_name_span),
@@ -859,6 +904,7 @@ impl Parser {
                                 is_override,
                                 m_abstract,
                             ) {
+                                m.type_params = m_tp;
                                 if m.name == "main" {
                                     has_main = true;
                                     top_methods.push(m);
@@ -925,6 +971,7 @@ impl Parser {
         {
             classes.push(ClassDecl {
                 name: class_name,
+                type_params,
                 super_class,
                 interfaces,
                 is_record: false,
@@ -1083,6 +1130,7 @@ impl Parser {
             self.advance();
             return Some(MethodDecl {
                 name,
+                type_params: Vec::new(),
                 params,
                 return_type,
                 body: Vec::new(),
@@ -1095,6 +1143,7 @@ impl Parser {
         let body = self.parse_block_stmts()?;
         Some(MethodDecl {
             name,
+            type_params: Vec::new(),
             params,
             return_type,
             body,
@@ -2184,8 +2233,11 @@ impl Parser {
             });
         }
 
-        // Object construction: `new ClassName(args...)`
+        // Object construction: `new ClassName<...>(args...)`
         if let TypeAnn::Named(ref class_name) = base {
+            if self.peek_kind() == &TokenKind::Lt {
+                self.skip_type_args();
+            }
             if self.peek_kind() == &TokenKind::LParen {
                 let args = self.parse_arg_list()?;
                 let end = self.prev_span();
@@ -2597,6 +2649,65 @@ impl Parser {
         }
     }
 
+    fn parse_type_param_list(&mut self) -> Vec<(String, Option<String>)> {
+        let mut params = Vec::new();
+        if self.peek_kind() != &TokenKind::Lt {
+            return params;
+        }
+        self.advance(); // '<'
+        while !self.is_eof() && self.peek_kind() != &TokenKind::Gt {
+            if let TokenKind::Ident(tp) = self.peek_kind().clone() {
+                self.advance();
+                let mut bound = None;
+                if self.peek_kind() == &TokenKind::KwExtends {
+                    self.advance();
+                    if let TokenKind::Ident(bname) = self.peek_kind().clone() {
+                        bound = Some(bname);
+                        self.advance();
+                        self.skip_type_args();
+                    }
+                }
+                params.push((tp, bound));
+            } else {
+                self.advance();
+            }
+            if self.peek_kind() == &TokenKind::Comma {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        if self.peek_kind() == &TokenKind::Gt {
+            self.advance();
+        }
+        params
+    }
+
+    fn skip_type_args(&mut self) {
+        if self.peek_kind() != &TokenKind::Lt {
+            return;
+        }
+        let mut depth = 0usize;
+        while !self.is_eof() {
+            match self.peek_kind() {
+                TokenKind::Lt => {
+                    depth += 1;
+                    self.advance();
+                }
+                TokenKind::Gt => {
+                    depth -= 1;
+                    self.advance();
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {
+                    self.advance();
+                }
+            }
+        }
+    }
+
     fn parse_type_ref(&mut self) -> Option<TypeRef> {
         let base = self.parse_type_ann()?;
         let mut type_args = Vec::new();
@@ -2604,7 +2715,22 @@ impl Parser {
             self.advance(); // '<'
             if self.peek_kind() != &TokenKind::Gt {
                 loop {
-                    type_args.push(self.parse_type_ann()?);
+                    if self.peek_kind() == &TokenKind::Question {
+                        self.advance();
+                        if matches!(self.peek_kind(), TokenKind::KwExtends | TokenKind::KwSuper) {
+                            self.advance();
+                            let _ = self.parse_type_ref();
+                        }
+                        type_args.push(TypeAnn::Object);
+                    } else {
+                        let arg_ann = self.parse_type_ann()?;
+                        self.skip_type_args();
+                        while self.peek_kind() == &TokenKind::LBracket {
+                            self.advance();
+                            self.expect(&TokenKind::RBracket, "']'");
+                        }
+                        type_args.push(arg_ann);
+                    }
                     if self.peek_kind() == &TokenKind::Comma {
                         self.advance();
                     } else {

@@ -1706,6 +1706,67 @@ fn record_deconstruction_patterns_instanceof_and_switch() {
     assert_eq!(out, "3,4\n1:5:6\n20\n");
 }
 
+#[test]
+fn user_defined_generics_classes_records_interfaces_and_methods() {
+    let out = run_ok(
+        r#"
+        class Box<T> {
+            T value;
+            Box(T value) { this.value = value; }
+            T get() { return value; }
+            void set(T value) { this.value = value; }
+        }
+
+        record Pair<A, B>(A first, B second) {}
+
+        interface Transformer<T, R> {
+            R transform(T input);
+        }
+
+        class StrLen implements Transformer<String, Integer> {
+            @Override
+            public Integer transform(String input) {
+                return input.length();
+            }
+        }
+
+        <T> T identity(T x) {
+            return x;
+        }
+
+        <T> List<T> pairList(T a, T b) {
+            return List.of(a, b);
+        }
+
+        void main() {
+            Box<String> sb = new Box<>("hello");
+            String s = sb.get();
+            IO.println(s.toUpperCase());
+
+            Box<Integer> ib = new Box<Integer>(10);
+            int n = ib.get();
+            IO.println(n + 5);
+
+            var p = new Pair<>("age", 25);
+            String k = p.first();
+            int v = p.second();
+            IO.println(k + "=" + v);
+
+            Transformer<String, Integer> tr = new StrLen();
+            int len = tr.transform("espresso");
+            IO.println(len);
+
+            String idS = identity("Java25");
+            int idN = identity(99);
+            IO.println(idS + ":" + idN);
+            IO.println(pairList("x", "y"));
+        }
+        "#,
+    );
+    assert_eq!(out, "HELLO\n15\nage=25\n8\nJava25:99\n[x, y]\n");
+}
+
+
 
 
 

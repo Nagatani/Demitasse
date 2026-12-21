@@ -10,6 +10,7 @@ pub struct Program {
 #[derive(Debug, Clone)]
 pub struct ClassDecl {
     pub name: String,
+    pub type_params: Vec<(String, Option<String>)>,
     pub super_class: Option<String>,
     pub interfaces: Vec<String>,
     pub is_record: bool,
@@ -46,6 +47,7 @@ pub struct ConstructorDecl {
 #[derive(Debug, Clone)]
 pub struct MethodDecl {
     pub name: String,
+    pub type_params: Vec<(String, Option<String>)>,
     pub params: Vec<Param>,
     pub return_type: TypeRef,
     pub body: Vec<Stmt>,

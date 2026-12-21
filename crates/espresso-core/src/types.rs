@@ -192,6 +192,8 @@ pub enum Type {
     String,
     /// 最上位参照型 Object
     Object,
+    /// ジェネリック型パラメータ（型消去された任意型）
+    Any,
     /// ユーザー定義クラス / record
     Class(u16),
     /// 標準ライブラリの組み込み参照型クラス（LocalDate, BigDecimal, Random 等）
@@ -250,6 +252,7 @@ impl Type {
             self,
             Type::String
                 | Type::Object
+                | Type::Any
                 | Type::Class(_)
                 | Type::Builtin(_)
                 | Type::Array(_, _)
@@ -288,6 +291,9 @@ impl Type {
         if self == Type::Error || target == Type::Error {
             return true;
         }
+        if (self == Type::Any && target != Type::Void) || (target == Type::Any && self != Type::Void) {
+            return true;
+        }
         if self == target || target == Type::Object && self != Type::Void {
             return true;
         }
@@ -324,6 +330,7 @@ impl Type {
             Type::Boolean => "boolean".to_string(),
             Type::String => "String".to_string(),
             Type::Object => "Object".to_string(),
+            Type::Any => "T".to_string(),
             Type::Class(id) => format!("Class#{}", id),
             Type::Builtin(b) => b.display_name().to_string(),
             Type::Array(elem, dims) => {

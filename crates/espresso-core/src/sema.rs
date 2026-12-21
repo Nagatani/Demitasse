@@ -326,6 +326,7 @@ struct ClassInfo {
     static_fields: HashMap<String, GlobalVar>,
     constructors: Vec<CtorInfo>,
     methods: HashMap<String, Vec<ClassMethodInfo>>,
+    vtable_entries: Vec<(String, u16)>,
     static_methods: HashMap<String, Vec<ClassMethodInfo>>,
 }
 
@@ -354,6 +355,7 @@ pub struct Analyzer {
     outer_capture_env: Option<(Vec<HashMap<String, LocalVar>>, Vec<(u16, String, Type)>)>,
     classes: Vec<ClassInfo>,
     class_name_to_id: HashMap<String, u16>,
+    active_type_params: Vec<HashMap<String, Type>>,
     current_class: Option<u16>,
     scopes: Vec<HashMap<String, LocalVar>>,
     next_slot: u16,
@@ -375,6 +377,7 @@ impl Analyzer {
             outer_capture_env: None,
             classes: Vec::new(),
             class_name_to_id: HashMap::new(),
+            active_type_params: Vec::new(),
             current_class: None,
             scopes: Vec::new(),
             next_slot: 0,
@@ -410,6 +413,7 @@ impl Analyzer {
                 static_fields: HashMap::new(),
                 constructors: Vec::new(),
                 methods: HashMap::new(),
+                vtable_entries: Vec::new(),
                 static_methods: HashMap::new(),
             });
         }
@@ -505,6 +509,7 @@ impl Analyzer {
         for method in &program.methods {
             let func_id = next_func_id;
             next_func_id += 1;
+            self.push_type_params(&method.type_params);
             let return_type = self.resolve_type_ref(&method.return_type, method.span, true, false);
             let mut param_types = Vec::new();
             let mut is_main_with_args = false;
@@ -525,6 +530,7 @@ impl Analyzer {
                     param_types.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                 }
             }
+            self.pop_type_params();
 
             let sig = FuncSig {
                 id: func_id,
@@ -582,6 +588,7 @@ impl Analyzer {
             vec![Vec::new(); program.classes.len()];
 
         for (i, cls) in program.classes.iter().enumerate() {
+            self.push_type_params(&cls.type_params);
             if cls.constructors.is_empty() {
                 let ctor_id = next_func_id;
                 next_func_id += 1;
@@ -627,11 +634,13 @@ impl Analyzer {
                 let mid = next_func_id;
                 next_func_id += 1;
                 class_method_func_ids[i].push(mid);
+                self.push_type_params(&m.type_params);
                 let rty = self.resolve_type_ref(&m.return_type, m.span, true, false);
                 let mut ptypes = Vec::new();
                 for p in &m.params {
                     ptypes.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                 }
+                self.pop_type_params();
                 let minfo = ClassMethodInfo {
                     func_id: mid,
                     params: ptypes,
@@ -646,6 +655,7 @@ impl Analyzer {
                 }
                 own_methods_all[i].push((m.name.clone(), minfo, m.is_static, m.is_override, m.span));
             }
+            self.pop_type_params();
         }
 
         // Flatten inherited fields and methods by walking parent chain
@@ -707,9 +717,19 @@ impl Analyzer {
                         continue;
                     }
                     let key = mangle_method_key(mname, &minfo.params);
+                    let generic_bridge_keys: Vec<String> = vtable_by_key
+                        .iter()
+                        .filter(|(_, (pn, pinfo))| {
+                            pn == mname
+                                && pinfo.params.len() == minfo.params.len()
+                                && pinfo.params.iter().any(|&t| t == Type::Any)
+                        })
+                        .map(|(k, _)| k.clone())
+                        .collect();
                     if cid == i
                         && *is_override
                         && !vtable_by_key.contains_key(&key)
+                        && generic_bridge_keys.is_empty()
                         && mname != "toString"
                         && mname != "equals"
                     {
@@ -721,15 +741,24 @@ impl Analyzer {
                             *span,
                         );
                     }
+                    for bk in generic_bridge_keys {
+                        vtable_by_key.insert(bk, (mname.clone(), minfo.clone()));
+                    }
                     vtable_by_key.insert(key, (mname.clone(), minfo.clone()));
                 }
             }
             let mut grouped_methods: HashMap<String, Vec<ClassMethodInfo>> = HashMap::new();
-            for (_key, (mname, minfo)) in vtable_by_key {
-                grouped_methods.entry(mname).or_default().push(minfo);
+            let mut vtable_entries: Vec<(String, u16)> = Vec::new();
+            for (key, (mname, minfo)) in vtable_by_key {
+                vtable_entries.push((key, minfo.func_id));
+                let entry = grouped_methods.entry(mname).or_default();
+                if !entry.iter().any(|m| m.func_id == minfo.func_id) {
+                    entry.push(minfo);
+                }
             }
             self.classes[i].fields = flat_fields;
             self.classes[i].methods = grouped_methods;
+            self.classes[i].vtable_entries = vtable_entries;
         }
 
         let entry_id = match entry_function {
@@ -748,7 +777,9 @@ impl Analyzer {
         let mut typed_functions = Vec::with_capacity(next_func_id as usize + 8);
         self.current_class = None;
         for (method, sig) in program.methods.iter().zip(top_func_sigs.iter()) {
+            self.push_type_params(&method.type_params);
             let tf = self.analyze_method(method, sig);
+            self.pop_type_params();
             typed_functions.push(tf);
         }
 
@@ -756,6 +787,7 @@ impl Analyzer {
         for (i, cls) in program.classes.iter().enumerate() {
             let cid = i as u16;
             self.current_class = Some(cid);
+            self.push_type_params(&cls.type_params);
             if cls.constructors.is_empty() {
                 let ctor_tf = self.analyze_constructor(cls, cid, None, 0);
                 typed_functions.push(ctor_tf);
@@ -769,6 +801,7 @@ impl Analyzer {
             for (m_idx, m) in cls.methods.iter().enumerate() {
                 let mid = class_method_func_ids[i][m_idx];
                 let minfo = own_methods_all[i][m_idx].1.clone();
+                self.push_type_params(&m.type_params);
                 if m.is_static {
                     let sig = FuncSig {
                         id: mid,
@@ -782,7 +815,9 @@ impl Analyzer {
                     let tf = self.analyze_class_method(cls, m, mid, &minfo);
                     typed_functions.push(tf);
                 }
+                self.pop_type_params();
             }
+            self.pop_type_params();
         }
         self.current_class = None;
 
@@ -844,12 +879,7 @@ impl Analyzer {
                     .iter()
                     .map(|f| type_to_default_elem(f.ty))
                     .collect();
-                let mut vtable = Vec::new();
-                for (name, overloads) in &c.methods {
-                    for info in overloads {
-                        vtable.push((mangle_method_key(name, &info.params), info.func_id));
-                    }
-                }
+                let vtable = c.vtable_entries.clone();
                 ClassMeta {
                     name: c.name.clone(),
                     parent: c.parent,
@@ -3941,7 +3971,8 @@ impl Analyzer {
             Type::Boolean => Some(ElemType::Boolean),
             Type::String => Some(ElemType::String),
             Type::Class(cid) => Some(ElemType::Class(cid)),
-        Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
+            Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
+            Type::Object | Type::Any => Some(ElemType::Object),
             Type::Error => None,
             other => {
                 self.error(
@@ -6561,7 +6592,11 @@ impl Analyzer {
         if expr.ty == Type::Error || target == Type::Error {
             return expr;
         }
-        if expr.ty == target || (target == Type::Object && expr.ty != Type::Void) {
+        if expr.ty == target
+            || (target == Type::Object && expr.ty != Type::Void)
+            || (expr.ty == Type::Any && target != Type::Void)
+            || (target == Type::Any && expr.ty != Type::Void)
+        {
             return expr;
         }
         if let (Type::Class(sub), Type::Class(sup)) = (expr.ty, target) {
@@ -6601,17 +6636,23 @@ impl Analyzer {
             TypeAnn::Boolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
             TypeAnn::Object => Some(ElemType::Object),
-            TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
-                Some(id) => Some(ElemType::Class(id)),
-                None => {
-                    if let Some(bc) = BuiltinClass::from_name(name) {
-                        Some(ElemType::Builtin(bc))
-                    } else {
-                        self.error(format!("未定義の型 '{}' です", name), span);
-                        None
+            TypeAnn::Named(name) => {
+                if let Some(tp_ty) = self.lookup_type_param(name) {
+                    Some(type_to_elem_opt(tp_ty).unwrap_or(ElemType::Object))
+                } else {
+                    match self.class_name_to_id.get(name).copied() {
+                        Some(id) => Some(ElemType::Class(id)),
+                        None => {
+                            if let Some(bc) = BuiltinClass::from_name(name) {
+                                Some(ElemType::Builtin(bc))
+                            } else {
+                                self.error(format!("未定義の型 '{}' です", name), span);
+                                None
+                            }
+                        }
                     }
                 }
-            },
+            }
             _ => {
                 self.error("配列・List の要素型として指定できない型です", span);
                 None
@@ -6749,17 +6790,23 @@ impl Analyzer {
             TypeAnn::String => Type::String,
             TypeAnn::StringBuilder => Type::StringBuilder,
             TypeAnn::Object => Type::Object,
-            TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
-                Some(id) => Type::Class(id),
-                None => {
-                    if let Some(bc) = BuiltinClass::from_name(name) {
-                        Type::Builtin(bc)
-                    } else {
-                        self.error(format!("未定義の型 '{}' です", name), span);
-                        Type::Error
+            TypeAnn::Named(name) => {
+                if let Some(tp_ty) = self.lookup_type_param(name) {
+                    tp_ty
+                } else {
+                    match self.class_name_to_id.get(name).copied() {
+                        Some(id) => Type::Class(id),
+                        None => {
+                            if let Some(bc) = BuiltinClass::from_name(name) {
+                                Type::Builtin(bc)
+                            } else {
+                                self.error(format!("未定義の型 '{}' です", name), span);
+                                Type::Error
+                            }
+                        }
                     }
                 }
-            },
+            }
             TypeAnn::List => {
                 self.error("List には要素型（例: List<String>）を指定してください", span);
                 Type::Error
@@ -7963,6 +8010,36 @@ impl Analyzer {
         }
     }
 
+    fn push_type_params(&mut self, tps: &[(String, Option<String>)]) {
+        let mut map = HashMap::new();
+        for (name, bound) in tps {
+            let ty = if let Some(bname) = bound {
+                if let Some(&cid) = self.class_name_to_id.get(bname) {
+                    Type::Class(cid)
+                } else {
+                    Type::Any
+                }
+            } else {
+                Type::Any
+            };
+            map.insert(name.clone(), ty);
+        }
+        self.active_type_params.push(map);
+    }
+
+    fn pop_type_params(&mut self) {
+        self.active_type_params.pop();
+    }
+
+    fn lookup_type_param(&self, name: &str) -> Option<Type> {
+        for frame in self.active_type_params.iter().rev() {
+            if let Some(&ty) = frame.get(name) {
+                return Some(ty);
+            }
+        }
+        None
+    }
+
     fn type_to_tag(&mut self, target: Type, span: Span) -> TypeTag {
         match target {
             Type::String => TypeTag::String,
@@ -7977,7 +8054,7 @@ impl Analyzer {
             Type::Set(_) => TypeTag::Set,
             Type::Map(_, _) => TypeTag::Map,
             Type::Optional(_) => TypeTag::Optional,
-            Type::Object => TypeTag::Object,
+            Type::Object | Type::Any => TypeTag::Object,
             _ => {
                 if target != Type::Error {
                     self.error(
@@ -8020,7 +8097,7 @@ fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
         Type::String => Some(ElemType::String),
         Type::Class(cid) => Some(ElemType::Class(cid)),
         Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
-        Type::Object => Some(ElemType::Object),
+        Type::Object | Type::Any => Some(ElemType::Object),
         _ => None,
     }
 }
