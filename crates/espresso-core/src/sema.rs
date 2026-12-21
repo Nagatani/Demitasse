@@ -2337,7 +2337,7 @@ impl Analyzer {
                         return TypedExpr { kind: TypedExprKind::DoubleLit(f64::MAX), ty: Type::Double, line };
                     }
                     if q == "Double" && name == "MIN_VALUE" {
-                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::MIN_POSITIVE), ty: Type::Double, line };
+                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::from_bits(1)), ty: Type::Double, line };
                     }
                     if q == "Double" && name == "NaN" {
                         return TypedExpr { kind: TypedExprKind::DoubleLit(f64::NAN), ty: Type::Double, line };
