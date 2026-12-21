@@ -210,6 +210,16 @@ pub(crate) fn dispatch_regex(
         }
 
         // ===== String regex methods =====
+        "String::splitLimit" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let limit = args.get(2).and_then(|v| v.as_int()).unwrap_or(0);
+            let parts: Vec<Value> = regex_split_limit(&pat, 0, &s, limit)
+                .into_iter()
+                .map(Value::Str)
+                .collect();
+            Some(Ok(Value::new_array(parts)))
+        }
         "String::matches" => {
             let input = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
@@ -788,22 +798,46 @@ fn regex_replace_first(pat: &str, flags: i32, input: &str, repl: &str) -> String
     }
 }
 
-fn regex_split(pat: &str, flags: i32, input: &str) -> Vec<String> {
+pub(crate) fn regex_split_limit(pat: &str, flags: i32, input: &str, limit: i32) -> Vec<String> {
     let chars: Vec<char> = input.chars().collect();
     let mut out: Vec<String> = Vec::new();
-    let mut pos = 0;
-    while pos <= chars.len() {
-        if let Some(groups) = regex_find_from(pat, flags, input, pos) {
+    let match_limited = limit > 0;
+    let mut index = 0usize;
+    let mut search_pos = 0usize;
+    while search_pos <= chars.len() {
+        if let Some(groups) = regex_find_from(pat, flags, input, search_pos) {
             let (s, e) = groups[0].unwrap();
-            out.push(chars[pos..s].iter().collect());
-            pos = if e == pos { pos + 1 } else { e };
+            if !match_limited || out.len() < (limit as usize - 1) {
+                if index == 0 && s == 0 && e == 0 {
+                    search_pos = 1;
+                    continue;
+                }
+                out.push(chars[index..s].iter().collect());
+                index = e;
+                search_pos = if e == search_pos { e + 1 } else { e };
+            } else {
+                out.push(chars[index..].iter().collect());
+                index = chars.len();
+                break;
+            }
         } else {
-            out.push(chars[pos..].iter().collect());
             break;
         }
     }
-    while out.len() > 1 && out.last().is_some_and(|s| s.is_empty()) {
-        out.pop();
+    if index == 0 && out.is_empty() {
+        return vec![input.to_string()];
+    }
+    if !match_limited || out.len() < limit as usize {
+        out.push(chars[index..].iter().collect());
+    }
+    if limit == 0 {
+        while out.last().is_some_and(|s| s.is_empty()) {
+            out.pop();
+        }
     }
     out
+}
+
+fn regex_split(pat: &str, flags: i32, input: &str) -> Vec<String> {
+    regex_split_limit(pat, flags, input, 0)
 }

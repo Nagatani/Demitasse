@@ -2295,6 +2295,43 @@ fn exercises_coverage_arrays_records_iterator_enums_and_stdlib() {
 }
 
 #[test]
+fn string_split_uses_regex_and_java_semantics() {
+    let out = run_ok(
+        r#"
+        void main() {
+            String[] a = "1 2   3\t4".split("\\s+");
+            IO.println(a.length + ":" + Arrays.toString(a));
+
+            String[] b = "".split(",");
+            IO.println(b.length + ":" + Arrays.toString(b));
+
+            String[] c = "".split("");
+            IO.println(c.length + ":" + Arrays.toString(c));
+
+            String[] d = "abc".split("");
+            IO.println(d.length + ":" + Arrays.toString(d));
+
+            String[] e = "a,b,,".split(",");
+            IO.println(e.length + ":" + Arrays.toString(e));
+
+            String[] f = ",,,".split(",");
+            IO.println(f.length + ":" + Arrays.toString(f));
+
+            String[] g = "a,b,,".split(",", -1);
+            IO.println(g.length + ":" + Arrays.toString(g));
+
+            String[] h = "a,b,c".split(",", 2);
+            IO.println(h.length + ":" + Arrays.toString(h));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "4:[1, 2, 3, 4]\n1:[]\n1:[]\n3:[a, b, c]\n2:[a, b]\n0:[]\n4:[a, b, , ]\n2:[a, b,c]\n"
+    );
+}
+
+#[test]
 fn java_double_tostring_and_string_format_spec() {
     let out = run_ok(
         r#"
