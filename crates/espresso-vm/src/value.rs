@@ -1,15 +1,23 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 /// VM の実行時値
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Value {
     Int(i32),
     Double(f64),
     Char(char),
     Bool(bool),
     Str(String),
+    Array(Rc<RefCell<Vec<Value>>>),
     Null,
 }
 
 impl Value {
+    pub fn new_array(elems: Vec<Value>) -> Self {
+        Value::Array(Rc::new(RefCell::new(elems)))
+    }
+
     /// Java 互換の文字列表現へ変換する
     pub fn to_java_string(&self) -> String {
         match self {
@@ -18,7 +26,32 @@ impl Value {
             Value::Char(c) => c.to_string(),
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Value::Str(s) => s.clone(),
+            Value::Array(_) => "[Array]".to_string(),
             Value::Null => "null".to_string(),
+        }
+    }
+
+    /// Arrays.toString 形式
+    pub fn array_to_string(&self, deep: bool) -> String {
+        match self {
+            Value::Null => "null".to_string(),
+            Value::Array(rc) => {
+                let borrow = rc.borrow();
+                let mut out = String::from("[");
+                for (i, el) in borrow.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    if deep && matches!(el, Value::Array(_)) {
+                        out.push_str(&el.array_to_string(true));
+                    } else {
+                        out.push_str(&el.to_java_string());
+                    }
+                }
+                out.push(']');
+                out
+            }
+            other => other.to_java_string(),
         }
     }
 
@@ -57,6 +90,7 @@ impl Value {
             (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => a == b,
+            (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b),
             (Value::Null, Value::Null) => true,
             _ => false,
         }

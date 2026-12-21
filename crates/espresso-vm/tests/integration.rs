@@ -411,4 +411,74 @@ fn char_type_casts_system_out_and_math() {
     );
 }
 
+#[test]
+fn arrays_1d_2d_and_arrays_utilities() {
+    let out = run_ok(
+        r#"
+        void reverse(int[] arr) {
+            int l = 0;
+            int r = arr.length - 1;
+            while (l < r) {
+                int tmp = arr[l];
+                arr[l] = arr[r];
+                arr[r] = tmp;
+                l++;
+                r--;
+            }
+        }
+
+        void main() {
+            int[] nums = { 5, 2, 9, 1, 5 };
+            nums[0] += 1;
+            Arrays.sort(nums);
+            IO.println(Arrays.toString(nums));
+            reverse(nums);
+            IO.println(Arrays.toString(nums));
+
+            String[] names = new String[2];
+            names[0] = "B";
+            names[1] = "A";
+            Arrays.sort(names);
+            IO.println(Arrays.toString(names));
+
+            int[][] grid = new int[2][3];
+            for (int r = 0; r < grid.length; r++) {
+                for (int c = 0; c < grid[r].length; c++) {
+                    grid[r][c] = r * 10 + c;
+                }
+            }
+            IO.println(Arrays.deepToString(grid));
+
+            int[][] lit = { {1, 2}, {3, 4} };
+            IO.println(lit[1][0]);
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "[1, 2, 5, 6, 9]\n[9, 6, 5, 2, 1]\n[A, B]\n[[0, 1, 2], [10, 11, 12]]\n3\n"
+    );
+}
+
+#[test]
+fn array_out_of_bounds_error() {
+    let prog = compile(
+        r#"
+        void main() {
+            int[] a = { 1, 2 };
+            IO.println(a[5]);
+        }
+        "#,
+    )
+    .unwrap();
+    let mut vm = Vm::new(prog, VmConfig::default());
+    match vm.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert!(diag.message.contains("範囲外"));
+        }
+        other => panic!("範囲外エラーを期待しましたが {:?} でした", other),
+    }
+}
+
+
 

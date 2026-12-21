@@ -9,7 +9,7 @@ pub struct Program {
 pub struct MethodDecl {
     pub name: String,
     pub params: Vec<Param>,
-    pub return_type: TypeAnn,
+    pub return_type: TypeRef,
     pub body: Vec<Stmt>,
     pub is_static: bool,
     pub span: Span,
@@ -18,9 +18,20 @@ pub struct MethodDecl {
 #[derive(Debug, Clone)]
 pub struct Param {
     pub name: String,
-    pub ty: TypeAnn,
-    pub is_string_array: bool,
+    pub ty: TypeRef,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypeRef {
+    pub base: TypeAnn,
+    pub dims: u8,
+}
+
+impl TypeRef {
+    pub fn scalar(base: TypeAnn) -> Self {
+        Self { base, dims: 0 }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +55,7 @@ pub struct Stmt {
 pub enum StmtKind {
     VarDecl {
         is_final: bool,
-        ty: TypeAnn,
+        ty: TypeRef,
         name: String,
         init: Option<Expr>,
     },
@@ -128,6 +139,24 @@ pub enum ExprKind {
         target: Option<Box<Expr>>,
         name: String,
         args: Vec<Expr>,
+    },
+    NewArray {
+        elem_ty: TypeAnn,
+        sizes: Vec<Expr>,
+    },
+    ArrayLiteral {
+        elem_ty: Option<TypeRef>,
+        elements: Vec<Expr>,
+    },
+    Index {
+        target: Box<Expr>,
+        index: Box<Expr>,
+    },
+    IndexAssign {
+        target: Box<Expr>,
+        index: Box<Expr>,
+        op: AssignOp,
+        value: Box<Expr>,
     },
 }
 

@@ -419,6 +419,66 @@ impl Compiler {
                 }
                 self.emit(OpCode::CallBuiltin(*builtin, args.len() as u8), line);
             }
+            TypedExprKind::NewArray { elem, size } => {
+                self.compile_expr(size);
+                self.emit(OpCode::NewArray(*elem), line);
+            }
+            TypedExprKind::NewArray2D { elem, rows, cols } => {
+                self.compile_expr(rows);
+                self.compile_expr(cols);
+                self.emit(OpCode::NewArray2D(*elem), line);
+            }
+            TypedExprKind::BuildArray(elements) => {
+                for el in elements {
+                    self.compile_expr(el);
+                }
+                self.emit(OpCode::BuildArray(elements.len() as u16), line);
+            }
+            TypedExprKind::ArrayGet { target, index } => {
+                self.compile_expr(target);
+                self.compile_expr(index);
+                self.emit(OpCode::ArrayGet, line);
+            }
+            TypedExprKind::ArraySet {
+                target,
+                index,
+                op,
+                value,
+            } => {
+                if *op == AssignOp::Assign {
+                    self.compile_expr(target);
+                    self.compile_expr(index);
+                    self.compile_expr(value);
+                    self.emit(OpCode::ArraySet, line);
+                } else {
+                    // Evaluate target and index, read current value, apply op, then store back
+                    self.compile_expr(target);
+                    self.compile_expr(index);
+                    self.compile_expr(target);
+                    self.compile_expr(index);
+                    self.emit(OpCode::ArrayGet, line);
+                    self.compile_expr(value);
+                    match (op, expr.ty) {
+                        (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
+                        (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
+                        (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
+                        (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
+                        (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
+                        (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
+                        (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
+                        (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
+                        (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
+                        (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
+                        (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
+                        (AssignOp::Assign, _) => unreachable!(),
+                    }
+                    self.emit(OpCode::ArraySet, line);
+                }
+            }
+            TypedExprKind::ArrayLen(target) => {
+                self.compile_expr(target);
+                self.emit(OpCode::ArrayLen, line);
+            }
         }
     }
 

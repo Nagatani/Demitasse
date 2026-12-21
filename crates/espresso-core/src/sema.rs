@@ -4,7 +4,7 @@ use crate::ast::*;
 use crate::bytecode::BuiltinId;
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
-use crate::types::Type;
+use crate::types::{ElemType, Type};
 
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
@@ -114,6 +114,27 @@ pub enum TypedExprKind {
         builtin: BuiltinId,
         args: Vec<TypedExpr>,
     },
+    NewArray {
+        elem: ElemType,
+        size: Box<TypedExpr>,
+    },
+    NewArray2D {
+        elem: ElemType,
+        rows: Box<TypedExpr>,
+        cols: Box<TypedExpr>,
+    },
+    BuildArray(Vec<TypedExpr>),
+    ArrayGet {
+        target: Box<TypedExpr>,
+        index: Box<TypedExpr>,
+    },
+    ArraySet {
+        target: Box<TypedExpr>,
+        index: Box<TypedExpr>,
+        op: AssignOp,
+        value: Box<TypedExpr>,
+    },
+    ArrayLen(Box<TypedExpr>),
 }
 
 #[derive(Debug, Clone)]
@@ -161,28 +182,23 @@ impl Analyzer {
 
         for (idx, method) in program.methods.iter().enumerate() {
             let func_id = idx as u16;
-            let return_type = self.resolve_type_ann(method.return_type, method.span, true, false);
+            let return_type = self.resolve_type_ref(method.return_type, method.span, true, false);
             let mut param_types = Vec::new();
             let mut is_main_with_args = false;
 
             if method.name == "main"
                 && method.params.len() == 1
-                && method.params[0].is_string_array
+                && method.params[0].ty
+                    == (TypeRef {
+                        base: TypeAnn::String,
+                        dims: 1,
+                    })
             {
                 is_main_with_args = true;
-                // Reserve a dummy slot for `args` if referenced? For Phase 1, `args` is accepted in signature.
-                param_types.push(Type::String);
+                param_types.push(Type::Array(ElemType::String, 1));
             } else {
                 for p in &method.params {
-                    if p.is_string_array {
-                        self.error(
-                            "Phase 1 では String[] 引数は main メソッドでのみ使用できます",
-                            p.span,
-                        );
-                        param_types.push(Type::Error);
-                    } else {
-                        param_types.push(self.resolve_type_ann(p.ty, p.span, false, false));
-                    }
+                    param_types.push(self.resolve_type_ref(p.ty, p.span, false, false));
                 }
             }
 
@@ -308,7 +324,7 @@ impl Analyzer {
                 name,
                 init,
             } => {
-                let (resolved_ty, typed_init) = if *ty == TypeAnn::Var {
+                let (resolved_ty, typed_init) = if ty.base == TypeAnn::Var && ty.dims == 0 {
                     match init {
                         None => {
                             self.error(
@@ -340,9 +356,9 @@ impl Analyzer {
                         }
                     }
                 } else {
-                    let declared = self.resolve_type_ann(*ty, stmt.span, false, false);
+                    let declared = self.resolve_type_ref(*ty, stmt.span, false, false);
                     let typed_init = init.as_ref().map(|expr| {
-                        let te = self.analyze_expr(expr);
+                        let te = self.analyze_expr_with_expected(expr, Some(declared));
                         self.coerce_for_assignment(te, declared, expr.span, &format!("変数 '{}'", name))
                     });
                     (declared, typed_init)
@@ -468,6 +484,10 @@ impl Analyzer {
     }
 
     fn analyze_expr(&mut self, expr: &Expr) -> TypedExpr {
+        self.analyze_expr_with_expected(expr, None)
+    }
+
+    fn analyze_expr_with_expected(&mut self, expr: &Expr, expected: Option<Type>) -> TypedExpr {
         let line = expr.span.line;
         match &expr.kind {
             ExprKind::IntLit(v) => TypedExpr {
@@ -795,10 +815,20 @@ impl Analyzer {
                         };
                     }
                 }
-                self.error(
-                    format!("未対応のフィールドアクセス '.{}' です", name),
-                    expr.span,
-                );
+                let tt = self.analyze_expr(target);
+                if tt.ty.is_array() && name == "length" {
+                    return TypedExpr {
+                        kind: TypedExprKind::ArrayLen(Box::new(tt)),
+                        ty: Type::Int,
+                        line,
+                    };
+                }
+                if tt.ty != Type::Error {
+                    self.error(
+                        format!("{} 型にフィールド '.{}' は存在しません", tt.ty, name),
+                        expr.span,
+                    );
+                }
                 TypedExpr {
                     kind: TypedExprKind::NullLit,
                     ty: Type::Error,
@@ -807,6 +837,169 @@ impl Analyzer {
             }
             ExprKind::MethodCall { target, name, args } => {
                 self.analyze_method_call(target.as_deref(), name, args, expr.span)
+            }
+            ExprKind::NewArray { elem_ty, sizes } => {
+                let elem = match self.resolve_elem_type(*elem_ty, expr.span) {
+                    Some(e) => e,
+                    None => {
+                        return TypedExpr {
+                            kind: TypedExprKind::NullLit,
+                            ty: Type::Error,
+                            line,
+                        }
+                    }
+                };
+                match sizes.len() {
+                    1 => {
+                        let s0 = self.analyze_expr(&sizes[0]);
+                        let s0 = self.coerce_for_assignment(s0, Type::Int, sizes[0].span, "配列サイズ");
+                        TypedExpr {
+                            kind: TypedExprKind::NewArray {
+                                elem,
+                                size: Box::new(s0),
+                            },
+                            ty: Type::Array(elem, 1),
+                            line,
+                        }
+                    }
+                    2 => {
+                        let s0 = self.analyze_expr(&sizes[0]);
+                        let s0 = self.coerce_for_assignment(s0, Type::Int, sizes[0].span, "配列の行数");
+                        let s1 = self.analyze_expr(&sizes[1]);
+                        let s1 = self.coerce_for_assignment(s1, Type::Int, sizes[1].span, "配列の列数");
+                        TypedExpr {
+                            kind: TypedExprKind::NewArray2D {
+                                elem,
+                                rows: Box::new(s0),
+                                cols: Box::new(s1),
+                            },
+                            ty: Type::Array(elem, 2),
+                            line,
+                        }
+                    }
+                    n => {
+                        self.error(
+                            format!("Phase 2 では 1次元・2次元配列のみ対応しています（{}次元が指定されました）", n),
+                            expr.span,
+                        );
+                        TypedExpr {
+                            kind: TypedExprKind::NullLit,
+                            ty: Type::Error,
+                            line,
+                        }
+                    }
+                }
+            }
+            ExprKind::ArrayLiteral { elem_ty, elements } => {
+                let arr_ty = if let Some(tr) = elem_ty {
+                    self.resolve_type_ref(*tr, expr.span, false, false)
+                } else if let Some(exp) = expected {
+                    if exp.is_array() {
+                        exp
+                    } else {
+                        self.error(
+                            format!("配列リテラルは {} 型に代入できません", exp),
+                            expr.span,
+                        );
+                        Type::Error
+                    }
+                } else {
+                    self.error(
+                        "配列リテラルの型を特定できません（例: new int[] { 1, 2, 3 } のように型を指定してください）",
+                        expr.span,
+                    );
+                    Type::Error
+                };
+
+                let elem_expected = arr_ty.array_element_type();
+                let mut typed_elems = Vec::with_capacity(elements.len());
+                for el in elements {
+                    let te = self.analyze_expr_with_expected(el, elem_expected);
+                    let te = if let Some(et) = elem_expected {
+                        self.coerce_for_assignment(te, et, el.span, "配列要素")
+                    } else {
+                        te
+                    };
+                    typed_elems.push(te);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::BuildArray(typed_elems),
+                    ty: arr_ty,
+                    line,
+                }
+            }
+            ExprKind::Index { target, index } => {
+                let tt = self.analyze_expr(target);
+                let ti = self.analyze_expr(index);
+                let ti = self.coerce_for_assignment(ti, Type::Int, index.span, "配列インデックス");
+                let elem_ty = match tt.ty.array_element_type() {
+                    Some(et) => et,
+                    None => {
+                        if tt.ty != Type::Error {
+                            self.error(
+                                format!("{} 型の値には配列インデックス '[]' を使用できません", tt.ty),
+                                target.span,
+                            );
+                        }
+                        Type::Error
+                    }
+                };
+                TypedExpr {
+                    kind: TypedExprKind::ArrayGet {
+                        target: Box::new(tt),
+                        index: Box::new(ti),
+                    },
+                    ty: elem_ty,
+                    line,
+                }
+            }
+            ExprKind::IndexAssign {
+                target,
+                index,
+                op,
+                value,
+            } => {
+                let tt = self.analyze_expr(target);
+                let ti = self.analyze_expr(index);
+                let ti = self.coerce_for_assignment(ti, Type::Int, index.span, "配列インデックス");
+                let elem_ty = match tt.ty.array_element_type() {
+                    Some(et) => et,
+                    None => {
+                        if tt.ty != Type::Error {
+                            self.error(
+                                format!("{} 型の値には配列インデックス代入を使用できません", tt.ty),
+                                target.span,
+                            );
+                        }
+                        Type::Error
+                    }
+                };
+                let tv = self.analyze_expr_with_expected(value, Some(elem_ty));
+                let coerced = match op {
+                    AssignOp::Assign => {
+                        self.coerce_for_assignment(tv, elem_ty, value.span, "配列要素への代入")
+                    }
+                    AssignOp::AddAssign if elem_ty == Type::String => to_string_if_needed(tv),
+                    _ => {
+                        if !elem_ty.is_numeric() && elem_ty != Type::Error {
+                            self.error(
+                                format!("複合代入は数値型の配列要素にのみ使用できます（{} 型）", elem_ty),
+                                expr.span,
+                            );
+                        }
+                        self.coerce_for_assignment(tv, elem_ty, value.span, "配列要素への複合代入")
+                    }
+                };
+                TypedExpr {
+                    kind: TypedExprKind::ArraySet {
+                        target: Box::new(tt),
+                        index: Box::new(ti),
+                        op: *op,
+                        value: Box::new(coerced),
+                    },
+                    ty: elem_ty,
+                    line,
+                }
             }
         }
     }
@@ -1028,13 +1221,13 @@ impl Analyzer {
             }
         }
 
-        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*
+        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*, Arrays.*
         if let Some(Expr {
             kind: ExprKind::Ident(q),
             ..
         }) = target
         {
-            if matches!(q.as_str(), "IO" | "Integer" | "Double" | "Math") {
+            if matches!(q.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 return self.analyze_static_builtin(q, name, typed_args, args, span);
             }
@@ -1381,6 +1574,73 @@ impl Analyzer {
                     line,
                 }
             }
+            ("Arrays", "toString") => {
+                if typed_args.len() != 1 {
+                    self.error("Arrays.toString の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                if !arg.ty.is_array() && arg.ty != Type::Null && arg.ty != Type::Error {
+                    self.error(
+                        format!("Arrays.toString には配列を渡す必要があります（実際は {} 型です）", arg.ty),
+                        args[0].span,
+                    );
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ArraysToString,
+                        args: vec![arg],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            ("Arrays", "deepToString") => {
+                if typed_args.len() != 1 {
+                    self.error("Arrays.deepToString の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                if !arg.ty.is_array() && arg.ty != Type::Null && arg.ty != Type::Error {
+                    self.error(
+                        format!("Arrays.deepToString には配列を渡す必要があります（実際は {} 型です）", arg.ty),
+                        args[0].span,
+                    );
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ArraysDeepToString,
+                        args: vec![arg],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            ("Arrays", "sort") => {
+                if typed_args.len() != 1 {
+                    self.error("Arrays.sort の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                match arg.ty {
+                    Type::Array(ElemType::Int | ElemType::Double | ElemType::Char | ElemType::String, 1)
+                    | Type::Error => {}
+                    _ => {
+                        self.error(
+                            format!("Arrays.sort は 1次元配列（int[] / double[] / char[] / String[]）に対応しています（実際は {} 型です）", arg.ty),
+                            args[0].span,
+                        );
+                    }
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ArraysSort,
+                        args: vec![arg],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
             _ => {
                 self.error(
                     format!("未対応のメソッド呼び出し '{}.{}' です", q, name),
@@ -1485,7 +1745,7 @@ impl Analyzer {
         if expr.ty == Type::Char && target == Type::Double {
             return promote_to_double(promote_char_to_int(expr));
         }
-        if expr.ty == Type::Null && target == Type::String {
+        if expr.ty == Type::Null && (target == Type::String || target.is_array()) {
             return expr;
         }
         self.error(
@@ -1496,6 +1756,44 @@ impl Analyzer {
             span,
         );
         expr
+    }
+
+    fn resolve_elem_type(&mut self, ann: TypeAnn, span: Span) -> Option<ElemType> {
+        match ann {
+            TypeAnn::Int => Some(ElemType::Int),
+            TypeAnn::Double => Some(ElemType::Double),
+            TypeAnn::Char => Some(ElemType::Char),
+            TypeAnn::Boolean => Some(ElemType::Boolean),
+            TypeAnn::String => Some(ElemType::String),
+            _ => {
+                self.error("配列の要素型として指定できない型です", span);
+                None
+            }
+        }
+    }
+
+    fn resolve_type_ref(
+        &mut self,
+        tr: TypeRef,
+        span: Span,
+        allow_void: bool,
+        allow_var: bool,
+    ) -> Type {
+        if tr.dims == 0 {
+            self.resolve_type_ann(tr.base, span, allow_void, allow_var)
+        } else {
+            if tr.dims > 2 {
+                self.error(
+                    format!("Phase 2 では 1次元・2次元配列のみ対応しています（{}次元）", tr.dims),
+                    span,
+                );
+                return Type::Error;
+            }
+            match self.resolve_elem_type(tr.base, span) {
+                Some(elem) => Type::Array(elem, tr.dims),
+                None => Type::Error,
+            }
+        }
     }
 
     fn resolve_type_ann(

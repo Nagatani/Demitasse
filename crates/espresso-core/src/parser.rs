@@ -117,7 +117,7 @@ impl Parser {
 
     fn parse_method(&mut self, is_static: bool) -> Option<MethodDecl> {
         let start_span = self.current_span();
-        let return_type = self.parse_type_ann()?;
+        let return_type = self.parse_type_ref()?;
         let (name, name_span) = self.expect_ident("メソッド名")?;
 
         if !self.expect(&TokenKind::LParen, "'('") {
@@ -128,27 +128,17 @@ impl Parser {
         if self.peek_kind() != &TokenKind::RParen {
             loop {
                 let p_start = self.current_span();
-                let ty = self.parse_type_ann()?;
-                let mut is_string_array = false;
-                if ty == TypeAnn::String && self.peek_kind() == &TokenKind::LBracket {
-                    self.advance();
-                    self.expect(&TokenKind::RBracket, "']'");
-                    is_string_array = true;
-                }
+                let mut ty = self.parse_type_ref()?;
                 let (p_name, p_name_span) = self.expect_ident("仮引数名")?;
-                // Also support `String args[]`
-                if ty == TypeAnn::String
-                    && !is_string_array
-                    && self.peek_kind() == &TokenKind::LBracket
-                {
+                // Also support C-style `String args[]`
+                while self.peek_kind() == &TokenKind::LBracket {
                     self.advance();
                     self.expect(&TokenKind::RBracket, "']'");
-                    is_string_array = true;
+                    ty.dims += 1;
                 }
                 params.push(Param {
                     name: p_name,
                     ty,
-                    is_string_array,
                     span: p_start.merge(p_name_span),
                 });
                 if self.peek_kind() == &TokenKind::Comma {
@@ -268,11 +258,16 @@ impl Parser {
         } else {
             false
         };
-        let ty = self.parse_type_ann()?;
+        let mut ty = self.parse_type_ref()?;
         let (name, name_span) = self.expect_ident("変数名")?;
+        while self.peek_kind() == &TokenKind::LBracket {
+            self.advance();
+            self.expect(&TokenKind::RBracket, "']'");
+            ty.dims += 1;
+        }
         let init = if self.peek_kind() == &TokenKind::Eq {
             self.advance();
-            Some(self.parse_expr()?)
+            Some(self.parse_expr_or_array_lit()?)
         } else {
             None
         };
@@ -288,6 +283,39 @@ impl Parser {
                 init,
             },
             span: start.merge(end_span),
+        })
+    }
+
+    fn parse_expr_or_array_lit(&mut self) -> Option<Expr> {
+        if self.peek_kind() == &TokenKind::LBrace {
+            self.parse_array_literal(None)
+        } else {
+            self.parse_expr()
+        }
+    }
+
+    fn parse_array_literal(&mut self, elem_ty: Option<TypeRef>) -> Option<Expr> {
+        let start = self.current_span();
+        self.expect(&TokenKind::LBrace, "'{'");
+        let mut elements = Vec::new();
+        if self.peek_kind() != &TokenKind::RBrace {
+            loop {
+                elements.push(self.parse_expr_or_array_lit()?);
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                    if self.peek_kind() == &TokenKind::RBrace {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+        let end = self.current_span();
+        self.expect(&TokenKind::RBrace, "'}'");
+        Some(Expr {
+            kind: ExprKind::ArrayLiteral { elem_ty, elements },
+            span: start.merge(end),
         })
     }
 
@@ -419,8 +447,17 @@ impl Parser {
                 },
                 span,
             }),
+            ExprKind::Index { target, index } => Some(Expr {
+                kind: ExprKind::IndexAssign {
+                    target,
+                    index,
+                    op,
+                    value: Box::new(rhs),
+                },
+                span,
+            }),
             _ => {
-                self.error("代入演算子の左辺は変数名である必要があります", lhs.span);
+                self.error("代入演算子の左辺は変数または配列要素である必要があります", lhs.span);
                 None
             }
         }
@@ -684,6 +721,20 @@ impl Parser {
                         }
                     }
                 }
+                TokenKind::LBracket => {
+                    self.advance(); // '['
+                    let index = self.parse_expr()?;
+                    let end_span = self.current_span();
+                    self.expect(&TokenKind::RBracket, "']'");
+                    let span = expr.span.merge(end_span);
+                    expr = Expr {
+                        kind: ExprKind::Index {
+                            target: Box::new(expr),
+                            index: Box::new(index),
+                        },
+                        span,
+                    };
+                }
                 TokenKind::LParen => {
                     let args = self.parse_arg_list()?;
                     let end_span = self.prev_span();
@@ -789,6 +840,7 @@ impl Parser {
                 kind: ExprKind::Ident(name),
                 span: tok.span,
             }),
+            TokenKind::KwNew => self.parse_new_array(tok.span),
             TokenKind::LParen => {
                 let inner = self.parse_expr()?;
                 self.expect(&TokenKind::RParen, "')'");
@@ -805,6 +857,47 @@ impl Parser {
     }
 
     // --- Helpers ---
+
+    fn parse_new_array(&mut self, start: Span) -> Option<Expr> {
+        let base = self.parse_type_ann()?;
+        let mut sizes = Vec::new();
+        let mut empty_dims: u8 = 0;
+
+        while self.peek_kind() == &TokenKind::LBracket {
+            self.advance(); // '['
+            if self.peek_kind() == &TokenKind::RBracket {
+                self.advance();
+                empty_dims += 1;
+            } else {
+                let sz = self.parse_expr()?;
+                self.expect(&TokenKind::RBracket, "']'");
+                sizes.push(sz);
+            }
+        }
+
+        if empty_dims > 0 && self.peek_kind() == &TokenKind::LBrace {
+            let mut lit = self.parse_array_literal(Some(TypeRef {
+                base,
+                dims: empty_dims,
+            }))?;
+            lit.span = start.merge(lit.span);
+            return Some(lit);
+        }
+
+        if sizes.is_empty() {
+            self.error("配列のサイズ指定（例: new int[5]）が必要です", start);
+            return None;
+        }
+
+        let end = self.prev_span();
+        Some(Expr {
+            kind: ExprKind::NewArray {
+                elem_ty: base,
+                sizes,
+            },
+            span: start.merge(end),
+        })
+    }
 
     fn is_primitive_cast(&self) -> bool {
         matches!(
@@ -835,11 +928,25 @@ impl Parser {
             | TokenKind::KwBoolean
             | TokenKind::KwVar => true,
             TokenKind::Ident(s) if s == "String" => {
-                // Disambiguate `String x = ...;` from `String.valueOf(...)`
-                matches!(self.peek_kind_at(1), TokenKind::Ident(_))
+                // Disambiguate `String x = ...;` or `String[] x = ...;` from `String.valueOf(...)`
+                matches!(
+                    self.peek_kind_at(1),
+                    TokenKind::Ident(_) | TokenKind::LBracket
+                )
             }
             _ => false,
         }
+    }
+
+    fn parse_type_ref(&mut self) -> Option<TypeRef> {
+        let base = self.parse_type_ann()?;
+        let mut dims: u8 = 0;
+        while self.peek_kind() == &TokenKind::LBracket {
+            self.advance();
+            self.expect(&TokenKind::RBracket, "']'");
+            dims += 1;
+        }
+        Some(TypeRef { base, dims })
     }
 
     fn parse_type_ann(&mut self) -> Option<TypeAnn> {

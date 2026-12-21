@@ -1,3 +1,5 @@
+use crate::types::ElemType;
+
 /// 組み込み（ホスト）関数 ID
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinId {
@@ -20,6 +22,9 @@ pub enum BuiltinId {
     MathCeil,
     MathRound,
     MathRandom,
+    ArraysToString,
+    ArraysDeepToString,
+    ArraysSort,
 }
 
 /// 定数プールに格納される値
@@ -87,6 +92,12 @@ pub enum OpCode {
 
     Call(u16, u8),
     CallBuiltin(BuiltinId, u8),
+    NewArray(ElemType),
+    NewArray2D(ElemType),
+    BuildArray(u16),
+    ArrayGet,
+    ArraySet,
+    ArrayLen,
     Return,
     ReturnVoid,
 }

@@ -1,5 +1,6 @@
 use espresso_core::bytecode::{BuiltinId, BytecodeProgram, Constant, OpCode};
 use espresso_core::diagnostic::Diagnostic;
+use espresso_core::types::ElemType;
 
 use crate::value::Value;
 
@@ -417,6 +418,149 @@ impl Vm {
                     return Some(outcome);
                 }
             }
+            OpCode::NewArray(elem) => {
+                let len = self.pop_int();
+                if len < 0 {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!("配列のサイズに負の数（{}）は指定できません（NegativeArraySizeException）", len),
+                        line,
+                    )));
+                }
+                if len as usize > 100_000 {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!("配列サイズ（{}）が上限（100000）を超えています", len),
+                        line,
+                    )));
+                }
+                let def = default_value_for(elem);
+                self.stack.push(Value::new_array(vec![def; len as usize]));
+            }
+            OpCode::NewArray2D(elem) => {
+                let cols = self.pop_int();
+                let rows = self.pop_int();
+                if rows < 0 || cols < 0 {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        "2次元配列のサイズに負の数は指定できません（NegativeArraySizeException）",
+                        line,
+                    )));
+                }
+                if (rows as usize).saturating_mul(cols as usize) > 100_000 {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        "2次元配列の総要素数が上限（100000）を超えています",
+                        line,
+                    )));
+                }
+                let def = default_value_for(elem);
+                let mut outer = Vec::with_capacity(rows as usize);
+                for _ in 0..rows {
+                    outer.push(Value::new_array(vec![def.clone(); cols as usize]));
+                }
+                self.stack.push(Value::new_array(outer));
+            }
+            OpCode::BuildArray(count) => {
+                let count = count as usize;
+                let start = self.stack.len().saturating_sub(count);
+                let elems: Vec<Value> = self.stack.drain(start..).collect();
+                self.stack.push(Value::new_array(elems));
+            }
+            OpCode::ArrayGet => {
+                let idx = self.pop_int();
+                let target = self.stack.pop().unwrap_or(Value::Null);
+                match target {
+                    Value::Array(rc) => {
+                        let borrow = rc.borrow();
+                        if idx < 0 || (idx as usize) >= borrow.len() {
+                            self.finished = true;
+                            return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                                format!(
+                                    "配列のインデックス {} が範囲外です（配列の長さ: {}）",
+                                    idx,
+                                    borrow.len()
+                                ),
+                                line,
+                            )));
+                        }
+                        self.stack.push(borrow[idx as usize].clone());
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "null の配列にアクセスしようとしました（NullPointerException）",
+                            line,
+                        )));
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "配列ではない値にインデックスアクセスしました",
+                            line,
+                        )));
+                    }
+                }
+            }
+            OpCode::ArraySet => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let idx = self.pop_int();
+                let target = self.stack.pop().unwrap_or(Value::Null);
+                match target {
+                    Value::Array(rc) => {
+                        let mut borrow = rc.borrow_mut();
+                        if idx < 0 || (idx as usize) >= borrow.len() {
+                            self.finished = true;
+                            return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                                format!(
+                                    "配列のインデックス {} が範囲外です（配列の長さ: {}）",
+                                    idx,
+                                    borrow.len()
+                                ),
+                                line,
+                            )));
+                        }
+                        borrow[idx as usize] = val.clone();
+                        self.stack.push(val);
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "null の配列に代入しようとしました（NullPointerException）",
+                            line,
+                        )));
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "配列ではない値にインデックス代入しました",
+                            line,
+                        )));
+                    }
+                }
+            }
+            OpCode::ArrayLen => {
+                let target = self.stack.pop().unwrap_or(Value::Null);
+                match target {
+                    Value::Array(rc) => {
+                        self.stack.push(Value::Int(rc.borrow().len() as i32));
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "null の配列の length を参照しました（NullPointerException）",
+                            line,
+                        )));
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "配列ではない値の length を参照しました",
+                            line,
+                        )));
+                    }
+                }
+            }
             OpCode::Return => {
                 // Return value stays on top of stack
                 self.frames.pop();
@@ -578,6 +722,34 @@ impl Vm {
                 self.stack.push(Value::Double(r));
                 None
             }
+            BuiltinId::ArraysToString => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                self.stack.push(Value::Str(val.array_to_string(false)));
+                None
+            }
+            BuiltinId::ArraysDeepToString => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                self.stack.push(Value::Str(val.array_to_string(true)));
+                None
+            }
+            BuiltinId::ArraysSort => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                match val {
+                    Value::Array(rc) => {
+                        let mut borrow = rc.borrow_mut();
+                        borrow.sort_by(|a, b| compare_sortable_values(a, b));
+                        None
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "null に対して Arrays.sort を呼び出しました（NullPointerException）",
+                            line,
+                        )))
+                    }
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -609,5 +781,25 @@ impl Vm {
             .pop()
             .and_then(|v| v.as_bool())
             .unwrap_or(false)
+    }
+}
+
+fn default_value_for(elem: ElemType) -> Value {
+    match elem {
+        ElemType::Int => Value::Int(0),
+        ElemType::Double => Value::Double(0.0),
+        ElemType::Char => Value::Char('\0'),
+        ElemType::Boolean => Value::Bool(false),
+        ElemType::String => Value::Null,
+    }
+}
+
+fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Ordering {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => x.cmp(y),
+        (Value::Double(x), Value::Double(y)) => x.total_cmp(y),
+        (Value::Char(x), Value::Char(y)) => x.cmp(y),
+        (Value::Str(x), Value::Str(y)) => x.cmp(y),
+        _ => std::cmp::Ordering::Equal,
     }
 }
