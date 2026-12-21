@@ -774,6 +774,56 @@ fn top_level_vars_static_members_final_class_and_compact_record() {
     assert_eq!(out, "Hello!\n3.14\n12.56\n1\nBox[size=0]\n");
 }
 
+#[test]
+fn throw_throws_object_cast_and_instanceof() {
+    let out = run_ok(
+        r#"
+        class Animal {
+            String name;
+            Animal(String name) { this.name = name; }
+        }
+
+        class Cat extends Animal {
+            Cat(String name) { super(name); }
+            String meow() { return name + ": meow"; }
+        }
+
+        void validate(int x) throws IllegalArgumentException {
+            if (x < 0) {
+                throw new IllegalArgumentException("negative: " + x);
+            }
+        }
+
+        void main() {
+            try {
+                validate(-5);
+            } catch (IllegalArgumentException e) {
+                IO.println(e.getMessage());
+            }
+
+            Object obj = new Cat("Tama");
+            IO.println(obj instanceof Animal);
+            IO.println(obj instanceof Cat);
+            IO.println(obj instanceof String);
+            Cat c = (Cat) obj;
+            IO.println(c.meow());
+
+            try {
+                String bad = (String) obj;
+                IO.println(bad);
+            } catch (ClassCastException e) {
+                IO.println("cast failed");
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "negative: -5\ntrue\ntrue\nfalse\nTama: meow\ncast failed\n"
+    );
+}
+
+
 
 
 

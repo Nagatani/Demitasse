@@ -9,6 +9,7 @@ pub enum ElemType {
     Boolean,
     String,
     Class(u16),
+    Object,
 }
 
 impl ElemType {
@@ -20,6 +21,7 @@ impl ElemType {
             ElemType::Boolean => Type::Boolean,
             ElemType::String => Type::String,
             ElemType::Class(id) => Type::Class(id),
+            ElemType::Object => Type::Object,
         }
     }
 
@@ -31,6 +33,7 @@ impl ElemType {
             ElemType::Boolean => "boolean".to_string(),
             ElemType::String => "String".to_string(),
             ElemType::Class(id) => format!("Class#{}", id),
+            ElemType::Object => "Object".to_string(),
         }
     }
 }
@@ -43,6 +46,8 @@ pub enum Type {
     Char,
     Boolean,
     String,
+    /// 最上位参照型 Object
+    Object,
     /// ユーザー定義クラス / record
     Class(u16),
     /// 多次元配列（dims = 1 で T[], dims = 2 で T[][]）
@@ -78,7 +83,7 @@ impl Type {
     pub fn is_reference(self) -> bool {
         matches!(
             self,
-            Type::String | Type::Class(_) | Type::Array(_, _) | Type::List(_)
+            Type::String | Type::Object | Type::Class(_) | Type::Array(_, _) | Type::List(_)
         )
     }
 
@@ -101,7 +106,7 @@ impl Type {
         if self == Type::Error || target == Type::Error {
             return true;
         }
-        if self == target {
+        if self == target || target == Type::Object && self != Type::Void {
             return true;
         }
         matches!(
@@ -123,6 +128,7 @@ impl Type {
             Type::Char => "char".to_string(),
             Type::Boolean => "boolean".to_string(),
             Type::String => "String".to_string(),
+            Type::Object => "Object".to_string(),
             Type::Class(id) => format!("Class#{}", id),
             Type::Array(elem, dims) => {
                 let mut s = elem.display_name();

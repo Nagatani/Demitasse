@@ -385,6 +385,14 @@ impl Compiler {
                     }
                 }
             }
+            TypedStmtKind::Throw {
+                exception_type,
+                message,
+            } => {
+                self.compile_expr(message);
+                let type_idx = self.add_const(Constant::String(exception_type.clone()));
+                self.emit(OpCode::Throw(type_idx), line);
+            }
             TypedStmtKind::Break => {
                 let j = self.emit_jump(OpCode::Jump(0), line);
                 if let Some(ctx) = self.loops.last_mut() {
@@ -515,6 +523,14 @@ impl Compiler {
             TypedExprKind::IntToChar(inner) => {
                 self.compile_expr(inner);
                 self.emit(OpCode::IntToChar, line);
+            }
+            TypedExprKind::CheckCast { expr, tag } => {
+                self.compile_expr(expr);
+                self.emit(OpCode::CheckCast(*tag), line);
+            }
+            TypedExprKind::InstanceOf { expr, tag } => {
+                self.compile_expr(expr);
+                self.emit(OpCode::InstanceOf(*tag), line);
             }
             TypedExprKind::ToString(inner) => {
                 self.compile_expr(inner);

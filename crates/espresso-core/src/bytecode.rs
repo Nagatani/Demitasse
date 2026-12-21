@@ -70,6 +70,16 @@ pub enum Constant {
     String(String),
 }
 
+/// instanceof / キャスト検査用の型タグ
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeTag {
+    String,
+    Class(u16),
+    Array,
+    List,
+    Object,
+}
+
 /// スタックマシン VM 命令セット
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpCode {
@@ -132,6 +142,12 @@ pub enum OpCode {
     EnterTry(u16, i32),
     /// 直近の例外ハンドラを解除（pop する個数）
     LeaveTry(u8),
+    /// 例外を送出（例外型名の定数インデックス; スタックトップにメッセージ文字列）
+    Throw(u16),
+    /// 実行時型チェック（instanceof）
+    InstanceOf(TypeTag),
+    /// 参照型キャストの実行時チェック（失敗時 ClassCastException）
+    CheckCast(TypeTag),
 
     Call(u16, u8),
     /// 動的ディスパッチ（method_name の定数プールインデックス, 引数数（this 含む））

@@ -389,6 +389,7 @@ impl Parser {
         if !self.expect(&TokenKind::RParen, "')'") {
             return None;
         }
+        self.skip_throws_clause();
         let body = self.parse_block_stmts()?;
         Some(ConstructorDecl {
             params,
@@ -456,6 +457,7 @@ impl Parser {
         if !self.expect(&TokenKind::RParen, "')'") {
             return None;
         }
+        self.skip_throws_clause();
         let body = self.parse_block_stmts()?;
         Some(MethodDecl {
             name,
@@ -536,6 +538,15 @@ impl Parser {
             TokenKind::KwIf => self.parse_if(),
             TokenKind::KwSwitch => self.parse_switch(),
             TokenKind::KwTry => self.parse_try_catch(),
+            TokenKind::KwThrow => {
+                self.advance();
+                let expr = self.parse_expr()?;
+                self.expect(&TokenKind::Semicolon, "';'");
+                Some(Stmt {
+                    kind: StmtKind::Throw(expr),
+                    span: start,
+                })
+            }
             TokenKind::KwWhile => self.parse_while(),
             TokenKind::KwDo => self.parse_do_while(),
             TokenKind::KwFor => self.parse_for(),
@@ -1057,6 +1068,20 @@ impl Parser {
     fn parse_relational(&mut self) -> Option<Expr> {
         let mut left = self.parse_additive()?;
         loop {
+            if self.peek_kind() == &TokenKind::KwInstanceof {
+                self.advance();
+                let target_ty = self.parse_type_ref()?;
+                let end = self.prev_span();
+                let span = left.span.merge(end);
+                left = Expr {
+                    kind: ExprKind::InstanceOf {
+                        expr: Box::new(left),
+                        target_ty,
+                    },
+                    span,
+                };
+                continue;
+            }
             let op = match self.peek_kind() {
                 TokenKind::Lt => BinaryOp::Lt,
                 TokenKind::LtEq => BinaryOp::Le,
@@ -1468,18 +1493,56 @@ impl Parser {
         })
     }
 
+    fn skip_throws_clause(&mut self) {
+        if self.peek_kind() == &TokenKind::KwThrows {
+            self.advance();
+            loop {
+                if matches!(self.peek_kind(), TokenKind::Ident(_)) {
+                    self.advance();
+                } else {
+                    break;
+                }
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
     fn is_primitive_cast(&self) -> bool {
-        matches!(
-            self.peek_kind_at(1),
+        if self.peek_kind_at(2) != &TokenKind::RParen {
+            return false;
+        }
+        match self.peek_kind_at(1) {
             TokenKind::KwInt
-                | TokenKind::KwLong
-                | TokenKind::KwShort
-                | TokenKind::KwByte
-                | TokenKind::KwDouble
-                | TokenKind::KwFloat
-                | TokenKind::KwChar
-                | TokenKind::KwBoolean
-        ) && self.peek_kind_at(2) == &TokenKind::RParen
+            | TokenKind::KwLong
+            | TokenKind::KwShort
+            | TokenKind::KwByte
+            | TokenKind::KwDouble
+            | TokenKind::KwFloat
+            | TokenKind::KwChar
+            | TokenKind::KwBoolean => true,
+            TokenKind::Ident(_) => {
+                // Reference cast `(Type) expr`: next token after `)` must start a unary/primary expression
+                matches!(
+                    self.peek_kind_at(3),
+                    TokenKind::Ident(_)
+                        | TokenKind::LParen
+                        | TokenKind::KwThis
+                        | TokenKind::KwNew
+                        | TokenKind::KwNull
+                        | TokenKind::StringLit(_)
+                        | TokenKind::IntLit(_)
+                        | TokenKind::DoubleLit(_)
+                        | TokenKind::CharLit(_)
+                        | TokenKind::KwTrue
+                        | TokenKind::KwFalse
+                )
+            }
+            _ => false,
+        }
     }
 
     fn is_type_start(&self) -> bool {
@@ -1568,6 +1631,7 @@ impl Parser {
             TokenKind::KwVoid => Some(TypeAnn::Void),
             TokenKind::KwVar => Some(TypeAnn::Var),
             TokenKind::Ident(ref s) if s == "String" => Some(TypeAnn::String),
+            TokenKind::Ident(ref s) if s == "Object" => Some(TypeAnn::Object),
             TokenKind::Ident(ref s) if s == "Integer" => Some(TypeAnn::Int),
             TokenKind::Ident(ref s) if s == "Long" => Some(TypeAnn::Long),
             TokenKind::Ident(ref s) if s == "Short" => Some(TypeAnn::Short),

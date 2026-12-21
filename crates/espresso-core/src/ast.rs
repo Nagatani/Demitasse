@@ -81,6 +81,7 @@ pub enum TypeAnn {
     Char,
     Boolean,
     String,
+    Object,
     List,
     Named(String),
     Void,
@@ -138,6 +139,7 @@ pub enum StmtKind {
         catches: Vec<CatchClause>,
         finally_body: Option<Vec<Stmt>>,
     },
+    Throw(Expr),
     Break,
     Continue,
     Return(Option<Expr>),
@@ -181,6 +183,10 @@ pub enum ExprKind {
     Cast {
         target_ty: TypeAnn,
         expr: Box<Expr>,
+    },
+    InstanceOf {
+        expr: Box<Expr>,
+        target_ty: TypeRef,
     },
     Unary {
         op: UnaryOp,

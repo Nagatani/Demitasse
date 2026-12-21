@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::ast::*;
-use crate::bytecode::{BuiltinId, ClassMeta};
+use crate::bytecode::{BuiltinId, ClassMeta, TypeTag};
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
 use crate::types::{ElemType, Type};
@@ -76,6 +76,10 @@ pub enum TypedStmtKind {
         catches: Vec<TypedCatch>,
         finally_body: Option<Vec<TypedStmt>>,
     },
+    Throw {
+        exception_type: String,
+        message: TypedExpr,
+    },
     Break,
     Continue,
     Return(Option<TypedExpr>),
@@ -129,6 +133,14 @@ pub enum TypedExprKind {
     IntToShort(Box<TypedExpr>),
     CharToInt(Box<TypedExpr>),
     IntToChar(Box<TypedExpr>),
+    CheckCast {
+        expr: Box<TypedExpr>,
+        tag: TypeTag,
+    },
+    InstanceOf {
+        expr: Box<TypedExpr>,
+        tag: TypeTag,
+    },
     ToString(Box<TypedExpr>),
     Unary {
         op: UnaryOp,
@@ -1155,6 +1167,31 @@ impl Analyzer {
                     finally_body: typed_finally,
                 }
             }
+            StmtKind::Throw(expr) => {
+                let (exception_type, message) = match &expr.kind {
+                    ExprKind::NewObject { class_name, args } => {
+                        let msg = if let Some(first) = args.first() {
+                            let te = self.analyze_expr(first);
+                            to_string_if_needed(te)
+                        } else {
+                            TypedExpr {
+                                kind: TypedExprKind::StringLit(class_name.clone()),
+                                ty: Type::String,
+                                line,
+                            }
+                        };
+                        (class_name.clone(), msg)
+                    }
+                    _ => {
+                        let te = self.analyze_expr(expr);
+                        ("Exception".to_string(), to_string_if_needed(te))
+                    }
+                };
+                TypedStmtKind::Throw {
+                    exception_type,
+                    message,
+                }
+            }
             StmtKind::Break => {
                 if self.loop_depth == 0 && self.switch_depth == 0 {
                     self.error(
@@ -1347,9 +1384,50 @@ impl Analyzer {
                                 line,
                             }
                         }
+                        (Type::Object, Type::String) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::String,
+                            },
+                            ty: Type::String,
+                            line,
+                        },
+                        (Type::Object, Type::Class(cid)) | (Type::Class(_), Type::Class(cid)) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Class(cid),
+                            },
+                            ty: Type::Class(cid),
+                            line,
+                        },
+                        (Type::Object, Type::Array(e, d)) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Array,
+                            },
+                            ty: Type::Array(e, d),
+                            line,
+                        },
+                        (Type::Object, Type::List(e)) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::List,
+                            },
+                            ty: Type::List(e),
+                            line,
+                        },
+                        (_, Type::Object) => TypedExpr {
+                            kind: ti.kind,
+                            ty: Type::Object,
+                            line,
+                        },
                         _ => {
                             self.error(
-                                format!("{} 型を {} 型にキャストできません", ti.ty, target),
+                                format!(
+                                    "{} 型を {} 型にキャストできません",
+                                    self.format_type(ti.ty),
+                                    self.format_type(target)
+                                ),
                                 expr.span,
                             );
                             return TypedExpr {
@@ -1372,6 +1450,34 @@ impl Analyzer {
                         line,
                     },
                     _ => converted,
+                }
+            }
+            ExprKind::InstanceOf { expr: inner, target_ty } => {
+                let ti = self.analyze_expr(inner);
+                let target = self.resolve_type_ref(target_ty, expr.span, false, false);
+                let tag = match target {
+                    Type::String => TypeTag::String,
+                    Type::Class(cid) => TypeTag::Class(cid),
+                    Type::Array(_, _) => TypeTag::Array,
+                    Type::List(_) => TypeTag::List,
+                    Type::Object => TypeTag::Object,
+                    _ => {
+                        if target != Type::Error {
+                            self.error(
+                                format!("instanceof の右辺には参照型が必要です（{} 型）", self.format_type(target)),
+                                expr.span,
+                            );
+                        }
+                        TypeTag::Object
+                    }
+                };
+                TypedExpr {
+                    kind: TypedExprKind::InstanceOf {
+                        expr: Box::new(ti),
+                        tag,
+                    },
+                    ty: Type::Boolean,
+                    line,
                 }
             }
             ExprKind::Unary { op, operand } => {
@@ -3741,7 +3847,7 @@ impl Analyzer {
         if expr.ty == Type::Error || target == Type::Error {
             return expr;
         }
-        if expr.ty == target {
+        if expr.ty == target || (target == Type::Object && expr.ty != Type::Void) {
             return expr;
         }
         if let (Type::Class(sub), Type::Class(sup)) = (expr.ty, target) {
@@ -3780,6 +3886,7 @@ impl Analyzer {
             TypeAnn::Char => Some(ElemType::Char),
             TypeAnn::Boolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
+            TypeAnn::Object => Some(ElemType::Object),
             TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
                 Some(id) => Some(ElemType::Class(id)),
                 None => {
@@ -3846,6 +3953,7 @@ impl Analyzer {
             TypeAnn::Char => Type::Char,
             TypeAnn::Boolean => Type::Boolean,
             TypeAnn::String => Type::String,
+            TypeAnn::Object => Type::Object,
             TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
                 Some(id) => Type::Class(id),
                 None => {

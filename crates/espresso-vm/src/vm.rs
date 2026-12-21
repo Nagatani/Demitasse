@@ -1,4 +1,4 @@
-use espresso_core::bytecode::{BuiltinId, BytecodeProgram, Constant, OpCode};
+use espresso_core::bytecode::{BuiltinId, BytecodeProgram, Constant, OpCode, TypeTag};
 use espresso_core::diagnostic::Diagnostic;
 use espresso_core::types::ElemType;
 
@@ -460,6 +460,31 @@ impl Vm {
             OpCode::LeaveTry(count) => {
                 for _ in 0..count {
                     self.handlers.pop();
+                }
+            }
+            OpCode::Throw(type_const_idx) => {
+                let ex_type = match &self.program.constants[type_const_idx as usize] {
+                    Constant::String(s) => s.clone(),
+                    _ => "Exception".to_string(),
+                };
+                let msg = self.stack.pop().unwrap_or(Value::Null);
+                let msg_str = self.format_value(&msg);
+                return self.raise_exception(&ex_type, msg_str, line);
+            }
+            OpCode::InstanceOf(tag) => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let matched = self.value_matches_tag(&val, tag, false);
+                self.stack.push(Value::Bool(matched));
+            }
+            OpCode::CheckCast(tag) => {
+                let val = self.stack.last().cloned().unwrap_or(Value::Null);
+                if !self.value_matches_tag(&val, tag, true) {
+                    self.stack.pop();
+                    return self.raise_exception(
+                        "ClassCastException",
+                        "不正な型キャストです（ClassCastException）".to_string(),
+                        line,
+                    );
                 }
             }
             OpCode::Call(target_id, argc) => {
@@ -1390,6 +1415,36 @@ impl Vm {
         }
     }
 
+    fn value_matches_tag(&self, val: &Value, tag: TypeTag, allow_null: bool) -> bool {
+        if matches!(val, Value::Null) {
+            return allow_null;
+        }
+        match tag {
+            TypeTag::Object => true,
+            TypeTag::String => matches!(val, Value::Str(_)),
+            TypeTag::Array => matches!(val, Value::Array(_)),
+            TypeTag::List => matches!(val, Value::List(_)),
+            TypeTag::Class(target_cid) => match val {
+                Value::Object { class_id, .. } => {
+                    let mut cur = Some(*class_id);
+                    let mut guard = 0;
+                    while let Some(c) = cur {
+                        if c == target_cid {
+                            return true;
+                        }
+                        if guard > 32 {
+                            break;
+                        }
+                        cur = self.program.classes.get(c as usize).and_then(|m| m.parent);
+                        guard += 1;
+                    }
+                    false
+                }
+                _ => false,
+            },
+        }
+    }
+
     fn raise_exception(
         &mut self,
         ex_type: &str,
@@ -1706,7 +1761,7 @@ fn default_value_for(elem: ElemType) -> Value {
         ElemType::Double => Value::Double(0.0),
         ElemType::Char => Value::Char('\0'),
         ElemType::Boolean => Value::Bool(false),
-        ElemType::String | ElemType::Class(_) => Value::Null,
+        ElemType::String | ElemType::Class(_) | ElemType::Object => Value::Null,
     }
 }
 
