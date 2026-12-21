@@ -4243,7 +4243,7 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _) | Type::Object | Type::Any)
                 && name == "equals"
                 && args.len() == 1
             {
@@ -4508,7 +4508,7 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _) | Type::Object | Type::Any)
                 && name == "equals"
                 && args.len() == 1
             {

@@ -2979,6 +2979,27 @@ impl Vm {
 
     pub(crate) fn values_equal(&self, a: &Value, b: &Value) -> bool {
         match (a, b) {
+            (Value::List(la), Value::List(lb)) => {
+                let ba = la.borrow();
+                let bb = lb.borrow();
+                ba.len() == bb.len()
+                    && ba.iter().zip(bb.iter()).all(|(x, y)| self.values_equal(x, y))
+            }
+            (Value::Set(sa), Value::Set(sb)) => {
+                let ba = sa.borrow();
+                let bb = sb.borrow();
+                ba.len() == bb.len()
+                    && ba.iter().all(|x| bb.iter().any(|y| self.values_equal(x, y)))
+            }
+            (Value::Map(ma), Value::Map(mb)) => {
+                let ba = ma.borrow();
+                let bb = mb.borrow();
+                ba.len() == bb.len()
+                    && ba.iter().all(|(ka, va)| {
+                        bb.iter()
+                            .any(|(kb, vb)| self.values_equal(ka, kb) && self.values_equal(va, vb))
+                    })
+            }
             (
                 Value::Object {
                     class_id: ca,

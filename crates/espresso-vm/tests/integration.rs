@@ -2182,6 +2182,118 @@ fn extending_builtin_collections_list_set_and_map() {
     assert_eq!(out, "b b 2 [a, x]\n2 2 one\ntrue 1\n2 true\n");
 }
 
+#[test]
+fn exercises_coverage_arrays_records_iterator_enums_and_stdlib() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        interface A { default String tag() { return "A"; } }
+        interface B extends A { @Override default String tag() { return "B"; } }
+        interface C extends A { @Override default String tag() { return "C"; } }
+        class D implements B, C {
+            @Override
+            public String tag() { return B.super.tag() + "+" + C.super.tag(); }
+        }
+
+        enum Priority {
+            LOW, MEDIUM, HIGH;
+            static int countAll() { return values().length; }
+        }
+
+        record Tile(double width, double height) {
+            public static final double DEFAULT_SIZE = 1.0;
+            public Tile(double side) { this(side, side); }
+            public static class Helper {
+                public static String label(Tile t) { return t.width() + "x" + t.height(); }
+            }
+        }
+
+        public class Main {
+            static int findPositive(int[] arr) {
+                int i = 0;
+                while (true) {
+                    if (i >= arr.length) return -1;
+                    if (arr[i] > 0) return arr[i];
+                    i++;
+                }
+            }
+
+            static int classify(String unit) {
+                return switch (unit) {
+                    case "A" -> 1;
+                    case "B" -> 2;
+                    default -> throw new IllegalArgumentException("bad:" + unit);
+                };
+            }
+
+            static void record(String msg) {
+                IO.println("rec:" + msg);
+            }
+
+            public static void main(String[] args) {
+                // Comma-separated locals, array ++, jagged 2D array, arr.clone()
+                int a = 1, b = 2;
+                int[] counts = {10, 20};
+                counts[0]++;
+                int[] cloned = counts.clone();
+                cloned[0] = 99;
+                int[][] jagged = new int[2][];
+                jagged[0] = new int[] {a, b};
+                IO.println(counts[0] + " " + cloned[0] + " " + jagged[0][1]);
+
+                // while(true) return analysis, Collection.equals
+                IO.println(findPositive(new int[] {-1, 0, 7}) + " " + List.of(1, 2).equals(List.of(1, 2)));
+
+                // Interface.super, contextual record(), switch expr throw, record aux ctor + nested class + local record
+                IO.println(new D().tag());
+                record("ok");
+                Tile t = new Tile(3.0);
+                record LocalPair(String k, int v) {}
+                LocalPair lp = new LocalPair(Tile.Helper.label(t), classify("B"));
+                IO.println(lp.k() + " " + lp.v());
+
+                // Iterator with remove(), EnumSet.range/complementOf, Enum.compareTo & Arrays.sort(enum[])
+                List<String> list = new ArrayList<>(Arrays.asList("a", "b", "c"));
+                Iterator<String> it = list.iterator();
+                while (it.hasNext()) {
+                    if (it.next().equals("b")) it.remove();
+                }
+                IO.println(list);
+
+                Priority[] ps = {Priority.HIGH, Priority.LOW, Priority.MEDIUM};
+                Arrays.sort(ps);
+                IO.println(ps[0] + "," + ps[1] + "," + ps[2] + " " + (Priority.LOW.compareTo(Priority.HIGH) < 0) + " " + Priority.countAll());
+                Set<Priority> range = EnumSet.range(Priority.LOW, Priority.MEDIUM);
+                Set<Priority> comp = EnumSet.complementOf(range);
+                IO.println(range.size() + " " + comp.size());
+
+                // TreeMap descendingMap/firstKey/lastKey, diamond var map, hashCode, Math.floorDiv/floorMod, Integer.bitCount
+                var map = new HashMap<>();
+                map.put("b", 2);
+                map.put("a", 1);
+                IO.println(map.firstKey() + " " + map.lastKey() + " " + map.descendingMap().size());
+                IO.println(Integer.hashCode(42) + " " + Integer.bitCount(7) + " " + Math.floorDiv(-7, 3) + " " + Math.floorMod(-7, 3));
+                IO.println(("abc".hashCode() == "abc".hashCode()) + " " + (Double.hashCode(1.5) == Double.hashCode(1.5)));
+
+                // Exception type + getClass()
+                List<Exception> errs = new ArrayList<>();
+                try {
+                    classify("Z");
+                } catch (Exception e) {
+                    errs.add(e);
+                    IO.println(errs.size() + " " + (e.getClass() != null));
+                }
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "11 99 2\n7 true\nB+C\nrec:ok\n3.0x3.0 2\n[a, c]\nLOW,MEDIUM,HIGH true 3\n2 1\na b 2\n42 3 -3 2\ntrue true\n1 true\n"
+    );
+}
+
 
 
 
