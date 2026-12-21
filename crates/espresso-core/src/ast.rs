@@ -167,9 +167,19 @@ pub enum StmtKind {
 }
 
 #[derive(Debug, Clone)]
+pub enum SwitchLabel {
+    Expr(Expr),
+    TypePattern {
+        ty: TypeRef,
+        var_name: String,
+        guard: Option<Expr>,
+    },
+    Default,
+}
+
+#[derive(Debug, Clone)]
 pub struct SwitchArm {
-    /// 空なら `default`
-    pub labels: Vec<Expr>,
+    pub labels: Vec<SwitchLabel>,
     pub is_arrow: bool,
     pub body: Vec<Stmt>,
     pub span: Span,
@@ -177,7 +187,7 @@ pub struct SwitchArm {
 
 #[derive(Debug, Clone)]
 pub struct SwitchExprArm {
-    pub labels: Vec<Expr>,
+    pub labels: Vec<SwitchLabel>,
     pub body: SwitchExprBody,
     pub span: Span,
 }
@@ -220,6 +230,7 @@ pub enum ExprKind {
     InstanceOf {
         expr: Box<Expr>,
         target_ty: TypeRef,
+        binding: Option<String>,
     },
     Unary {
         op: UnaryOp,

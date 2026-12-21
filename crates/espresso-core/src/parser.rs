@@ -1264,22 +1264,10 @@ impl Parser {
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let arm_start = self.current_span();
             let labels = match self.peek_kind() {
-                TokenKind::KwCase => {
-                    self.advance();
-                    let mut ls = Vec::new();
-                    loop {
-                        ls.push(self.parse_ternary()?);
-                        if self.peek_kind() == &TokenKind::Comma {
-                            self.advance();
-                        } else {
-                            break;
-                        }
-                    }
-                    ls
-                }
+                TokenKind::KwCase => self.parse_switch_case_labels()?,
                 TokenKind::KwDefault => {
                     self.advance();
-                    Vec::new()
+                    vec![SwitchLabel::Default]
                 }
                 _ => {
                     self.error("switch ブロック内には 'case' または 'default' が必要です", arm_start);
@@ -1636,13 +1624,23 @@ impl Parser {
         loop {
             if self.peek_kind() == &TokenKind::KwInstanceof {
                 self.advance();
+                if self.peek_kind() == &TokenKind::KwFinal {
+                    self.advance();
+                }
                 let target_ty = self.parse_type_ref()?;
+                let binding = if let TokenKind::Ident(name) = self.peek_kind().clone() {
+                    self.advance();
+                    Some(name)
+                } else {
+                    None
+                };
                 let end = self.prev_span();
                 let span = left.span.merge(end);
                 left = Expr {
                     kind: ExprKind::InstanceOf {
                         expr: Box::new(left),
                         target_ty,
+                        binding,
                     },
                     span,
                 };
@@ -2200,6 +2198,63 @@ impl Parser {
         })
     }
 
+    fn parse_switch_case_labels(&mut self) -> Option<Vec<SwitchLabel>> {
+        self.advance(); // 'case'
+        if let Some(pat) = self.try_parse_type_pattern() {
+            return Some(vec![pat]);
+        }
+        let mut ls = Vec::new();
+        loop {
+            if self.peek_kind() == &TokenKind::KwDefault {
+                self.advance();
+                ls.push(SwitchLabel::Default);
+            } else {
+                ls.push(SwitchLabel::Expr(self.parse_ternary()?));
+            }
+            if self.peek_kind() == &TokenKind::Comma {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        Some(ls)
+    }
+
+    fn try_parse_type_pattern(&mut self) -> Option<SwitchLabel> {
+        let saved_pos = self.pos;
+        let saved_diag = self.diagnostics.len();
+        if self.peek_kind() == &TokenKind::KwFinal {
+            self.advance();
+        }
+        if let Some(ty) = self.parse_type_ref() {
+            if let TokenKind::Ident(var_name) = self.peek_kind().clone() {
+                if var_name != "when" {
+                    self.advance();
+                    let next_is_valid = matches!(
+                        self.peek_kind(),
+                        TokenKind::Arrow | TokenKind::Colon
+                    ) || matches!(self.peek_kind(), TokenKind::Ident(s) if s == "when");
+                    if next_is_valid {
+                        let guard = if matches!(self.peek_kind(), TokenKind::Ident(s) if s == "when") {
+                            self.advance();
+                            Some(self.parse_ternary()?)
+                        } else {
+                            None
+                        };
+                        return Some(SwitchLabel::TypePattern {
+                            ty,
+                            var_name,
+                            guard,
+                        });
+                    }
+                }
+            }
+        }
+        self.pos = saved_pos;
+        self.diagnostics.truncate(saved_diag);
+        None
+    }
+
     fn parse_switch_expr(&mut self, start: Span) -> Option<Expr> {
         self.expect(&TokenKind::LParen, "'('");
         let selector = self.parse_expr()?;
@@ -2211,22 +2266,10 @@ impl Parser {
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let arm_start = self.current_span();
             let labels = match self.peek_kind() {
-                TokenKind::KwCase => {
-                    self.advance();
-                    let mut ls = Vec::new();
-                    loop {
-                        ls.push(self.parse_ternary()?);
-                        if self.peek_kind() == &TokenKind::Comma {
-                            self.advance();
-                        } else {
-                            break;
-                        }
-                    }
-                    ls
-                }
+                TokenKind::KwCase => self.parse_switch_case_labels()?,
                 TokenKind::KwDefault => {
                     self.advance();
-                    Vec::new()
+                    vec![SwitchLabel::Default]
                 }
                 _ => {
                     self.error("switch 式の中には 'case' または 'default' が必要です", arm_start);

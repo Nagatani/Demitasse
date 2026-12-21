@@ -154,9 +154,16 @@ pub enum Constant {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypeTag {
     String,
+    Int,
+    Double,
+    Char,
+    Boolean,
     Class(u16),
     Array,
     List,
+    Set,
+    Map,
+    Optional,
     Object,
 }
 

@@ -2485,8 +2485,15 @@ impl Vm {
         match tag {
             TypeTag::Object => true,
             TypeTag::String => matches!(val, Value::Str(_)),
+            TypeTag::Int => matches!(val, Value::Int(_)),
+            TypeTag::Double => matches!(val, Value::Double(_)),
+            TypeTag::Char => matches!(val, Value::Char(_)),
+            TypeTag::Boolean => matches!(val, Value::Bool(_)),
             TypeTag::Array => matches!(val, Value::Array(_)),
             TypeTag::List => matches!(val, Value::List(_)),
+            TypeTag::Set => matches!(val, Value::Set(_)),
+            TypeTag::Map => matches!(val, Value::Map(_)),
+            TypeTag::Optional => matches!(val, Value::Optional(_)),
             TypeTag::Class(target_cid) => match val {
                 Value::Object { class_id, .. } => {
                     let mut stack = vec![*class_id];

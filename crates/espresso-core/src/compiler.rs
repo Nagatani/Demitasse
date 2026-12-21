@@ -2,7 +2,7 @@ use crate::ast::{AssignOp, BinaryOp, UnaryOp, UpdateOp};
 use crate::bytecode::{BuiltinId, BytecodeProgram, Constant, FunctionChunk, OpCode};
 use crate::sema::{
     TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt, TypedStmtKind,
-    TypedSwitchExprBody,
+    TypedSwitchExprBody, TypedSwitchLabel,
 };
 use crate::types::Type;
 
@@ -289,17 +289,13 @@ impl Compiler {
                 let mut default_arm_idx: Option<usize> = None;
 
                 for (i, arm) in arms.iter().enumerate() {
-                    if arm.labels.is_empty() {
-                        default_arm_idx = Some(i);
-                    } else {
-                        for lbl in &arm.labels {
-                            self.emit(OpCode::LoadLocal(*selector_slot), lbl.line);
-                            self.compile_expr(lbl);
-                            self.emit(OpCode::Eq, lbl.line);
-                            let j = self.emit_jump(OpCode::JumpIfTrue(0), lbl.line);
-                            arm_dispatch_jumps[i].push(j);
-                        }
-                    }
+                    self.compile_switch_labels(
+                        *selector_slot,
+                        &arm.labels,
+                        i,
+                        &mut arm_dispatch_jumps[i],
+                        &mut default_arm_idx,
+                    );
                 }
 
                 // If nothing matched, jump to default arm (or end of switch)
@@ -538,8 +534,12 @@ impl Compiler {
                 self.compile_expr(expr);
                 self.emit(OpCode::CheckCast(*tag), line);
             }
-            TypedExprKind::InstanceOf { expr, tag } => {
+            TypedExprKind::InstanceOf { expr, tag, binding_slot } => {
                 self.compile_expr(expr);
+                if let Some(slot) = binding_slot {
+                    self.emit(OpCode::Dup, line);
+                    self.emit(OpCode::StoreLocal(*slot), line);
+                }
                 self.emit(OpCode::InstanceOf(*tag), line);
             }
             TypedExprKind::ToString(inner) => {
@@ -868,17 +868,13 @@ impl Compiler {
                 let mut default_arm_idx: Option<usize> = None;
 
                 for (i, arm) in arms.iter().enumerate() {
-                    if arm.labels.is_empty() {
-                        default_arm_idx = Some(i);
-                    } else {
-                        for lbl in &arm.labels {
-                            self.emit(OpCode::LoadLocal(*selector_slot), lbl.line);
-                            self.compile_expr(lbl);
-                            self.emit(OpCode::Eq, lbl.line);
-                            let j = self.emit_jump(OpCode::JumpIfTrue(0), lbl.line);
-                            arm_dispatch_jumps[i].push(j);
-                        }
-                    }
+                    self.compile_switch_labels(
+                        *selector_slot,
+                        &arm.labels,
+                        i,
+                        &mut arm_dispatch_jumps[i],
+                        &mut default_arm_idx,
+                    );
                 }
 
                 let default_or_end = self.emit_jump(OpCode::Jump(0), line);
@@ -922,6 +918,62 @@ impl Compiler {
                 }
                 for bj in ctx.break_jumps {
                     self.patch_jump(bj);
+                }
+            }
+        }
+    }
+
+    fn compile_switch_labels(
+        &mut self,
+        selector_slot: u16,
+        labels: &[TypedSwitchLabel],
+        arm_idx: usize,
+        dispatch_jumps: &mut Vec<usize>,
+        default_arm_idx: &mut Option<usize>,
+    ) {
+        if labels.is_empty() {
+            *default_arm_idx = Some(arm_idx);
+            return;
+        }
+        for lbl in labels {
+            match lbl {
+                TypedSwitchLabel::Default => {
+                    *default_arm_idx = Some(arm_idx);
+                }
+                TypedSwitchLabel::Null => {
+                    self.emit(OpCode::LoadLocal(selector_slot), 0);
+                    self.emit(OpCode::PushNull, 0);
+                    self.emit(OpCode::Eq, 0);
+                    let j = self.emit_jump(OpCode::JumpIfTrue(0), 0);
+                    dispatch_jumps.push(j);
+                }
+                TypedSwitchLabel::Expr(e) => {
+                    self.emit(OpCode::LoadLocal(selector_slot), e.line);
+                    self.compile_expr(e);
+                    self.emit(OpCode::Eq, e.line);
+                    let j = self.emit_jump(OpCode::JumpIfTrue(0), e.line);
+                    dispatch_jumps.push(j);
+                }
+                TypedSwitchLabel::TypePattern {
+                    tag,
+                    binding_slot,
+                    guard,
+                    line,
+                } => {
+                    self.emit(OpCode::LoadLocal(selector_slot), *line);
+                    self.emit(OpCode::InstanceOf(*tag), *line);
+                    let skip = self.emit_jump(OpCode::JumpIfFalse(0), *line);
+                    self.emit(OpCode::LoadLocal(selector_slot), *line);
+                    self.emit(OpCode::StoreLocal(*binding_slot), *line);
+                    if let Some(g) = guard {
+                        self.compile_expr(g);
+                        let j = self.emit_jump(OpCode::JumpIfTrue(0), g.line);
+                        dispatch_jumps.push(j);
+                    } else {
+                        let j = self.emit_jump(OpCode::Jump(0), *line);
+                        dispatch_jumps.push(j);
+                    }
+                    self.patch_jump(skip);
                 }
             }
         }

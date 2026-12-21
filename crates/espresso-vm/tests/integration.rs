@@ -1249,6 +1249,51 @@ fn stream_api_collectors_and_comparator() {
     );
 }
 
+#[test]
+fn pattern_matching_instanceof_and_switch() {
+    let out = run_ok(
+        r#"
+        record Circle(double r) {}
+        record Rect(double w, double h) {}
+
+        String describe(Object obj) {
+            return switch (obj) {
+                case null -> "null";
+                case String s when s.length() > 3 -> "long:" + s.toUpperCase();
+                case String s -> "short:" + s;
+                case Integer n when n > 0 -> "pos:" + n;
+                case Integer n -> "nonpos:" + n;
+                case Circle c -> "circle:" + c.r();
+                case Rect r -> "rect:" + (r.w() * r.h());
+                default -> "other";
+            };
+        }
+
+        void main() {
+            Object a = "hello";
+            if (a instanceof String s && s.length() == 5) {
+                IO.println(s.toUpperCase());
+            }
+            Object b = 42;
+            IO.println(b instanceof Integer n ? n * 2 : 0);
+
+            IO.println(describe(null));
+            IO.println(describe("hi"));
+            IO.println(describe("espresso"));
+            IO.println(describe(10));
+            IO.println(describe(-3));
+            IO.println(describe(new Circle(2.5)));
+            IO.println(describe(new Rect(3.0, 4.0)));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "HELLO\n84\nnull\nshort:hi\nlong:ESPRESSO\npos:10\nnonpos:-3\ncircle:2.5\nrect:12.0\n"
+    );
+}
+
+
 
 
 

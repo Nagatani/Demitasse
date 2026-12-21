@@ -88,8 +88,21 @@ pub enum TypedStmtKind {
 }
 
 #[derive(Debug, Clone)]
+pub enum TypedSwitchLabel {
+    Expr(TypedExpr),
+    Null,
+    TypePattern {
+        tag: TypeTag,
+        binding_slot: u16,
+        guard: Option<TypedExpr>,
+        line: u32,
+    },
+    Default,
+}
+
+#[derive(Debug, Clone)]
 pub struct TypedSwitchArm {
-    pub labels: Vec<TypedExpr>,
+    pub labels: Vec<TypedSwitchLabel>,
     pub is_arrow: bool,
     pub body: Vec<TypedStmt>,
 }
@@ -141,6 +154,7 @@ pub enum TypedExprKind {
     InstanceOf {
         expr: Box<TypedExpr>,
         tag: TypeTag,
+        binding_slot: Option<u16>,
     },
     ToString(Box<TypedExpr>),
     Unary {
@@ -236,7 +250,7 @@ pub enum TypedExprKind {
 
 #[derive(Debug, Clone)]
 pub struct TypedSwitchExprArm {
-    pub labels: Vec<TypedExpr>,
+    pub labels: Vec<TypedSwitchLabel>,
     pub body: TypedSwitchExprBody,
 }
 
@@ -1100,8 +1114,10 @@ impl Analyzer {
                 then_branch,
                 else_branch,
             } => {
+                self.push_scope();
                 let tc = self.analyze_condition(cond, "if 文の条件");
                 let tt = Box::new(self.analyze_stmt(then_branch));
+                self.pop_scope();
                 let te = else_branch.as_ref().map(|b| Box::new(self.analyze_stmt(b)));
                 TypedStmtKind::If {
                     cond: tc,
@@ -1110,10 +1126,12 @@ impl Analyzer {
                 }
             }
             StmtKind::While { cond, body } => {
+                self.push_scope();
                 let tc = self.analyze_condition(cond, "while 文の条件");
                 self.loop_depth += 1;
                 let tb = Box::new(self.analyze_stmt(body));
                 self.loop_depth -= 1;
+                self.pop_scope();
                 TypedStmtKind::While { cond: tc, body: tb }
             }
             StmtKind::DoWhile { body, cond } => {
@@ -1227,10 +1245,11 @@ impl Analyzer {
                 let ts = self.analyze_expr(selector);
                 let sel_ty = ts.ty;
                 let is_enum_sel = matches!(sel_ty, Type::Class(cid) if self.classes[cid as usize].is_enum);
-                if !is_enum_sel && !matches!(sel_ty, Type::Int | Type::Char | Type::String | Type::Error) {
+                let _ = is_enum_sel;
+                if !sel_ty.is_reference() && !matches!(sel_ty, Type::Int | Type::Char | Type::Double | Type::Boolean | Type::Error) {
                     self.error(
                         format!(
-                            "switch 文の対象には int / char / String / enum 型のみ使用できます（実際は {} 型です）",
+                            "switch 文の対象には使用できない型です（{} 型）",
                             self.format_type(sel_ty)
                         ),
                         selector.span,
@@ -1249,39 +1268,77 @@ impl Analyzer {
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
                 for arm in arms {
-                    if arm.labels.is_empty() {
-                        if has_default {
-                            self.error("switch 文に default ラベルが重複しています", arm.span);
-                        }
-                        has_default = true;
+                    let has_pattern = arm.labels.iter().any(|l| matches!(l, SwitchLabel::TypePattern { .. }));
+                    if arm.is_arrow || has_pattern {
+                        self.push_scope();
                     }
                     let mut typed_labels = Vec::with_capacity(arm.labels.len());
                     for lbl in &arm.labels {
-                        // In Java, `switch (enumVal) { case RED -> ... }` allows unqualified enum constant names
-                        let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &lbl.kind) {
-                            if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
-                                TypedExpr {
-                                    kind: TypedExprKind::GlobalGet(gvar.slot),
-                                    ty: gvar.ty,
-                                    line: lbl.span.line,
+                        match lbl {
+                            SwitchLabel::Default => {
+                                if has_default {
+                                    self.error("switch 文に default ラベルが重複しています", arm.span);
                                 }
-                            } else {
-                                self.analyze_expr(lbl)
+                                has_default = true;
+                                typed_labels.push(TypedSwitchLabel::Default);
                             }
-                        } else {
-                            self.analyze_expr(lbl)
-                        };
-                        let tl = self.coerce_for_assignment(tl, sel_ty, lbl.span, "case ラベル");
-                        typed_labels.push(tl);
-                    }
-                    if arm.is_arrow {
-                        self.push_scope();
+                            SwitchLabel::Expr(e) => {
+                                if matches!(e.kind, ExprKind::NullLit) {
+                                    typed_labels.push(TypedSwitchLabel::Null);
+                                } else {
+                                    let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &e.kind) {
+                                        if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
+                                            TypedExpr {
+                                                kind: TypedExprKind::GlobalGet(gvar.slot),
+                                                ty: gvar.ty,
+                                                line: e.span.line,
+                                            }
+                                        } else {
+                                            self.analyze_expr(e)
+                                        }
+                                    } else {
+                                        self.analyze_expr(e)
+                                    };
+                                    let tl = self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル");
+                                    typed_labels.push(TypedSwitchLabel::Expr(tl));
+                                }
+                            }
+                            SwitchLabel::TypePattern { ty, var_name, guard } => {
+                                let target = self.resolve_type_ref(ty, arm.span, false, false);
+                                let tag = self.type_to_tag(target, arm.span);
+                                let binding_slot = self.next_slot;
+                                self.next_slot += 1;
+                                if self.next_slot > self.max_slot {
+                                    self.max_slot = self.next_slot;
+                                }
+                                if let Some(scope) = self.scopes.last_mut() {
+                                    scope.insert(
+                                        var_name.clone(),
+                                        LocalVar {
+                                            slot: binding_slot,
+                                            ty: target,
+                                            is_final: false,
+                                            initialized: true,
+                                        },
+                                    );
+                                }
+                                let typed_guard = guard
+                                    .as_ref()
+                                    .map(|g| self.analyze_condition(g, "when ガード条件"));
+                                typed_labels.push(TypedSwitchLabel::TypePattern {
+                                    tag,
+                                    binding_slot,
+                                    guard: typed_guard,
+                                    line: arm.span.line,
+                                });
+                            }
+                        }
                     }
                     let mut typed_body = Vec::with_capacity(arm.body.len());
                     for s in &arm.body {
                         typed_body.push(self.analyze_stmt(s));
                     }
-                    if arm.is_arrow {
+                    if arm.is_arrow || has_pattern {
                         self.pop_scope();
                     }
                     typed_arms.push(TypedSwitchArm {
@@ -1635,29 +1692,36 @@ impl Analyzer {
                     _ => converted,
                 }
             }
-            ExprKind::InstanceOf { expr: inner, target_ty } => {
+            ExprKind::InstanceOf { expr: inner, target_ty, binding } => {
                 let ti = self.analyze_expr(inner);
                 let target = self.resolve_type_ref(target_ty, expr.span, false, false);
-                let tag = match target {
-                    Type::String => TypeTag::String,
-                    Type::Class(cid) => TypeTag::Class(cid),
-                    Type::Array(_, _) => TypeTag::Array,
-                    Type::List(_) => TypeTag::List,
-                    Type::Object => TypeTag::Object,
-                    _ => {
-                        if target != Type::Error {
-                            self.error(
-                                format!("instanceof の右辺には参照型が必要です（{} 型）", self.format_type(target)),
-                                expr.span,
-                            );
-                        }
-                        TypeTag::Object
+                let tag = self.type_to_tag(target, expr.span);
+                let binding_slot = if let Some(var_name) = binding {
+                    let slot = self.next_slot;
+                    self.next_slot += 1;
+                    if self.next_slot > self.max_slot {
+                        self.max_slot = self.next_slot;
                     }
+                    if let Some(scope) = self.scopes.last_mut() {
+                        scope.insert(
+                            var_name.clone(),
+                            LocalVar {
+                                slot,
+                                ty: target,
+                                is_final: false,
+                                initialized: true,
+                            },
+                        );
+                    }
+                    Some(slot)
+                } else {
+                    None
                 };
                 TypedExpr {
                     kind: TypedExprKind::InstanceOf {
                         expr: Box::new(ti),
                         tag,
+                        binding_slot,
                     },
                     ty: Type::Boolean,
                     line,
@@ -1899,8 +1963,10 @@ impl Analyzer {
                 then_expr,
                 else_expr,
             } => {
+                self.push_scope();
                 let tc = self.analyze_condition(cond, "三項演算子 '? :' の条件");
                 let tt = self.analyze_expr(then_expr);
+                self.pop_scope();
                 let te = self.analyze_expr(else_expr);
                 let (result_ty, tt, te) = if tt.ty == Type::Error || te.ty == Type::Error {
                     (Type::Error, tt, te)
@@ -2353,22 +2419,65 @@ impl Analyzer {
                 let mut result_ty = expected.unwrap_or(Type::Error);
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 for arm in arms {
+                    self.push_scope();
                     let mut typed_labels = Vec::with_capacity(arm.labels.len());
                     for lbl in &arm.labels {
-                        let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &lbl.kind) {
-                            if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
-                                TypedExpr {
-                                    kind: TypedExprKind::GlobalGet(gvar.slot),
-                                    ty: gvar.ty,
-                                    line: lbl.span.line,
-                                }
-                            } else {
-                                self.analyze_expr(lbl)
+                        match lbl {
+                            SwitchLabel::Default => {
+                                typed_labels.push(TypedSwitchLabel::Default);
                             }
-                        } else {
-                            self.analyze_expr(lbl)
-                        };
-                        typed_labels.push(self.coerce_for_assignment(tl, sel_ty, lbl.span, "case ラベル"));
+                            SwitchLabel::Expr(e) => {
+                                if matches!(e.kind, ExprKind::NullLit) {
+                                    typed_labels.push(TypedSwitchLabel::Null);
+                                } else {
+                                    let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &e.kind) {
+                                        if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
+                                            TypedExpr {
+                                                kind: TypedExprKind::GlobalGet(gvar.slot),
+                                                ty: gvar.ty,
+                                                line: e.span.line,
+                                            }
+                                        } else {
+                                            self.analyze_expr(e)
+                                        }
+                                    } else {
+                                        self.analyze_expr(e)
+                                    };
+                                    typed_labels.push(TypedSwitchLabel::Expr(
+                                        self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル"),
+                                    ));
+                                }
+                            }
+                            SwitchLabel::TypePattern { ty, var_name, guard } => {
+                                let target = self.resolve_type_ref(ty, arm.span, false, false);
+                                let tag = self.type_to_tag(target, arm.span);
+                                let binding_slot = self.next_slot;
+                                self.next_slot += 1;
+                                if self.next_slot > self.max_slot {
+                                    self.max_slot = self.next_slot;
+                                }
+                                if let Some(scope) = self.scopes.last_mut() {
+                                    scope.insert(
+                                        var_name.clone(),
+                                        LocalVar {
+                                            slot: binding_slot,
+                                            ty: target,
+                                            is_final: false,
+                                            initialized: true,
+                                        },
+                                    );
+                                }
+                                let typed_guard = guard
+                                    .as_ref()
+                                    .map(|g| self.analyze_condition(g, "when ガード条件"));
+                                typed_labels.push(TypedSwitchLabel::TypePattern {
+                                    tag,
+                                    binding_slot,
+                                    guard: typed_guard,
+                                    line: arm.span.line,
+                                });
+                            }
+                        }
                     }
                     let typed_body = match &arm.body {
                         SwitchExprBody::Expr(e) => {
@@ -2383,7 +2492,6 @@ impl Analyzer {
                             TypedSwitchExprBody::Expr(te)
                         }
                         SwitchExprBody::Block(stmts) => {
-                            self.push_scope();
                             let mut tstmts = Vec::with_capacity(stmts.len());
                             for s in stmts {
                                 let ts_stmt = self.analyze_stmt(s);
@@ -2394,10 +2502,10 @@ impl Analyzer {
                                 }
                                 tstmts.push(ts_stmt);
                             }
-                            self.pop_scope();
                             TypedSwitchExprBody::Block(tstmts)
                         }
                     };
+                    self.pop_scope();
                     typed_arms.push(TypedSwitchExprArm {
                         labels: typed_labels,
                         body: typed_body,
@@ -6208,6 +6316,35 @@ impl Analyzer {
             }
         }
         None
+    }
+
+    fn type_to_tag(&mut self, target: Type, span: Span) -> TypeTag {
+        match target {
+            Type::String => TypeTag::String,
+            Type::Int => TypeTag::Int,
+            Type::Double => TypeTag::Double,
+            Type::Char => TypeTag::Char,
+            Type::Boolean => TypeTag::Boolean,
+            Type::Class(cid) => TypeTag::Class(cid),
+            Type::Array(_, _) => TypeTag::Array,
+            Type::List(_) => TypeTag::List,
+            Type::Set(_) => TypeTag::Set,
+            Type::Map(_, _) => TypeTag::Map,
+            Type::Optional(_) => TypeTag::Optional,
+            Type::Object => TypeTag::Object,
+            _ => {
+                if target != Type::Error {
+                    self.error(
+                        format!(
+                            "型パターン / instanceof に使用できない型です（{} 型）",
+                            self.format_type(target)
+                        ),
+                        span,
+                    );
+                }
+                TypeTag::Object
+            }
+        }
     }
 
     fn error(&mut self, message: impl Into<String>, span: Span) {
