@@ -83,6 +83,10 @@ pub enum TokenKind {
     GtEq,         // >=
     AmpAmp,       // &&
     PipePipe,     // ||
+    Amp,          // &
+    Pipe,         // |
+    Caret,        // ^
+    Tilde,        // ~
     Bang,         // !
     Question,     // ?
     Colon,        // :
@@ -355,11 +359,7 @@ impl<'a> Lexer<'a> {
                     self.advance_char();
                     TokenKind::AmpAmp
                 } else {
-                    self.diagnostics.push(Diagnostic::lex(
-                        "論理AND演算子は '&&' と記述してください",
-                        Span::new(start, self.pos, line, col),
-                    ));
-                    return None;
+                    TokenKind::Amp
                 }
             }
             '|' => {
@@ -367,13 +367,11 @@ impl<'a> Lexer<'a> {
                     self.advance_char();
                     TokenKind::PipePipe
                 } else {
-                    self.diagnostics.push(Diagnostic::lex(
-                        "論理OR演算子は '||' と記述してください",
-                        Span::new(start, self.pos, line, col),
-                    ));
-                    return None;
+                    TokenKind::Pipe
                 }
             }
+            '^' => TokenKind::Caret,
+            '~' => TokenKind::Tilde,
             _ => {
                 self.diagnostics.push(Diagnostic::lex(
                     format!("認識できない文字 '{}' があります", ch),

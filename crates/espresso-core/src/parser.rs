@@ -178,6 +178,7 @@ impl Parser {
                 ctor_params.push(Param {
                     name: f_name.clone(),
                     ty: ty.clone(),
+                    is_varargs: false,
                     span,
                 });
                 // this.field = field;
@@ -616,11 +617,13 @@ impl Parser {
             Param {
                 name: "__name".to_string(),
                 ty: TypeRef::scalar(TypeAnn::String),
+                is_varargs: false,
                 span: start,
             },
             Param {
                 name: "__ordinal".to_string(),
                 ty: TypeRef::scalar(TypeAnn::Int),
+                is_varargs: false,
                 span: start,
             },
         ];
@@ -1159,7 +1162,21 @@ impl Parser {
         if self.peek_kind() != &TokenKind::RParen {
             loop {
                 let p_start = self.current_span();
+                if self.peek_kind() == &TokenKind::KwFinal {
+                    self.advance();
+                }
                 let mut ty = self.parse_type_ref()?;
+                let mut is_varargs = false;
+                if self.peek_kind() == &TokenKind::Dot
+                    && self.peek_kind_at(1) == &TokenKind::Dot
+                    && self.peek_kind_at(2) == &TokenKind::Dot
+                {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    ty.dims += 1;
+                    is_varargs = true;
+                }
                 let (p_name, p_name_span) = self.expect_ident("仮引数名")?;
                 // Also support C-style `String args[]`
                 while self.peek_kind() == &TokenKind::LBracket {
@@ -1170,6 +1187,7 @@ impl Parser {
                 params.push(Param {
                     name: p_name,
                     ty,
+                    is_varargs,
                     span: p_start.merge(p_name_span),
                 });
                 if self.peek_kind() == &TokenKind::Comma {
@@ -1456,6 +1474,43 @@ impl Parser {
     fn parse_try_catch(&mut self) -> Option<Stmt> {
         let start = self.current_span();
         self.advance(); // 'try'
+
+        // Optional try-with-resources: `try (var r1 = ...; var r2 = ...) { ... }`
+        let mut resource_decls: Vec<Stmt> = Vec::new();
+        let mut resource_names: Vec<(String, Span)> = Vec::new();
+        if self.peek_kind() == &TokenKind::LParen {
+            self.advance(); // '('
+            while !self.is_eof() && self.peek_kind() != &TokenKind::RParen {
+                let r_start = self.current_span();
+                let is_final = if self.peek_kind() == &TokenKind::KwFinal {
+                    self.advance();
+                    true
+                } else {
+                    false
+                };
+                let ty = self.parse_type_ref()?;
+                let (r_name, r_span) = self.expect_ident("リソース変数名")?;
+                self.expect(&TokenKind::Eq, "'='");
+                let init = self.parse_expr()?;
+                resource_decls.push(Stmt {
+                    kind: StmtKind::VarDecl {
+                        is_final,
+                        ty,
+                        name: r_name.clone(),
+                        init: Some(init),
+                    },
+                    span: r_start.merge(r_span),
+                });
+                resource_names.push((r_name, r_span));
+                if self.peek_kind() == &TokenKind::Semicolon {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RParen, "')'");
+        }
+
         let try_body = self.parse_block_stmts()?;
         let mut catches = Vec::new();
         while self.peek_kind() == &TokenKind::KwCatch {
@@ -1463,6 +1518,11 @@ impl Parser {
             self.advance(); // 'catch'
             self.expect(&TokenKind::LParen, "'('");
             let (ex_type, _) = self.expect_ident("例外型名（例: Exception）")?;
+            // Also skip multi-catch `| OtherException`
+            while self.peek_kind() == &TokenKind::Pipe {
+                self.advance();
+                let _ = self.expect_ident("例外型名");
+            }
             let (var_name, _) = self.expect_ident("例外変数名（例: e）")?;
             self.expect(&TokenKind::RParen, "')'");
             let body = self.parse_block_stmts()?;
@@ -1473,12 +1533,52 @@ impl Parser {
                 span: c_start,
             });
         }
-        let finally_body = if self.peek_kind() == &TokenKind::KwFinally {
+        let mut finally_body = if self.peek_kind() == &TokenKind::KwFinally {
             self.advance();
             Some(self.parse_block_stmts()?)
         } else {
             None
         };
+
+        if !resource_decls.is_empty() {
+            // Close resources in reverse order inside finally
+            let mut close_stmts: Vec<Stmt> = resource_names
+                .into_iter()
+                .rev()
+                .map(|(rname, rspan)| Stmt {
+                    kind: StmtKind::ExprStmt(Expr {
+                        kind: ExprKind::MethodCall {
+                            target: Some(Box::new(Expr {
+                                kind: ExprKind::Ident(rname),
+                                span: rspan,
+                            })),
+                            name: "close".to_string(),
+                            args: vec![],
+                        },
+                        span: rspan,
+                    }),
+                    span: rspan,
+                })
+                .collect();
+            if let Some(user_fin) = finally_body {
+                close_stmts.extend(user_fin);
+            }
+            finally_body = Some(close_stmts);
+            let try_stmt = Stmt {
+                kind: StmtKind::TryCatch {
+                    try_body,
+                    catches,
+                    finally_body,
+                },
+                span: start,
+            };
+            resource_decls.push(try_stmt);
+            return Some(Stmt {
+                kind: StmtKind::Block(resource_decls),
+                span: start,
+            });
+        }
+
         if catches.is_empty() && finally_body.is_none() {
             self.error("try 文には catch または finally ブロックが必要です", start);
         }

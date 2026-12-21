@@ -61,6 +61,7 @@ pub struct MethodDecl {
 pub struct Param {
     pub name: String,
     pub ty: TypeRef,
+    pub is_varargs: bool,
     pub span: Span,
 }
 

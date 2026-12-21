@@ -1766,6 +1766,67 @@ fn user_defined_generics_classes_records_interfaces_and_methods() {
     assert_eq!(out, "HELLO\n15\nage=25\n8\nJava25:99\n[x, y]\n");
 }
 
+#[test]
+fn varargs_unnamed_variables_and_try_with_resources() {
+    let out = run_ok(
+        r#"
+        import java.io.*;
+
+        int sum(int... nums) {
+            int total = 0;
+            for (int n : nums) total += n;
+            return total;
+        }
+
+        String joinWith(String sep, String... items) {
+            return String.join(sep, items);
+        }
+
+        class MyResource {
+            String label;
+            MyResource(String label) { this.label = label; IO.println("open:" + label); }
+            void close() { IO.println("close:" + label); }
+        }
+
+        void main() {
+            IO.println(sum());
+            IO.println(sum(1, 2, 3, 4));
+            int[] arr = {10, 20};
+            IO.println(sum(arr));
+            IO.println(joinWith("-", "a", "b", "c"));
+
+            // Unnamed variables `_` (Java 22+)
+            int _ = 1;
+            var _ = "ignored";
+            int count = 0;
+            for (var _ : List.of("x", "y", "z")) {
+                count++;
+            }
+            IO.println("count=" + count);
+
+            try {
+                Integer.parseInt("bad");
+            } catch (NumberFormatException _) {
+                IO.println("caught");
+            }
+
+            // try-with-resources (reverse close order)
+            try (var r1 = new MyResource("A"); var r2 = new MyResource("B")) {
+                IO.println("work");
+            }
+            try (var br = new BufferedReader(new StringReader("hello\nworld"))) {
+                IO.println(br.readLine());
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "0\n10\n30\na-b-c\ncount=3\ncaught\nopen:A\nopen:B\nwork\nclose:B\nclose:A\nhello\n"
+    );
+}
+
+
 
 
 

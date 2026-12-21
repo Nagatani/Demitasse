@@ -297,6 +297,7 @@ struct FieldInfo {
 struct ClassMethodInfo {
     func_id: u16,
     params: Vec<Type>,
+    is_varargs: bool,
     return_type: Type,
 }
 
@@ -311,6 +312,7 @@ struct GlobalVar {
 struct CtorInfo {
     func_id: u16,
     params: Vec<Type>,
+    is_varargs: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -334,6 +336,7 @@ struct ClassInfo {
 struct FuncSig {
     id: u16,
     params: Vec<Type>,
+    is_varargs: bool,
     return_type: Type,
     is_main_with_args: bool,
 }
@@ -535,6 +538,7 @@ impl Analyzer {
             let sig = FuncSig {
                 id: func_id,
                 params: param_types,
+                is_varargs: method.params.last().is_some_and(|p| p.is_varargs),
                 return_type,
                 is_main_with_args,
             };
@@ -595,6 +599,7 @@ impl Analyzer {
                 self.classes[i].constructors.push(CtorInfo {
                     func_id: ctor_id,
                     params: Vec::new(),
+                    is_varargs: false,
                 });
             } else {
                 for ctor in &cls.constructors {
@@ -607,6 +612,7 @@ impl Analyzer {
                     self.classes[i].constructors.push(CtorInfo {
                         func_id: ctor_id,
                         params: cparams,
+                        is_varargs: ctor.params.last().is_some_and(|p| p.is_varargs),
                     });
                 }
             }
@@ -644,6 +650,7 @@ impl Analyzer {
                 let minfo = ClassMethodInfo {
                     func_id: mid,
                     params: ptypes,
+                    is_varargs: m.params.last().is_some_and(|p| p.is_varargs),
                     return_type: rty,
                 };
                 if m.is_static {
@@ -806,6 +813,7 @@ impl Analyzer {
                     let sig = FuncSig {
                         id: mid,
                         params: minfo.params.clone(),
+                        is_varargs: minfo.is_varargs,
                         return_type: minfo.return_type,
                         is_main_with_args: false,
                     };
@@ -3618,15 +3626,14 @@ impl Analyzer {
                             return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                         }
                     };
-                    let mut checked = Vec::with_capacity(typed_args.len());
-                    for ((arg, &pty), raw) in typed_args.into_iter().zip(minfo.params.iter()).zip(args.iter()) {
-                        checked.push(self.coerce_for_assignment(
-                            arg,
-                            pty,
-                            raw.span,
-                            &format!("メソッド '{}.{}' の引数", q, name),
-                        ));
-                    }
+                    let checked = self.coerce_call_args(
+                        typed_args,
+                        args,
+                        &minfo.params,
+                        minfo.is_varargs,
+                        &format!("メソッド '{}.{}' の引数", q, name),
+                        line,
+                    );
                     return TypedExpr {
                         kind: TypedExprKind::CallUser {
                             func_id: minfo.func_id,
@@ -3881,15 +3888,14 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
             };
-            let mut checked = Vec::with_capacity(typed_args.len());
-            for ((arg, &pty), raw) in typed_args.into_iter().zip(minfo.params.iter()).zip(raw_args.iter()) {
-                checked.push(self.coerce_for_assignment(
-                    arg,
-                    pty,
-                    raw.span,
-                    &format!("メソッド '{}' の引数", name),
-                ));
-            }
+            let checked = self.coerce_call_args(
+                typed_args,
+                raw_args,
+                &minfo.params,
+                minfo.is_varargs,
+                &format!("メソッド '{}' の引数", name),
+                line,
+            );
             let vtable_key = mangle_method_key(name, &minfo.params);
             return TypedExpr {
                 kind: TypedExprKind::CallVirtual {
@@ -6388,20 +6394,14 @@ impl Analyzer {
             }
         };
 
-        let mut checked_args = Vec::with_capacity(typed_args.len());
-        for ((arg, &expected_ty), raw_arg) in typed_args
-            .into_iter()
-            .zip(sig.params.iter())
-            .zip(args.iter())
-        {
-            let coerced = self.coerce_for_assignment(
-                arg,
-                expected_ty,
-                raw_arg.span,
-                &format!("メソッド '{}' の引数", name),
-            );
-            checked_args.push(coerced);
-        }
+        let checked_args = self.coerce_call_args(
+            typed_args,
+            args,
+            &sig.params,
+            sig.is_varargs,
+            &format!("メソッド '{}' の引数", name),
+            line,
+        );
 
         TypedExpr {
             kind: TypedExprKind::CallUser {
@@ -6411,6 +6411,73 @@ impl Analyzer {
             ty: sig.return_type,
             line,
         }
+    }
+
+    fn coerce_call_args(
+        &mut self,
+        typed_args: Vec<TypedExpr>,
+        raw_args: &[Expr],
+        params: &[Type],
+        is_varargs: bool,
+        ctx: &str,
+        line: u32,
+    ) -> Vec<TypedExpr> {
+        if !is_varargs || params.is_empty() {
+            let mut out = Vec::with_capacity(typed_args.len());
+            for ((arg, &pty), raw) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()) {
+                out.push(self.coerce_for_assignment(arg, pty, raw.span, ctx));
+            }
+            return out;
+        }
+        let fixed = params.len() - 1;
+        let vararg_arr_ty = params[fixed];
+        // If caller passed an array directly matching the vararg parameter
+        if typed_args.len() == params.len()
+            && self.is_assignable(typed_args[fixed].ty, vararg_arr_ty)
+        {
+            let mut out = Vec::with_capacity(typed_args.len());
+            for ((arg, &pty), raw) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()) {
+                out.push(self.coerce_for_assignment(arg, pty, raw.span, ctx));
+            }
+            return out;
+        }
+        let elem_ty = vararg_arr_ty.array_element_type().unwrap_or(Type::Object);
+        let mut out = Vec::with_capacity(params.len());
+        let mut rest = Vec::new();
+        for (idx, (arg, raw)) in typed_args.into_iter().zip(raw_args.iter()).enumerate() {
+            if idx < fixed {
+                out.push(self.coerce_for_assignment(arg, params[idx], raw.span, ctx));
+            } else {
+                rest.push(self.coerce_for_assignment(arg, elem_ty, raw.span, ctx));
+            }
+        }
+        out.push(TypedExpr {
+            kind: TypedExprKind::BuildArray(rest),
+            ty: vararg_arr_ty,
+            line,
+        });
+        out
+    }
+
+    fn matches_varargs(&self, params: &[Type], arg_types: &[Type]) -> bool {
+        if params.is_empty() {
+            return false;
+        }
+        let fixed = params.len() - 1;
+        if arg_types.len() < fixed {
+            return false;
+        }
+        for i in 0..fixed {
+            if !self.is_assignable(arg_types[i], params[i]) {
+                return false;
+            }
+        }
+        let arr_ty = params[fixed];
+        if arg_types.len() == params.len() && self.is_assignable(arg_types[fixed], arr_ty) {
+            return true;
+        }
+        let elem_ty = arr_ty.array_element_type().unwrap_or(Type::Object);
+        arg_types[fixed..].iter().all(|&a| self.is_assignable(a, elem_ty))
     }
 
     fn resolve_func_overload(&self, candidates: &[FuncSig], arg_types: &[Type]) -> Option<FuncSig> {
@@ -6429,14 +6496,17 @@ impl Analyzer {
         }) {
             return Some((*exact).clone());
         }
-        same_arity
-            .into_iter()
-            .find(|c| {
-                c.params
-                    .iter()
-                    .zip(arg_types.iter())
-                    .all(|(&p, &a)| self.is_assignable(a, p))
-            })
+        if let Some(m) = same_arity.into_iter().find(|c| {
+            c.params
+                .iter()
+                .zip(arg_types.iter())
+                .all(|(&p, &a)| self.is_assignable(a, p))
+        }) {
+            return Some(m.clone());
+        }
+        candidates
+            .iter()
+            .find(|c| c.is_varargs && self.matches_varargs(&c.params, arg_types))
             .cloned()
     }
 
@@ -6457,14 +6527,17 @@ impl Analyzer {
         }) {
             return Some((*exact).clone());
         }
-        same_arity
-            .into_iter()
-            .find(|c| {
-                c.params
-                    .iter()
-                    .zip(arg_types.iter())
-                    .all(|(&p, &a)| self.is_assignable(a, p))
-            })
+        if let Some(m) = same_arity.into_iter().find(|c| {
+            c.params
+                .iter()
+                .zip(arg_types.iter())
+                .all(|(&p, &a)| self.is_assignable(a, p))
+        }) {
+            return Some(m.clone());
+        }
+        candidates
+            .iter()
+            .find(|c| c.is_varargs && self.matches_varargs(&c.params, arg_types))
             .cloned()
     }
 
@@ -6483,14 +6556,17 @@ impl Analyzer {
             return Some((*exact).clone());
         }
         // 2. Assignable match (widening / subclass / null)
-        same_arity
-            .into_iter()
-            .find(|c| {
-                c.params
-                    .iter()
-                    .zip(arg_types.iter())
-                    .all(|(&p, &a)| self.is_assignable(a, p))
-            })
+        if let Some(m) = same_arity.into_iter().find(|c| {
+            c.params
+                .iter()
+                .zip(arg_types.iter())
+                .all(|(&p, &a)| self.is_assignable(a, p))
+        }) {
+            return Some(m.clone());
+        }
+        ctors
+            .iter()
+            .find(|c| c.is_varargs && self.matches_varargs(&c.params, arg_types))
             .cloned()
     }
 
@@ -6867,6 +6943,15 @@ impl Analyzer {
         initialized: bool,
         span: Span,
     ) -> u16 {
+        // Java 22+ unnamed variable `_` does not bind a name in scope
+        if name == "_" {
+            let slot = self.next_slot;
+            self.next_slot += 1;
+            if self.next_slot > self.max_slot {
+                self.max_slot = self.next_slot;
+            }
+            return slot;
+        }
         // Java disallows shadowing another local variable in an enclosing block
         let existing_slot = self.scopes.iter().find_map(|s| s.get(name).map(|v| v.slot));
         if let Some(slot) = existing_slot {
