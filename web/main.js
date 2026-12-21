@@ -248,6 +248,38 @@ void main() {
     ],
   },
   {
+    name: "ラムダ・Stream API・Optional",
+    code: `record Student(String name, int score) {}
+
+void main() {
+    var students = List.of(
+        new Student("Alice", 95),
+        new Student("Bob", 72),
+        new Student("Carol", 88),
+        new Student("Dave", 60)
+    );
+
+    var passed = students.stream()
+        .filter(s -> s.score() >= 70)
+        .sorted(Comparator.comparingInt(Student::score).reversed())
+        .map(s -> "%s(%d点)".formatted(s.name(), s.score()))
+        .collect(Collectors.joining(", "));
+    IO.println("合格者（高得点順）: " + passed);
+
+    var top = students.stream()
+        .max(Comparator.comparingInt(Student::score))
+        .map(Student::name)
+        .orElse("該当なし");
+    IO.println("トップ: " + top);
+
+    int evenSum = IntStream.rangeClosed(1, 10)
+        .filter(n -> n % 2 == 0)
+        .sum();
+    IO.println("1〜10 の偶数の合計: " + evenSum);
+}
+`,
+  },
+  {
     name: "従来クラス形式 (public class Main)",
     code: `public class Main {
     public static void main(String[] args) {
