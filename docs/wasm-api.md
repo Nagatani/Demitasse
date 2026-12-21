@@ -1,0 +1,174 @@
+# Wasm API リファレンス
+
+`crates/espresso-wasm` が JavaScript / TypeScript に公開する API 仕様と、返却 JSON のスキーマ一覧です。
+
+---
+
+## エクスポート一覧
+
+```ts
+import init, { initSync, EspressoSession } from "./pkg/espresso_wasm.js";
+```
+
+### 初期化関数
+
+#### `init(module_or_path?) : Promise<InitOutput>`
+
+Wasm バイナリを非同期に読み込み・初期化します。`EspressoSession` を使う前に最低 1 回呼び出してください。
+
+- 引数を省略すると、`espresso_wasm.js` と同じディレクトリの `espresso_wasm_bg.wasm` を `fetch` します。
+- 任意の URL / `Response` / `ArrayBuffer` / `WebAssembly.Module` を `{ module_or_path: ... }` で渡せます。
+
+#### `initSync(module) : InitOutput`
+
+すでに読み込み済みの `BufferSource` または `WebAssembly.Module` を使って同期初期化します（Node.js や事前プリロード環境向け）。
+
+---
+
+## `EspressoSession` クラス
+
+1 回のコンパイル＆実行ライフサイクルを表すセッションオブジェクトです。
+
+### `new EspressoSession(source, max_steps, rng_seed?)`
+
+単一の JavaScript 文字列（Java ソースコード）をコンパイルしてセッションを生成します。
+
+| 引数 | 型 | 説明 |
+| --- | --- | --- |
+| `source` | `string` | Java ソースコード |
+| `max_steps` | `number` (`u32`) | 最大実行命令数。`0` を指定するとデフォルト `1_000_000` が適用される |
+| `rng_seed` | `number \| null \| undefined` | 乱数シード（`Math.random()` / `Random` 向け）。省略または `null` でデフォルト |
+
+### `EspressoSession.from_files(names, sources, max_steps, rng_seed?)`
+
+複数の Java ファイルをまとめてコンパイルしてセッションを生成します。
+
+| 引数 | 型 | 説明 |
+| --- | --- | --- |
+| `names` | `string[]` | ファイル名配列（例: `["Main.java", "User.java"]`） |
+| `sources` | `string[]` | `names` に対応するソースコード配列（同じ長さ） |
+| `max_steps` | `number` (`u32`) | 最大実行命令数（`0` で `1_000_000`） |
+| `rng_seed` | `number \| null \| undefined` | 乱数シード |
+
+> **注意**: コンストラクタ / `from_files` 自体は例外を投げません。コンパイルエラーが発生した場合もセッションオブジェクトを返し、最初の `run()` 呼び出し時に `status: "compile_error"` を返します。
+
+### `session.run() : string`
+
+VM を「正常終了」「入力待ち」「エラー」のいずれかに到達するまで実行し、結果を JSON 文字列で返します。
+
+- `output` には、**前回の `run()` / `provide_input()` 呼び出し以降に新しく出力された文字列**（差分）が入ります。
+
+### `session.provide_input(line) : string`
+
+`status: "waiting_input"` で一時停止中の VM に 1 行分の入力文字列を渡し、実行を再開します。戻り値は `run()` と同じ JSON 文字列です。
+
+### `session.free() : void` / `session[Symbol.dispose]() : void`
+
+Wasm 側のセッションメモリを解放します。解放後のインスタンスは再利用できません。
+
+---
+
+## レスポンス JSON スキーマ
+
+`run()` および `provide_input()` が返す JSON 文字列を `JSON.parse()` した結果は以下の 4 種類のいずれかです。
+
+### 1. 正常終了 (`finished`)
+
+```json
+{
+  "status": "finished",
+  "output": "Hello, Espresso!\n",
+  "steps": 42
+}
+```
+
+### 2. 入力待ち (`waiting_input`)
+
+`IO.readln()` または `IO.readln(prompt)` で一時停止した状態です。
+
+```json
+{
+  "status": "waiting_input",
+  "output": "途中までの出力\n",
+  "prompt": "お名前を入力してください: "
+}
+```
+
+- プロンプトなしの `IO.readln()` の場合、`prompt` は `null` になります。
+
+### 3. コンパイルエラー (`compile_error`)
+
+字句・構文・型エラーが 1 件以上ある場合に返ります。
+
+```json
+{
+  "status": "compile_error",
+  "errors": [
+    {
+      "kind": "type",
+      "label": "型エラー",
+      "file": "Main.java",
+      "line": 5,
+      "column": 12,
+      "message": "型が一致しません。変数 'x' には int 型が必要ですが、String 型が渡されました"
+    }
+  ]
+}
+```
+
+### 4. 実行時エラー (`runtime_error`)
+
+未捕捉の例外、ゼロ除算、配列範囲外、無限ループ（ステップ上限超過）、無限再帰（呼び出し深さ上限超過）などで停止した場合に返ります。
+
+```json
+{
+  "status": "runtime_error",
+  "output": "エラー直前までの標準出力\n",
+  "error": {
+    "kind": "runtime",
+    "label": "実行時エラー",
+    "file": null,
+    "line": 8,
+    "column": 1,
+    "message": "実行ステップ数が上限（1000000）を超えました。無限ループになっていませんか？"
+  }
+}
+```
+
+---
+
+## `Diagnostic` オブジェクト仕様
+
+| フィールド | 型 | 説明 |
+| --- | --- | --- |
+| `kind` | `"lex" \| "parse" \| "type" \| "runtime"` | 機械判定用のエラー種別 |
+| `label` | `string` | 日本語ラベル（`"字句エラー"`, `"構文エラー"`, `"型エラー"`, `"実行時エラー"`） |
+| `file` | `string \| null` | 複数ファイル実行時のエラー発生ファイル名（単一ファイルや実行時エラー時は `null` の場合あり） |
+| `line` | `number` | 1 始まりの行番号（不明時は `0`） |
+| `column` | `number` | 1 始まりの列番号 |
+| `message` | `string` | 日本語のエラーメッセージ |
+
+---
+
+## TypeScript 型定義テンプレート（コピー用）
+
+呼び出し側アプリにそのままコピーして利用できる型定義です。
+
+```ts
+export type DiagnosticKind = "lex" | "parse" | "type" | "runtime";
+
+export interface EspressoDiagnostic {
+  kind: DiagnosticKind;
+  label: string;
+  file: string | null;
+  line: number;
+  column: number;
+  message: string;
+}
+
+export type EspressoResult =
+  | { status: "finished"; output: string; steps: number }
+  | { status: "waiting_input"; output: string; prompt: string | null }
+  | { status: "compile_error"; errors: EspressoDiagnostic[] }
+  | { status: "runtime_error"; output: string; error: EspressoDiagnostic };
+```

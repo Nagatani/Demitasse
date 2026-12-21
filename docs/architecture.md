@@ -1,0 +1,66 @@
+# アーキテクチャ・開発ガイド
+
+Espresso の内部構造とローカル開発・テスト手順をまとめています。
+
+---
+
+## ワークスペース構成
+
+```text
+Espresso/
+├── crates/
+│   ├── espresso-core/   # Lexer / Parser / Semantic Analyzer / Bytecode Compiler（外部依存ゼロ）
+│   ├── espresso-vm/     # スタックマシン VM・標準ライブラリ実装（外部依存ゼロ）
+│   ├── espresso-wasm/   # wasm-bindgen によるブラウザ向け公開ラッパー
+│   └── espresso-cli/    # ローカル実行・検証用 CLI
+├── web/                 # 付属プレイグラウンド（HTML / CSS / ES Modules JS）
+└── docs/                # ドキュメント
+```
+
+`espresso-core` と `espresso-vm` は **外部クレート依存ゼロ（pure Rust）** で設計されており、Wasm バイナリサイズとビルド時間を最小限に抑えています。
+
+---
+
+## 実行パイプライン
+
+```mermaid
+flowchart LR
+  Src["Java ソースコード"] --> Lex["Lexer / Parser"]
+  Lex --> Sema["Semantic Analyzer<br/>(型推論・日本語診断)"]
+  Sema --> Comp["Bytecode Compiler"]
+  Comp --> VM["Stack Machine VM<br/>(ステップ上限・Yield/Resume)"]
+  VM --> Host["Wasm / CLI ホスト"]
+```
+
+1. **Lexer / Parser (`espresso-core`)**: Java 25 サブセットを AST に変換します。`enum` / `record` / 匿名クラス / 組み込みコレクション継承などはパーサー段階でクリーンに脱糖します。
+2. **Semantic Analyzer (`espresso-core`)**: 名前解決・`var` 型推論・オーバーロード解決・`final` / `@Override` / `return` 到達解析を行い、分かりやすい日本語エラー（`Diagnostic`）を生成します。
+3. **Bytecode Compiler (`espresso-core`)**: 型付き AST をコンパクトなスタックマシン命令列（`BytecodeProgram`）へコンパイルします。標準ライブラリ呼び出しは `OpCode::CallBuiltin` または文字列キーの `OpCode::CallNative` として発行されます。
+4. **Stack Machine VM (`espresso-vm`)**:
+   - **安全装置**: `max_steps`（デフォルト 1,000,000 命令）と `max_call_depth`（再帰深さ上限）を常に監視し、無限ループや無限再帰を安全に停止します。
+   - **Yield / Resume I/O**: `IO.readln()` 到達時に VM 状態を保持したまま `VmOutcome::WaitingForInput` を返し、ホストから入力が渡されるとそのまま継続実行します。
+
+---
+
+## ローカル開発コマンド
+
+### 全テストの実行
+
+```bash
+cargo test
+```
+
+### CLI で Java ファイルを実行（単一 / 複数ファイル）
+
+```bash
+cargo run -p espresso-cli -- path/to/Main.java
+cargo run -p espresso-cli -- path/to/Main.java path/to/Helper.java
+```
+
+### Wasm パッケージのビルドとプレイグラウンド起動
+
+```bash
+wasm-pack build crates/espresso-wasm --target web --out-dir ../../web/pkg
+python3 -m http.server 8080 --directory web
+```
+
+ブラウザで `http://localhost:8080` を開くと付属プレイグラウンドで動作確認できます。

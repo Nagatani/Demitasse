@@ -1,0 +1,55 @@
+# サポート言語仕様・標準ライブラリ一覧
+
+Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文と標準 API を広くカバーしています。
+
+---
+
+## 1. 言語仕様
+
+### 基本構文・型・演算子
+- **エントリポイント**: Java 25 Compact Source Files（クラス宣言なしの `void main()`）および従来の `public class Main { public static void main(String[] args) }`
+- **複数ファイル**: 複数 `.java` ファイル間のクラス・インターフェース・enum・record 参照
+- **プリミティブ型・参照型**: `int`, `long`, `short`, `byte`, `double`, `float`, `char`, `boolean`, `String`, `Object`, `var`（ローカル型推論）, `final`
+- **リテラル**: 10進 / 16進（`0x`） / 2進（`0b`）、アンダースコア区切り、テキストブロック（`"""..."""`）、Unicode エスケープ（`\uXXXX`）
+- **演算子**: 算術、代入・複合代入、前後置 `++`/`--`（変数・フィールド・配列要素）、比較、短絡論理（`&&`/`||`/`!`）、ビット・シフト（`&`, `|`, `^`, `~`, `<<`, `>>`, `>>>`）、三項演算子、キャスト、`instanceof`
+- **制御構文**: `if / else if / else`, `for`, 拡張 `for`, `while`, `do-while`, `break`, `continue`, `return`, `switch` 文・`switch` 式（従来 `case:` / アロー `->` / `yield` / `-> throw`）
+
+### オブジェクト指向・モダン Java 機能
+- **クラス・継承**: `class`, `abstract class`, `extends`, `super` / `this` コンストラクタチェーン、`@Override`、ポリモーフィズム、メソッド/コンストラクタのオーバーロード、可変長引数（`...`）、`static` フィールド/メソッド
+- **インターフェース**: `interface`, `implements`, `default` メソッド、`static` メソッド、`InterfaceName.super.method()`、匿名クラス
+- **内部・ローカル型**: `static` ネストクラス、非 `static` メンバー内部クラス（`outer.new Inner()`）、ローカル `class` / ローカル `record`
+- **`record`**: コンパクトコンストラクタ、補助コンストラクタ、`static` フィールド、ネスト型、`implements`、値ベースの `equals` / `toString`
+- **`enum`**: フィールド・コンストラクタ・メソッド・`abstract` メソッド、定数ごとのクラス本体、`implements`、`values()` / `valueOf()` / `name()` / `ordinal()` / `compareTo()`
+- **`sealed` 型**: `sealed class` / `sealed interface`、`permits`、`non-sealed`
+- **パターンマッチング**: `instanceof Type v`、`switch` 型パターン、`when` ガード、`case null`、`record` 分解パターン（`Point(int x, int y)`、ネスト、`var`、無名変数 `_`）
+- **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
+- **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）
+- **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`）、`try`-with-resources（`AutoCloseable`）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
+- **配列・コレクション継承**: 1次元/2次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等）
+
+---
+
+## 2. 標準ライブラリ
+
+| パッケージ | 主な対応クラス・API |
+| --- | --- |
+| `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `String`, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Boolean`, `Character`, `Number`, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
+| `java.util` | `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap` / `TreeMap` / `EnumMap` / `Map.Entry`, `Queue` / `Deque` / `ArrayDeque` / `Stack`, `Iterator`, `Optional` / `OptionalInt` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
+| `java.util.stream` | `Stream`, `IntStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`) |
+| `java.util.regex` | `Pattern`, `Matcher`, `String.matches` / `replaceAll` / `replaceFirst` |
+| `java.math` | `BigDecimal`, `BigInteger`, `RoundingMode` |
+| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
+| `java.text` | `DecimalFormat`, `NumberFormat` |
+| `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
+
+---
+
+## 3. 非対応（スコープ外）
+
+軽量・安全なブラウザ実行環境を維持するため、以下は意図的にスコープ外としています。
+
+- **マルチスレッド / 並行処理**: `Thread`, `ExecutorService`, `synchronized`, Virtual Threads 等
+- **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等
+- **リフレクション・アノテーション処理**: `java.lang.reflect.*`, `Class.forName`, カスタムアノテーションの実行時取得
+- **GUI**: Swing, AWT, JavaFX
+- **検査例外の強制チェック**: `throws` 宣言は受理しますが、コンパイル時の検査例外未捕捉チェックは行いません
