@@ -171,11 +171,27 @@ pub enum StmtKind {
 }
 
 #[derive(Debug, Clone)]
+pub enum Pattern {
+    Binding {
+        ty: Option<TypeRef>,
+        var_name: String,
+    },
+    Record {
+        record_ty: TypeRef,
+        components: Vec<Pattern>,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub enum SwitchLabel {
     Expr(Expr),
     TypePattern {
         ty: TypeRef,
         var_name: String,
+        guard: Option<Expr>,
+    },
+    RecordPattern {
+        pattern: Pattern,
         guard: Option<Expr>,
     },
     Default,
@@ -235,6 +251,7 @@ pub enum ExprKind {
         expr: Box<Expr>,
         target_ty: TypeRef,
         binding: Option<String>,
+        record_pattern: Option<Pattern>,
     },
     Unary {
         op: UnaryOp,

@@ -1711,11 +1711,20 @@ impl Parser {
                     self.advance();
                 }
                 let target_ty = self.parse_type_ref()?;
-                let binding = if let TokenKind::Ident(name) = self.peek_kind().clone() {
+                let (binding, record_pattern) = if self.peek_kind() == &TokenKind::LParen {
+                    let comps = self.parse_record_pattern_components()?;
+                    (
+                        None,
+                        Some(Pattern::Record {
+                            record_ty: target_ty.clone(),
+                            components: comps,
+                        }),
+                    )
+                } else if let TokenKind::Ident(name) = self.peek_kind().clone() {
                     self.advance();
-                    Some(name)
+                    (Some(name), None)
                 } else {
-                    None
+                    (None, None)
                 };
                 let end = self.prev_span();
                 let span = left.span.merge(end);
@@ -1724,6 +1733,7 @@ impl Parser {
                         expr: Box::new(left),
                         target_ty,
                         binding,
+                        record_pattern,
                     },
                     span,
                 };
@@ -2320,6 +2330,49 @@ impl Parser {
         Some(ls)
     }
 
+    fn parse_record_pattern_components(&mut self) -> Option<Vec<Pattern>> {
+        self.expect(&TokenKind::LParen, "'('");
+        let mut comps = Vec::new();
+        if self.peek_kind() != &TokenKind::RParen {
+            loop {
+                comps.push(self.parse_pattern()?);
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect(&TokenKind::RParen, "')'");
+        Some(comps)
+    }
+
+    fn parse_pattern(&mut self) -> Option<Pattern> {
+        if self.peek_kind() == &TokenKind::KwFinal {
+            self.advance();
+        }
+        if matches!(self.peek_kind(), TokenKind::Ident(s) if s == "_") {
+            self.advance();
+            return Some(Pattern::Binding {
+                ty: None,
+                var_name: "_".to_string(),
+            });
+        }
+        let ty = self.parse_type_ref()?;
+        if self.peek_kind() == &TokenKind::LParen {
+            let components = self.parse_record_pattern_components()?;
+            return Some(Pattern::Record {
+                record_ty: ty,
+                components,
+            });
+        }
+        let (var_name, _) = self.expect_ident("パターン変数名")?;
+        Some(Pattern::Binding {
+            ty: Some(ty),
+            var_name,
+        })
+    }
+
     fn try_parse_type_pattern(&mut self) -> Option<SwitchLabel> {
         let saved_pos = self.pos;
         let saved_diag = self.diagnostics.len();
@@ -2327,7 +2380,30 @@ impl Parser {
             self.advance();
         }
         if let Some(ty) = self.parse_type_ref() {
-            if let TokenKind::Ident(var_name) = self.peek_kind().clone() {
+            // Record deconstruction pattern: `case Point(int x, int y) [when guard]`
+            if self.peek_kind() == &TokenKind::LParen {
+                if let Some(components) = self.parse_record_pattern_components() {
+                    let next_is_valid = matches!(
+                        self.peek_kind(),
+                        TokenKind::Arrow | TokenKind::Colon
+                    ) || matches!(self.peek_kind(), TokenKind::Ident(s) if s == "when");
+                    if next_is_valid {
+                        let guard = if matches!(self.peek_kind(), TokenKind::Ident(s) if s == "when") {
+                            self.advance();
+                            Some(self.parse_ternary()?)
+                        } else {
+                            None
+                        };
+                        return Some(SwitchLabel::RecordPattern {
+                            pattern: Pattern::Record {
+                                record_ty: ty,
+                                components,
+                            },
+                            guard,
+                        });
+                    }
+                }
+            } else if let TokenKind::Ident(var_name) = self.peek_kind().clone() {
                 if var_name != "when" {
                     self.advance();
                     let next_is_valid = matches!(

@@ -1,7 +1,7 @@
 use crate::ast::{AssignOp, BinaryOp, UnaryOp, UpdateOp};
 use crate::bytecode::{BuiltinId, BytecodeProgram, Constant, FunctionChunk, OpCode};
 use crate::sema::{
-    TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt, TypedStmtKind,
+    TypedExpr, TypedExprKind, TypedFunction, TypedPattern, TypedProgram, TypedStmt, TypedStmtKind,
     TypedSwitchExprBody, TypedSwitchLabel,
 };
 use crate::types::Type;
@@ -542,6 +542,19 @@ impl Compiler {
                 }
                 self.emit(OpCode::InstanceOf(*tag), line);
             }
+            TypedExprKind::InstanceOfRecord { expr, temp_slot, pattern } => {
+                self.compile_expr(expr);
+                self.emit(OpCode::StoreLocal(*temp_slot), line);
+                let mut fail_jumps = Vec::new();
+                self.compile_pattern_check(*temp_slot, pattern, &mut fail_jumps, line);
+                self.emit(OpCode::PushTrue, line);
+                let end_jump = self.emit_jump(OpCode::Jump(0), line);
+                for fj in fail_jumps {
+                    self.patch_jump(fj);
+                }
+                self.emit(OpCode::PushFalse, line);
+                self.patch_jump(end_jump);
+            }
             TypedExprKind::ToString(inner) => {
                 self.compile_expr(inner);
                 self.emit(OpCode::ToString, line);
@@ -984,6 +997,65 @@ impl Compiler {
                         dispatch_jumps.push(j);
                     }
                     self.patch_jump(skip);
+                }
+                TypedSwitchLabel::RecordPattern {
+                    pattern,
+                    guard,
+                    line,
+                } => {
+                    let mut fail_jumps = Vec::new();
+                    self.compile_pattern_check(selector_slot, pattern, &mut fail_jumps, *line);
+                    if let Some(g) = guard {
+                        self.compile_expr(g);
+                        let j = self.emit_jump(OpCode::JumpIfTrue(0), g.line);
+                        dispatch_jumps.push(j);
+                    } else {
+                        let j = self.emit_jump(OpCode::Jump(0), *line);
+                        dispatch_jumps.push(j);
+                    }
+                    for fj in fail_jumps {
+                        self.patch_jump(fj);
+                    }
+                }
+            }
+        }
+    }
+
+    fn compile_pattern_check(
+        &mut self,
+        val_slot: u16,
+        pat: &TypedPattern,
+        fail_jumps: &mut Vec<usize>,
+        line: u32,
+    ) {
+        match pat {
+            TypedPattern::Binding { tag, slot } => {
+                if let Some(t) = tag {
+                    self.emit(OpCode::LoadLocal(val_slot), line);
+                    self.emit(OpCode::InstanceOf(*t), line);
+                    fail_jumps.push(self.emit_jump(OpCode::JumpIfFalse(0), line));
+                }
+                if let Some(s) = slot {
+                    self.emit(OpCode::LoadLocal(val_slot), line);
+                    self.emit(OpCode::StoreLocal(*s), line);
+                }
+            }
+            TypedPattern::Record { tag, components } => {
+                self.emit(OpCode::LoadLocal(val_slot), line);
+                self.emit(OpCode::InstanceOf(*tag), line);
+                fail_jumps.push(self.emit_jump(OpCode::JumpIfFalse(0), line));
+                for (field_idx, temp_slot, sub_pat) in components {
+                    if matches!(sub_pat, TypedPattern::Binding { tag: None, slot: None }) {
+                        continue;
+                    }
+                    self.emit(OpCode::LoadLocal(val_slot), line);
+                    self.emit(OpCode::GetField(*field_idx), line);
+                    if let TypedPattern::Binding { tag: None, slot: Some(s) } = sub_pat {
+                        self.emit(OpCode::StoreLocal(*s), line);
+                    } else {
+                        self.emit(OpCode::StoreLocal(*temp_slot), line);
+                        self.compile_pattern_check(*temp_slot, sub_pat, fail_jumps, line);
+                    }
                 }
             }
         }

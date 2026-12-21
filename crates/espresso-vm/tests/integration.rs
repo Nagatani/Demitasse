@@ -1668,6 +1668,45 @@ fn sealed_classes_interfaces_permits_and_non_sealed() {
     );
 }
 
+#[test]
+fn record_deconstruction_patterns_instanceof_and_switch() {
+    let out = run_ok(
+        r#"
+        sealed interface Expr permits Num, Add, Mul {}
+        record Num(int v) implements Expr {}
+        record Add(Expr left, Expr right) implements Expr {}
+        record Mul(Expr left, Expr right) implements Expr {}
+
+        record Point(int x, int y) {}
+        record Line(Point a, Point b) {}
+
+        int eval(Expr e) {
+            return switch (e) {
+                case Num(int v) -> v;
+                case Add(Expr l, Expr r) -> eval(l) + eval(r);
+                case Mul(Expr l, Expr r) -> eval(l) * eval(r);
+                default -> 0;
+            };
+        }
+
+        void main() {
+            Object obj = new Point(3, 4);
+            if (obj instanceof Point(int x, int y)) {
+                IO.println(x + "," + y);
+            }
+            Object line = new Line(new Point(1, 2), new Point(5, 6));
+            if (line instanceof Line(Point(var x1, _), Point(var x2, int y2))) {
+                IO.println(x1 + ":" + x2 + ":" + y2);
+            }
+            Expr tree = new Mul(new Add(new Num(2), new Num(3)), new Num(4));
+            IO.println(eval(tree));
+        }
+        "#,
+    );
+    assert_eq!(out, "3,4\n1:5:6\n20\n");
+}
+
+
 
 
 

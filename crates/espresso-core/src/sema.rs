@@ -88,12 +88,29 @@ pub enum TypedStmtKind {
 }
 
 #[derive(Debug, Clone)]
+pub enum TypedPattern {
+    Binding {
+        tag: Option<TypeTag>,
+        slot: Option<u16>,
+    },
+    Record {
+        tag: TypeTag,
+        components: Vec<(u16, u16, TypedPattern)>,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub enum TypedSwitchLabel {
     Expr(TypedExpr),
     Null,
     TypePattern {
         tag: TypeTag,
         binding_slot: u16,
+        guard: Option<TypedExpr>,
+        line: u32,
+    },
+    RecordPattern {
+        pattern: TypedPattern,
         guard: Option<TypedExpr>,
         line: u32,
     },
@@ -155,6 +172,11 @@ pub enum TypedExprKind {
         expr: Box<TypedExpr>,
         tag: TypeTag,
         binding_slot: Option<u16>,
+    },
+    InstanceOfRecord {
+        expr: Box<TypedExpr>,
+        temp_slot: u16,
+        pattern: TypedPattern,
     },
     ToString(Box<TypedExpr>),
     Unary {
@@ -1320,7 +1342,9 @@ impl Analyzer {
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
                 for arm in arms {
-                    let has_pattern = arm.labels.iter().any(|l| matches!(l, SwitchLabel::TypePattern { .. }));
+                    let has_pattern = arm.labels.iter().any(|l| {
+                        matches!(l, SwitchLabel::TypePattern { .. } | SwitchLabel::RecordPattern { .. })
+                    });
                     if arm.is_arrow || has_pattern {
                         self.push_scope();
                     }
@@ -1380,6 +1404,17 @@ impl Analyzer {
                                 typed_labels.push(TypedSwitchLabel::TypePattern {
                                     tag,
                                     binding_slot,
+                                    guard: typed_guard,
+                                    line: arm.span.line,
+                                });
+                            }
+                            SwitchLabel::RecordPattern { pattern, guard } => {
+                                let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), arm.span);
+                                let typed_guard = guard
+                                    .as_ref()
+                                    .map(|g| self.analyze_condition(g, "when ガード条件"));
+                                typed_labels.push(TypedSwitchLabel::RecordPattern {
+                                    pattern: typed_pat,
                                     guard: typed_guard,
                                     line: arm.span.line,
                                 });
@@ -1744,28 +1779,49 @@ impl Analyzer {
                     _ => converted,
                 }
             }
-            ExprKind::InstanceOf { expr: inner, target_ty, binding } => {
+            ExprKind::InstanceOf { expr: inner, target_ty, binding, record_pattern } => {
                 let ti = self.analyze_expr(inner);
-                let target = self.resolve_type_ref(target_ty, expr.span, false, false);
-                let tag = self.type_to_tag(target, expr.span);
-                let binding_slot = if let Some(var_name) = binding {
-                    let slot = self.next_slot;
+                if let Some(pat) = record_pattern {
+                    let temp_slot = self.next_slot;
                     self.next_slot += 1;
                     if self.next_slot > self.max_slot {
                         self.max_slot = self.next_slot;
                     }
-                    if let Some(scope) = self.scopes.last_mut() {
-                        scope.insert(
-                            var_name.clone(),
-                            LocalVar {
-                                slot,
-                                ty: target,
-                                is_final: false,
-                                initialized: true,
-                            },
-                        );
+                    let typed_pat = self.analyze_pattern(pat, Some(ti.ty), expr.span);
+                    return TypedExpr {
+                        kind: TypedExprKind::InstanceOfRecord {
+                            expr: Box::new(ti),
+                            temp_slot,
+                            pattern: typed_pat,
+                        },
+                        ty: Type::Boolean,
+                        line,
+                    };
+                }
+                let target = self.resolve_type_ref(target_ty, expr.span, false, false);
+                let tag = self.type_to_tag(target, expr.span);
+                let binding_slot = if let Some(var_name) = binding {
+                    if var_name == "_" {
+                        None
+                    } else {
+                        let slot = self.next_slot;
+                        self.next_slot += 1;
+                        if self.next_slot > self.max_slot {
+                            self.max_slot = self.next_slot;
+                        }
+                        if let Some(scope) = self.scopes.last_mut() {
+                            scope.insert(
+                                var_name.clone(),
+                                LocalVar {
+                                    slot,
+                                    ty: target,
+                                    is_final: false,
+                                    initialized: true,
+                                },
+                            );
+                        }
+                        Some(slot)
                     }
-                    Some(slot)
                 } else {
                     None
                 };
@@ -2743,6 +2799,17 @@ impl Analyzer {
                                 typed_labels.push(TypedSwitchLabel::TypePattern {
                                     tag,
                                     binding_slot,
+                                    guard: typed_guard,
+                                    line: arm.span.line,
+                                });
+                            }
+                            SwitchLabel::RecordPattern { pattern, guard } => {
+                                let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), arm.span);
+                                let typed_guard = guard
+                                    .as_ref()
+                                    .map(|g| self.analyze_condition(g, "when ガード条件"));
+                                typed_labels.push(TypedSwitchLabel::RecordPattern {
+                                    pattern: typed_pat,
                                     guard: typed_guard,
                                     line: arm.span.line,
                                 });
@@ -7805,6 +7872,94 @@ impl Analyzer {
             },
             ty: ret_ty,
             line,
+        }
+    }
+
+    fn analyze_pattern(
+        &mut self,
+        pat: &Pattern,
+        expected_ty: Option<Type>,
+        span: Span,
+    ) -> TypedPattern {
+        match pat {
+            Pattern::Binding { ty, var_name } => {
+                let resolved_ty = match ty {
+                    None => expected_ty.unwrap_or(Type::Object),
+                    Some(tr) if tr.base == TypeAnn::Var => expected_ty.unwrap_or(Type::Object),
+                    Some(tr) => self.resolve_type_ref(tr, span, false, true),
+                };
+                let need_check = match (ty, expected_ty) {
+                    (Some(tr), Some(exp)) if tr.base != TypeAnn::Var && resolved_ty != exp => {
+                        Some(self.type_to_tag(resolved_ty, span))
+                    }
+                    _ => None,
+                };
+                let slot = if var_name == "_" {
+                    None
+                } else {
+                    let s = self.next_slot;
+                    self.next_slot += 1;
+                    if self.next_slot > self.max_slot {
+                        self.max_slot = self.next_slot;
+                    }
+                    if let Some(scope) = self.scopes.last_mut() {
+                        scope.insert(
+                            var_name.clone(),
+                            LocalVar {
+                                slot: s,
+                                ty: resolved_ty,
+                                is_final: false,
+                                initialized: true,
+                            },
+                        );
+                    }
+                    Some(s)
+                };
+                TypedPattern::Binding {
+                    tag: need_check,
+                    slot,
+                }
+            }
+            Pattern::Record { record_ty, components } => {
+                let rec_t = self.resolve_type_ref(record_ty, span, false, false);
+                let Type::Class(cid) = rec_t else {
+                    self.error("レコードパターンには record 型が必要です", span);
+                    return TypedPattern::Binding { tag: None, slot: None };
+                };
+                let cls_fields = self.classes[cid as usize].fields.clone();
+                if !self.classes[cid as usize].is_record {
+                    self.error(
+                        format!("'{}' は record ではないためデコンストラクションできません", self.classes[cid as usize].name),
+                        span,
+                    );
+                    return TypedPattern::Binding { tag: None, slot: None };
+                }
+                if components.len() != cls_fields.len() {
+                    self.error(
+                        format!(
+                            "レコード '{}' のコンポーネント数が一致しません（期待: {}個、実際: {}個）",
+                            self.classes[cid as usize].name,
+                            cls_fields.len(),
+                            components.len()
+                        ),
+                        span,
+                    );
+                }
+                let mut typed_comps = Vec::with_capacity(components.len());
+                for (comp_pat, field) in components.iter().zip(cls_fields.iter()) {
+                    let temp_slot = self.next_slot;
+                    self.next_slot += 1;
+                    if self.next_slot > self.max_slot {
+                        self.max_slot = self.next_slot;
+                    }
+                    let sub = self.analyze_pattern(comp_pat, Some(field.ty), span);
+                    typed_comps.push((field.idx, temp_slot, sub));
+                }
+                TypedPattern::Record {
+                    tag: TypeTag::Class(cid),
+                    components: typed_comps,
+                }
+            }
         }
     }
 
