@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Espresso — Java 25 サブセット Wasm 実行環境</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">☕</span>
+      <div>
+        <h1>Espresso</h1>
+        <p class="subtitle">Java 25 サブセット Wasm プレイグラウンド（Phase 1 MVP）</p>
+      </div>
+    </div>
+    <div class="controls">
+      <label class="control-label">
+        サンプル:
+        <select id="sample-select"></select>
+      </label>
+      <label class="control-label">
+        最大ステップ:
+        <input id="max-steps" type="number" value="1000000" min="100" step="10000" />
+      </label>
+      <button id="run-btn" class="btn-primary" disabled>▶ 実行 (Ctrl+Enter)</button>
+      <button id="clear-btn" class="btn-secondary">出力クリア</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="pane editor-pane">
+      <div class="pane-header">
+        <span>ソースコード (Main.java)</span>
+        <span id="wasm-status" class="badge">Wasm 読み込み中...</span>
+      </div>
+      <div class="editor-wrapper">
+        <pre id="line-numbers" class="line-numbers" aria-hidden="true">1</pre>
+        <textarea
+          id="code-editor"
+          spellcheck="false"
+          autocapitalize="off"
+          autocomplete="off"
+          autocorrect="off"
+        ></textarea>
+      </div>
+    </section>
+
+    <section class="pane console-pane">
+      <div class="pane-header">
+        <span>実行結果コンソール</span>
+        <span id="exec-meta" class="meta"></span>
+      </div>
+      <div id="console-output" class="console-output"></div>
+      <form id="stdin-form" class="stdin-form hidden">
+        <span id="stdin-prompt" class="stdin-prompt">&gt;</span>
+        <input id="stdin-input" type="text" placeholder="入力して Enter を押してください..." autocomplete="off" />
+        <button type="submit" class="btn-primary">送信</button>
+      </form>
+    </section>
+  </main>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

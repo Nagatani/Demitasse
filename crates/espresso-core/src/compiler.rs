@@ -1,0 +1,438 @@
+use crate::ast::{AssignOp, BinaryOp, UnaryOp, UpdateOp};
+use crate::bytecode::{BytecodeProgram, Constant, FunctionChunk, OpCode};
+use crate::sema::{TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt, TypedStmtKind};
+use crate::types::Type;
+
+struct LoopContext {
+    break_jumps: Vec<usize>,
+    continue_jumps: Vec<usize>,
+    /// If Some(target), `continue` jumps directly backwards to `target`.
+    /// If None, `continue` jumps are patched later (for `for` update / `do-while` cond).
+    continue_target: Option<usize>,
+}
+
+pub struct Compiler {
+    constants: Vec<Constant>,
+    code: Vec<OpCode>,
+    lines: Vec<u32>,
+    loops: Vec<LoopContext>,
+}
+
+impl Compiler {
+    pub fn new() -> Self {
+        Self {
+            constants: Vec::new(),
+            code: Vec::new(),
+            lines: Vec::new(),
+            loops: Vec::new(),
+        }
+    }
+
+    pub fn compile(mut self, program: &TypedProgram) -> BytecodeProgram {
+        let mut functions = Vec::with_capacity(program.functions.len());
+        for f in &program.functions {
+            functions.push(self.compile_function(f));
+        }
+        BytecodeProgram {
+            constants: self.constants,
+            functions,
+            entry_function: program.entry_function,
+        }
+    }
+
+    fn compile_function(&mut self, func: &TypedFunction) -> FunctionChunk {
+        self.code.clear();
+        self.lines.clear();
+        self.loops.clear();
+
+        for stmt in &func.body {
+            self.compile_stmt(stmt);
+        }
+
+        // Ensure implicit return for void functions
+        if func.return_type == Type::Void {
+            let last_line = self.lines.last().copied().unwrap_or(1);
+            self.emit(OpCode::ReturnVoid, last_line);
+        }
+
+        FunctionChunk {
+            name: func.name.clone(),
+            param_count: func.param_count,
+            local_count: func.local_count,
+            code: std::mem::take(&mut self.code),
+            lines: std::mem::take(&mut self.lines),
+        }
+    }
+
+    fn compile_stmt(&mut self, stmt: &TypedStmt) {
+        let line = stmt.line;
+        match &stmt.kind {
+            TypedStmtKind::Empty => {}
+            TypedStmtKind::Block(stmts) => {
+                for s in stmts {
+                    self.compile_stmt(s);
+                }
+            }
+            TypedStmtKind::VarDecl { slot, ty, init } => {
+                if let Some(expr) = init {
+                    self.compile_expr(expr);
+                } else {
+                    // Default value for uninitialized slot
+                    match ty {
+                        Type::Int => self.emit(OpCode::PushInt(0), line),
+                        Type::Double => {
+                            let idx = self.add_const(Constant::Double(0.0));
+                            self.emit(OpCode::PushConst(idx), line);
+                        }
+                        Type::Boolean => self.emit(OpCode::PushFalse, line),
+                        _ => self.emit(OpCode::PushNull, line),
+                    }
+                }
+                self.emit(OpCode::StoreLocal(*slot), line);
+            }
+            TypedStmtKind::ExprStmt(expr) => {
+                self.compile_expr(expr);
+                if expr.ty != Type::Void {
+                    self.emit(OpCode::Pop, line);
+                }
+            }
+            TypedStmtKind::If {
+                cond,
+                then_branch,
+                else_branch,
+            } => {
+                self.compile_expr(cond);
+                let jump_to_else = self.emit_jump(OpCode::JumpIfFalse(0), cond.line);
+                self.compile_stmt(then_branch);
+                if let Some(else_b) = else_branch {
+                    let jump_to_end = self.emit_jump(OpCode::Jump(0), line);
+                    self.patch_jump(jump_to_else);
+                    self.compile_stmt(else_b);
+                    self.patch_jump(jump_to_end);
+                } else {
+                    self.patch_jump(jump_to_else);
+                }
+            }
+            TypedStmtKind::While { cond, body } => {
+                let loop_start = self.code.len();
+                self.compile_expr(cond);
+                let exit_jump = self.emit_jump(OpCode::JumpIfFalse(0), cond.line);
+
+                self.loops.push(LoopContext {
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                    continue_target: Some(loop_start),
+                });
+
+                self.compile_stmt(body);
+                self.emit_loop(loop_start, line);
+
+                let ctx = self.loops.pop().unwrap();
+                self.patch_jump(exit_jump);
+                for bj in ctx.break_jumps {
+                    self.patch_jump(bj);
+                }
+            }
+            TypedStmtKind::DoWhile { body, cond } => {
+                let loop_start = self.code.len();
+                self.loops.push(LoopContext {
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                    continue_target: None,
+                });
+
+                self.compile_stmt(body);
+
+                let ctx = self.loops.pop().unwrap();
+                for cj in ctx.continue_jumps {
+                    self.patch_jump(cj);
+                }
+
+                self.compile_expr(cond);
+                let offset = (loop_start as isize) - ((self.code.len() + 1) as isize);
+                self.emit(OpCode::JumpIfTrue(offset as i32), cond.line);
+
+                for bj in ctx.break_jumps {
+                    self.patch_jump(bj);
+                }
+            }
+            TypedStmtKind::For {
+                init,
+                cond,
+                update,
+                body,
+            } => {
+                if let Some(init_stmt) = init {
+                    self.compile_stmt(init_stmt);
+                }
+
+                let cond_start = self.code.len();
+                let exit_jump = cond.as_ref().map(|c| {
+                    self.compile_expr(c);
+                    self.emit_jump(OpCode::JumpIfFalse(0), c.line)
+                });
+
+                self.loops.push(LoopContext {
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                    continue_target: None,
+                });
+
+                self.compile_stmt(body);
+
+                let ctx = self.loops.pop().unwrap();
+                for cj in ctx.continue_jumps {
+                    self.patch_jump(cj);
+                }
+
+                if let Some(upd) = update {
+                    self.compile_expr(upd);
+                    if upd.ty != Type::Void {
+                        self.emit(OpCode::Pop, upd.line);
+                    }
+                }
+
+                self.emit_loop(cond_start, line);
+
+                if let Some(ej) = exit_jump {
+                    self.patch_jump(ej);
+                }
+                for bj in ctx.break_jumps {
+                    self.patch_jump(bj);
+                }
+            }
+            TypedStmtKind::Break => {
+                let j = self.emit_jump(OpCode::Jump(0), line);
+                if let Some(ctx) = self.loops.last_mut() {
+                    ctx.break_jumps.push(j);
+                }
+            }
+            TypedStmtKind::Continue => {
+                if let Some(ctx) = self.loops.last_mut() {
+                    if let Some(target) = ctx.continue_target {
+                        self.emit_loop(target, line);
+                    } else {
+                        let j = self.emit_jump(OpCode::Jump(0), line);
+                        self.loops.last_mut().unwrap().continue_jumps.push(j);
+                    }
+                }
+            }
+            TypedStmtKind::Return(expr_opt) => {
+                if let Some(expr) = expr_opt {
+                    self.compile_expr(expr);
+                    self.emit(OpCode::Return, line);
+                } else {
+                    self.emit(OpCode::ReturnVoid, line);
+                }
+            }
+        }
+    }
+
+    fn compile_expr(&mut self, expr: &TypedExpr) {
+        let line = expr.line;
+        match &expr.kind {
+            TypedExprKind::IntLit(v) => {
+                self.emit(OpCode::PushInt(*v), line);
+            }
+            TypedExprKind::DoubleLit(v) => {
+                let idx = self.add_const(Constant::Double(*v));
+                self.emit(OpCode::PushConst(idx), line);
+            }
+            TypedExprKind::BoolLit(true) => self.emit(OpCode::PushTrue, line),
+            TypedExprKind::BoolLit(false) => self.emit(OpCode::PushFalse, line),
+            TypedExprKind::StringLit(s) => {
+                let idx = self.add_const(Constant::String(s.clone()));
+                self.emit(OpCode::PushConst(idx), line);
+            }
+            TypedExprKind::NullLit => self.emit(OpCode::PushNull, line),
+            TypedExprKind::LocalGet(slot) => self.emit(OpCode::LoadLocal(*slot), line),
+            TypedExprKind::IntToDouble(inner) => {
+                self.compile_expr(inner);
+                self.emit(OpCode::IntToDouble, line);
+            }
+            TypedExprKind::ToString(inner) => {
+                self.compile_expr(inner);
+                self.emit(OpCode::ToString, line);
+            }
+            TypedExprKind::Unary { op, operand } => {
+                self.compile_expr(operand);
+                match op {
+                    UnaryOp::Pos => {}
+                    UnaryOp::Neg => {
+                        if operand.ty == Type::Double {
+                            self.emit(OpCode::NegDouble, line);
+                        } else {
+                            self.emit(OpCode::NegInt, line);
+                        }
+                    }
+                    UnaryOp::Not => self.emit(OpCode::Not, line),
+                }
+            }
+            TypedExprKind::Update {
+                slot,
+                op,
+                is_prefix,
+            } => {
+                self.emit(OpCode::LoadLocal(*slot), line);
+                if !is_prefix {
+                    // Keep old value on stack for expression result
+                    self.emit(OpCode::Dup, line);
+                }
+                if expr.ty == Type::Double {
+                    let one = self.add_const(Constant::Double(1.0));
+                    self.emit(OpCode::PushConst(one), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddDouble, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubDouble, line),
+                    }
+                } else {
+                    self.emit(OpCode::PushInt(1), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddInt, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubInt, line),
+                    }
+                }
+                if *is_prefix {
+                    self.emit(OpCode::Dup, line);
+                }
+                self.emit(OpCode::StoreLocal(*slot), line);
+            }
+            TypedExprKind::Assign { slot, op, value } => {
+                if *op == AssignOp::Assign {
+                    self.compile_expr(value);
+                } else {
+                    self.emit(OpCode::LoadLocal(*slot), line);
+                    self.compile_expr(value);
+                    match (op, expr.ty) {
+                        (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
+                        (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
+                        (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
+                        (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
+                        (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
+                        (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
+                        (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
+                        (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
+                        (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
+                        (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
+                        (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
+                        (AssignOp::Assign, _) => unreachable!(),
+                    }
+                }
+                // Assignment expression evaluates to the assigned value
+                self.emit(OpCode::Dup, line);
+                self.emit(OpCode::StoreLocal(*slot), line);
+            }
+            TypedExprKind::Binary { op, left, right } => match op {
+                BinaryOp::And => {
+                    // Short-circuit AND: if left is false, result is false
+                    self.compile_expr(left);
+                    self.emit(OpCode::Dup, line);
+                    let skip_right = self.emit_jump(OpCode::JumpIfFalse(0), line);
+                    self.emit(OpCode::Pop, line);
+                    self.compile_expr(right);
+                    self.patch_jump(skip_right);
+                }
+                BinaryOp::Or => {
+                    // Short-circuit OR: if left is true, result is true
+                    self.compile_expr(left);
+                    self.emit(OpCode::Dup, line);
+                    let skip_right = self.emit_jump(OpCode::JumpIfTrue(0), line);
+                    self.emit(OpCode::Pop, line);
+                    self.compile_expr(right);
+                    self.patch_jump(skip_right);
+                }
+                _ => {
+                    self.compile_expr(left);
+                    self.compile_expr(right);
+                    let is_double = left.ty == Type::Double || right.ty == Type::Double;
+                    let opcode = match op {
+                        BinaryOp::Add if expr.ty == Type::String => OpCode::ConcatStr,
+                        BinaryOp::Add if is_double => OpCode::AddDouble,
+                        BinaryOp::Add => OpCode::AddInt,
+                        BinaryOp::Sub if is_double => OpCode::SubDouble,
+                        BinaryOp::Sub => OpCode::SubInt,
+                        BinaryOp::Mul if is_double => OpCode::MulDouble,
+                        BinaryOp::Mul => OpCode::MulInt,
+                        BinaryOp::Div if is_double => OpCode::DivDouble,
+                        BinaryOp::Div => OpCode::DivInt,
+                        BinaryOp::Mod if is_double => OpCode::ModDouble,
+                        BinaryOp::Mod => OpCode::ModInt,
+                        BinaryOp::Eq => OpCode::Eq,
+                        BinaryOp::Ne => OpCode::Ne,
+                        BinaryOp::Lt if is_double => OpCode::LtDouble,
+                        BinaryOp::Lt => OpCode::LtInt,
+                        BinaryOp::Le if is_double => OpCode::LeDouble,
+                        BinaryOp::Le => OpCode::LeInt,
+                        BinaryOp::Gt if is_double => OpCode::GtDouble,
+                        BinaryOp::Gt => OpCode::GtInt,
+                        BinaryOp::Ge if is_double => OpCode::GeDouble,
+                        BinaryOp::Ge => OpCode::GeInt,
+                        BinaryOp::And | BinaryOp::Or => unreachable!(),
+                    };
+                    self.emit(opcode, line);
+                }
+            },
+            TypedExprKind::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                self.compile_expr(cond);
+                let jump_else = self.emit_jump(OpCode::JumpIfFalse(0), cond.line);
+                self.compile_expr(then_expr);
+                let jump_end = self.emit_jump(OpCode::Jump(0), line);
+                self.patch_jump(jump_else);
+                self.compile_expr(else_expr);
+                self.patch_jump(jump_end);
+            }
+            TypedExprKind::CallUser { func_id, args } => {
+                for a in args {
+                    self.compile_expr(a);
+                }
+                self.emit(OpCode::Call(*func_id, args.len() as u8), line);
+            }
+            TypedExprKind::CallBuiltin { builtin, args } => {
+                for a in args {
+                    self.compile_expr(a);
+                }
+                self.emit(OpCode::CallBuiltin(*builtin, args.len() as u8), line);
+            }
+        }
+    }
+
+    fn emit(&mut self, op: OpCode, line: u32) {
+        self.code.push(op);
+        self.lines.push(line);
+    }
+
+    fn emit_jump(&mut self, op: OpCode, line: u32) -> usize {
+        let idx = self.code.len();
+        self.code.push(op);
+        self.lines.push(line);
+        idx
+    }
+
+    fn patch_jump(&mut self, jump_idx: usize) {
+        let target = self.code.len();
+        let offset = (target as isize) - ((jump_idx + 1) as isize);
+        let offset = offset as i32;
+        match &mut self.code[jump_idx] {
+            OpCode::Jump(o) | OpCode::JumpIfFalse(o) | OpCode::JumpIfTrue(o) => *o = offset,
+            _ => unreachable!("attempted to patch non-jump instruction"),
+        }
+    }
+
+    fn emit_loop(&mut self, loop_start: usize, line: u32) {
+        let offset = (loop_start as isize) - ((self.code.len() + 1) as isize);
+        self.emit(OpCode::Jump(offset as i32), line);
+    }
+
+    fn add_const(&mut self, c: Constant) -> u16 {
+        if let Some(pos) = self.constants.iter().position(|x| x == &c) {
+            return pos as u16;
+        }
+        let idx = self.constants.len() as u16;
+        self.constants.push(c);
+        idx
+    }
+}

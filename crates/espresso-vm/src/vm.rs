@@ -1,0 +1,514 @@
+use espresso_core::bytecode::{BuiltinId, BytecodeProgram, Constant, OpCode};
+use espresso_core::diagnostic::Diagnostic;
+
+use crate::value::Value;
+
+#[derive(Debug, Clone, Copy)]
+pub struct VmConfig {
+    /// 無限ループ防止のための最大命令実行数
+    pub max_steps: u64,
+    /// 無限再帰防止のための最大コールスタック深さ
+    pub max_call_depth: usize,
+    /// 最大オペランドスタック深さ
+    pub max_stack_size: usize,
+}
+
+impl Default for VmConfig {
+    fn default() -> Self {
+        Self {
+            max_steps: 1_000_000,
+            max_call_depth: 256,
+            max_stack_size: 4096,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VmOutcome {
+    Finished { steps: u64 },
+    WaitingForInput { prompt: Option<String> },
+    RuntimeError(Diagnostic),
+}
+
+#[derive(Debug, Clone)]
+struct CallFrame {
+    func_id: u16,
+    ip: usize,
+    locals: Vec<Value>,
+}
+
+pub struct Vm {
+    program: BytecodeProgram,
+    config: VmConfig,
+    stack: Vec<Value>,
+    frames: Vec<CallFrame>,
+    steps: u64,
+    output: String,
+    waiting_for_input: bool,
+    finished: bool,
+}
+
+impl Vm {
+    pub fn new(program: BytecodeProgram, config: VmConfig) -> Self {
+        let entry = program.entry_function;
+        let local_count = program.functions[entry as usize].local_count as usize;
+        let initial_frame = CallFrame {
+            func_id: entry,
+            ip: 0,
+            locals: vec![Value::Null; local_count],
+        };
+        Self {
+            program,
+            config,
+            stack: Vec::with_capacity(64),
+            frames: vec![initial_frame],
+            steps: 0,
+            output: String::new(),
+            waiting_for_input: false,
+            finished: false,
+        }
+    }
+
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// 溜まった標準出力を取り出す（内部バッファはクリアされる）
+    pub fn take_output(&mut self) -> String {
+        std::mem::take(&mut self.output)
+    }
+
+    /// 出力バッファを参照する
+    pub fn output(&self) -> &str {
+        &self.output
+    }
+
+    /// 入力待ち状態からユーザー入力を渡して再開する
+    pub fn provide_input(&mut self, line: String) {
+        if self.waiting_for_input {
+            self.stack.push(Value::Str(line));
+            self.waiting_for_input = false;
+        }
+    }
+
+    /// 終了・入力待ち・実行時エラーのいずれかになるまで実行する
+    pub fn run(&mut self) -> VmOutcome {
+        if self.finished {
+            return VmOutcome::Finished { steps: self.steps };
+        }
+        if self.waiting_for_input {
+            return VmOutcome::WaitingForInput { prompt: None };
+        }
+
+        loop {
+            if self.frames.is_empty() {
+                self.finished = true;
+                return VmOutcome::Finished { steps: self.steps };
+            }
+
+            if self.steps >= self.config.max_steps {
+                let line = self.current_line();
+                self.finished = true;
+                return VmOutcome::RuntimeError(Diagnostic::runtime(
+                    format!(
+                        "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
+                        self.config.max_steps
+                    ),
+                    line,
+                ));
+            }
+
+            let frame_idx = self.frames.len() - 1;
+            let func_id = self.frames[frame_idx].func_id as usize;
+            let ip = self.frames[frame_idx].ip;
+            let chunk = &self.program.functions[func_id];
+
+            if ip >= chunk.code.len() {
+                self.frames.pop();
+                continue;
+            }
+
+            let op = chunk.code[ip];
+            let line = chunk.lines[ip];
+            self.frames[frame_idx].ip += 1;
+            self.steps += 1;
+
+            if let Some(outcome) = self.exec_op(op, line, frame_idx) {
+                return outcome;
+            }
+
+            if self.stack.len() > self.config.max_stack_size {
+                self.finished = true;
+                return VmOutcome::RuntimeError(Diagnostic::runtime(
+                    "スタック容量の上限を超えました",
+                    line,
+                ));
+            }
+        }
+    }
+
+    /// 事前に入力行リストを渡して最後まで実行する（テスト・バッチ実行向け）
+    pub fn run_with_inputs(&mut self, inputs: &[&str]) -> VmOutcome {
+        let mut cursor = 0;
+        loop {
+            match self.run() {
+                VmOutcome::WaitingForInput { prompt } => {
+                    if let Some(p) = prompt {
+                        self.output.push_str(&p);
+                    }
+                    let line = inputs.get(cursor).copied().unwrap_or("").to_string();
+                    cursor += 1;
+                    self.provide_input(line);
+                }
+                other => return other,
+            }
+        }
+    }
+
+    fn current_line(&self) -> u32 {
+        if let Some(frame) = self.frames.last() {
+            let chunk = &self.program.functions[frame.func_id as usize];
+            let idx = frame.ip.min(chunk.lines.len().saturating_sub(1));
+            chunk.lines.get(idx).copied().unwrap_or(1)
+        } else {
+            1
+        }
+    }
+
+    fn exec_op(&mut self, op: OpCode, line: u32, frame_idx: usize) -> Option<VmOutcome> {
+        match op {
+            OpCode::PushConst(idx) => {
+                let val = match &self.program.constants[idx as usize] {
+                    Constant::Int(n) => Value::Int(*n),
+                    Constant::Double(d) => Value::Double(*d),
+                    Constant::String(s) => Value::Str(s.clone()),
+                };
+                self.stack.push(val);
+            }
+            OpCode::PushInt(n) => self.stack.push(Value::Int(n)),
+            OpCode::PushTrue => self.stack.push(Value::Bool(true)),
+            OpCode::PushFalse => self.stack.push(Value::Bool(false)),
+            OpCode::PushNull => self.stack.push(Value::Null),
+            OpCode::Pop => {
+                self.stack.pop();
+            }
+            OpCode::Dup => {
+                if let Some(top) = self.stack.last().cloned() {
+                    self.stack.push(top);
+                }
+            }
+            OpCode::LoadLocal(slot) => {
+                let val = self.frames[frame_idx].locals[slot as usize].clone();
+                self.stack.push(val);
+            }
+            OpCode::StoreLocal(slot) => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                self.frames[frame_idx].locals[slot as usize] = val;
+            }
+            OpCode::AddInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.wrapping_add(b)));
+            }
+            OpCode::SubInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.wrapping_sub(b)));
+            }
+            OpCode::MulInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.wrapping_mul(b)));
+            }
+            OpCode::DivInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                if b == 0 {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        "0 で割ることはできません（ArithmeticException: / by zero）",
+                        line,
+                    )));
+                }
+                self.stack.push(Value::Int(a.wrapping_div(b)));
+            }
+            OpCode::ModInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                if b == 0 {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        "0 で剰余（%）を求めることはできません",
+                        line,
+                    )));
+                }
+                self.stack.push(Value::Int(a.wrapping_rem(b)));
+            }
+            OpCode::NegInt => {
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.wrapping_neg()));
+            }
+            OpCode::AddDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a + b));
+            }
+            OpCode::SubDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a - b));
+            }
+            OpCode::MulDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a * b));
+            }
+            OpCode::DivDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a / b));
+            }
+            OpCode::ModDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a % b));
+            }
+            OpCode::NegDouble => {
+                let a = self.pop_double();
+                self.stack.push(Value::Double(-a));
+            }
+            OpCode::IntToDouble => {
+                let a = self.pop_int();
+                self.stack.push(Value::Double(a as f64));
+            }
+            OpCode::ToString => {
+                let v = self.stack.pop().unwrap_or(Value::Null);
+                self.stack.push(Value::Str(v.to_java_string()));
+            }
+            OpCode::ConcatStr => {
+                let b = self.stack.pop().unwrap_or(Value::Null).to_java_string();
+                let a = self.stack.pop().unwrap_or(Value::Null).to_java_string();
+                let mut res = String::with_capacity(a.len() + b.len());
+                res.push_str(&a);
+                res.push_str(&b);
+                self.stack.push(Value::Str(res));
+            }
+            OpCode::Eq => {
+                let b = self.stack.pop().unwrap_or(Value::Null);
+                let a = self.stack.pop().unwrap_or(Value::Null);
+                self.stack.push(Value::Bool(a.equals(&b)));
+            }
+            OpCode::Ne => {
+                let b = self.stack.pop().unwrap_or(Value::Null);
+                let a = self.stack.pop().unwrap_or(Value::Null);
+                self.stack.push(Value::Bool(!a.equals(&b)));
+            }
+            OpCode::LtInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Bool(a < b));
+            }
+            OpCode::LeInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Bool(a <= b));
+            }
+            OpCode::GtInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Bool(a > b));
+            }
+            OpCode::GeInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Bool(a >= b));
+            }
+            OpCode::LtDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Bool(a < b));
+            }
+            OpCode::LeDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Bool(a <= b));
+            }
+            OpCode::GtDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Bool(a > b));
+            }
+            OpCode::GeDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Bool(a >= b));
+            }
+            OpCode::Not => {
+                let a = self.pop_bool();
+                self.stack.push(Value::Bool(!a));
+            }
+            OpCode::Jump(offset) => {
+                let ip = self.frames[frame_idx].ip as isize + offset as isize;
+                self.frames[frame_idx].ip = ip as usize;
+            }
+            OpCode::JumpIfFalse(offset) => {
+                let cond = self.pop_bool();
+                if !cond {
+                    let ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = ip as usize;
+                }
+            }
+            OpCode::JumpIfTrue(offset) => {
+                let cond = self.pop_bool();
+                if cond {
+                    let ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = ip as usize;
+                }
+            }
+            OpCode::Call(target_id, argc) => {
+                if self.frames.len() >= self.config.max_call_depth {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!(
+                            "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
+                            self.config.max_call_depth
+                        ),
+                        line,
+                    )));
+                }
+                let local_count = self.program.functions[target_id as usize].local_count as usize;
+                let mut locals = vec![Value::Null; local_count];
+                let argc = argc as usize;
+                for i in (0..argc).rev() {
+                    locals[i] = self.stack.pop().unwrap_or(Value::Null);
+                }
+                self.frames.push(CallFrame {
+                    func_id: target_id,
+                    ip: 0,
+                    locals,
+                });
+            }
+            OpCode::CallBuiltin(builtin, _argc) => {
+                if let Some(outcome) = self.exec_builtin(builtin, line) {
+                    return Some(outcome);
+                }
+            }
+            OpCode::Return => {
+                // Return value stays on top of stack
+                self.frames.pop();
+            }
+            OpCode::ReturnVoid => {
+                self.frames.pop();
+            }
+        }
+        None
+    }
+
+    fn exec_builtin(&mut self, builtin: BuiltinId, line: u32) -> Option<VmOutcome> {
+        match builtin {
+            BuiltinId::IoPrintlnEmpty => {
+                self.output.push('\n');
+                None
+            }
+            BuiltinId::IoPrintln => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                self.output.push_str(&val.to_java_string());
+                self.output.push('\n');
+                None
+            }
+            BuiltinId::IoPrint => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                self.output.push_str(&val.to_java_string());
+                None
+            }
+            BuiltinId::IoReadln => {
+                self.waiting_for_input = true;
+                Some(VmOutcome::WaitingForInput { prompt: None })
+            }
+            BuiltinId::IoReadlnPrompt => {
+                let prompt = self.stack.pop().unwrap_or(Value::Null).to_java_string();
+                self.waiting_for_input = true;
+                Some(VmOutcome::WaitingForInput {
+                    prompt: Some(prompt),
+                })
+            }
+            BuiltinId::IntegerParseInt => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                match val {
+                    Value::Str(s) => match s.parse::<i32>() {
+                        Ok(n) => {
+                            self.stack.push(Value::Int(n));
+                            None
+                        }
+                        Err(_) => {
+                            self.finished = true;
+                            Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                                format!(
+                                    "文字列 '{}' を int 型の整数に変換できません（NumberFormatException）",
+                                    s
+                                ),
+                                line,
+                            )))
+                        }
+                    },
+                    _ => {
+                        self.finished = true;
+                        Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "null を int 型の整数に変換できません（NumberFormatException）",
+                            line,
+                        )))
+                    }
+                }
+            }
+            BuiltinId::DoubleParseDouble => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                match val {
+                    Value::Str(s) => match s.trim().parse::<f64>() {
+                        Ok(d) => {
+                            self.stack.push(Value::Double(d));
+                            None
+                        }
+                        Err(_) => {
+                            self.finished = true;
+                            Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                                format!(
+                                    "文字列 '{}' を double 型の小数に変換できません（NumberFormatException）",
+                                    s
+                                ),
+                                line,
+                            )))
+                        }
+                    },
+                    _ => {
+                        self.finished = true;
+                        Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "null を double 型の小数に変換できません（NullPointerException）",
+                            line,
+                        )))
+                    }
+                }
+            }
+        }
+    }
+
+    fn pop_int(&mut self) -> i32 {
+        self.stack
+            .pop()
+            .and_then(|v| v.as_int())
+            .unwrap_or(0)
+    }
+
+    fn pop_double(&mut self) -> f64 {
+        self.stack
+            .pop()
+            .and_then(|v| v.as_double())
+            .unwrap_or(0.0)
+    }
+
+    fn pop_bool(&mut self) -> bool {
+        self.stack
+            .pop()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+}

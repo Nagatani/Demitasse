@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/espresso-core",
+    "crates/espresso-vm",
+    "crates/espresso-cli",
+    "crates/espresso-wasm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/nagatani/Espresso"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,535 @@
+use crate::diagnostic::Diagnostic;
+use crate::span::Span;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TokenKind {
+    // Literals
+    IntLit(i32),
+    DoubleLit(f64),
+    StringLit(String),
+    Ident(String),
+
+    // Keywords
+    KwInt,
+    KwDouble,
+    KwBoolean,
+    KwVoid,
+    KwVar,
+    KwFinal,
+    KwTrue,
+    KwFalse,
+    KwNull,
+    KwIf,
+    KwElse,
+    KwFor,
+    KwWhile,
+    KwDo,
+    KwBreak,
+    KwContinue,
+    KwReturn,
+    KwClass,
+    KwPublic,
+    KwPrivate,
+    KwProtected,
+    KwStatic,
+    KwPackage,
+    KwImport,
+
+    // Operators
+    Plus,         // +
+    Minus,        // -
+    Star,         // *
+    Slash,        // /
+    Percent,      // %
+    PlusPlus,     // ++
+    MinusMinus,   // --
+    Eq,           // =
+    PlusEq,       // +=
+    MinusEq,      // -=
+    StarEq,       // *=
+    SlashEq,      // /=
+    PercentEq,    // %=
+    EqEq,         // ==
+    BangEq,       // !=
+    Lt,           // <
+    LtEq,         // <=
+    Gt,           // >
+    GtEq,         // >=
+    AmpAmp,       // &&
+    PipePipe,     // ||
+    Bang,         // !
+    Question,     // ?
+    Colon,        // :
+
+    // Delimiters
+    LParen,       // (
+    RParen,       // )
+    LBrace,       // {
+    RBrace,       // }
+    LBracket,     // [
+    RBracket,     // ]
+    Semicolon,    // ;
+    Comma,        // ,
+    Dot,          // .
+
+    Eof,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Token {
+    pub kind: TokenKind,
+    pub span: Span,
+}
+
+pub struct Lexer<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+    line: u32,
+    column: u32,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl<'a> Lexer<'a> {
+    pub fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            bytes: src.as_bytes(),
+            pos: 0,
+            line: 1,
+            column: 1,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    pub fn tokenize(mut self) -> Result<Vec<Token>, Vec<Diagnostic>> {
+        let mut tokens = Vec::new();
+        loop {
+            self.skip_whitespace_and_comments();
+            if self.is_eof() {
+                tokens.push(Token {
+                    kind: TokenKind::Eof,
+                    span: Span::new(self.pos, self.pos, self.line, self.column),
+                });
+                break;
+            }
+            if let Some(tok) = self.next_token() {
+                tokens.push(tok);
+            }
+        }
+        if self.diagnostics.is_empty() {
+            Ok(tokens)
+        } else {
+            Err(self.diagnostics)
+        }
+    }
+
+    fn is_eof(&self) -> bool {
+        self.pos >= self.bytes.len()
+    }
+
+    fn peek_char(&self) -> Option<char> {
+        self.src[self.pos..].chars().next()
+    }
+
+    fn peek_byte(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn peek_byte_at(&self, offset: usize) -> Option<u8> {
+        self.bytes.get(self.pos + offset).copied()
+    }
+
+    fn advance_char(&mut self) -> Option<char> {
+        let ch = self.peek_char()?;
+        self.pos += ch.len_utf8();
+        if ch == '\n' {
+            self.line += 1;
+            self.column = 1;
+        } else {
+            self.column += 1;
+        }
+        Some(ch)
+    }
+
+    fn skip_whitespace_and_comments(&mut self) {
+        loop {
+            while let Some(ch) = self.peek_char() {
+                if ch.is_whitespace() {
+                    self.advance_char();
+                } else {
+                    break;
+                }
+            }
+            // Line comment //
+            if self.peek_byte() == Some(b'/') && self.peek_byte_at(1) == Some(b'/') {
+                while let Some(ch) = self.advance_char() {
+                    if ch == '\n' {
+                        break;
+                    }
+                }
+                continue;
+            }
+            // Block comment /* ... */
+            if self.peek_byte() == Some(b'/') && self.peek_byte_at(1) == Some(b'*') {
+                let start = self.pos;
+                let line = self.line;
+                let col = self.column;
+                self.advance_char();
+                self.advance_char();
+                let mut closed = false;
+                while !self.is_eof() {
+                    if self.peek_byte() == Some(b'*') && self.peek_byte_at(1) == Some(b'/') {
+                        self.advance_char();
+                        self.advance_char();
+                        closed = true;
+                        break;
+                    }
+                    self.advance_char();
+                }
+                if !closed {
+                    self.diagnostics.push(Diagnostic::lex(
+                        "ブロックコメント '/*' が閉じられていません",
+                        Span::new(start, self.pos, line, col),
+                    ));
+                    return;
+                }
+                continue;
+            }
+            break;
+        }
+    }
+
+    fn next_token(&mut self) -> Option<Token> {
+        let start = self.pos;
+        let line = self.line;
+        let col = self.column;
+        let ch = self.peek_char()?;
+
+        if ch == '"' {
+            return self.lex_string();
+        }
+        if ch.is_ascii_digit() {
+            return self.lex_number();
+        }
+        if ch.is_alphabetic() || ch == '_' || ch == '$' {
+            return Some(self.lex_ident_or_keyword());
+        }
+
+        self.advance_char();
+        let kind = match ch {
+            '(' => TokenKind::LParen,
+            ')' => TokenKind::RParen,
+            '{' => TokenKind::LBrace,
+            '}' => TokenKind::RBrace,
+            '[' => TokenKind::LBracket,
+            ']' => TokenKind::RBracket,
+            ';' => TokenKind::Semicolon,
+            ',' => TokenKind::Comma,
+            '.' => TokenKind::Dot,
+            '?' => TokenKind::Question,
+            ':' => TokenKind::Colon,
+            '+' => {
+                if self.peek_byte() == Some(b'+') {
+                    self.advance_char();
+                    TokenKind::PlusPlus
+                } else if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::PlusEq
+                } else {
+                    TokenKind::Plus
+                }
+            }
+            '-' => {
+                if self.peek_byte() == Some(b'-') {
+                    self.advance_char();
+                    TokenKind::MinusMinus
+                } else if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::MinusEq
+                } else {
+                    TokenKind::Minus
+                }
+            }
+            '*' => {
+                if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::StarEq
+                } else {
+                    TokenKind::Star
+                }
+            }
+            '/' => {
+                if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::SlashEq
+                } else {
+                    TokenKind::Slash
+                }
+            }
+            '%' => {
+                if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::PercentEq
+                } else {
+                    TokenKind::Percent
+                }
+            }
+            '=' => {
+                if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::EqEq
+                } else {
+                    TokenKind::Eq
+                }
+            }
+            '!' => {
+                if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::BangEq
+                } else {
+                    TokenKind::Bang
+                }
+            }
+            '<' => {
+                if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::LtEq
+                } else {
+                    TokenKind::Lt
+                }
+            }
+            '>' => {
+                if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::GtEq
+                } else {
+                    TokenKind::Gt
+                }
+            }
+            '&' => {
+                if self.peek_byte() == Some(b'&') {
+                    self.advance_char();
+                    TokenKind::AmpAmp
+                } else {
+                    self.diagnostics.push(Diagnostic::lex(
+                        "論理AND演算子は '&&' と記述してください",
+                        Span::new(start, self.pos, line, col),
+                    ));
+                    return None;
+                }
+            }
+            '|' => {
+                if self.peek_byte() == Some(b'|') {
+                    self.advance_char();
+                    TokenKind::PipePipe
+                } else {
+                    self.diagnostics.push(Diagnostic::lex(
+                        "論理OR演算子は '||' と記述してください",
+                        Span::new(start, self.pos, line, col),
+                    ));
+                    return None;
+                }
+            }
+            _ => {
+                self.diagnostics.push(Diagnostic::lex(
+                    format!("認識できない文字 '{}' があります", ch),
+                    Span::new(start, self.pos, line, col),
+                ));
+                return None;
+            }
+        };
+
+        Some(Token {
+            kind,
+            span: Span::new(start, self.pos, line, col),
+        })
+    }
+
+    fn lex_string(&mut self) -> Option<Token> {
+        let start = self.pos;
+        let line = self.line;
+        let col = self.column;
+        self.advance_char(); // opening '"'
+        let mut value = String::new();
+        while let Some(ch) = self.peek_char() {
+            if ch == '"' {
+                self.advance_char();
+                return Some(Token {
+                    kind: TokenKind::StringLit(value),
+                    span: Span::new(start, self.pos, line, col),
+                });
+            }
+            if ch == '\n' {
+                self.diagnostics.push(Diagnostic::lex(
+                    "文字列リテラルが閉じられていません（末尾に '\"' が必要です）",
+                    Span::new(start, self.pos, line, col),
+                ));
+                return None;
+            }
+            self.advance_char();
+            if ch == '\\' {
+                match self.advance_char() {
+                    Some('n') => value.push('\n'),
+                    Some('r') => value.push('\r'),
+                    Some('t') => value.push('\t'),
+                    Some('\\') => value.push('\\'),
+                    Some('"') => value.push('"'),
+                    Some('\'') => value.push('\''),
+                    Some('0') => value.push('\0'),
+                    Some(other) => {
+                        self.diagnostics.push(Diagnostic::lex(
+                            format!("不明なエスケープシーケンス '\\{}' です", other),
+                            Span::new(start, self.pos, line, col),
+                        ));
+                    }
+                    None => {
+                        self.diagnostics.push(Diagnostic::lex(
+                            "文字列リテラルが閉じられていません",
+                            Span::new(start, self.pos, line, col),
+                        ));
+                        return None;
+                    }
+                }
+            } else {
+                value.push(ch);
+            }
+        }
+        self.diagnostics.push(Diagnostic::lex(
+            "文字列リテラルが閉じられていません（末尾に '\"' が必要です）",
+            Span::new(start, self.pos, line, col),
+        ));
+        None
+    }
+
+    fn lex_number(&mut self) -> Option<Token> {
+        let start = self.pos;
+        let line = self.line;
+        let col = self.column;
+        let mut is_float = false;
+
+        while let Some(b) = self.peek_byte() {
+            if b.is_ascii_digit() || b == b'_' {
+                self.advance_char();
+            } else {
+                break;
+            }
+        }
+
+        // Fractional part
+        if self.peek_byte() == Some(b'.')
+            && self.peek_byte_at(1).is_some_and(|b| b.is_ascii_digit())
+        {
+            is_float = true;
+            self.advance_char();
+            while let Some(b) = self.peek_byte() {
+                if b.is_ascii_digit() || b == b'_' {
+                    self.advance_char();
+                } else {
+                    break;
+                }
+            }
+        }
+
+        // Exponent part
+        if matches!(self.peek_byte(), Some(b'e' | b'E')) {
+            is_float = true;
+            self.advance_char();
+            if matches!(self.peek_byte(), Some(b'+' | b'-')) {
+                self.advance_char();
+            }
+            while let Some(b) = self.peek_byte() {
+                if b.is_ascii_digit() || b == b'_' {
+                    self.advance_char();
+                } else {
+                    break;
+                }
+            }
+        }
+
+        let raw = &self.src[start..self.pos];
+        let cleaned: String = raw.chars().filter(|&c| c != '_').collect();
+        let span = Span::new(start, self.pos, line, col);
+
+        if is_float {
+            match cleaned.parse::<f64>() {
+                Ok(v) => Some(Token {
+                    kind: TokenKind::DoubleLit(v),
+                    span,
+                }),
+                Err(_) => {
+                    self.diagnostics.push(Diagnostic::lex(
+                        format!("不正な小数リテラル '{}' です", raw),
+                        span,
+                    ));
+                    None
+                }
+            }
+        } else {
+            match cleaned.parse::<i32>() {
+                Ok(v) => Some(Token {
+                    kind: TokenKind::IntLit(v),
+                    span,
+                }),
+                Err(_) => {
+                    self.diagnostics.push(Diagnostic::lex(
+                        format!(
+                            "整数リテラル '{}' は int 型の範囲（-2147483648〜2147483647）を超えています",
+                            raw
+                        ),
+                        span,
+                    ));
+                    None
+                }
+            }
+        }
+    }
+
+    fn lex_ident_or_keyword(&mut self) -> Token {
+        let start = self.pos;
+        let line = self.line;
+        let col = self.column;
+
+        while let Some(ch) = self.peek_char() {
+            if ch.is_alphanumeric() || ch == '_' || ch == '$' {
+                self.advance_char();
+            } else {
+                break;
+            }
+        }
+
+        let text = &self.src[start..self.pos];
+        let kind = match text {
+            "int" => TokenKind::KwInt,
+            "double" => TokenKind::KwDouble,
+            "boolean" => TokenKind::KwBoolean,
+            "void" => TokenKind::KwVoid,
+            "var" => TokenKind::KwVar,
+            "final" => TokenKind::KwFinal,
+            "true" => TokenKind::KwTrue,
+            "false" => TokenKind::KwFalse,
+            "null" => TokenKind::KwNull,
+            "if" => TokenKind::KwIf,
+            "else" => TokenKind::KwElse,
+            "for" => TokenKind::KwFor,
+            "while" => TokenKind::KwWhile,
+            "do" => TokenKind::KwDo,
+            "break" => TokenKind::KwBreak,
+            "continue" => TokenKind::KwContinue,
+            "return" => TokenKind::KwReturn,
+            "class" => TokenKind::KwClass,
+            "public" => TokenKind::KwPublic,
+            "private" => TokenKind::KwPrivate,
+            "protected" => TokenKind::KwProtected,
+            "static" => TokenKind::KwStatic,
+            "package" => TokenKind::KwPackage,
+            "import" => TokenKind::KwImport,
+            _ => TokenKind::Ident(text.to_string()),
+        };
+
+        Token {
+            kind,
+            span: Span::new(start, self.pos, line, col),
+        }
+    }
+}

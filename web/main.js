@@ -1,0 +1,248 @@
+import init, { EspressoSession } from "./pkg/espresso_wasm.js";
+
+const SAMPLES = [
+  {
+    name: "Hello World (Java 25 Compact Source)",
+    code: `void main() {
+    var name = "Espresso";
+    IO.println("Hello, " + name + "!");
+    IO.println("Java 25 サブセットがブラウザで動いています。");
+}
+`,
+  },
+  {
+    name: "FizzBuzz (for / if-else)",
+    code: `void main() {
+    for (int i = 1; i <= 20; i++) {
+        if (i % 15 == 0) {
+            IO.println("FizzBuzz");
+        } else if (i % 3 == 0) {
+            IO.println("Fizz");
+        } else if (i % 5 == 0) {
+            IO.println("Buzz");
+        } else {
+            IO.println(i);
+        }
+    }
+}
+`,
+  },
+  {
+    name: "対話入力 (IO.readln & parseInt)",
+    code: `void main() {
+    var name = IO.readln("お名前を入力してください: ");
+    var ageStr = IO.readln("年齢を入力してください: ");
+    int age = Integer.parseInt(ageStr);
+    IO.println(name + "さんは来年で " + (age + 1) + " 歳ですね！");
+}
+`,
+  },
+  {
+    name: "メソッド & 再帰 (フィボナッチ数列)",
+    code: `void main() {
+    for (int i = 0; i <= 10; i++) {
+        IO.println("fib(" + i + ") = " + fib(i));
+    }
+}
+
+int fib(int n) {
+    if (n <= 1) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+`,
+  },
+  {
+    name: "従来クラス形式 (public class Main)",
+    code: `public class Main {
+    public static void main(String[] args) {
+        final double pi = 3.14159;
+        var r = 5;
+        var area = pi * r * r;
+        IO.println("半径 " + r + " の円の面積 = " + area);
+    }
+}
+`,
+  },
+  {
+    name: "安全装置デモ (無限ループ検知)",
+    code: `void main() {
+    IO.println("無限ループを開始します...");
+    int count = 0;
+    while (true) {
+        count++;
+    }
+}
+`,
+  },
+];
+
+const sampleSelect = document.getElementById("sample-select");
+const maxStepsInput = document.getElementById("max-steps");
+const runBtn = document.getElementById("run-btn");
+const clearBtn = document.getElementById("clear-btn");
+const wasmStatus = document.getElementById("wasm-status");
+const execMeta = document.getElementById("exec-meta");
+const editor = document.getElementById("code-editor");
+const lineNumbers = document.getElementById("line-numbers");
+const consoleOutput = document.getElementById("console-output");
+const stdinForm = document.getElementById("stdin-form");
+const stdinPrompt = document.getElementById("stdin-prompt");
+const stdinInput = document.getElementById("stdin-input");
+
+let activeSession = null;
+let startTime = 0;
+
+function updateLineNumbers() {
+  const count = editor.value.split("\n").length;
+  let text = "";
+  for (let i = 1; i <= count; i++) {
+    text += i + (i < count ? "\n" : "");
+  }
+  lineNumbers.textContent = text;
+}
+
+editor.addEventListener("input", updateLineNumbers);
+editor.addEventListener("scroll", () => {
+  lineNumbers.scrollTop = editor.scrollTop;
+});
+editor.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    e.preventDefault();
+    if (!runBtn.disabled) {
+      runProgram();
+    }
+  } else if (e.key === "Tab") {
+    e.preventDefault();
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    editor.value =
+      editor.value.substring(0, start) + "    " + editor.value.substring(end);
+    editor.selectionStart = editor.selectionEnd = start + 4;
+    updateLineNumbers();
+  }
+});
+
+for (let i = 0; i < SAMPLES.length; i++) {
+  const opt = document.createElement("option");
+  opt.value = String(i);
+  opt.textContent = SAMPLES[i].name;
+  sampleSelect.appendChild(opt);
+}
+
+sampleSelect.addEventListener("change", () => {
+  const idx = Number(sampleSelect.value);
+  editor.value = SAMPLES[idx].code;
+  updateLineNumbers();
+});
+
+editor.value = SAMPLES[0].code;
+updateLineNumbers();
+
+function clearConsole() {
+  consoleOutput.textContent = "";
+  execMeta.textContent = "";
+  stdinForm.classList.add("hidden");
+}
+
+function appendText(text, className = "") {
+  if (!text) return;
+  if (className) {
+    const span = document.createElement("span");
+    span.className = className;
+    span.textContent = text;
+    consoleOutput.appendChild(span);
+  } else {
+    consoleOutput.appendChild(document.createTextNode(text));
+  }
+  consoleOutput.scrollTop = consoleOutput.scrollHeight;
+}
+
+function appendError(diag) {
+  const div = document.createElement("div");
+  div.className = "console-line-error";
+  const loc = diag.line > 0 ? `${diag.line}行目 ${diag.column}列目: ` : "";
+  div.textContent = `[${diag.label}] ${loc}${diag.message}`;
+  consoleOutput.appendChild(div);
+  consoleOutput.scrollTop = consoleOutput.scrollHeight;
+}
+
+function handleResult(jsonStr) {
+  const res = JSON.parse(jsonStr);
+  if (res.output) {
+    appendText(res.output);
+  }
+
+  if (res.status === "compile_error") {
+    stdinForm.classList.add("hidden");
+    for (const err of res.errors) {
+      appendError(err);
+    }
+    execMeta.textContent = `コンパイルエラー (${res.errors.length}件)`;
+    activeSession = null;
+  } else if (res.status === "runtime_error") {
+    stdinForm.classList.add("hidden");
+    appendError(res.error);
+    execMeta.textContent = "実行時エラーで停止";
+    activeSession = null;
+  } else if (res.status === "waiting_input") {
+    stdinPrompt.textContent = res.prompt ?? ">";
+    stdinForm.classList.remove("hidden");
+    stdinInput.value = "";
+    stdinInput.focus();
+    execMeta.textContent = "入力待ち...";
+  } else if (res.status === "finished") {
+    stdinForm.classList.add("hidden");
+    const elapsed = (performance.now() - startTime).toFixed(1);
+    execMeta.textContent = `完了 (${res.steps.toLocaleString()} ステップ / ${elapsed} ms)`;
+    activeSession = null;
+  }
+}
+
+function runProgram() {
+  if (activeSession) {
+    activeSession.free();
+    activeSession = null;
+  }
+  clearConsole();
+  const maxSteps = Number(maxStepsInput.value) || 1_000_000;
+  startTime = performance.now();
+  activeSession = new EspressoSession(editor.value, maxSteps);
+  handleResult(activeSession.run());
+}
+
+runBtn.addEventListener("click", runProgram);
+clearBtn.addEventListener("click", clearConsole);
+
+stdinForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!activeSession) return;
+  const line = stdinInput.value;
+  const promptText = stdinPrompt.textContent;
+  appendText(promptText + line + "\n", "console-line-input");
+  stdinForm.classList.add("hidden");
+  handleResult(activeSession.provide_input(line));
+});
+
+async function boot() {
+  try {
+    await init();
+    wasmStatus.textContent = "Wasm 準備完了";
+    wasmStatus.classList.add("ready");
+    runBtn.disabled = false;
+  } catch (err) {
+    wasmStatus.textContent = "Wasm 読み込み失敗";
+    wasmStatus.classList.add("error");
+    appendError({
+      label: "初期化エラー",
+      line: 0,
+      column: 0,
+      message:
+        "Wasm モジュール (./pkg/espresso_wasm.js) を読み込めませんでした。`wasm-pack build crates/espresso-wasm --target web --out-dir ../../web/pkg` を実行し、ローカル HTTP サーバ経由で開いてください。\n詳細: " +
+        String(err),
+    });
+  }
+}
+
+boot();

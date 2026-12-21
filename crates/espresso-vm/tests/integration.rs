@@ -1,0 +1,377 @@
+use espresso_core::compile;
+use espresso_core::diagnostic::DiagnosticKind;
+use espresso_vm::{Vm, VmConfig, VmOutcome};
+
+fn run_ok(src: &str) -> String {
+    run_ok_with_inputs(src, &[])
+}
+
+fn run_ok_with_inputs(src: &str, inputs: &[&str]) -> String {
+    let prog = compile(src).unwrap_or_else(|diags| {
+        let msg: Vec<String> = diags.iter().map(|d| d.to_string()).collect();
+        panic!("コンパイルに失敗しました:\n{}", msg.join("\n"));
+    });
+    let mut vm = Vm::new(prog, VmConfig::default());
+    match vm.run_with_inputs(inputs) {
+        VmOutcome::Finished { .. } => vm.take_output(),
+        other => panic!("正常終了を期待しましたが {:?} になりました", other),
+    }
+}
+
+#[test]
+fn compact_source_file_hello() {
+    let out = run_ok(
+        r#"
+        void main() {
+            IO.println("Hello, Espresso!");
+        }
+        "#,
+    );
+    assert_eq!(out, "Hello, Espresso!\n");
+}
+
+#[test]
+fn classic_main_class_compat() {
+    let out = run_ok(
+        r#"
+        public class Main {
+            public static void main(String[] args) {
+                IO.print("Java ");
+                IO.println(25);
+                IO.println();
+                IO.println("OK");
+            }
+        }
+        "#,
+    );
+    assert_eq!(out, "Java 25\n\nOK\n");
+}
+
+#[test]
+fn types_var_final_and_promotions() {
+    let out = run_ok(
+        r#"
+        void main() {
+            final int base = 10;
+            var d = base + 2.5;
+            var flag = d > 12;
+            var msg = "result=" + d + ", flag=" + flag;
+            String empty = null;
+            IO.println(msg);
+            IO.println(empty == null);
+            IO.println(empty);
+        }
+        "#,
+    );
+    assert_eq!(out, "result=12.5, flag=true\ntrue\nnull\n");
+}
+
+#[test]
+fn operators_compound_update_ternary_and_short_circuit() {
+    let out = run_ok(
+        r#"
+        boolean sideEffect() {
+            IO.println("SHOULD NOT RUN");
+            return true;
+        }
+
+        void main() {
+            int x = 10;
+            x += 5;
+            x -= 3;
+            x *= 2;
+            x /= 4;
+            x %= 4;
+            IO.println(x); // (10+5-3)*2/4%4 = 24/4%4 = 6%4 = 2
+
+            int a = 5;
+            IO.println(a++); // 5
+            IO.println(a);   // 6
+            IO.println(++a); // 7
+            IO.println(a--); // 7
+            IO.println(--a); // 5
+
+            String s = "Hi";
+            s += " ";
+            s += 2026;
+            IO.println(s);
+
+            // Short-circuit
+            boolean b1 = false && sideEffect();
+            boolean b2 = true || sideEffect();
+            IO.println(b1);
+            IO.println(b2);
+
+            // Ternary
+            var label = (a == 5) ? "five" : "other";
+            IO.println(label);
+        }
+        "#,
+    );
+    assert_eq!(out, "2\n5\n6\n7\n7\n5\nHi 2026\nfalse\ntrue\nfive\n");
+}
+
+#[test]
+fn control_flow_loops_break_continue() {
+    let out = run_ok(
+        r#"
+        void main() {
+            int sum = 0;
+            for (int i = 1; i <= 10; i++) {
+                if (i % 2 == 0) {
+                    continue;
+                }
+                if (i > 7) {
+                    break;
+                }
+                sum += i;
+            }
+            IO.println(sum); // 1 + 3 + 5 + 7 = 16
+
+            int w = 3;
+            while (w > 0) {
+                IO.print(w);
+                w--;
+            }
+            IO.println();
+
+            int dw = 0;
+            do {
+                dw++;
+            } while (dw < 3);
+            IO.println(dw);
+        }
+        "#,
+    );
+    assert_eq!(out, "16\n321\n3\n");
+}
+
+#[test]
+fn methods_and_recursion() {
+    let out = run_ok(
+        r#"
+        void main() {
+            IO.println(fib(10));
+            IO.println(add(3, 4.5));
+        }
+
+        int fib(int n) {
+            if (n <= 1) {
+                return n;
+            }
+            return fib(n - 1) + fib(n - 2);
+        }
+
+        double add(int a, double b) {
+            return a + b;
+        }
+        "#,
+    );
+    assert_eq!(out, "55\n7.5\n");
+}
+
+#[test]
+fn io_readln_and_parse_numbers() {
+    let out = run_ok_with_inputs(
+        r#"
+        void main() {
+            var name = IO.readln("名前: ");
+            var age = Integer.parseInt(IO.readln("年齢: "));
+            var height = Double.parseDouble(IO.readln());
+            IO.println(name + "さんは来年で" + (age + 1) + "歳、身長" + height + "cm");
+        }
+        "#,
+        &["太郎", "18", "172.5"],
+    );
+    assert_eq!(out, "名前: 年齢: 太郎さんは来年で19歳、身長172.5cm\n");
+}
+
+#[test]
+fn infinite_loop_is_stopped_safely() {
+    let prog = compile(
+        r#"
+        void main() {
+            while (true) {
+            }
+        }
+        "#,
+    )
+    .unwrap();
+    let config = VmConfig {
+        max_steps: 500,
+        ..VmConfig::default()
+    };
+    let mut vm = Vm::new(prog, config);
+    match vm.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert_eq!(diag.kind, DiagnosticKind::Runtime);
+            assert!(diag.message.contains("無限ループ"));
+        }
+        other => panic!("ステップ上限エラーを期待しましたが {:?} でした", other),
+    }
+}
+
+#[test]
+fn infinite_recursion_is_stopped_safely() {
+    let prog = compile(
+        r#"
+        void boom(int n) {
+            boom(n + 1);
+        }
+        void main() {
+            boom(0);
+        }
+        "#,
+    )
+    .unwrap();
+    let mut vm = Vm::new(prog, VmConfig::default());
+    match vm.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert_eq!(diag.kind, DiagnosticKind::Runtime);
+            assert!(diag.message.contains("無限再帰"));
+        }
+        other => panic!("再帰上限エラーを期待しましたが {:?} でした", other),
+    }
+}
+
+#[test]
+fn runtime_div_by_zero_and_parse_error() {
+    let prog = compile(
+        r#"
+        void main() {
+            int x = 10 / 0;
+            IO.println(x);
+        }
+        "#,
+    )
+    .unwrap();
+    let mut vm = Vm::new(prog, VmConfig::default());
+    match vm.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert_eq!(diag.span.line, 3);
+            assert!(diag.message.contains("0 で割る"));
+        }
+        other => panic!("ゼロ除算エラーを期待しましたが {:?} でした", other),
+    }
+
+    let prog2 = compile(
+        r#"
+        void main() {
+            int n = Integer.parseInt("abc");
+            IO.println(n);
+        }
+        "#,
+    )
+    .unwrap();
+    let mut vm2 = Vm::new(prog2, VmConfig::default());
+    match vm2.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert!(diag.message.contains("変換できません"));
+        }
+        other => panic!("NumberFormatException を期待しましたが {:?} でした", other),
+    }
+}
+
+#[test]
+fn compile_errors_have_clear_japanese_messages() {
+    let err_final = compile(
+        r#"
+        void main() {
+            final int x = 1;
+            x = 2;
+        }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err_final[0].message.contains("final"));
+
+    let err_type = compile(
+        r#"
+        void main() {
+            int x = "hello";
+        }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err_type[0].message.contains("型が一致しません"));
+
+    let err_var_null = compile(
+        r#"
+        void main() {
+            var x = null;
+        }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err_var_null[0].message.contains("推論できません"));
+
+    let err_break = compile(
+        r#"
+        void main() {
+            break;
+        }
+        "#,
+    )
+    .unwrap_err();
+    assert!(err_break[0].message.contains("break"));
+}
+
+#[test]
+fn fizzbuzz_and_nested_scopes() {
+    let out = run_ok(
+        r#"
+        void main() {
+            for (int i = 1; i <= 15; i++) {
+                if (i % 15 == 0) {
+                    IO.println("FizzBuzz");
+                } else if (i % 3 == 0) {
+                    IO.println("Fizz");
+                } else if (i % 5 == 0) {
+                    IO.println("Buzz");
+                } else {
+                    IO.println(i);
+                }
+            }
+            // Same variable name `i` in a separate loop scope
+            int count = 0;
+            for (int i = 0; i < 3; i++) {
+                count += i;
+            }
+            IO.println("count=" + count);
+        }
+        "#,
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[0], "1");
+    assert_eq!(lines[2], "Fizz");
+    assert_eq!(lines[4], "Buzz");
+    assert_eq!(lines[14], "FizzBuzz");
+    assert_eq!(lines[15], "count=3");
+}
+
+#[test]
+fn do_while_continue_and_double_ops() {
+    let out = run_ok(
+        r#"
+        void main() {
+            int i = 0;
+            int sum = 0;
+            do {
+                i++;
+                if (i == 2) {
+                    continue;
+                }
+                sum += i;
+            } while (i < 4);
+            IO.println(sum); // 1 + 3 + 4 = 8
+
+            double x = 1.5;
+            x++;
+            x *= 2;
+            IO.println(x); // 5.0
+        }
+        "#,
+    );
+    assert_eq!(out, "8\n5.0\n");
+}
+

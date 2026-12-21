@@ -1,0 +1,95 @@
+/// 組み込み（ホスト）関数 ID
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuiltinId {
+    IoPrintln,
+    IoPrintlnEmpty,
+    IoPrint,
+    IoReadln,
+    IoReadlnPrompt,
+    IntegerParseInt,
+    DoubleParseDouble,
+}
+
+/// 定数プールに格納される値
+#[derive(Debug, Clone, PartialEq)]
+pub enum Constant {
+    Int(i32),
+    Double(f64),
+    String(String),
+}
+
+/// スタックマシン VM 命令セット
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpCode {
+    PushConst(u16),
+    PushInt(i32),
+    PushTrue,
+    PushFalse,
+    PushNull,
+    Pop,
+    Dup,
+
+    LoadLocal(u16),
+    StoreLocal(u16),
+
+    AddInt,
+    SubInt,
+    MulInt,
+    DivInt,
+    ModInt,
+    NegInt,
+
+    AddDouble,
+    SubDouble,
+    MulDouble,
+    DivDouble,
+    ModDouble,
+    NegDouble,
+
+    IntToDouble,
+    ToString,
+    ConcatStr,
+
+    Eq,
+    Ne,
+    LtInt,
+    LeInt,
+    GtInt,
+    GeInt,
+    LtDouble,
+    LeDouble,
+    GtDouble,
+    GeDouble,
+    Not,
+
+    /// 相対オフセットジャンプ（現在命令の次の IP を基準に加算）
+    Jump(i32),
+    /// スタックトップをポップし、false ならジャンプ
+    JumpIfFalse(i32),
+    /// スタックトップをポップし、true ならジャンプ
+    JumpIfTrue(i32),
+
+    Call(u16, u8),
+    CallBuiltin(BuiltinId, u8),
+    Return,
+    ReturnVoid,
+}
+
+/// 1つの関数に対応するバイトコードチャンク
+#[derive(Debug, Clone)]
+pub struct FunctionChunk {
+    pub name: String,
+    pub param_count: u8,
+    pub local_count: u16,
+    pub code: Vec<OpCode>,
+    /// 各命令に対応するソース行番号（実行時エラー表示用）
+    pub lines: Vec<u32>,
+}
+
+/// コンパイル済みプログラム全体
+#[derive(Debug, Clone)]
+pub struct BytecodeProgram {
+    pub constants: Vec<Constant>,
+    pub functions: Vec<FunctionChunk>,
+    pub entry_function: u16,
+}
