@@ -2385,6 +2385,17 @@ impl Analyzer {
                 }
             }
             ExprKind::NewObject { class_name, args } => {
+                if class_name == "String" {
+                    let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "String::fromBytesOrChars".to_string(),
+                            args: typed_args,
+                        },
+                        ty: Type::String,
+                        line,
+                    };
+                }
                 if let Some(bc) = BuiltinClass::from_name(class_name) {
                     return self.analyze_builtin_new(bc, args, expr.span);
                 }
@@ -3398,6 +3409,10 @@ impl Analyzer {
                     | "DayOfWeek"
                     | "Month"
                     | "Pattern"
+                    | "Base64"
+                    | "HexFormat"
+                    | "OptionalInt"
+                    | "OptionalDouble"
             ) {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
@@ -5044,6 +5059,14 @@ impl Analyzer {
                     line,
                 }
             }
+            "summaryStatistics" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Stream::summaryStatistics".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Builtin(BuiltinClass::IntSummaryStatistics),
+                line,
+            },
             _ => {
                 self.error(format!("Stream 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
@@ -5661,6 +5684,14 @@ impl Analyzer {
                     args: vec![receiver],
                 },
                 ty: Type::Array(ElemType::Char, 1),
+                line,
+            },
+            "getBytes" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "String::getBytes".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Array(ElemType::Int, 1),
                 line,
             },
             "concat" => {
@@ -7167,6 +7198,38 @@ impl Analyzer {
                 ty: Type::Builtin(BuiltinClass::BigInteger),
                 line,
             },
+            BuiltinClass::Scanner => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Scanner::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::Scanner),
+                line,
+            },
+            BuiltinClass::BitSet => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "BitSet::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::BitSet),
+                line,
+            },
+            BuiltinClass::IntSummaryStatistics => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "IntSummaryStatistics::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::IntSummaryStatistics),
+                line,
+            },
+            BuiltinClass::DoubleSummaryStatistics => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "DoubleSummaryStatistics::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::DoubleSummaryStatistics),
+                line,
+            },
             _ => {
                 self.error(
                     format!("{} は new で直接インスタンス化できません", bc.display_name()),
@@ -7301,6 +7364,11 @@ impl Analyzer {
             ("Pattern", "compile") => Type::Builtin(BuiltinClass::Pattern),
             ("Pattern", "matches") => Type::Boolean,
             ("Pattern", "quote") => Type::String,
+            ("Base64", "getEncoder" | "getUrlEncoder") => Type::Builtin(BuiltinClass::Base64Encoder),
+            ("Base64", "getDecoder" | "getUrlDecoder") => Type::Builtin(BuiltinClass::Base64Decoder),
+            ("HexFormat", "of" | "ofDelimiter") => Type::Builtin(BuiltinClass::HexFormat),
+            ("OptionalInt", "of" | "empty") => Type::Builtin(BuiltinClass::OptionalInt),
+            ("OptionalDouble", "of" | "empty") => Type::Builtin(BuiltinClass::OptionalDouble),
 
             ("Character", "isDigit" | "isLetter" | "isLetterOrDigit" | "isWhitespace" | "isUpperCase" | "isLowerCase") => Type::Boolean,
             ("Character", "toUpperCase" | "toLowerCase") => Type::Char,
@@ -7491,6 +7559,39 @@ impl Analyzer {
             (BuiltinClass::Matcher, "group" | "replaceAll" | "replaceFirst") => Type::String,
             (BuiltinClass::Matcher, "groupCount" | "start" | "end") => Type::Int,
             (BuiltinClass::Matcher, "reset") => Type::Builtin(BuiltinClass::Matcher),
+
+            (BuiltinClass::Scanner, "useDelimiter") => Type::Builtin(BuiltinClass::Scanner),
+            (BuiltinClass::Scanner, "hasNext" | "hasNextLine" | "hasNextInt" | "hasNextDouble" | "nextBoolean") => Type::Boolean,
+            (BuiltinClass::Scanner, "next" | "nextLine") => Type::String,
+            (BuiltinClass::Scanner, "nextInt" | "nextLong") => Type::Int,
+            (BuiltinClass::Scanner, "nextDouble") => Type::Double,
+            (BuiltinClass::Scanner, "close") => Type::Void,
+
+            (BuiltinClass::Base64Encoder, "withoutPadding") => Type::Builtin(BuiltinClass::Base64Encoder),
+            (BuiltinClass::Base64Encoder, "encodeToString") => Type::String,
+            (BuiltinClass::Base64Decoder, "decode") => Type::Array(ElemType::Int, 1),
+
+            (BuiltinClass::HexFormat, "withUpperCase" | "withLowerCase") => Type::Builtin(BuiltinClass::HexFormat),
+            (BuiltinClass::HexFormat, "formatHex" | "toHexDigits") => Type::String,
+            (BuiltinClass::HexFormat, "parseHex") => Type::Array(ElemType::Int, 1),
+            (BuiltinClass::HexFormat, "fromHexDigits") => Type::Int,
+
+            (BuiltinClass::BitSet, "set" | "clear" | "flip" | "and" | "or" | "xor" | "andNot") => Type::Void,
+            (BuiltinClass::BitSet, "get" | "isEmpty") => Type::Boolean,
+            (BuiltinClass::BitSet, "cardinality" | "length" | "nextSetBit") => Type::Int,
+
+            (BuiltinClass::IntSummaryStatistics, "accept" | "combine") => Type::Void,
+            (BuiltinClass::IntSummaryStatistics, "getCount" | "getSum" | "getMin" | "getMax") => Type::Int,
+            (BuiltinClass::IntSummaryStatistics, "getAverage") => Type::Double,
+
+            (BuiltinClass::DoubleSummaryStatistics, "accept") => Type::Void,
+            (BuiltinClass::DoubleSummaryStatistics, "getCount") => Type::Int,
+            (BuiltinClass::DoubleSummaryStatistics, "getSum" | "getMin" | "getMax" | "getAverage") => Type::Double,
+
+            (BuiltinClass::OptionalInt, "isPresent" | "isEmpty") => Type::Boolean,
+            (BuiltinClass::OptionalInt, "getAsInt" | "orElse") => Type::Int,
+            (BuiltinClass::OptionalDouble, "isPresent" | "isEmpty") => Type::Boolean,
+            (BuiltinClass::OptionalDouble, "getAsDouble" | "orElse") => Type::Double,
             _ => {
                 self.error(
                     format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),
@@ -7500,6 +7601,8 @@ impl Analyzer {
             }
         };
         let native_method = if bc == BuiltinClass::Random && method == "nextLong" {
+            "nextInt"
+        } else if bc == BuiltinClass::Scanner && method == "nextLong" {
             "nextInt"
         } else if matches!(bc, BuiltinClass::BigDecimal | BuiltinClass::BigInteger) && method == "longValue" {
             "intValue"

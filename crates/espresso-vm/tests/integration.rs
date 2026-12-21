@@ -1502,6 +1502,50 @@ fn java_util_regex_pattern_matcher_and_string_regex() {
     );
 }
 
+#[test]
+fn java_util_scanner_base64_hexformat_bitset_stats() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+        import java.util.stream.IntStream;
+
+        void main() {
+            Scanner sc = new Scanner("Java 25 3.14 true");
+            IO.println(sc.next() + ":" + sc.nextInt() + ":" + sc.nextDouble() + ":" + sc.nextBoolean());
+
+            String encoded = Base64.getEncoder().encodeToString("Espresso!".getBytes());
+            IO.println(encoded);
+            String decoded = new String(Base64.getDecoder().decode(encoded));
+            IO.println(decoded);
+
+            var hex = HexFormat.ofDelimiter(":").withUpperCase();
+            IO.println(hex.formatHex("AB".getBytes()));
+
+            BitSet bs1 = new BitSet();
+            bs1.set(1);
+            bs1.set(3);
+            bs1.set(5);
+            BitSet bs2 = new BitSet();
+            bs2.set(3);
+            bs2.set(4);
+            bs1.and(bs2);
+            IO.println(bs1 + ":" + bs1.cardinality());
+
+            var stats = IntStream.of(10, 20, 30, 40).summaryStatistics();
+            IO.println(stats.getCount() + ":" + stats.getSum() + ":" + stats.getMin() + ":" + stats.getMax() + ":" + stats.getAverage());
+
+            OptionalInt oi = OptionalInt.of(77);
+            IO.println(oi.getAsInt() + ":" + OptionalInt.empty().orElse(-1));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "Java:25:3.14:true\nRXNwcmVzc28h\nEspresso!\n41:42\n{3}:1\n4:100:10:40:25.0\n77:-1\n"
+    );
+}
+
+
 
 
 

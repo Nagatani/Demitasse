@@ -1,0 +1,678 @@
+use crate::value::{
+    BitSetState, DoubleStatsState, HexFormatState, IntStatsState, NativeValue, ScannerState, Value,
+};
+use crate::vm::{Vm, VmOutcome};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+pub(crate) fn dispatch_util_extra(
+    vm: &mut Vm,
+    name: &str,
+    args: &[Value],
+    line: u32,
+) -> Option<Result<Value, VmOutcome>> {
+    match name {
+        // ===== String byte/char conversions =====
+        "String::fromBytesOrChars" => {
+            match args.first() {
+                Some(Value::Array(rc)) => {
+                    let arr = rc.borrow();
+                    if arr.first().is_some_and(|v| matches!(v, Value::Char(_))) {
+                        let s: String = arr.iter().filter_map(|v| v.as_char()).collect();
+                        return Some(Ok(Value::Str(s)));
+                    }
+                    let bytes: Vec<u8> = arr.iter().map(|v| v.as_int().unwrap_or(0) as u8).collect();
+                    return Some(Ok(Value::Str(String::from_utf8_lossy(&bytes).into_owned())));
+                }
+                Some(Value::Str(s)) => return Some(Ok(Value::Str(s.clone()))),
+                _ => return Some(Ok(Value::Str(String::new()))),
+            }
+        }
+        "String::getBytes" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let bytes: Vec<Value> = s.as_bytes().iter().map(|&b| Value::Int(b as i8 as i32)).collect();
+            Some(Ok(Value::new_array(bytes)))
+        }
+
+        // ===== Scanner =====
+        "Scanner::new" => {
+            let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let st = ScannerState {
+                text,
+                pos: 0,
+                delimiter: None,
+            };
+            Some(Ok(Value::Native(NativeValue::Scanner(Rc::new(RefCell::new(st))))))
+        }
+        "Scanner::useDelimiter" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let delim = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                rc.borrow_mut().delimiter = Some(delim);
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Scanner::hasNext" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let st = rc.borrow();
+                return Some(Ok(Value::Bool(peek_token(&st).is_some())));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Scanner::next" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if let Some(tok) = next_token(&mut st) {
+                    return Some(Ok(Value::Str(tok)));
+                }
+                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                    return Some(Err(o));
+                }
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+        "Scanner::hasNextLine" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let st = rc.borrow();
+                return Some(Ok(Value::Bool(st.pos < st.text.len())));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Scanner::nextLine" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if st.pos >= st.text.len() {
+                    if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次の行がありません".to_string(), line) {
+                        return Some(Err(o));
+                    }
+                    return Some(Ok(Value::Str(String::new())));
+                }
+                let rest = &st.text[st.pos..];
+                if let Some(nl) = rest.find('\n') {
+                    let line_str = rest[..nl].trim_end_matches('\r').to_string();
+                    st.pos += nl + 1;
+                    return Some(Ok(Value::Str(line_str)));
+                } else {
+                    let line_str = rest.trim_end_matches('\r').to_string();
+                    st.pos = st.text.len();
+                    return Some(Ok(Value::Str(line_str)));
+                }
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+        "Scanner::hasNextInt" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let st = rc.borrow();
+                let ok = peek_token(&st).is_some_and(|t| t.parse::<i32>().is_ok());
+                return Some(Ok(Value::Bool(ok)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Scanner::nextInt" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if let Some(tok) = next_token(&mut st) {
+                    if let Ok(n) = tok.parse::<i32>() {
+                        return Some(Ok(Value::Int(n)));
+                    }
+                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("整数として読み込めません: '{}'", tok), line) {
+                        return Some(Err(o));
+                    }
+                }
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "Scanner::hasNextDouble" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let st = rc.borrow();
+                let ok = peek_token(&st).is_some_and(|t| t.parse::<f64>().is_ok());
+                return Some(Ok(Value::Bool(ok)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Scanner::nextDouble" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if let Some(tok) = next_token(&mut st) {
+                    if let Ok(d) = tok.parse::<f64>() {
+                        return Some(Ok(Value::Double(d)));
+                    }
+                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("実数として読み込めません: '{}'", tok), line) {
+                        return Some(Err(o));
+                    }
+                }
+            }
+            Some(Ok(Value::Double(0.0)))
+        }
+        "Scanner::nextBoolean" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if let Some(tok) = next_token(&mut st) {
+                    if tok.eq_ignore_ascii_case("true") {
+                        return Some(Ok(Value::Bool(true)));
+                    }
+                    if tok.eq_ignore_ascii_case("false") {
+                        return Some(Ok(Value::Bool(false)));
+                    }
+                }
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Scanner::close" => Some(Ok(Value::Null)),
+
+        // ===== Base64 =====
+        "Base64::getEncoder" => Some(Ok(Value::Native(NativeValue::Base64Encoder { url_safe: false, padding: true }))),
+        "Base64::getUrlEncoder" => Some(Ok(Value::Native(NativeValue::Base64Encoder { url_safe: true, padding: true }))),
+        "Base64::getDecoder" => Some(Ok(Value::Native(NativeValue::Base64Decoder { url_safe: false }))),
+        "Base64::getUrlDecoder" => Some(Ok(Value::Native(NativeValue::Base64Decoder { url_safe: true }))),
+        "Base64.Encoder::withoutPadding" => {
+            if let Some(Value::Native(NativeValue::Base64Encoder { url_safe, .. })) = args.first() {
+                return Some(Ok(Value::Native(NativeValue::Base64Encoder {
+                    url_safe: *url_safe,
+                    padding: false,
+                })));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Base64.Encoder::encodeToString" => {
+            if let Some(Value::Native(NativeValue::Base64Encoder { url_safe, padding })) = args.first() {
+                let bytes = extract_bytes(args.get(1));
+                return Some(Ok(Value::Str(base64_encode(&bytes, *url_safe, *padding))));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+        "Base64.Decoder::decode" => {
+            if let Some(Value::Native(NativeValue::Base64Decoder { url_safe })) = args.first() {
+                let s = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                match base64_decode(&s, *url_safe) {
+                    Ok(bytes) => {
+                        let vals: Vec<Value> = bytes.into_iter().map(|b| Value::Int(b as i8 as i32)).collect();
+                        return Some(Ok(Value::new_array(vals)));
+                    }
+                    Err(msg) => {
+                        if let Some(o) = vm.raise_exception("IllegalArgumentException", msg, line) {
+                            return Some(Err(o));
+                        }
+                    }
+                }
+            }
+            Some(Ok(Value::new_array(Vec::new())))
+        }
+
+        // ===== HexFormat =====
+        "HexFormat::of" => Some(Ok(Value::Native(NativeValue::HexFormat(HexFormatState {
+            delimiter: String::new(),
+            uppercase: false,
+        })))),
+        "HexFormat::ofDelimiter" => {
+            let delimiter = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Native(NativeValue::HexFormat(HexFormatState {
+                delimiter,
+                uppercase: false,
+            }))))
+        }
+        "HexFormat::withUpperCase" => {
+            if let Some(Value::Native(NativeValue::HexFormat(st))) = args.first() {
+                let mut n = st.clone();
+                n.uppercase = true;
+                return Some(Ok(Value::Native(NativeValue::HexFormat(n))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "HexFormat::withLowerCase" => {
+            if let Some(Value::Native(NativeValue::HexFormat(st))) = args.first() {
+                let mut n = st.clone();
+                n.uppercase = false;
+                return Some(Ok(Value::Native(NativeValue::HexFormat(n))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "HexFormat::formatHex" => {
+            if let Some(Value::Native(NativeValue::HexFormat(st))) = args.first() {
+                let bytes = extract_bytes(args.get(1));
+                let parts: Vec<String> = bytes
+                    .iter()
+                    .map(|b| if st.uppercase { format!("{:02X}", b) } else { format!("{:02x}", b) })
+                    .collect();
+                return Some(Ok(Value::Str(parts.join(&st.delimiter))));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+        "HexFormat::parseHex" => {
+            if let Some(Value::Native(NativeValue::HexFormat(st))) = args.first() {
+                let raw = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                let cleaned = if st.delimiter.is_empty() {
+                    raw
+                } else {
+                    raw.replace(&st.delimiter, "")
+                };
+                let mut out = Vec::new();
+                let bytes = cleaned.as_bytes();
+                let mut i = 0;
+                while i + 1 < bytes.len() {
+                    let s = std::str::from_utf8(&bytes[i..i + 2]).unwrap_or("00");
+                    if let Ok(b) = u8::from_str_radix(s, 16) {
+                        out.push(Value::Int(b as i8 as i32));
+                    }
+                    i += 2;
+                }
+                return Some(Ok(Value::new_array(out)));
+            }
+            Some(Ok(Value::new_array(Vec::new())))
+        }
+        "HexFormat::toHexDigits" => {
+            if let Some(Value::Native(NativeValue::HexFormat(st))) = args.first() {
+                let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as u32;
+                let s = if st.uppercase { format!("{:08X}", n) } else { format!("{:08x}", n) };
+                return Some(Ok(Value::Str(s)));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+        "HexFormat::fromHexDigits" => {
+            let s = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let n = u32::from_str_radix(s.trim(), 16).unwrap_or(0) as i32;
+            Some(Ok(Value::Int(n)))
+        }
+
+        // ===== BitSet =====
+        "BitSet::new" => Some(Ok(Value::Native(NativeValue::BitSet(Rc::new(RefCell::new(
+            BitSetState { bits: Vec::new() },
+        )))))),
+        "BitSet::set" => {
+            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
+                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+                let val = args.get(2).and_then(|v| v.as_bool()).unwrap_or(true);
+                let mut st = rc.borrow_mut();
+                if idx >= st.bits.len() {
+                    st.bits.resize(idx + 1, false);
+                }
+                st.bits[idx] = val;
+            }
+            Some(Ok(Value::Null))
+        }
+        "BitSet::clear" => {
+            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if let Some(idx) = args.get(1).and_then(|v| v.as_int()) {
+                    let i = idx.max(0) as usize;
+                    if i < st.bits.len() {
+                        st.bits[i] = false;
+                    }
+                } else {
+                    st.bits.clear();
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "BitSet::flip" => {
+            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
+                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+                let mut st = rc.borrow_mut();
+                if idx >= st.bits.len() {
+                    st.bits.resize(idx + 1, false);
+                }
+                st.bits[idx] = !st.bits[idx];
+            }
+            Some(Ok(Value::Null))
+        }
+        "BitSet::get" => {
+            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
+                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+                return Some(Ok(Value::Bool(rc.borrow().bits.get(idx).copied().unwrap_or(false))));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "BitSet::cardinality" => {
+            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
+                let c = rc.borrow().bits.iter().filter(|&&b| b).count() as i32;
+                return Some(Ok(Value::Int(c)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "BitSet::length" => {
+            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
+                let st = rc.borrow();
+                let len = st.bits.iter().rposition(|&b| b).map(|i| (i + 1) as i32).unwrap_or(0);
+                return Some(Ok(Value::Int(len)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "BitSet::isEmpty" => {
+            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
+                return Some(Ok(Value::Bool(!rc.borrow().bits.iter().any(|&b| b))));
+            }
+            Some(Ok(Value::Bool(true)))
+        }
+        "BitSet::and" | "BitSet::or" | "BitSet::xor" | "BitSet::andNot" => {
+            if let (Some(Value::Native(NativeValue::BitSet(a))), Some(Value::Native(NativeValue::BitSet(b)))) =
+                (args.first(), args.get(1))
+            {
+                let other = b.borrow().bits.clone();
+                let mut st = a.borrow_mut();
+                let max_len = st.bits.len().max(other.len());
+                st.bits.resize(max_len, false);
+                for i in 0..max_len {
+                    let ob = other.get(i).copied().unwrap_or(false);
+                    st.bits[i] = match name {
+                        "BitSet::and" => st.bits[i] && ob,
+                        "BitSet::or" => st.bits[i] || ob,
+                        "BitSet::xor" => st.bits[i] ^ ob,
+                        "BitSet::andNot" => st.bits[i] && !ob,
+                        _ => st.bits[i],
+                    };
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "BitSet::nextSetBit" => {
+            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
+                let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+                let st = rc.borrow();
+                for i in from..st.bits.len() {
+                    if st.bits[i] {
+                        return Some(Ok(Value::Int(i as i32)));
+                    }
+                }
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+
+        // ===== IntSummaryStatistics =====
+        "IntSummaryStatistics::new" => Some(Ok(Value::Native(NativeValue::IntSummaryStatistics(
+            Rc::new(RefCell::new(IntStatsState::default())),
+        )))),
+        "IntSummaryStatistics::accept" => {
+            if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
+                let v = args.get(1).and_then(|x| x.as_int()).unwrap_or(0);
+                rc.borrow_mut().accept(v);
+            }
+            Some(Ok(Value::Null))
+        }
+        "IntSummaryStatistics::combine" => {
+            if let (
+                Some(Value::Native(NativeValue::IntSummaryStatistics(a))),
+                Some(Value::Native(NativeValue::IntSummaryStatistics(b))),
+            ) = (args.first(), args.get(1))
+            {
+                let other = b.borrow().clone();
+                a.borrow_mut().combine(&other);
+            }
+            Some(Ok(Value::Null))
+        }
+        "IntSummaryStatistics::getCount" => {
+            if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
+                return Some(Ok(Value::Int(rc.borrow().count as i32)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "IntSummaryStatistics::getSum" => {
+            if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
+                return Some(Ok(Value::Int(rc.borrow().sum as i32)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "IntSummaryStatistics::getMin" => {
+            if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
+                return Some(Ok(Value::Int(rc.borrow().min)));
+            }
+            Some(Ok(Value::Int(i32::MAX)))
+        }
+        "IntSummaryStatistics::getMax" => {
+            if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
+                return Some(Ok(Value::Int(rc.borrow().max)));
+            }
+            Some(Ok(Value::Int(i32::MIN)))
+        }
+        "IntSummaryStatistics::getAverage" => {
+            if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
+                let st = rc.borrow();
+                let avg = if st.count == 0 { 0.0 } else { st.sum as f64 / st.count as f64 };
+                return Some(Ok(Value::Double(avg)));
+            }
+            Some(Ok(Value::Double(0.0)))
+        }
+        "Stream::summaryStatistics" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let mut st = IntStatsState::default();
+            for item in items {
+                if let Some(n) = item.as_int() {
+                    st.accept(n);
+                }
+            }
+            Some(Ok(Value::Native(NativeValue::IntSummaryStatistics(Rc::new(RefCell::new(st))))))
+        }
+
+        // ===== DoubleSummaryStatistics =====
+        "DoubleSummaryStatistics::new" => Some(Ok(Value::Native(NativeValue::DoubleSummaryStatistics(
+            Rc::new(RefCell::new(DoubleStatsState::default())),
+        )))),
+        "DoubleSummaryStatistics::accept" => {
+            if let Some(Value::Native(NativeValue::DoubleSummaryStatistics(rc))) = args.first() {
+                let v = match args.get(1) {
+                    Some(Value::Double(d)) => *d,
+                    Some(Value::Int(n)) => *n as f64,
+                    _ => 0.0,
+                };
+                rc.borrow_mut().accept(v);
+            }
+            Some(Ok(Value::Null))
+        }
+        "DoubleSummaryStatistics::getCount" => {
+            if let Some(Value::Native(NativeValue::DoubleSummaryStatistics(rc))) = args.first() {
+                return Some(Ok(Value::Int(rc.borrow().count as i32)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "DoubleSummaryStatistics::getSum" => {
+            if let Some(Value::Native(NativeValue::DoubleSummaryStatistics(rc))) = args.first() {
+                return Some(Ok(Value::Double(rc.borrow().sum)));
+            }
+            Some(Ok(Value::Double(0.0)))
+        }
+        "DoubleSummaryStatistics::getMin" => {
+            if let Some(Value::Native(NativeValue::DoubleSummaryStatistics(rc))) = args.first() {
+                return Some(Ok(Value::Double(rc.borrow().min)));
+            }
+            Some(Ok(Value::Double(f64::INFINITY)))
+        }
+        "DoubleSummaryStatistics::getMax" => {
+            if let Some(Value::Native(NativeValue::DoubleSummaryStatistics(rc))) = args.first() {
+                return Some(Ok(Value::Double(rc.borrow().max)));
+            }
+            Some(Ok(Value::Double(f64::NEG_INFINITY)))
+        }
+        "DoubleSummaryStatistics::getAverage" => {
+            if let Some(Value::Native(NativeValue::DoubleSummaryStatistics(rc))) = args.first() {
+                let st = rc.borrow();
+                let avg = if st.count == 0 { 0.0 } else { st.sum / st.count as f64 };
+                return Some(Ok(Value::Double(avg)));
+            }
+            Some(Ok(Value::Double(0.0)))
+        }
+
+        // ===== OptionalInt / OptionalDouble =====
+        "OptionalInt::of" => Some(Ok(Value::Native(NativeValue::OptionalInt(Some(
+            args.first().and_then(|v| v.as_int()).unwrap_or(0),
+        ))))),
+        "OptionalInt::empty" => Some(Ok(Value::Native(NativeValue::OptionalInt(None)))),
+        "OptionalInt::isPresent" => Some(Ok(Value::Bool(matches!(
+            args.first(),
+            Some(Value::Native(NativeValue::OptionalInt(Some(_))))
+        )))),
+        "OptionalInt::isEmpty" => Some(Ok(Value::Bool(matches!(
+            args.first(),
+            Some(Value::Native(NativeValue::OptionalInt(None)))
+        )))),
+        "OptionalInt::getAsInt" => match args.first() {
+            Some(Value::Native(NativeValue::OptionalInt(Some(n)))) => Some(Ok(Value::Int(*n))),
+            _ => {
+                if let Some(o) = vm.raise_exception("NoSuchElementException", "空の OptionalInt です".to_string(), line) {
+                    return Some(Err(o));
+                }
+                Some(Ok(Value::Int(0)))
+            }
+        },
+        "OptionalInt::orElse" => match args.first() {
+            Some(Value::Native(NativeValue::OptionalInt(Some(n)))) => Some(Ok(Value::Int(*n))),
+            _ => Some(Ok(Value::Int(args.get(1).and_then(|v| v.as_int()).unwrap_or(0)))),
+        },
+        "OptionalDouble::of" => {
+            let d = match args.first() {
+                Some(Value::Double(x)) => *x,
+                Some(Value::Int(n)) => *n as f64,
+                _ => 0.0,
+            };
+            Some(Ok(Value::Native(NativeValue::OptionalDouble(Some(d)))))
+        }
+        "OptionalDouble::empty" => Some(Ok(Value::Native(NativeValue::OptionalDouble(None)))),
+        "OptionalDouble::isPresent" => Some(Ok(Value::Bool(matches!(
+            args.first(),
+            Some(Value::Native(NativeValue::OptionalDouble(Some(_))))
+        )))),
+        "OptionalDouble::isEmpty" => Some(Ok(Value::Bool(matches!(
+            args.first(),
+            Some(Value::Native(NativeValue::OptionalDouble(None)))
+        )))),
+        "OptionalDouble::getAsDouble" => match args.first() {
+            Some(Value::Native(NativeValue::OptionalDouble(Some(d)))) => Some(Ok(Value::Double(*d))),
+            _ => {
+                if let Some(o) = vm.raise_exception("NoSuchElementException", "空の OptionalDouble です".to_string(), line) {
+                    return Some(Err(o));
+                }
+                Some(Ok(Value::Double(0.0)))
+            }
+        },
+        "OptionalDouble::orElse" => match args.first() {
+            Some(Value::Native(NativeValue::OptionalDouble(Some(d)))) => Some(Ok(Value::Double(*d))),
+            _ => {
+                let def = match args.get(1) {
+                    Some(Value::Double(x)) => *x,
+                    Some(Value::Int(n)) => *n as f64,
+                    _ => 0.0,
+                };
+                Some(Ok(Value::Double(def)))
+            }
+        },
+
+        _ => None,
+    }
+}
+
+fn peek_token(st: &ScannerState) -> Option<String> {
+    let mut clone = st.clone();
+    next_token(&mut clone)
+}
+
+fn next_token(st: &mut ScannerState) -> Option<String> {
+    if st.pos >= st.text.len() {
+        return None;
+    }
+    if let Some(ref delim) = st.delimiter {
+        if !delim.is_empty() {
+            while st.text[st.pos..].starts_with(delim.as_str()) {
+                st.pos += delim.len();
+            }
+            if st.pos >= st.text.len() {
+                return None;
+            }
+            if let Some(idx) = st.text[st.pos..].find(delim.as_str()) {
+                let tok = st.text[st.pos..st.pos + idx].to_string();
+                st.pos += idx + delim.len();
+                return Some(tok);
+            } else {
+                let tok = st.text[st.pos..].to_string();
+                st.pos = st.text.len();
+                return Some(tok);
+            }
+        }
+    }
+    // Default whitespace delimiter
+    let rest = &st.text[st.pos..];
+    let trimmed_start = rest.len() - rest.trim_start().len();
+    st.pos += trimmed_start;
+    if st.pos >= st.text.len() {
+        return None;
+    }
+    let rest = &st.text[st.pos..];
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let tok = rest[..end].to_string();
+    st.pos += end;
+    Some(tok)
+}
+
+fn extract_bytes(v: Option<&Value>) -> Vec<u8> {
+    match v {
+        Some(Value::Array(rc)) => rc
+            .borrow()
+            .iter()
+            .map(|el| el.as_int().unwrap_or(0) as u8)
+            .collect(),
+        Some(Value::Str(s)) => s.as_bytes().to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+fn base64_encode(input: &[u8], url_safe: bool, padding: bool) -> String {
+    let table: &[u8; 64] = if url_safe {
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    } else {
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    };
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(table[((n >> 18) & 63) as usize] as char);
+        out.push(table[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(table[((n >> 6) & 63) as usize] as char);
+        } else if padding {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(table[(n & 63) as usize] as char);
+        } else if padding {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn base64_decode(input: &str, url_safe: bool) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::with_capacity(input.len() * 3 / 4);
+    let mut vals = Vec::with_capacity(4);
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() || b == b'=' {
+            continue;
+        }
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' if !url_safe => 62,
+            b'/' if !url_safe => 63,
+            b'-' if url_safe => 62,
+            b'_' if url_safe => 63,
+            _ => return Err(format!("不正な Base64 文字です: '{}'", b as char)),
+        };
+        vals.push(v);
+        if vals.len() == 4 {
+            buf.push((vals[0] << 2) | (vals[1] >> 4));
+            buf.push((vals[1] << 4) | (vals[2] >> 2));
+            buf.push((vals[2] << 6) | vals[3]);
+            vals.clear();
+        }
+    }
+    if vals.len() == 2 {
+        buf.push((vals[0] << 2) | (vals[1] >> 4));
+    } else if vals.len() == 3 {
+        buf.push((vals[0] << 2) | (vals[1] >> 4));
+        buf.push((vals[1] << 4) | (vals[2] >> 2));
+    }
+    Ok(buf)
+}

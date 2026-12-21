@@ -3,6 +3,7 @@ pub mod stdlib_math;
 pub mod stdlib_regex;
 pub mod stdlib_time;
 pub mod stdlib_util;
+pub mod stdlib_util_extra;
 pub mod value;
 pub mod vm;
 

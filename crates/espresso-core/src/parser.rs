@@ -2034,6 +2034,18 @@ impl Parser {
             });
         }
 
+        if base == TypeAnn::String && self.peek_kind() == &TokenKind::LParen {
+            let args = self.parse_arg_list()?;
+            let end = self.prev_span();
+            return Some(Expr {
+                kind: ExprKind::NewObject {
+                    class_name: "String".to_string(),
+                    args,
+                },
+                span: start.merge(end),
+            });
+        }
+
         if base == TypeAnn::StringBuilder {
             self.expect(&TokenKind::LParen, "'('");
             let init = if self.peek_kind() != &TokenKind::RParen {

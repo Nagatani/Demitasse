@@ -51,6 +51,101 @@ impl StringJoinerState {
 }
 
 #[derive(Debug, Clone)]
+pub struct ScannerState {
+    pub text: String,
+    pub pos: usize,
+    pub delimiter: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct HexFormatState {
+    pub delimiter: String,
+    pub uppercase: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BitSetState {
+    pub bits: Vec<bool>,
+}
+
+#[derive(Debug, Clone)]
+pub struct IntStatsState {
+    pub count: u64,
+    pub sum: i64,
+    pub min: i32,
+    pub max: i32,
+}
+
+impl Default for IntStatsState {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            sum: 0,
+            min: i32::MAX,
+            max: i32::MIN,
+        }
+    }
+}
+
+impl IntStatsState {
+    pub fn accept(&mut self, v: i32) {
+        self.count += 1;
+        self.sum += v as i64;
+        if v < self.min {
+            self.min = v;
+        }
+        if v > self.max {
+            self.max = v;
+        }
+    }
+    pub fn combine(&mut self, other: &Self) {
+        if other.count == 0 {
+            return;
+        }
+        self.count += other.count;
+        self.sum += other.sum;
+        if other.min < self.min {
+            self.min = other.min;
+        }
+        if other.max > self.max {
+            self.max = other.max;
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DoubleStatsState {
+    pub count: u64,
+    pub sum: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+impl Default for DoubleStatsState {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            sum: 0.0,
+            min: f64::INFINITY,
+            max: f64::NEG_INFINITY,
+        }
+    }
+}
+
+impl DoubleStatsState {
+    pub fn accept(&mut self, v: f64) {
+        self.count += 1;
+        self.sum += v;
+        if v < self.min {
+            self.min = v;
+        }
+        if v > self.max {
+            self.max = v;
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct MatcherState {
     pub pattern: String,
     pub flags: i32,
@@ -118,6 +213,20 @@ pub enum NativeValue {
         flags: i32,
     },
     Matcher(Rc<RefCell<MatcherState>>),
+    Scanner(Rc<RefCell<ScannerState>>),
+    Base64Encoder {
+        url_safe: bool,
+        padding: bool,
+    },
+    Base64Decoder {
+        url_safe: bool,
+    },
+    HexFormat(HexFormatState),
+    BitSet(Rc<RefCell<BitSetState>>),
+    IntSummaryStatistics(Rc<RefCell<IntStatsState>>),
+    DoubleSummaryStatistics(Rc<RefCell<DoubleStatsState>>),
+    OptionalInt(Option<i32>),
+    OptionalDouble(Option<f64>),
 }
 
 impl NativeValue {
@@ -141,6 +250,15 @@ impl NativeValue {
             NativeValue::ChronoUnit(_) => BuiltinClass::ChronoUnit,
             NativeValue::Pattern { .. } => BuiltinClass::Pattern,
             NativeValue::Matcher(_) => BuiltinClass::Matcher,
+            NativeValue::Scanner(_) => BuiltinClass::Scanner,
+            NativeValue::Base64Encoder { .. } => BuiltinClass::Base64Encoder,
+            NativeValue::Base64Decoder { .. } => BuiltinClass::Base64Decoder,
+            NativeValue::HexFormat(_) => BuiltinClass::HexFormat,
+            NativeValue::BitSet(_) => BuiltinClass::BitSet,
+            NativeValue::IntSummaryStatistics(_) => BuiltinClass::IntSummaryStatistics,
+            NativeValue::DoubleSummaryStatistics(_) => BuiltinClass::DoubleSummaryStatistics,
+            NativeValue::OptionalInt(_) => BuiltinClass::OptionalInt,
+            NativeValue::OptionalDouble(_) => BuiltinClass::OptionalDouble,
         }
     }
 
@@ -186,6 +304,45 @@ impl NativeValue {
             NativeValue::ChronoUnit(u) => u.clone(),
             NativeValue::Pattern { pattern, .. } => pattern.clone(),
             NativeValue::Matcher(rc) => format!("Matcher[pattern={}]", rc.borrow().pattern),
+            NativeValue::Scanner(_) => "java.util.Scanner".to_string(),
+            NativeValue::Base64Encoder { .. } => "Base64.Encoder".to_string(),
+            NativeValue::Base64Decoder { .. } => "Base64.Decoder".to_string(),
+            NativeValue::HexFormat(_) => "HexFormat".to_string(),
+            NativeValue::BitSet(rc) => {
+                let st = rc.borrow();
+                let indices: Vec<String> = st
+                    .bits
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &b)| b)
+                    .map(|(i, _)| i.to_string())
+                    .collect();
+                format!("{{{}}}", indices.join(", "))
+            }
+            NativeValue::IntSummaryStatistics(rc) => {
+                let st = rc.borrow();
+                let avg = if st.count == 0 { 0.0 } else { st.sum as f64 / st.count as f64 };
+                format!(
+                    "IntSummaryStatistics{{count={}, sum={}, min={}, average={:.6}, max={}}}",
+                    st.count, st.sum, st.min, avg, st.max
+                )
+            }
+            NativeValue::DoubleSummaryStatistics(rc) => {
+                let st = rc.borrow();
+                let avg = if st.count == 0 { 0.0 } else { st.sum / st.count as f64 };
+                format!(
+                    "DoubleSummaryStatistics{{count={}, sum={:.6}, min={:.6}, average={:.6}, max={:.6}}}",
+                    st.count, st.sum, st.min, avg, st.max
+                )
+            }
+            NativeValue::OptionalInt(opt) => match opt {
+                Some(n) => format!("OptionalInt[{}]", n),
+                None => "OptionalInt.empty".to_string(),
+            },
+            NativeValue::OptionalDouble(opt) => match opt {
+                Some(d) => format!("OptionalDouble[{}]", format_java_double(*d)),
+                None => "OptionalDouble.empty".to_string(),
+            },
         }
     }
 
@@ -236,6 +393,10 @@ impl NativeValue {
                 NativeValue::Pattern { pattern: p2, flags: f2 },
             ) => p1 == p2 && f1 == f2,
             (NativeValue::Matcher(a), NativeValue::Matcher(b)) => Rc::ptr_eq(a, b),
+            (NativeValue::Scanner(a), NativeValue::Scanner(b)) => Rc::ptr_eq(a, b),
+            (NativeValue::BitSet(a), NativeValue::BitSet(b)) => a.borrow().bits == b.borrow().bits,
+            (NativeValue::OptionalInt(a), NativeValue::OptionalInt(b)) => a == b,
+            (NativeValue::OptionalDouble(a), NativeValue::OptionalDouble(b)) => a == b,
             _ => false,
         }
     }
