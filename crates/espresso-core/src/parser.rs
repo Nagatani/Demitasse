@@ -2435,6 +2435,7 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" => Some(TypeAnn::Set),
             TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),
+            TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" => Some(TypeAnn::Stream),
             TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
             TokenKind::Ident(ref s) if s == "Predicate" => Some(TypeAnn::Predicate),
             TokenKind::Ident(ref s) if s == "Function" => Some(TypeAnn::Function),

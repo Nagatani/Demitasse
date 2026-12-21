@@ -14,6 +14,7 @@ pub enum Value {
     Set(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
     Optional(Option<Box<Value>>),
+    Stream(Vec<Value>),
     StringBuilder(Rc<RefCell<String>>),
     Closure(Rc<ClosureValue>),
     Object {
@@ -34,6 +35,9 @@ pub enum ClosureValue {
     Or(Rc<ClosureValue>, Rc<ClosureValue>),
     AndThen(Rc<ClosureValue>, Rc<ClosureValue>),
     Compose(Rc<ClosureValue>, Rc<ClosureValue>),
+    Comparing(Rc<ClosureValue>),
+    Reversed(Rc<ClosureValue>),
+    ThenComparing(Rc<ClosureValue>, Rc<ClosureValue>),
 }
 
 impl Value {
@@ -103,6 +107,7 @@ impl Value {
                 Some(v) => format!("Optional[{}]", v.to_java_string()),
                 None => "Optional.empty".to_string(),
             },
+            Value::Stream(_) => "<Stream>".to_string(),
             Value::StringBuilder(rc) => rc.borrow().clone(),
             Value::Closure(_) => "<lambda>".to_string(),
             Value::Object { class_id, .. } => format!("Object#{}", class_id),

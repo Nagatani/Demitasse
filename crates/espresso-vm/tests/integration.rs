@@ -1204,6 +1204,52 @@ fn optional_creation_retrieval_and_transformations() {
     );
 }
 
+#[test]
+fn stream_api_collectors_and_comparator() {
+    let out = run_ok(
+        r#"
+        record Student(String name, int score) {}
+
+        void main() {
+            var nums = List.of(5, 2, 8, 2, 9, 1, 8, 3);
+            var processed = nums.stream()
+                .distinct()
+                .filter(n -> n >= 3)
+                .sorted()
+                .map(n -> n * 10)
+                .toList();
+            IO.println(processed);
+
+            int sum = IntStream.rangeClosed(1, 10)
+                .filter(n -> n % 2 == 0)
+                .sum();
+            IO.println(sum);
+
+            var students = List.of(
+                new Student("Bob", 80),
+                new Student("Alice", 95),
+                new Student("Carol", 80)
+            );
+            var topNames = students.stream()
+                .sorted(Comparator.comparingInt(Student::score).reversed()
+                    .thenComparing(Comparator.comparing(Student::name)))
+                .map(Student::name)
+                .collect(Collectors.joining(", "));
+            IO.println(topNames);
+
+            IO.println(nums.stream().anyMatch(n -> n > 8));
+            IO.println(nums.stream().allMatch(n -> n > 0));
+            IO.println(nums.stream().reduce(0, (a, b) -> a + b));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "[30, 50, 80, 90]\n30\nAlice, Bob, Carol\ntrue\ntrue\n38\n"
+    );
+}
+
+
 
 
 

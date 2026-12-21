@@ -2823,6 +2823,85 @@ impl Analyzer {
             if q == "Optional" {
                 return self.analyze_optional_static(name, args, expected, span);
             }
+            if q == "Stream" && name == "of" {
+                let list_expr = self.analyze_list_of(args, None, span);
+                let elem = match list_expr.ty {
+                    Type::List(e) => e,
+                    _ => ElemType::Object,
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamFromCollection,
+                        args: vec![list_expr],
+                    },
+                    ty: Type::Stream(elem),
+                    line,
+                };
+            }
+            if q == "IntStream" && (name == "range" || name == "rangeClosed") {
+                if args.len() != 2 {
+                    self.error(format!("IntStream.{} の引数は 2個（start, end）である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(ElemType::Int), line };
+                }
+                let a0 = self.analyze_expr(&args[0]);
+                let a0 = self.coerce_for_assignment(a0, Type::Int, args[0].span, "IntStream の開始値");
+                let a1 = self.analyze_expr(&args[1]);
+                let a1 = self.coerce_for_assignment(a1, Type::Int, args[1].span, "IntStream の終了値");
+                let builtin = if name == "range" {
+                    BuiltinId::StreamRange
+                } else {
+                    BuiltinId::StreamRangeClosed
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![a0, a1],
+                    },
+                    ty: Type::Stream(ElemType::Int),
+                    line,
+                };
+            }
+            if q == "Comparator" && (name == "comparing" || name == "comparingInt" || name == "comparingDouble") {
+                if args.len() != 1 {
+                    self.error(format!("Comparator.{} の引数は 1個である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Comparator(ElemType::Object), line };
+                }
+                let elem = match expected {
+                    Some(Type::Comparator(e)) => e,
+                    _ => ElemType::Object,
+                };
+                let key_fn = self.analyze_expr_with_expected(
+                    &args[0],
+                    Some(Type::Function(elem, ElemType::Object)),
+                );
+                return TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::CompComparing,
+                        args: vec![key_fn],
+                    },
+                    ty: Type::Comparator(elem),
+                    line,
+                };
+            }
+            if q == "Arrays" && name == "stream" {
+                if args.len() != 1 {
+                    self.error("Arrays.stream の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(ElemType::Object), line };
+                }
+                let arr = self.analyze_expr(&args[0]);
+                let elem = match arr.ty {
+                    Type::Array(e, 1) => e,
+                    _ => ElemType::Object,
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamFromCollection,
+                        args: vec![arr],
+                    },
+                    ty: Type::Stream(elem),
+                    line,
+                };
+            }
             if q == "String" && (name == "valueOf" || name == "format") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 if name == "valueOf" {
@@ -2950,6 +3029,49 @@ impl Analyzer {
             let tt = self.analyze_expr(target_expr);
             if let Type::Optional(elem) = tt.ty {
                 return self.analyze_optional_method(tt, elem, name, args, span);
+            }
+            if let Type::Stream(elem) = tt.ty {
+                return self.analyze_stream_method(tt, elem, name, args, span);
+            }
+            if let Type::List(elem) = tt.ty {
+                if matches!(name, "stream" | "forEach" | "removeIf" | "sort") {
+                    return self.analyze_list_functional_method(tt, elem, name, args, span);
+                }
+            }
+            if let Type::Set(elem) = tt.ty {
+                if name == "stream" && args.is_empty() {
+                    return TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::StreamFromCollection,
+                            args: vec![tt],
+                        },
+                        ty: Type::Stream(elem),
+                        line,
+                    };
+                }
+            }
+            if let Type::Comparator(elem) = tt.ty {
+                if name == "reversed" && args.is_empty() {
+                    return TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::CompReversed,
+                            args: vec![tt],
+                        },
+                        ty: Type::Comparator(elem),
+                        line,
+                    };
+                }
+                if name == "thenComparing" && args.len() == 1 {
+                    let other = self.analyze_expr_with_expected(&args[0], Some(Type::Comparator(elem)));
+                    return TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::CompThenComparing,
+                            args: vec![tt, other],
+                        },
+                        ty: Type::Comparator(elem),
+                        line,
+                    };
+                }
             }
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
             if tt.ty == Type::Exception && (name == "getMessage" || name == "toString") && typed_args.is_empty() {
@@ -3654,6 +3776,432 @@ impl Analyzer {
             }
             _ => {
                 self.error(format!("List 型にメソッド '.{}' は存在しません", name), span);
+                TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+            }
+        }
+    }
+
+    fn analyze_list_functional_method(
+        &mut self,
+        receiver: TypedExpr,
+        elem: ElemType,
+        name: &str,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        match name {
+            "stream" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::StreamFromCollection,
+                    args: vec![receiver],
+                },
+                ty: Type::Stream(elem),
+                line,
+            },
+            "forEach" => {
+                if raw_args.len() != 1 {
+                    self.error("List.forEach の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let cons = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Consumer(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListForEach,
+                        args: vec![receiver, cons],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            "removeIf" => {
+                if raw_args.len() != 1 {
+                    self.error("List.removeIf の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
+                }
+                let pred = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Predicate(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListRemoveIf,
+                        args: vec![receiver, pred],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "sort" => {
+                if raw_args.len() != 1 {
+                    self.error("List.sort の引数は 1個（Comparator）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let comp = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Comparator(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListSortBy,
+                        args: vec![receiver, comp],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn analyze_stream_method(
+        &mut self,
+        receiver: TypedExpr,
+        elem: ElemType,
+        name: &str,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let elem_ty = elem.to_type();
+        match name {
+            "filter" => {
+                if raw_args.len() != 1 {
+                    self.error("Stream.filter の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(elem), line };
+                }
+                let pred = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Predicate(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamFilter,
+                        args: vec![receiver, pred],
+                    },
+                    ty: Type::Stream(elem),
+                    line,
+                }
+            }
+            "map" => {
+                if raw_args.len() != 1 {
+                    self.error("Stream.map の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(ElemType::Object), line };
+                }
+                let mapper = self.analyze_expr_with_expected(
+                    &raw_args[0],
+                    Some(Type::Function(elem, ElemType::Object)),
+                );
+                let out_elem = match mapper.ty {
+                    Type::Function(_, r) => r,
+                    _ => ElemType::Object,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamMap,
+                        args: vec![receiver, mapper],
+                    },
+                    ty: Type::Stream(out_elem),
+                    line,
+                }
+            }
+            "mapToInt" => {
+                if raw_args.len() != 1 {
+                    self.error("Stream.mapToInt の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(ElemType::Int), line };
+                }
+                let mapper = self.analyze_expr_with_expected(
+                    &raw_args[0],
+                    Some(Type::Function(elem, ElemType::Int)),
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamMap,
+                        args: vec![receiver, mapper],
+                    },
+                    ty: Type::Stream(ElemType::Int),
+                    line,
+                }
+            }
+            "flatMap" => {
+                if raw_args.len() != 1 {
+                    self.error("Stream.flatMap の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(ElemType::Object), line };
+                }
+                let mapper = self.analyze_expr_with_expected(
+                    &raw_args[0],
+                    Some(Type::Function(elem, ElemType::Object)),
+                );
+                let out_elem = match self.lambda_functions.last().map(|f| f.return_type) {
+                    Some(Type::Stream(r)) => r,
+                    _ => ElemType::Object,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamFlatMap,
+                        args: vec![receiver, mapper],
+                    },
+                    ty: Type::Stream(out_elem),
+                    line,
+                }
+            }
+            "distinct" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::StreamDistinct,
+                    args: vec![receiver],
+                },
+                ty: Type::Stream(elem),
+                line,
+            },
+            "sorted" => {
+                if raw_args.is_empty() {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::StreamSorted,
+                            args: vec![receiver],
+                        },
+                        ty: Type::Stream(elem),
+                        line,
+                    }
+                } else {
+                    let comp = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Comparator(elem)));
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::StreamSortedBy,
+                            args: vec![receiver, comp],
+                        },
+                        ty: Type::Stream(elem),
+                        line,
+                    }
+                }
+            }
+            "limit" | "skip" => {
+                if raw_args.len() != 1 {
+                    self.error(format!("Stream.{} の引数は 1個（int）である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(elem), line };
+                }
+                let n = self.analyze_expr(&raw_args[0]);
+                let n = self.coerce_for_assignment(n, Type::Int, raw_args[0].span, &format!("Stream.{} の引数", name));
+                let builtin = if name == "limit" { BuiltinId::StreamLimit } else { BuiltinId::StreamSkip };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![receiver, n],
+                    },
+                    ty: Type::Stream(elem),
+                    line,
+                }
+            }
+            "peek" => {
+                if raw_args.len() != 1 {
+                    self.error("Stream.peek の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(elem), line };
+                }
+                let cons = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Consumer(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamPeek,
+                        args: vec![receiver, cons],
+                    },
+                    ty: Type::Stream(elem),
+                    line,
+                }
+            }
+            "toList" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::StreamToList,
+                    args: vec![receiver],
+                },
+                ty: Type::List(elem),
+                line,
+            },
+            "collect" => {
+                if let Some(Expr {
+                    kind: ExprKind::MethodCall {
+                        target: Some(col_target),
+                        name: col_name,
+                        args: col_args,
+                    },
+                    ..
+                }) = raw_args.first()
+                {
+                    if matches!(&col_target.kind, ExprKind::Ident(q) if q == "Collectors") {
+                        match col_name.as_str() {
+                            "toList" => {
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallBuiltin {
+                                        builtin: BuiltinId::StreamToList,
+                                        args: vec![receiver],
+                                    },
+                                    ty: Type::List(elem),
+                                    line,
+                                };
+                            }
+                            "toSet" => {
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallBuiltin {
+                                        builtin: BuiltinId::StreamToSet,
+                                        args: vec![receiver],
+                                    },
+                                    ty: Type::Set(elem),
+                                    line,
+                                };
+                            }
+                            "joining" => {
+                                let delim = if let Some(d) = col_args.first() {
+                                    let td = self.analyze_expr(d);
+                                    self.coerce_for_assignment(td, Type::String, d.span, "Collectors.joining の区切り文字")
+                                } else {
+                                    TypedExpr {
+                                        kind: TypedExprKind::StringLit(String::new()),
+                                        ty: Type::String,
+                                        line,
+                                    }
+                                };
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallBuiltin {
+                                        builtin: BuiltinId::StreamJoining,
+                                        args: vec![receiver, delim],
+                                    },
+                                    ty: Type::String,
+                                    line,
+                                };
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                self.error(
+                    "Stream.collect は Collectors.toList() / Collectors.toSet() / Collectors.joining(...) に対応しています",
+                    span,
+                );
+                TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+            }
+            "forEach" => {
+                if raw_args.len() != 1 {
+                    self.error("Stream.forEach の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let cons = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Consumer(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamForEach,
+                        args: vec![receiver, cons],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            "count" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::StreamCount,
+                    args: vec![receiver],
+                },
+                ty: Type::Int,
+                line,
+            },
+            "reduce" => match raw_args.len() {
+                1 => {
+                    let acc = self.analyze_expr_with_expected(
+                        &raw_args[0],
+                        Some(Type::BiFunction(elem, elem, elem)),
+                    );
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::StreamReduceOptional,
+                            args: vec![receiver, acc],
+                        },
+                        ty: Type::Optional(elem),
+                        line,
+                    }
+                }
+                2 => {
+                    let id_expr = self.analyze_expr_with_expected(&raw_args[0], Some(elem_ty));
+                    let id_expr = self.coerce_for_assignment(id_expr, elem_ty, raw_args[0].span, "Stream.reduce の初期値");
+                    let acc = self.analyze_expr_with_expected(
+                        &raw_args[1],
+                        Some(Type::BiFunction(elem, elem, elem)),
+                    );
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::StreamReduceWithIdentity,
+                            args: vec![receiver, id_expr, acc],
+                        },
+                        ty: elem_ty,
+                        line,
+                    }
+                }
+                _ => {
+                    self.error("Stream.reduce の引数は 1個または 2個である必要があります", span);
+                    TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+                }
+            },
+            "findFirst" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::StreamFindFirst,
+                    args: vec![receiver],
+                },
+                ty: Type::Optional(elem),
+                line,
+            },
+            "anyMatch" | "allMatch" | "noneMatch" => {
+                if raw_args.len() != 1 {
+                    self.error(format!("Stream.{} の引数は 1個である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
+                }
+                let pred = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Predicate(elem)));
+                let builtin = match name {
+                    "anyMatch" => BuiltinId::StreamAnyMatch,
+                    "allMatch" => BuiltinId::StreamAllMatch,
+                    _ => BuiltinId::StreamNoneMatch,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![receiver, pred],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "sum" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::StreamSum,
+                    args: vec![receiver],
+                },
+                ty: Type::Int,
+                line,
+            },
+            "average" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::StreamAverage,
+                    args: vec![receiver],
+                },
+                ty: Type::Optional(ElemType::Double),
+                line,
+            },
+            "min" | "max" => {
+                if raw_args.is_empty() {
+                    let builtin = if name == "min" { BuiltinId::StreamMin } else { BuiltinId::StreamMax };
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin,
+                            args: vec![receiver],
+                        },
+                        ty: Type::Optional(elem),
+                        line,
+                    }
+                } else {
+                    let comp = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Comparator(elem)));
+                    let builtin = if name == "min" { BuiltinId::StreamMinBy } else { BuiltinId::StreamMaxBy };
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin,
+                            args: vec![receiver, comp],
+                        },
+                        ty: Type::Optional(elem),
+                        line,
+                    }
+                }
+            }
+            "boxed" => TypedExpr {
+                kind: receiver.kind,
+                ty: Type::Stream(elem),
+                line,
+            },
+            _ => {
+                self.error(format!("Stream 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
             }
         }
@@ -5045,6 +5593,13 @@ impl Analyzer {
                 .and_then(|a| self.resolve_elem_type(a, span))
                 .unwrap_or(ElemType::Object);
             Type::Optional(elem)
+        } else if tr.base == TypeAnn::Stream {
+            let elem = tr
+                .type_args
+                .first()
+                .and_then(|a| self.resolve_elem_type(a, span))
+                .unwrap_or(ElemType::Int);
+            Type::Stream(elem)
         } else if tr.base == TypeAnn::Predicate {
             match tr.type_args.first().and_then(|a| self.resolve_elem_type(a, span)) {
                 Some(t) => Type::Predicate(t),
@@ -5128,6 +5683,7 @@ impl Analyzer {
                 Type::Error
             }
             TypeAnn::Optional => Type::Optional(ElemType::Object),
+            TypeAnn::Stream => Type::Stream(ElemType::Int),
             TypeAnn::Predicate
             | TypeAnn::Function
             | TypeAnn::BiFunction
@@ -5380,9 +5936,34 @@ impl Analyzer {
         expected: Option<Type>,
         span: Span,
     ) -> TypedExpr {
-        let (param_types, _) = match self.expected_lambda_signature(expected) {
+        let (mut param_types, ret_ty) = match self.expected_lambda_signature(expected) {
             Some(sig) => sig,
             None => (vec![Type::Object], Type::Object),
+        };
+        // If this is an unbound instance method ref like `Student::score` or `String::toUpperCase`,
+        // infer the receiver parameter type directly from `target[0]` when expected param is Object.
+        if let [class_name] = target {
+            if param_types.first().copied() == Some(Type::Object) {
+                if class_name == "String" {
+                    param_types[0] = Type::String;
+                } else if let Some(&cid) = self.class_name_to_id.get(class_name) {
+                    if !self.classes[cid as usize].static_methods.contains_key(method) {
+                        param_types[0] = Type::Class(cid);
+                    }
+                }
+            }
+        }
+        let refined_expected = if param_types.len() == 1 {
+            match expected {
+                Some(Type::Function(_, r)) => {
+                    let a = type_to_elem_opt(param_types[0]).unwrap_or(ElemType::Object);
+                    Some(Type::Function(a, r))
+                }
+                _ => expected,
+            }
+        } else {
+            let _ = ret_ty;
+            expected
         };
         let param_names: Vec<String> = (0..param_types.len()).map(|i| format!("__mr{}", i)).collect();
 
@@ -5462,7 +6043,7 @@ impl Analyzer {
             }
         };
 
-        self.analyze_lambda(&param_names, &LambdaBody::Expr(Box::new(body_expr)), expected, span)
+        self.analyze_lambda(&param_names, &LambdaBody::Expr(Box::new(body_expr)), refined_expected, span)
     }
 
     fn try_analyze_functional_call(

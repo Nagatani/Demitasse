@@ -60,6 +60,8 @@ pub enum Type {
     Map(ElemType, ElemType),
     /// Optional<T>
     Optional(ElemType),
+    /// Stream<T> / IntStream
+    Stream(ElemType),
     /// StringBuilder
     StringBuilder,
     /// 標準関数型インターフェース（Predicate, Function, Consumer, Supplier, BiFunction, Comparator 等）
@@ -108,6 +110,7 @@ impl Type {
                 | Type::Set(_)
                 | Type::Map(_, _)
                 | Type::Optional(_)
+                | Type::Stream(_)
                 | Type::StringBuilder
                 | Type::Predicate(_)
                 | Type::Function(_, _)
@@ -153,6 +156,7 @@ impl Type {
                 | (Type::Null, Type::Set(_))
                 | (Type::Null, Type::Map(_, _))
                 | (Type::Null, Type::Optional(_))
+                | (Type::Null, Type::Stream(_))
                 | (Type::Null, Type::StringBuilder)
                 | (Type::Null, Type::Predicate(_))
                 | (Type::Null, Type::Function(_, _))
@@ -184,6 +188,7 @@ impl Type {
             Type::Set(elem) => format!("Set<{}>", elem.display_name()),
             Type::Map(k, v) => format!("Map<{}, {}>", k.display_name(), v.display_name()),
             Type::Optional(t) => format!("Optional<{}>", t.display_name()),
+            Type::Stream(t) => format!("Stream<{}>", t.display_name()),
             Type::StringBuilder => "StringBuilder".to_string(),
             Type::Predicate(t) => format!("Predicate<{}>", t.display_name()),
             Type::Function(a, r) => format!("Function<{}, {}>", a.display_name(), r.display_name()),

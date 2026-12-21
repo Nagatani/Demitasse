@@ -1949,6 +1949,411 @@ impl Vm {
                     }
                 }
             }
+            BuiltinId::StreamFromCollection => {
+                let src = self.stack.pop().unwrap_or(Value::Null);
+                let elems = match src {
+                    Value::List(rc) | Value::Set(rc) | Value::Array(rc) => rc.borrow().clone(),
+                    Value::Stream(v) => v,
+                    _ => {
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null に対して stream() を呼び出しました".to_string(),
+                            line,
+                        );
+                    }
+                };
+                self.stack.push(Value::Stream(elems));
+                None
+            }
+            BuiltinId::StreamRange | BuiltinId::StreamRangeClosed => {
+                let end = self.pop_int();
+                let start = self.pop_int();
+                let limit_end = if builtin == BuiltinId::StreamRangeClosed {
+                    end.saturating_add(1)
+                } else {
+                    end
+                };
+                let mut elems = Vec::new();
+                if start < limit_end {
+                    let count = ((limit_end as i64) - (start as i64)).min(100_000) as usize;
+                    elems.reserve(count);
+                    for i in 0..count {
+                        elems.push(Value::Int(start.wrapping_add(i as i32)));
+                    }
+                }
+                self.stack.push(Value::Stream(elems));
+                None
+            }
+            BuiltinId::StreamFilter => {
+                let pred = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.pop_stream();
+                let mut out = Vec::new();
+                if let Value::Closure(c) = pred {
+                    for v in st {
+                        match self.call_closure_sync(&c, vec![v.clone()], line) {
+                            Ok(Value::Bool(true)) => out.push(v),
+                            Ok(_) => {}
+                            Err(e) => return Some(e),
+                        }
+                    }
+                }
+                self.stack.push(Value::Stream(out));
+                None
+            }
+            BuiltinId::StreamMap => {
+                let mapper = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.pop_stream();
+                let mut out = Vec::with_capacity(st.len());
+                if let Value::Closure(c) = mapper {
+                    for v in st {
+                        match self.call_closure_sync(&c, vec![v], line) {
+                            Ok(mapped) => out.push(mapped),
+                            Err(e) => return Some(e),
+                        }
+                    }
+                }
+                self.stack.push(Value::Stream(out));
+                None
+            }
+            BuiltinId::StreamFlatMap => {
+                let mapper = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.pop_stream();
+                let mut out = Vec::new();
+                if let Value::Closure(c) = mapper {
+                    for v in st {
+                        match self.call_closure_sync(&c, vec![v], line) {
+                            Ok(Value::Stream(inner)) => out.extend(inner),
+                            Ok(Value::List(rc)) | Ok(Value::Set(rc)) | Ok(Value::Array(rc)) => {
+                                out.extend(rc.borrow().clone());
+                            }
+                            Ok(_) => {}
+                            Err(e) => return Some(e),
+                        }
+                    }
+                }
+                self.stack.push(Value::Stream(out));
+                None
+            }
+            BuiltinId::StreamDistinct => {
+                let st = self.pop_stream();
+                let mut out = Vec::new();
+                for v in st {
+                    if !out.iter().any(|x| self.values_equal(x, &v)) {
+                        out.push(v);
+                    }
+                }
+                self.stack.push(Value::Stream(out));
+                None
+            }
+            BuiltinId::StreamSorted => {
+                let mut st = self.pop_stream();
+                st.sort_by(|a, b| compare_sortable_values(a, b));
+                self.stack.push(Value::Stream(st));
+                None
+            }
+            BuiltinId::StreamSortedBy => {
+                let comp = self.stack.pop().unwrap_or(Value::Null);
+                let mut st = self.pop_stream();
+                if let Value::Closure(c) = comp {
+                    if let Err(e) = self.sort_values_with_comparator(&mut st, &c, line) {
+                        return Some(e);
+                    }
+                }
+                self.stack.push(Value::Stream(st));
+                None
+            }
+            BuiltinId::StreamLimit => {
+                let n = self.pop_int().max(0) as usize;
+                let mut st = self.pop_stream();
+                st.truncate(n);
+                self.stack.push(Value::Stream(st));
+                None
+            }
+            BuiltinId::StreamSkip => {
+                let n = self.pop_int().max(0) as usize;
+                let st = self.pop_stream();
+                let out = if n >= st.len() { Vec::new() } else { st[n..].to_vec() };
+                self.stack.push(Value::Stream(out));
+                None
+            }
+            BuiltinId::StreamPeek => {
+                let cons = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.pop_stream();
+                if let Value::Closure(c) = cons {
+                    for v in &st {
+                        if let Err(e) = self.call_closure_sync(&c, vec![v.clone()], line) {
+                            return Some(e);
+                        }
+                    }
+                }
+                self.stack.push(Value::Stream(st));
+                None
+            }
+            BuiltinId::StreamToList => {
+                let st = self.pop_stream();
+                self.stack.push(Value::new_list(st));
+                None
+            }
+            BuiltinId::StreamToSet => {
+                let st = self.pop_stream();
+                let mut out = Vec::new();
+                for v in st {
+                    if !out.iter().any(|x| self.values_equal(x, &v)) {
+                        out.push(v);
+                    }
+                }
+                self.stack.push(Value::new_set(out));
+                None
+            }
+            BuiltinId::StreamJoining => {
+                let delim = match self.pop_non_null_string(line, "Collectors.joining") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let st = self.pop_stream();
+                let parts: Vec<String> = st.iter().map(|v| self.format_value(v)).collect();
+                self.stack.push(Value::Str(parts.join(&delim)));
+                None
+            }
+            BuiltinId::StreamForEach => {
+                let cons = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.pop_stream();
+                if let Value::Closure(c) = cons {
+                    for v in st {
+                        if let Err(e) = self.call_closure_sync(&c, vec![v], line) {
+                            return Some(e);
+                        }
+                    }
+                }
+                None
+            }
+            BuiltinId::StreamCount => {
+                let st = self.pop_stream();
+                self.stack.push(Value::Int(st.len() as i32));
+                None
+            }
+            BuiltinId::StreamReduceWithIdentity => {
+                let acc = self.stack.pop().unwrap_or(Value::Null);
+                let mut cur = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.pop_stream();
+                if let Value::Closure(c) = acc {
+                    for v in st {
+                        match self.call_closure_sync(&c, vec![cur, v], line) {
+                            Ok(next) => cur = next,
+                            Err(e) => return Some(e),
+                        }
+                    }
+                }
+                self.stack.push(cur);
+                None
+            }
+            BuiltinId::StreamReduceOptional => {
+                let acc = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.pop_stream();
+                let mut it = st.into_iter();
+                match it.next() {
+                    None => {
+                        self.stack.push(Value::Optional(None));
+                        None
+                    }
+                    Some(mut cur) => {
+                        if let Value::Closure(c) = acc {
+                            for v in it {
+                                match self.call_closure_sync(&c, vec![cur, v], line) {
+                                    Ok(next) => cur = next,
+                                    Err(e) => return Some(e),
+                                }
+                            }
+                        }
+                        self.stack.push(Value::Optional(Some(Box::new(cur))));
+                        None
+                    }
+                }
+            }
+            BuiltinId::StreamFindFirst => {
+                let st = self.pop_stream();
+                let opt = st.into_iter().next().map(Box::new);
+                self.stack.push(Value::Optional(opt));
+                None
+            }
+            BuiltinId::StreamAnyMatch | BuiltinId::StreamAllMatch | BuiltinId::StreamNoneMatch => {
+                let pred = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.pop_stream();
+                let mut res = match builtin {
+                    BuiltinId::StreamAnyMatch => false,
+                    BuiltinId::StreamAllMatch | BuiltinId::StreamNoneMatch => true,
+                    _ => unreachable!(),
+                };
+                if let Value::Closure(c) = pred {
+                    for v in st {
+                        match self.call_closure_sync(&c, vec![v], line) {
+                            Ok(Value::Bool(b)) => match builtin {
+                                BuiltinId::StreamAnyMatch if b => {
+                                    res = true;
+                                    break;
+                                }
+                                BuiltinId::StreamAllMatch if !b => {
+                                    res = false;
+                                    break;
+                                }
+                                BuiltinId::StreamNoneMatch if b => {
+                                    res = false;
+                                    break;
+                                }
+                                _ => {}
+                            },
+                            Ok(_) => {}
+                            Err(e) => return Some(e),
+                        }
+                    }
+                }
+                self.stack.push(Value::Bool(res));
+                None
+            }
+            BuiltinId::StreamSum => {
+                let st = self.pop_stream();
+                let mut sum: i32 = 0;
+                for v in st {
+                    if let Value::Int(n) = v {
+                        sum = sum.wrapping_add(n);
+                    }
+                }
+                self.stack.push(Value::Int(sum));
+                None
+            }
+            BuiltinId::StreamAverage => {
+                let st = self.pop_stream();
+                if st.is_empty() {
+                    self.stack.push(Value::Optional(None));
+                } else {
+                    let mut sum = 0.0f64;
+                    for v in &st {
+                        match v {
+                            Value::Int(n) => sum += *n as f64,
+                            Value::Double(d) => sum += *d,
+                            _ => {}
+                        }
+                    }
+                    self.stack.push(Value::Optional(Some(Box::new(Value::Double(
+                        sum / (st.len() as f64),
+                    )))));
+                }
+                None
+            }
+            BuiltinId::StreamMin | BuiltinId::StreamMax => {
+                let st = self.pop_stream();
+                let best = if builtin == BuiltinId::StreamMin {
+                    st.into_iter().min_by(|a, b| compare_sortable_values(a, b))
+                } else {
+                    st.into_iter().max_by(|a, b| compare_sortable_values(a, b))
+                };
+                self.stack.push(Value::Optional(best.map(Box::new)));
+                None
+            }
+            BuiltinId::StreamMinBy | BuiltinId::StreamMaxBy => {
+                let comp = self.stack.pop().unwrap_or(Value::Null);
+                let mut st = self.pop_stream();
+                if st.is_empty() {
+                    self.stack.push(Value::Optional(None));
+                    return None;
+                }
+                if let Value::Closure(c) = comp {
+                    if let Err(e) = self.sort_values_with_comparator(&mut st, &c, line) {
+                        return Some(e);
+                    }
+                }
+                let chosen = if builtin == BuiltinId::StreamMinBy {
+                    st.into_iter().next()
+                } else {
+                    st.into_iter().last()
+                };
+                self.stack.push(Value::Optional(chosen.map(Box::new)));
+                None
+            }
+            BuiltinId::ListForEach => {
+                let cons = self.stack.pop().unwrap_or(Value::Null);
+                let list = match self.pop_non_null_list(line, "forEach") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let elems = list.borrow().clone();
+                if let Value::Closure(c) = cons {
+                    for v in elems {
+                        if let Err(e) = self.call_closure_sync(&c, vec![v], line) {
+                            return Some(e);
+                        }
+                    }
+                }
+                None
+            }
+            BuiltinId::ListRemoveIf => {
+                let pred = self.stack.pop().unwrap_or(Value::Null);
+                let list = match self.pop_non_null_list(line, "removeIf") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let elems = list.borrow().clone();
+                let mut kept = Vec::new();
+                let mut removed_any = false;
+                if let Value::Closure(c) = pred {
+                    for v in elems {
+                        match self.call_closure_sync(&c, vec![v.clone()], line) {
+                            Ok(Value::Bool(true)) => removed_any = true,
+                            Ok(_) => kept.push(v),
+                            Err(e) => return Some(e),
+                        }
+                    }
+                }
+                *list.borrow_mut() = kept;
+                self.stack.push(Value::Bool(removed_any));
+                None
+            }
+            BuiltinId::ListSortBy => {
+                let comp = self.stack.pop().unwrap_or(Value::Null);
+                let list = match self.pop_non_null_list(line, "sort") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let mut elems = list.borrow().clone();
+                if let Value::Closure(c) = comp {
+                    if let Err(e) = self.sort_values_with_comparator(&mut elems, &c, line) {
+                        return Some(e);
+                    }
+                }
+                *list.borrow_mut() = elems;
+                None
+            }
+            BuiltinId::CompComparing => {
+                let key_fn = self.stack.pop().unwrap_or(Value::Null);
+                if let Value::Closure(c) = key_fn {
+                    self.stack.push(Value::Closure(std::rc::Rc::new(ClosureValue::Comparing(c))));
+                    None
+                } else {
+                    self.raise_exception("NullPointerException", "Comparator.comparing に null が渡されました".to_string(), line)
+                }
+            }
+            BuiltinId::CompReversed => {
+                let comp = self.stack.pop().unwrap_or(Value::Null);
+                if let Value::Closure(c) = comp {
+                    self.stack.push(Value::Closure(std::rc::Rc::new(ClosureValue::Reversed(c))));
+                    None
+                } else {
+                    self.raise_exception("NullPointerException", "Comparator.reversed に null が渡されました".to_string(), line)
+                }
+            }
+            BuiltinId::CompThenComparing => {
+                let second = self.stack.pop().unwrap_or(Value::Null);
+                let first = self.stack.pop().unwrap_or(Value::Null);
+                match (first, second) {
+                    (Value::Closure(c1), Value::Closure(c2)) => {
+                        self.stack.push(Value::Closure(std::rc::Rc::new(
+                            ClosureValue::ThenComparing(c1, c2),
+                        )));
+                        None
+                    }
+                    _ => self.raise_exception("NullPointerException", "thenComparing に null が渡されました".to_string(), line),
+                }
+            }
         }
     }
 
@@ -1973,6 +2378,40 @@ impl Vm {
             .pop()
             .and_then(|v| v.as_double())
             .unwrap_or(0.0)
+    }
+
+    fn pop_stream(&mut self) -> Vec<Value> {
+        match self.stack.pop().unwrap_or(Value::Null) {
+            Value::Stream(v) => v,
+            Value::List(rc) | Value::Set(rc) | Value::Array(rc) => rc.borrow().clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn sort_values_with_comparator(
+        &mut self,
+        items: &mut [Value],
+        comp: &ClosureValue,
+        line: u32,
+    ) -> Result<(), VmOutcome> {
+        // Stable insertion sort using VM closure comparator (safe with Result propagation)
+        for i in 1..items.len() {
+            let mut j = i;
+            while j > 0 {
+                let cmp = self.call_closure_sync(
+                    comp,
+                    vec![items[j - 1].clone(), items[j].clone()],
+                    line,
+                )?;
+                if cmp.as_int().unwrap_or(0) > 0 {
+                    items.swap(j - 1, j);
+                    j -= 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn pop_non_null_set(
@@ -2199,6 +2638,31 @@ impl Vm {
             ClosureValue::Compose(outer, inner) => {
                 let mid = self.call_closure_sync(inner, args, line)?;
                 self.call_closure_sync(outer, vec![mid], line)
+            }
+            ClosureValue::Comparing(key_fn) => {
+                let a = args.first().cloned().unwrap_or(Value::Null);
+                let b = args.get(1).cloned().unwrap_or(Value::Null);
+                let ka = self.call_closure_sync(key_fn, vec![a], line)?;
+                let kb = self.call_closure_sync(key_fn, vec![b], line)?;
+                let ord = match compare_sortable_values(&ka, &kb) {
+                    std::cmp::Ordering::Less => -1,
+                    std::cmp::Ordering::Equal => 0,
+                    std::cmp::Ordering::Greater => 1,
+                };
+                Ok(Value::Int(ord))
+            }
+            ClosureValue::Reversed(inner) => {
+                let res = self.call_closure_sync(inner, args, line)?;
+                Ok(Value::Int(-res.as_int().unwrap_or(0)))
+            }
+            ClosureValue::ThenComparing(first, second) => {
+                let r1 = self.call_closure_sync(first, args.clone(), line)?;
+                let n1 = r1.as_int().unwrap_or(0);
+                if n1 != 0 {
+                    Ok(Value::Int(n1))
+                } else {
+                    self.call_closure_sync(second, args, line)
+                }
             }
             ClosureValue::Function { .. } => {
                 let base_depth = self.frames.len();

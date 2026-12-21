@@ -91,6 +91,7 @@ pub enum TypeAnn {
     Set,
     Map,
     Optional,
+    Stream,
     StringBuilder,
     Predicate,
     Function,
