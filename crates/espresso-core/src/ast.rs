@@ -71,7 +71,11 @@ impl TypeRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeAnn {
     Int,
+    Long,
+    Short,
+    Byte,
     Double,
+    Float,
     Char,
     Boolean,
     String,
@@ -226,6 +230,7 @@ pub enum ExprKind {
     },
     NewList {
         elem_ty: Option<TypeAnn>,
+        init: Option<Box<Expr>>,
     },
     NewObject {
         class_name: String,

@@ -708,6 +708,36 @@ fn try_catch_finally_handles_runtime_exceptions() {
     );
 }
 
+#[test]
+fn numeric_types_formatting_string_extras_and_list_remove_value() {
+    let out = run_ok(
+        r#"
+        void main() {
+            int largeInt = 130;
+            byte b = (byte) largeInt;
+            long l = 100L;
+            double d = 3.141592654d;
+            IO.println(b);
+            IO.println(l);
+            IO.println("int=%d, f=%.2f".formatted(10, d));
+            System.out.printf("pad=%04d%n", 7);
+            System.err.println("err-ok");
+            IO.println("  hi  ".strip());
+            IO.println(String.valueOf(42) + "!");
+
+            List<String> list = new ArrayList<>(List.of("A", "B", "C"));
+            IO.println(list.remove("B"));
+            IO.println(list);
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "-126\n100\nint=10, f=3.14\npad=0007\nerr-ok\nhi\n42!\ntrue\n[A, C]\n"
+    );
+}
+
+
 
 
 

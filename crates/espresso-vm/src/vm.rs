@@ -310,6 +310,14 @@ impl Vm {
                 let a = self.pop_double();
                 self.stack.push(Value::Int(a as i32));
             }
+            OpCode::IntToByte => {
+                let a = self.pop_int();
+                self.stack.push(Value::Int((a as i8) as i32));
+            }
+            OpCode::IntToShort => {
+                let a = self.pop_int();
+                self.stack.push(Value::Int((a as i16) as i32));
+            }
             OpCode::CharToInt => {
                 let c = self.stack.pop().and_then(|v| v.as_char()).unwrap_or('\0');
                 self.stack.push(Value::Int(c as i32));
@@ -542,8 +550,8 @@ impl Vm {
                     }
                 }
             }
-            OpCode::CallBuiltin(builtin, _argc) => {
-                if let Some(outcome) = self.exec_builtin(builtin, line) {
+            OpCode::CallBuiltin(builtin, argc) => {
+                if let Some(outcome) = self.exec_builtin(builtin, argc, line) {
                     return Some(outcome);
                 }
             }
@@ -708,7 +716,7 @@ impl Vm {
         None
     }
 
-    fn exec_builtin(&mut self, builtin: BuiltinId, line: u32) -> Option<VmOutcome> {
+    fn exec_builtin(&mut self, builtin: BuiltinId, argc: u8, line: u32) -> Option<VmOutcome> {
         match builtin {
             BuiltinId::IoPrintlnEmpty => {
                 self.output.push('\n');
@@ -725,6 +733,15 @@ impl Vm {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 let s = self.format_value(&val);
                 self.output.push_str(&s);
+                None
+            }
+            BuiltinId::IoPrintf => {
+                let count = argc as usize;
+                let start = self.stack.len().saturating_sub(count);
+                let args: Vec<Value> = self.stack.drain(start..).collect();
+                let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+                let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
+                self.output.push_str(&formatted);
                 None
             }
             BuiltinId::IoReadln => {
@@ -1072,8 +1089,98 @@ impl Vm {
                 self.stack.push(Value::new_array(parts));
                 None
             }
+            BuiltinId::StrFormat => {
+                let count = argc as usize;
+                let start = self.stack.len().saturating_sub(count);
+                let args: Vec<Value> = self.stack.drain(start..).collect();
+                let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+                let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
+                self.stack.push(Value::Str(formatted));
+                None
+            }
+            BuiltinId::StrStrip => {
+                let s = match self.pop_non_null_string(line, "strip") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Str(s.trim().to_string()));
+                None
+            }
+            BuiltinId::StrStripLeading => {
+                let s = match self.pop_non_null_string(line, "stripLeading") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Str(s.trim_start().to_string()));
+                None
+            }
+            BuiltinId::StrStripTrailing => {
+                let s = match self.pop_non_null_string(line, "stripTrailing") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Str(s.trim_end().to_string()));
+                None
+            }
+            BuiltinId::StrIsBlank => {
+                let s = match self.pop_non_null_string(line, "isBlank") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Bool(s.trim().is_empty()));
+                None
+            }
+            BuiltinId::StrStartsWith => {
+                let prefix = match self.pop_non_null_string(line, "startsWith の引数") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let s = match self.pop_non_null_string(line, "startsWith") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Bool(s.starts_with(&prefix)));
+                None
+            }
+            BuiltinId::StrEndsWith => {
+                let suffix = match self.pop_non_null_string(line, "endsWith の引数") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let s = match self.pop_non_null_string(line, "endsWith") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Bool(s.ends_with(&suffix)));
+                None
+            }
+            BuiltinId::StrRepeat => {
+                let count = self.pop_int();
+                let s = match self.pop_non_null_string(line, "repeat") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                if count < 0 {
+                    return self.raise_exception(
+                        "IllegalArgumentException",
+                        format!("String.repeat に負の回数（{}）は指定できません", count),
+                        line,
+                    );
+                }
+                self.stack.push(Value::Str(s.repeat((count as usize).min(100_000))));
+                None
+            }
             BuiltinId::ListNew => {
                 self.stack.push(Value::new_list(Vec::new()));
+                None
+            }
+            BuiltinId::ListCopy => {
+                let src = match self.pop_non_null_list(line, "ArrayList コンストラクタ") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let cloned = src.borrow().clone();
+                self.stack.push(Value::new_list(cloned));
                 None
             }
             BuiltinId::ListAdd => {
@@ -1156,6 +1263,21 @@ impl Vm {
                 }
                 let removed = borrow.remove(idx as usize);
                 self.stack.push(removed);
+                None
+            }
+            BuiltinId::ListRemoveValue => {
+                let target = self.stack.pop().unwrap_or(Value::Null);
+                let list = match self.pop_non_null_list(line, "remove") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let mut borrow = list.borrow_mut();
+                if let Some(pos) = borrow.iter().position(|v| self.values_equal(v, &target)) {
+                    borrow.remove(pos);
+                    self.stack.push(Value::Bool(true));
+                } else {
+                    self.stack.push(Value::Bool(false));
+                }
                 None
             }
             BuiltinId::ListSize => {
@@ -1405,6 +1527,141 @@ impl Vm {
             .and_then(|v| v.as_bool())
             .unwrap_or(false)
     }
+}
+
+fn format_java_printf<F>(fmt: &str, args: &[Value], format_val: F) -> String
+where
+    F: Fn(&Value) -> String,
+{
+    let mut out = String::new();
+    let chars: Vec<char> = fmt.chars().collect();
+    let mut i = 0;
+    let mut arg_idx = 0;
+
+    while i < chars.len() {
+        if chars[i] != '%' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if i >= chars.len() {
+            out.push('%');
+            break;
+        }
+        if chars[i] == '%' {
+            out.push('%');
+            i += 1;
+            continue;
+        }
+        if chars[i] == 'n' {
+            out.push('\n');
+            i += 1;
+            continue;
+        }
+
+        // Parse optional flags: '-', '0', '+', ','
+        let mut left_align = false;
+        let mut zero_pad = false;
+        while i < chars.len() && matches!(chars[i], '-' | '0' | '+' | ' ' | ',') {
+            if chars[i] == '-' {
+                left_align = true;
+            } else if chars[i] == '0' {
+                zero_pad = true;
+            }
+            i += 1;
+        }
+
+        // Parse optional width
+        let mut width: Option<usize> = None;
+        let w_start = i;
+        while i < chars.len() && chars[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i > w_start {
+            let s: String = chars[w_start..i].iter().collect();
+            width = s.parse().ok();
+        }
+
+        // Parse optional precision
+        let mut precision: Option<usize> = None;
+        if i < chars.len() && chars[i] == '.' {
+            i += 1;
+            let p_start = i;
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i > p_start {
+                let s: String = chars[p_start..i].iter().collect();
+                precision = s.parse().ok();
+            }
+        }
+
+        if i >= chars.len() {
+            break;
+        }
+        let spec = chars[i];
+        i += 1;
+
+        let val = args.get(arg_idx).unwrap_or(&Value::Null);
+        arg_idx += 1;
+
+        let raw = match spec {
+            'd' => match val {
+                Value::Int(n) => n.to_string(),
+                Value::Double(d) => (*d as i64).to_string(),
+                other => format_val(other),
+            },
+            'f' => {
+                let d = match val {
+                    Value::Double(d) => *d,
+                    Value::Int(n) => *n as f64,
+                    _ => 0.0,
+                };
+                let p = precision.unwrap_or(6);
+                format!("{:.*}", p, d)
+            }
+            'x' => match val {
+                Value::Int(n) => format!("{:x}", n),
+                other => format_val(other),
+            },
+            'X' => match val {
+                Value::Int(n) => format!("{:X}", n),
+                other => format_val(other),
+            },
+            's' | 'S' => {
+                let s = format_val(val);
+                if spec == 'S' { s.to_uppercase() } else { s }
+            }
+            'c' => format_val(val),
+            'b' => match val {
+                Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
+                Value::Null => "false".to_string(),
+                _ => "true".to_string(),
+            },
+            _ => format_val(val),
+        };
+
+        if let Some(w) = width {
+            let char_len = raw.chars().count();
+            if char_len < w {
+                let pad_char = if zero_pad && !left_align { '0' } else { ' ' };
+                let pad: String = std::iter::repeat(pad_char).take(w - char_len).collect();
+                if left_align {
+                    out.push_str(&raw);
+                    out.push_str(&pad);
+                } else {
+                    out.push_str(&pad);
+                    out.push_str(&raw);
+                }
+            } else {
+                out.push_str(&raw);
+            }
+        } else {
+            out.push_str(&raw);
+        }
+    }
+    out
 }
 
 fn exception_matches(catch_type: &str, thrown_type: &str) -> bool {

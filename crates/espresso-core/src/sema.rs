@@ -112,6 +112,8 @@ pub enum TypedExprKind {
     LocalGet(u16),
     IntToDouble(Box<TypedExpr>),
     DoubleToInt(Box<TypedExpr>),
+    IntToByte(Box<TypedExpr>),
+    IntToShort(Box<TypedExpr>),
     CharToInt(Box<TypedExpr>),
     IntToChar(Box<TypedExpr>),
     ToString(Box<TypedExpr>),
@@ -1188,46 +1190,63 @@ impl Analyzer {
             ExprKind::Cast { target_ty, expr: inner } => {
                 let target = self.resolve_type_ann(target_ty, expr.span, false, false);
                 let ti = self.analyze_expr(inner);
-                if ti.ty == Type::Error || target == Type::Error || ti.ty == target {
+                if ti.ty == Type::Error || target == Type::Error {
                     return ti;
                 }
-                match (ti.ty, target) {
-                    (Type::Int, Type::Double) => promote_to_double(ti),
-                    (Type::Double, Type::Int) => TypedExpr {
-                        kind: TypedExprKind::DoubleToInt(Box::new(ti)),
-                        ty: Type::Int,
-                        line,
-                    },
-                    (Type::Char, Type::Int) => promote_char_to_int(ti),
-                    (Type::Char, Type::Double) => promote_to_double(promote_char_to_int(ti)),
-                    (Type::Int, Type::Char) => TypedExpr {
-                        kind: TypedExprKind::IntToChar(Box::new(ti)),
-                        ty: Type::Char,
-                        line,
-                    },
-                    (Type::Double, Type::Char) => {
-                        let as_int = TypedExpr {
+                let converted = if ti.ty == target {
+                    ti
+                } else {
+                    match (ti.ty, target) {
+                        (Type::Int, Type::Double) => promote_to_double(ti),
+                        (Type::Double, Type::Int) => TypedExpr {
                             kind: TypedExprKind::DoubleToInt(Box::new(ti)),
                             ty: Type::Int,
                             line,
-                        };
-                        TypedExpr {
-                            kind: TypedExprKind::IntToChar(Box::new(as_int)),
+                        },
+                        (Type::Char, Type::Int) => promote_char_to_int(ti),
+                        (Type::Char, Type::Double) => promote_to_double(promote_char_to_int(ti)),
+                        (Type::Int, Type::Char) => TypedExpr {
+                            kind: TypedExprKind::IntToChar(Box::new(ti)),
                             ty: Type::Char,
                             line,
+                        },
+                        (Type::Double, Type::Char) => {
+                            let as_int = TypedExpr {
+                                kind: TypedExprKind::DoubleToInt(Box::new(ti)),
+                                ty: Type::Int,
+                                line,
+                            };
+                            TypedExpr {
+                                kind: TypedExprKind::IntToChar(Box::new(as_int)),
+                                ty: Type::Char,
+                                line,
+                            }
+                        }
+                        _ => {
+                            self.error(
+                                format!("{} 型を {} 型にキャストできません", ti.ty, target),
+                                expr.span,
+                            );
+                            return TypedExpr {
+                                kind: TypedExprKind::NullLit,
+                                ty: Type::Error,
+                                line,
+                            };
                         }
                     }
-                    _ => {
-                        self.error(
-                            format!("{} 型を {} 型にキャストできません", ti.ty, target),
-                            expr.span,
-                        );
-                        TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::Error,
-                            line,
-                        }
-                    }
+                };
+                match target_ty {
+                    TypeAnn::Byte => TypedExpr {
+                        kind: TypedExprKind::IntToByte(Box::new(converted)),
+                        ty: Type::Int,
+                        line,
+                    },
+                    TypeAnn::Short => TypedExpr {
+                        kind: TypedExprKind::IntToShort(Box::new(converted)),
+                        ty: Type::Int,
+                        line,
+                    },
+                    _ => converted,
                 }
             }
             ExprKind::Unary { op, operand } => {
@@ -1650,11 +1669,18 @@ impl Analyzer {
             ExprKind::MethodCall { target, name, args } => {
                 self.analyze_method_call(target.as_deref(), name, args, expected, expr.span)
             }
-            ExprKind::NewList { elem_ty } => {
+            ExprKind::NewList { elem_ty, init } => {
+                let typed_init = init.as_ref().map(|e| self.analyze_expr_with_expected(e, expected));
                 let resolved_elem = if let Some(ann) = elem_ty {
                     self.resolve_elem_type(ann, expr.span)
                 } else if let Some(Type::List(e)) = expected {
                     Some(e)
+                } else if let Some(ref ti) = typed_init {
+                    if let Type::List(e) = ti.ty {
+                        Some(e)
+                    } else {
+                        None
+                    }
                 } else {
                     self.error(
                         "ArrayList の要素型を推論できません（例: new ArrayList<String>() のように型を指定してください）",
@@ -1666,13 +1692,24 @@ impl Analyzer {
                     Some(e) => Type::List(e),
                     None => Type::Error,
                 };
-                TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::ListNew,
-                        args: vec![],
-                    },
-                    ty,
-                    line,
+                if let Some(ti) = typed_init {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::ListCopy,
+                            args: vec![ti],
+                        },
+                        ty,
+                        line,
+                    }
+                } else {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::ListNew,
+                            args: vec![],
+                        },
+                        ty,
+                        line,
+                    }
                 }
             }
             ExprKind::NewArray { elem_ty, sizes } => {
@@ -2041,7 +2078,7 @@ impl Analyzer {
     ) -> TypedExpr {
         let line = span.line;
 
-        // Check `System.out.println` / `System.out.print`
+        // Check `System.out.println` / `print` / `printf` and `System.err.*`
         if let Some(Expr {
             kind:
                 ExprKind::FieldAccess {
@@ -2052,14 +2089,15 @@ impl Analyzer {
         }) = target
         {
             if let ExprKind::Ident(ref root) = inner.kind {
-                if root == "System" && field == "out" {
+                if root == "System" && (field == "out" || field == "err") {
                     let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
-                    return self.analyze_io_print_like("System.out", name, typed_args, args, span);
+                    let prefix = if field == "err" { "System.err" } else { "System.out" };
+                    return self.analyze_io_print_like(prefix, name, typed_args, args, span);
                 }
             }
         }
 
-        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*, Arrays.*, List.of(...)
+        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*, Arrays.*, String.valueOf/format, List.of(...)
         if let Some(Expr {
             kind: ExprKind::Ident(q),
             ..
@@ -2067,6 +2105,30 @@ impl Analyzer {
         {
             if q == "List" && name == "of" {
                 return self.analyze_list_of(args, expected, span);
+            }
+            if q == "String" && (name == "valueOf" || name == "format") {
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                if name == "valueOf" {
+                    if typed_args.len() != 1 {
+                        self.error("String.valueOf の引数は 1個である必要があります", span);
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
+                    }
+                    let arg = typed_args.into_iter().next().unwrap();
+                    return to_string_if_needed(arg);
+                } else {
+                    if typed_args.is_empty() {
+                        self.error("String.format にはフォーマット文字列が必要です", span);
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
+                    }
+                    return TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::StrFormat,
+                            args: typed_args,
+                        },
+                        ty: Type::String,
+                        line,
+                    };
+                }
             }
             if matches!(q.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
@@ -2423,22 +2485,34 @@ impl Analyzer {
             }
             "remove" => {
                 if typed_args.len() != 1 {
-                    self.error("List.remove の引数は 1個（int）である必要があります", span);
+                    self.error("List.remove の引数は 1個である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
                 }
-                let idx = self.coerce_for_assignment(
-                    typed_args.into_iter().next().unwrap(),
-                    Type::Int,
-                    raw_args[0].span,
-                    "List.remove のインデックス",
-                );
-                TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::ListRemove,
-                        args: vec![receiver, idx],
-                    },
-                    ty: elem_ty,
-                    line,
+                let arg = typed_args.into_iter().next().unwrap();
+                if arg.ty == Type::Int {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::ListRemove,
+                            args: vec![receiver, arg],
+                        },
+                        ty: elem_ty,
+                        line,
+                    }
+                } else {
+                    let coerced = self.coerce_for_assignment(
+                        arg,
+                        elem_ty,
+                        raw_args[0].span,
+                        "List.remove の引数",
+                    );
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::ListRemoveValue,
+                            args: vec![receiver, coerced],
+                        },
+                        ty: Type::Boolean,
+                        line,
+                    }
                 }
             }
             "size" => {
@@ -2577,6 +2651,95 @@ impl Analyzer {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::StrTrim,
                         args: vec![receiver],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            "strip" | "stripLeading" | "stripTrailing" => {
+                if !typed_args.is_empty() {
+                    self.error(format!("String.{}() は引数をとりません", name), span);
+                }
+                let builtin = match name {
+                    "strip" => BuiltinId::StrStrip,
+                    "stripLeading" => BuiltinId::StrStripLeading,
+                    _ => BuiltinId::StrStripTrailing,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![receiver],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            "isBlank" => {
+                if !typed_args.is_empty() {
+                    self.error("String.isBlank() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrIsBlank,
+                        args: vec![receiver],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "startsWith" | "endsWith" => {
+                if typed_args.len() != 1 {
+                    self.error(format!("String.{} の引数は 1個（String）である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
+                }
+                let arg = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::String,
+                    raw_args[0].span,
+                    &format!("String.{} の引数", name),
+                );
+                let builtin = if name == "startsWith" {
+                    BuiltinId::StrStartsWith
+                } else {
+                    BuiltinId::StrEndsWith
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![receiver, arg],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "repeat" => {
+                if typed_args.len() != 1 {
+                    self.error("String.repeat の引数は 1個（int）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
+                }
+                let count = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::Int,
+                    raw_args[0].span,
+                    "String.repeat の引数",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrRepeat,
+                        args: vec![receiver, count],
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
+            "formatted" => {
+                let mut all_args = Vec::with_capacity(1 + typed_args.len());
+                all_args.push(receiver);
+                all_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StrFormat,
+                        args: all_args,
                     },
                     ty: Type::String,
                     line,
@@ -2844,6 +3007,20 @@ impl Analyzer {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::IoPrint,
                         args: vec![arg],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            "printf" => {
+                if typed_args.is_empty() {
+                    self.error(format!("{}.printf にはフォーマット文字列が必要です", prefix), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::IoPrintf,
+                        args: typed_args,
                     },
                     ty: Type::Void,
                     line,
@@ -3345,8 +3522,8 @@ impl Analyzer {
 
     fn resolve_elem_type(&mut self, ann: &TypeAnn, span: Span) -> Option<ElemType> {
         match ann {
-            TypeAnn::Int => Some(ElemType::Int),
-            TypeAnn::Double => Some(ElemType::Double),
+            TypeAnn::Int | TypeAnn::Long | TypeAnn::Short | TypeAnn::Byte => Some(ElemType::Int),
+            TypeAnn::Double | TypeAnn::Float => Some(ElemType::Double),
             TypeAnn::Char => Some(ElemType::Char),
             TypeAnn::Boolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
@@ -3411,8 +3588,8 @@ impl Analyzer {
         allow_var: bool,
     ) -> Type {
         match ann {
-            TypeAnn::Int => Type::Int,
-            TypeAnn::Double => Type::Double,
+            TypeAnn::Int | TypeAnn::Long | TypeAnn::Short | TypeAnn::Byte => Type::Int,
+            TypeAnn::Double | TypeAnn::Float => Type::Double,
             TypeAnn::Char => Type::Char,
             TypeAnn::Boolean => Type::Boolean,
             TypeAnn::String => Type::String,

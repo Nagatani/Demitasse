@@ -437,6 +437,14 @@ impl Compiler {
                 self.compile_expr(inner);
                 self.emit(OpCode::DoubleToInt, line);
             }
+            TypedExprKind::IntToByte(inner) => {
+                self.compile_expr(inner);
+                self.emit(OpCode::IntToByte, line);
+            }
+            TypedExprKind::IntToShort(inner) => {
+                self.compile_expr(inner);
+                self.emit(OpCode::IntToShort, line);
+            }
             TypedExprKind::CharToInt(inner) => {
                 self.compile_expr(inner);
                 self.emit(OpCode::CharToInt, line);

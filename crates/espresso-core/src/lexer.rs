@@ -12,7 +12,11 @@ pub enum TokenKind {
 
     // Keywords
     KwInt,
+    KwLong,
+    KwShort,
+    KwByte,
     KwDouble,
+    KwFloat,
     KwChar,
     KwBoolean,
     KwVoid,
@@ -541,6 +545,14 @@ impl<'a> Lexer<'a> {
         }
 
         let raw = &self.src[start..self.pos];
+        let mut suffix = None;
+        if matches!(self.peek_byte(), Some(b'd' | b'D' | b'f' | b'F' | b'l' | b'L')) {
+            let s = self.advance_char().unwrap();
+            suffix = Some(s);
+            if matches!(s, 'd' | 'D' | 'f' | 'F') {
+                is_float = true;
+            }
+        }
         let cleaned: String = raw.chars().filter(|&c| c != '_').collect();
         let span = Span::new(start, self.pos, line, col);
 
@@ -553,6 +565,20 @@ impl<'a> Lexer<'a> {
                 Err(_) => {
                     self.diagnostics.push(Diagnostic::lex(
                         format!("不正な小数リテラル '{}' です", raw),
+                        span,
+                    ));
+                    None
+                }
+            }
+        } else if matches!(suffix, Some('l' | 'L')) {
+            match cleaned.parse::<i64>() {
+                Ok(v) => Some(Token {
+                    kind: TokenKind::IntLit(v as i32),
+                    span,
+                }),
+                Err(_) => {
+                    self.diagnostics.push(Diagnostic::lex(
+                        format!("整数リテラル '{}' は範囲を超えています", raw),
                         span,
                     ));
                     None
@@ -594,7 +620,11 @@ impl<'a> Lexer<'a> {
         let text = &self.src[start..self.pos];
         let kind = match text {
             "int" => TokenKind::KwInt,
+            "long" => TokenKind::KwLong,
+            "short" => TokenKind::KwShort,
+            "byte" => TokenKind::KwByte,
             "double" => TokenKind::KwDouble,
+            "float" => TokenKind::KwFloat,
             "char" => TokenKind::KwChar,
             "boolean" => TokenKind::KwBoolean,
             "void" => TokenKind::KwVoid,

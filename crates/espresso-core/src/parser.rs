@@ -1328,10 +1328,15 @@ impl Parser {
                 None
             };
             self.expect(&TokenKind::LParen, "'('");
+            let init = if self.peek_kind() != &TokenKind::RParen {
+                Some(Box::new(self.parse_expr()?))
+            } else {
+                None
+            };
             self.expect(&TokenKind::RParen, "')'");
             let end = self.prev_span();
             return Some(Expr {
-                kind: ExprKind::NewList { elem_ty },
+                kind: ExprKind::NewList { elem_ty, init },
                 span: start.merge(end),
             });
         }
@@ -1394,14 +1399,25 @@ impl Parser {
     fn is_primitive_cast(&self) -> bool {
         matches!(
             self.peek_kind_at(1),
-            TokenKind::KwInt | TokenKind::KwDouble | TokenKind::KwChar | TokenKind::KwBoolean
+            TokenKind::KwInt
+                | TokenKind::KwLong
+                | TokenKind::KwShort
+                | TokenKind::KwByte
+                | TokenKind::KwDouble
+                | TokenKind::KwFloat
+                | TokenKind::KwChar
+                | TokenKind::KwBoolean
         ) && self.peek_kind_at(2) == &TokenKind::RParen
     }
 
     fn is_type_start(&self) -> bool {
         match self.peek_kind() {
             TokenKind::KwInt
+            | TokenKind::KwLong
+            | TokenKind::KwShort
+            | TokenKind::KwByte
             | TokenKind::KwDouble
+            | TokenKind::KwFloat
             | TokenKind::KwChar
             | TokenKind::KwBoolean
             | TokenKind::KwVoid
@@ -1415,7 +1431,11 @@ impl Parser {
         match self.peek_kind() {
             TokenKind::KwFinal
             | TokenKind::KwInt
+            | TokenKind::KwLong
+            | TokenKind::KwShort
+            | TokenKind::KwByte
             | TokenKind::KwDouble
+            | TokenKind::KwFloat
             | TokenKind::KwChar
             | TokenKind::KwBoolean
             | TokenKind::KwVar => true,
@@ -1466,14 +1486,22 @@ impl Parser {
         let tok = self.advance().clone();
         match tok.kind {
             TokenKind::KwInt => Some(TypeAnn::Int),
+            TokenKind::KwLong => Some(TypeAnn::Long),
+            TokenKind::KwShort => Some(TypeAnn::Short),
+            TokenKind::KwByte => Some(TypeAnn::Byte),
             TokenKind::KwDouble => Some(TypeAnn::Double),
+            TokenKind::KwFloat => Some(TypeAnn::Float),
             TokenKind::KwChar => Some(TypeAnn::Char),
             TokenKind::KwBoolean => Some(TypeAnn::Boolean),
             TokenKind::KwVoid => Some(TypeAnn::Void),
             TokenKind::KwVar => Some(TypeAnn::Var),
             TokenKind::Ident(ref s) if s == "String" => Some(TypeAnn::String),
             TokenKind::Ident(ref s) if s == "Integer" => Some(TypeAnn::Int),
+            TokenKind::Ident(ref s) if s == "Long" => Some(TypeAnn::Long),
+            TokenKind::Ident(ref s) if s == "Short" => Some(TypeAnn::Short),
+            TokenKind::Ident(ref s) if s == "Byte" => Some(TypeAnn::Byte),
             TokenKind::Ident(ref s) if s == "Double" => Some(TypeAnn::Double),
+            TokenKind::Ident(ref s) if s == "Float" => Some(TypeAnn::Float),
             TokenKind::Ident(ref s) if s == "Character" => Some(TypeAnn::Char),
             TokenKind::Ident(ref s) if s == "Boolean" => Some(TypeAnn::Boolean),
             TokenKind::Ident(ref s) if s == "List" || s == "ArrayList" => Some(TypeAnn::List),
