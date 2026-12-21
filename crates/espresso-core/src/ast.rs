@@ -12,6 +12,7 @@ pub struct ClassDecl {
     pub name: String,
     pub super_class: Option<String>,
     pub is_record: bool,
+    pub is_enum: bool,
     pub fields: Vec<FieldDecl>,
     pub constructors: Vec<ConstructorDecl>,
     pub methods: Vec<MethodDecl>,

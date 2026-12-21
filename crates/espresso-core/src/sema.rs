@@ -246,6 +246,7 @@ struct ClassInfo {
     name: String,
     parent: Option<u16>,
     is_record: bool,
+    is_enum: bool,
     fields: Vec<FieldInfo>,
     static_fields: HashMap<String, GlobalVar>,
     ctor_func_id: u16,
@@ -321,6 +322,7 @@ impl Analyzer {
                 name: cls.name.clone(),
                 parent: None,
                 is_record: cls.is_record,
+                is_enum: cls.is_enum,
                 fields: Vec::new(),
                 static_fields: HashMap::new(),
                 ctor_func_id: 0,
@@ -1080,11 +1082,12 @@ impl Analyzer {
             StmtKind::Switch { selector, arms } => {
                 let ts = self.analyze_expr(selector);
                 let sel_ty = ts.ty;
-                if !matches!(sel_ty, Type::Int | Type::Char | Type::String | Type::Error) {
+                let is_enum_sel = matches!(sel_ty, Type::Class(cid) if self.classes[cid as usize].is_enum);
+                if !is_enum_sel && !matches!(sel_ty, Type::Int | Type::Char | Type::String | Type::Error) {
                     self.error(
                         format!(
-                            "switch 文の対象には int / char / String 型のみ使用できます（実際は {} 型です）",
-                            sel_ty
+                            "switch 文の対象には int / char / String / enum 型のみ使用できます（実際は {} 型です）",
+                            self.format_type(sel_ty)
                         ),
                         selector.span,
                     );
@@ -1110,7 +1113,20 @@ impl Analyzer {
                     }
                     let mut typed_labels = Vec::with_capacity(arm.labels.len());
                     for lbl in &arm.labels {
-                        let tl = self.analyze_expr(lbl);
+                        // In Java, `switch (enumVal) { case RED -> ... }` allows unqualified enum constant names
+                        let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &lbl.kind) {
+                            if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
+                                TypedExpr {
+                                    kind: TypedExprKind::GlobalGet(gvar.slot),
+                                    ty: gvar.ty,
+                                    line: lbl.span.line,
+                                }
+                            } else {
+                                self.analyze_expr(lbl)
+                            }
+                        } else {
+                            self.analyze_expr(lbl)
+                        };
                         let tl = self.coerce_for_assignment(tl, sel_ty, lbl.span, "case ラベル");
                         typed_labels.push(tl);
                     }

@@ -41,6 +41,12 @@ impl Parser {
                 } else {
                     self.synchronize_top_level();
                 }
+            } else if self.peek_kind() == &TokenKind::KwEnum {
+                if let Some(cls) = self.parse_enum() {
+                    classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
             } else if self.is_type_start() {
                 let decl_start = self.current_span();
                 if let Some(mut ty) = self.parse_type_ref() {
@@ -236,10 +242,316 @@ impl Parser {
             name,
             super_class: None,
             is_record: true,
+            is_enum: false,
             fields,
             constructors: vec![ConstructorDecl {
                 params: ctor_params,
                 body: full_ctor_body,
+                span: start.merge(name_span),
+            }],
+            methods,
+            span: start.merge(name_span),
+        })
+    }
+
+    fn parse_enum(&mut self) -> Option<ClassDecl> {
+        let start = self.current_span();
+        self.advance(); // 'enum'
+        let (enum_name, name_span) = self.expect_ident("enum 名")?;
+        if !self.expect(&TokenKind::LBrace, "'{'") {
+            return None;
+        }
+
+        // Parse enum constants: `RED, GREEN("g"), BLUE;`
+        let mut consts: Vec<(String, Vec<Expr>, Span)> = Vec::new();
+        while !self.is_eof()
+            && self.peek_kind() != &TokenKind::RBrace
+            && self.peek_kind() != &TokenKind::Semicolon
+        {
+            let (cname, cspan) = self.expect_ident("enum 定数名")?;
+            let args = if self.peek_kind() == &TokenKind::LParen {
+                self.parse_arg_list()?
+            } else {
+                Vec::new()
+            };
+            consts.push((cname, args, cspan));
+            if self.peek_kind() == &TokenKind::Comma {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        if self.peek_kind() == &TokenKind::Semicolon {
+            self.advance();
+        }
+
+        // Hidden fields: `__name`, `__ordinal`
+        let mut fields = vec![
+            FieldDecl {
+                is_static: false,
+                is_final: true,
+                ty: TypeRef::scalar(TypeAnn::String),
+                name: "__name".to_string(),
+                init: None,
+                span: start,
+            },
+            FieldDecl {
+                is_static: false,
+                is_final: true,
+                ty: TypeRef::scalar(TypeAnn::Int),
+                name: "__ordinal".to_string(),
+                init: None,
+                span: start,
+            },
+        ];
+
+        // Static final fields for each enum constant
+        for (ord, (cname, cargs, cspan)) in consts.iter().enumerate() {
+            let mut full_args = Vec::with_capacity(2 + cargs.len());
+            full_args.push(Expr {
+                kind: ExprKind::StringLit(cname.clone()),
+                span: *cspan,
+            });
+            full_args.push(Expr {
+                kind: ExprKind::IntLit(ord as i32),
+                span: *cspan,
+            });
+            full_args.extend(cargs.clone());
+            fields.push(FieldDecl {
+                is_static: true,
+                is_final: true,
+                ty: TypeRef::scalar(TypeAnn::Named(enum_name.clone())),
+                name: cname.clone(),
+                init: Some(Expr {
+                    kind: ExprKind::NewObject {
+                        class_name: enum_name.clone(),
+                        args: full_args,
+                    },
+                    span: *cspan,
+                }),
+                span: *cspan,
+            });
+        }
+
+        // Parse optional body (fields, constructors, methods)
+        let mut user_ctors = Vec::new();
+        let mut methods = Vec::new();
+        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+            let start_pos = self.pos;
+            let (is_static, is_final, is_override, _) = self.consume_modifiers_and_annotations();
+            if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &enum_name)
+                && self.peek_kind_at(1) == &TokenKind::LParen
+            {
+                if let Some(ctor) = self.parse_constructor() {
+                    user_ctors.push(ctor);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else if self.is_type_start() {
+                let mstart = self.current_span();
+                if let Some(mut ty) = self.parse_type_ref() {
+                    if let Some((mname, mspan)) = self.expect_ident("メンバー名") {
+                        if !is_final && self.peek_kind() == &TokenKind::LParen {
+                            if let Some(m) = self.parse_method_rest(
+                                ty,
+                                mname,
+                                mstart.merge(mspan),
+                                is_static,
+                                is_override,
+                            ) {
+                                methods.push(m);
+                            } else {
+                                self.synchronize_top_level();
+                            }
+                        } else {
+                            while self.peek_kind() == &TokenKind::LBracket {
+                                self.advance();
+                                self.expect(&TokenKind::RBracket, "']'");
+                                ty.dims += 1;
+                            }
+                            let init = if self.peek_kind() == &TokenKind::Eq {
+                                self.advance();
+                                self.parse_expr_or_array_lit()
+                            } else {
+                                None
+                            };
+                            self.expect(&TokenKind::Semicolon, "';'");
+                            fields.push(FieldDecl {
+                                is_static,
+                                is_final,
+                                ty,
+                                name: mname,
+                                init,
+                                span: mstart.merge(mspan),
+                            });
+                        }
+                    } else {
+                        self.synchronize_top_level();
+                    }
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else {
+                self.advance();
+            }
+            if self.pos == start_pos && !self.is_eof() {
+                self.advance();
+            }
+        }
+        self.expect(&TokenKind::RBrace, "'}'");
+
+        // Build constructor with hidden `(__name, __ordinal)` prefix params
+        let mut ctor_params = vec![
+            Param {
+                name: "__name".to_string(),
+                ty: TypeRef::scalar(TypeAnn::String),
+                span: start,
+            },
+            Param {
+                name: "__ordinal".to_string(),
+                ty: TypeRef::scalar(TypeAnn::Int),
+                span: start,
+            },
+        ];
+        let mut ctor_body = vec![
+            Stmt {
+                kind: StmtKind::ExprStmt(Expr {
+                    kind: ExprKind::FieldAssign {
+                        target: Box::new(Expr { kind: ExprKind::This, span: start }),
+                        name: "__name".to_string(),
+                        op: AssignOp::Assign,
+                        value: Box::new(Expr { kind: ExprKind::Ident("__name".to_string()), span: start }),
+                    },
+                    span: start,
+                }),
+                span: start,
+            },
+            Stmt {
+                kind: StmtKind::ExprStmt(Expr {
+                    kind: ExprKind::FieldAssign {
+                        target: Box::new(Expr { kind: ExprKind::This, span: start }),
+                        name: "__ordinal".to_string(),
+                        op: AssignOp::Assign,
+                        value: Box::new(Expr { kind: ExprKind::Ident("__ordinal".to_string()), span: start }),
+                    },
+                    span: start,
+                }),
+                span: start,
+            },
+        ];
+        if let Some(uc) = user_ctors.into_iter().next() {
+            ctor_params.extend(uc.params);
+            ctor_body.extend(uc.body);
+        }
+
+        // Built-in enum methods: name(), ordinal(), toString() (if not overridden), static values()
+        let has_to_string = methods.iter().any(|m| m.name == "toString");
+        methods.push(MethodDecl {
+            name: "name".to_string(),
+            params: vec![],
+            return_type: TypeRef::scalar(TypeAnn::String),
+            body: vec![Stmt {
+                kind: StmtKind::Return(Some(Expr {
+                    kind: ExprKind::FieldAccess {
+                        target: Box::new(Expr { kind: ExprKind::This, span: start }),
+                        name: "__name".to_string(),
+                    },
+                    span: start,
+                })),
+                span: start,
+            }],
+            is_static: false,
+            is_override: false,
+            span: start,
+        });
+        methods.push(MethodDecl {
+            name: "ordinal".to_string(),
+            params: vec![],
+            return_type: TypeRef::scalar(TypeAnn::Int),
+            body: vec![Stmt {
+                kind: StmtKind::Return(Some(Expr {
+                    kind: ExprKind::FieldAccess {
+                        target: Box::new(Expr { kind: ExprKind::This, span: start }),
+                        name: "__ordinal".to_string(),
+                    },
+                    span: start,
+                })),
+                span: start,
+            }],
+            is_static: false,
+            is_override: false,
+            span: start,
+        });
+        if !has_to_string {
+            methods.push(MethodDecl {
+                name: "toString".to_string(),
+                params: vec![],
+                return_type: TypeRef::scalar(TypeAnn::String),
+                body: vec![Stmt {
+                    kind: StmtKind::Return(Some(Expr {
+                        kind: ExprKind::FieldAccess {
+                            target: Box::new(Expr { kind: ExprKind::This, span: start }),
+                            name: "__name".to_string(),
+                        },
+                        span: start,
+                    })),
+                    span: start,
+                }],
+                is_static: false,
+                is_override: false,
+                span: start,
+            });
+        }
+        // `public static EnumName[] values()`
+        let const_refs: Vec<Expr> = consts
+            .iter()
+            .map(|(cname, _, cspan)| Expr {
+                kind: ExprKind::FieldAccess {
+                    target: Box::new(Expr {
+                        kind: ExprKind::Ident(enum_name.clone()),
+                        span: *cspan,
+                    }),
+                    name: cname.clone(),
+                },
+                span: *cspan,
+            })
+            .collect();
+        methods.push(MethodDecl {
+            name: "values".to_string(),
+            params: vec![],
+            return_type: TypeRef {
+                base: TypeAnn::Named(enum_name.clone()),
+                dims: 1,
+                type_args: Vec::new(),
+            },
+            body: vec![Stmt {
+                kind: StmtKind::Return(Some(Expr {
+                    kind: ExprKind::ArrayLiteral {
+                        elem_ty: Some(TypeRef {
+                            base: TypeAnn::Named(enum_name.clone()),
+                            dims: 1,
+                            type_args: Vec::new(),
+                        }),
+                        elements: const_refs,
+                    },
+                    span: start,
+                })),
+                span: start,
+            }],
+            is_static: true,
+            is_override: false,
+            span: start,
+        });
+
+        Some(ClassDecl {
+            name: enum_name,
+            super_class: None,
+            is_record: false,
+            is_enum: true,
+            fields,
+            constructors: vec![ConstructorDecl {
+                params: ctor_params,
+                body: ctor_body,
                 span: start.merge(name_span),
             }],
             methods,
@@ -277,11 +589,17 @@ impl Parser {
             let start_pos = self.pos;
             let (is_static, is_final, is_override, _) = self.consume_modifiers_and_annotations();
 
-            // Nested class / record
+            // Nested class / record / enum
             if self.peek_kind() == &TokenKind::KwClass {
                 self.parse_class(top_methods, classes);
             } else if self.peek_kind() == &TokenKind::KwRecord {
                 if let Some(cls) = self.parse_record() {
+                    classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else if self.peek_kind() == &TokenKind::KwEnum {
+                if let Some(cls) = self.parse_enum() {
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
@@ -371,6 +689,7 @@ impl Parser {
                 name: class_name,
                 super_class,
                 is_record: false,
+                is_enum: false,
                 fields,
                 constructors,
                 methods: class_methods,

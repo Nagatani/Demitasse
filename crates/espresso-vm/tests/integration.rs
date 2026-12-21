@@ -864,6 +864,46 @@ fn set_and_map_collections() {
     );
 }
 
+#[test]
+fn enum_constants_fields_methods_values_and_switch() {
+    let out = run_ok(
+        r#"
+        enum Signal {
+            RED("止まれ"),
+            YELLOW("注意"),
+            GREEN("進め");
+
+            private final String message;
+
+            Signal(String message) {
+                this.message = message;
+            }
+
+            String getMessage() {
+                return message;
+            }
+        }
+
+        void main() {
+            for (var s : Signal.values()) {
+                IO.println(s.ordinal() + ":" + s.name() + "=" + s.getMessage());
+            }
+            Signal cur = Signal.GREEN;
+            switch (cur) {
+                case RED -> IO.println("stop");
+                case YELLOW -> IO.println("caution");
+                case GREEN -> IO.println("go:" + cur);
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "0:RED=止まれ\n1:YELLOW=注意\n2:GREEN=進め\ngo:GREEN\n"
+    );
+}
+
+
 
 
 
