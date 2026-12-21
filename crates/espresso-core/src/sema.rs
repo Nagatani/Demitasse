@@ -739,6 +739,7 @@ impl Analyzer {
                         && generic_bridge_keys.is_empty()
                         && mname != "toString"
                         && mname != "equals"
+                        && mname != "hashCode"
                     {
                         self.error(
                             format!(
@@ -2165,6 +2166,15 @@ impl Analyzer {
             }
             ExprKind::FieldAccess { target, name } => {
                 if let ExprKind::Ident(ref q) = target.kind {
+                    if let Some(&cid) = self.class_name_to_id.get(q) {
+                        if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
+                            return TypedExpr {
+                                kind: TypedExprKind::GlobalGet(gvar.slot),
+                                ty: gvar.ty,
+                                line,
+                            };
+                        }
+                    }
                     if q == "Math" && name == "PI" {
                         return TypedExpr {
                             kind: TypedExprKind::DoubleLit(std::f64::consts::PI),
@@ -2176,6 +2186,19 @@ impl Analyzer {
                         return TypedExpr {
                             kind: TypedExprKind::DoubleLit(std::f64::consts::E),
                             ty: Type::Double,
+                            line,
+                        };
+                    }
+                    if q == "Long" && name == "MAX_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::IntLit(i32::MAX), ty: Type::Int, line };
+                    }
+                    if q == "Long" && name == "MIN_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::IntLit(i32::MIN), ty: Type::Int, line };
+                    }
+                    if q == "Locale" {
+                        return TypedExpr {
+                            kind: TypedExprKind::StringLit(name.clone()),
+                            ty: Type::String,
                             line,
                         };
                     }
@@ -2644,11 +2667,7 @@ impl Analyzer {
                         None
                     }
                 } else {
-                    self.error(
-                        "ArrayList の要素型を推論できません（例: new ArrayList<String>() のように型を指定してください）",
-                        expr.span,
-                    );
-                    None
+                    Some(ElemType::Object)
                 };
                 let ty = match resolved_elem {
                     Some(e) => Type::List(e),
@@ -3229,8 +3248,10 @@ impl Analyzer {
                         line,
                     }
                 } else if tl.ty == tr.ty
-                    || (tl.ty == Type::String && tr.ty == Type::Null)
-                    || (tl.ty == Type::Null && tr.ty == Type::String)
+                    || ((tl.ty.is_reference() || tl.ty == Type::Null)
+                        && (tr.ty.is_reference() || tr.ty == Type::Null))
+                    || tl.ty == Type::Any
+                    || tr.ty == Type::Any
                 {
                     TypedExpr {
                         kind: TypedExprKind::Binary {
@@ -3627,6 +3648,56 @@ impl Analyzer {
                     line,
                 };
             }
+            if let Some(&cid) = self.class_name_to_id.get(q) {
+                if let Some(candidates) = self.classes[cid as usize].static_methods.get(name).cloned() {
+                    let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                    let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+                    let minfo = match self.resolve_class_method_overload(&candidates, &arg_types) {
+                        Some(m) => m,
+                        None => {
+                            self.error(
+                                format!(
+                                    "引数に一致する static メソッド '{}.{}' が見つかりません",
+                                    q, name
+                                ),
+                                span,
+                            );
+                            return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                        }
+                    };
+                    let checked = self.coerce_call_args(
+                        typed_args,
+                        args,
+                        &minfo.params,
+                        minfo.is_varargs,
+                        &format!("メソッド '{}.{}' の引数", q, name),
+                        line,
+                    );
+                    return TypedExpr {
+                        kind: TypedExprKind::CallUser {
+                            func_id: minfo.func_id,
+                            args: checked,
+                        },
+                        ty: minfo.return_type,
+                        line,
+                    };
+                }
+            }
+            if q == "Long" {
+                let mapped = if name == "parseLong" { "parseInt" } else { name };
+                if mapped == "parseInt" {
+                    let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                    return self.analyze_static_builtin("Integer", "parseInt", typed_args, args, span);
+                }
+                return self.analyze_util_static_call("Integer", mapped, args, expected, span);
+            }
+            if q == "Locale" {
+                return TypedExpr {
+                    kind: TypedExprKind::StringLit("ja-JP".to_string()),
+                    ty: Type::String,
+                    line,
+                };
+            }
             if matches!(
                 q.as_str(),
                 "Objects"
@@ -3773,9 +3844,26 @@ impl Analyzer {
                 return self.analyze_stream_method(tt, elem, name, args, span);
             }
             if let Type::List(elem) = tt.ty {
-                if matches!(name, "stream" | "forEach" | "removeIf" | "sort") {
+                if matches!(name, "stream" | "forEach" | "removeIf" | "sort" | "replaceAll") {
                     return self.analyze_list_functional_method(tt, elem, name, args, span);
                 }
+            }
+            if matches!(tt.ty, Type::Int | Type::Double | Type::Any | Type::Object)
+                && matches!(name, "doubleValue" | "intValue" | "longValue")
+            {
+                let (native, ret_ty) = if name == "doubleValue" {
+                    ("Number::doubleValue", Type::Double)
+                } else {
+                    ("Number::intValue", Type::Int)
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: native.to_string(),
+                        args: vec![tt],
+                    },
+                    ty: ret_ty,
+                    line,
+                };
             }
             if let Type::Builtin(bc) = tt.ty {
                 return self.analyze_builtin_instance_method(tt, bc, name, args, span);
@@ -3969,7 +4057,7 @@ impl Analyzer {
             };
         }
 
-        // Built-in fallback for Object.toString() and Object.equals(other)
+        // Built-in fallback for Object.toString(), Object.equals(other), Object.hashCode()
         if name == "toString" && typed_args.is_empty() {
             return TypedExpr {
                 kind: TypedExprKind::ToString(Box::new(receiver)),
@@ -3986,6 +4074,16 @@ impl Analyzer {
                     right: Box::new(other),
                 },
                 ty: Type::Boolean,
+                line,
+            };
+        }
+        if name == "hashCode" && typed_args.is_empty() {
+            return TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Objects::hashCode".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Int,
                 line,
             };
         }
@@ -4679,6 +4777,14 @@ impl Analyzer {
                 ty: Type::List(elem),
                 line,
             },
+            "ensureCapacity" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "List::ensureCapacity".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Void,
+                line,
+            },
             _ => {
                 self.error(format!("List 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
@@ -4731,6 +4837,21 @@ impl Analyzer {
                         args: vec![receiver, pred],
                     },
                     ty: Type::Boolean,
+                    line,
+                }
+            }
+            "replaceAll" => {
+                if raw_args.len() != 1 {
+                    self.error("List.replaceAll の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let op = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Function(elem, elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "List::replaceAll".to_string(),
+                        args: vec![receiver, op],
+                    },
+                    ty: Type::Void,
                     line,
                 }
             }
@@ -5428,6 +5549,20 @@ impl Analyzer {
                     line,
                 }
             }
+            "orElseThrow" => {
+                let mut cargs = vec![receiver];
+                if let Some(a0) = raw_args.first() {
+                    cargs.push(self.analyze_expr_with_expected(a0, Some(Type::Supplier(ElemType::Object))));
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Optional::orElseThrow".to_string(),
+                        args: cargs,
+                    },
+                    ty: elem_ty,
+                    line,
+                }
+            }
             "ifPresent" => {
                 if raw_args.len() != 1 {
                     self.error("Optional.ifPresent の引数は 1個である必要があります", span);
@@ -5953,6 +6088,14 @@ impl Analyzer {
                     args: vec![receiver],
                 },
                 ty: Type::Stream(ElemType::String),
+                line,
+            },
+            "stripIndent" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "String::stripIndent".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::String,
                 line,
             },
             "matches" => {
@@ -6772,7 +6915,24 @@ impl Analyzer {
             TypeAnn::Char => Some(ElemType::Char),
             TypeAnn::Boolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
-            TypeAnn::Object => Some(ElemType::Object),
+            TypeAnn::Object
+            | TypeAnn::List
+            | TypeAnn::Set
+            | TypeAnn::Map
+            | TypeAnn::Optional
+            | TypeAnn::Stream
+            | TypeAnn::StringBuilder
+            | TypeAnn::Predicate
+            | TypeAnn::Function
+            | TypeAnn::BiFunction
+            | TypeAnn::UnaryOperator
+            | TypeAnn::BinaryOperator
+            | TypeAnn::Consumer
+            | TypeAnn::Supplier
+            | TypeAnn::Comparator
+            | TypeAnn::Runnable => Some(ElemType::Object),
+            TypeAnn::Named(name) if name == "Number" => Some(ElemType::Double),
+            TypeAnn::Named(name) if name == "Locale" => Some(ElemType::String),
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
                     Some(type_to_elem_opt(tp_ty).unwrap_or(ElemType::Object))
@@ -6814,10 +6974,7 @@ impl Analyzer {
                     Some(e) => Type::List(e),
                     None => Type::Error,
                 },
-                None => {
-                    self.error("List / ArrayList には要素型（例: List<String>）を指定してください", span);
-                    Type::Error
-                }
+                None => Type::List(ElemType::Object),
             }
         } else if tr.base == TypeAnn::Set {
             if tr.dims > 0 {
@@ -6829,15 +6986,15 @@ impl Analyzer {
                     Some(e) => Type::Set(e),
                     None => Type::Error,
                 },
-                None => {
-                    self.error("Set / HashSet には要素型（例: Set<String>）を指定してください", span);
-                    Type::Error
-                }
+                None => Type::Set(ElemType::Object),
             }
         } else if tr.base == TypeAnn::Map {
             if tr.dims > 0 {
                 self.error("Map の配列型は未対応です", span);
                 return Type::Error;
+            }
+            if tr.type_args.is_empty() {
+                return Type::Map(ElemType::Object, ElemType::Object);
             }
             if tr.type_args.len() != 2 {
                 self.error("Map / HashMap にはキー型と値型（例: Map<String, Integer>）を指定してください", span);
@@ -6927,6 +7084,8 @@ impl Analyzer {
             TypeAnn::String => Type::String,
             TypeAnn::StringBuilder => Type::StringBuilder,
             TypeAnn::Object => Type::Object,
+            TypeAnn::Named(name) if name == "Number" => Type::Double,
+            TypeAnn::Named(name) if name == "Locale" => Type::String,
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
                     tp_ty
@@ -6944,18 +7103,9 @@ impl Analyzer {
                     }
                 }
             }
-            TypeAnn::List => {
-                self.error("List には要素型（例: List<String>）を指定してください", span);
-                Type::Error
-            }
-            TypeAnn::Set => {
-                self.error("Set には要素型（例: Set<String>）を指定してください", span);
-                Type::Error
-            }
-            TypeAnn::Map => {
-                self.error("Map にはキー型と値型（例: Map<String, Integer>）を指定してください", span);
-                Type::Error
-            }
+            TypeAnn::List => Type::List(ElemType::Object),
+            TypeAnn::Set => Type::Set(ElemType::Object),
+            TypeAnn::Map => Type::Map(ElemType::Object, ElemType::Object),
             TypeAnn::Optional => Type::Optional(ElemType::Object),
             TypeAnn::Stream => Type::Stream(ElemType::Int),
             TypeAnn::Predicate
@@ -8334,13 +8484,35 @@ fn stmts_definitely_return(stmts: &[TypedStmt]) -> bool {
 
 fn stmt_definitely_return(stmt: &TypedStmt) -> bool {
     match &stmt.kind {
-        TypedStmtKind::Return(_) => true,
+        TypedStmtKind::Return(_) | TypedStmtKind::Throw { .. } => true,
         TypedStmtKind::Block(stmts) => stmts_definitely_return(stmts),
         TypedStmtKind::If {
             then_branch,
             else_branch: Some(else_b),
             ..
         } => stmt_definitely_return(then_branch) && stmt_definitely_return(else_b),
+        TypedStmtKind::Switch { arms, .. } => {
+            let has_default = arms.iter().any(|a| {
+                a.labels.is_empty()
+                    || a.labels
+                        .iter()
+                        .any(|l| matches!(l, TypedSwitchLabel::Default))
+            });
+            has_default && arms.iter().all(|a| stmts_definitely_return(&a.body))
+        }
+        TypedStmtKind::TryCatch {
+            try_body,
+            catches,
+            finally_body,
+        } => {
+            if let Some(fin) = finally_body {
+                if stmts_definitely_return(fin) {
+                    return true;
+                }
+            }
+            stmts_definitely_return(try_body)
+                && catches.iter().all(|c| stmts_definitely_return(&c.body))
+        }
         _ => false,
     }
 }

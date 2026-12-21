@@ -522,6 +522,40 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.first());
             Some(Ok(Value::new_list(items)))
         }
+        "List::replaceAll" => {
+            if let (Some(Value::List(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
+                let items = rc.borrow().clone();
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    match vm.call_closure_sync(&func, vec![item], line) {
+                        Ok(v) => out.push(v),
+                        Err(o) => return Some(Err(o)),
+                    }
+                }
+                *rc.borrow_mut() = out;
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::ensureCapacity" => Some(Ok(Value::Null)),
+        "Optional::orElseThrow" => {
+            match args.first() {
+                Some(Value::Optional(Some(v))) => Some(Ok((**v).clone())),
+                _ => {
+                    let msg = if let Some(Value::Closure(sup)) = args.get(1).cloned() {
+                        match vm.call_closure_sync(&sup, vec![], line) {
+                            Ok(v) => vm.format_value(&v),
+                            Err(o) => return Some(Err(o)),
+                        }
+                    } else {
+                        "Optional に値が存在しません（NoSuchElementException）".to_string()
+                    };
+                    if let Some(o) = vm.raise_exception("NoSuchElementException", msg, line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Null))
+                }
+            }
+        }
 
         // ===== Set extras =====
         "Set::addAll" => {

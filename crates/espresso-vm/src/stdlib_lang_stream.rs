@@ -488,6 +488,36 @@ pub(crate) fn dispatch_lang_stream(
             let lines: Vec<Value> = s.lines().map(|l| Value::Str(l.to_string())).collect();
             Some(Ok(Value::Stream(lines)))
         }
+        "String::stripIndent" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let lines: Vec<&str> = s.lines().collect();
+            let min_indent = lines
+                .iter()
+                .filter(|l| !l.trim().is_empty())
+                .map(|l| l.len() - l.trim_start().len())
+                .min()
+                .unwrap_or(0);
+            let stripped: Vec<&str> = lines
+                .iter()
+                .map(|l| {
+                    if l.len() >= min_indent {
+                        l[min_indent..].trim_end()
+                    } else {
+                        l.trim_end()
+                    }
+                })
+                .collect();
+            Some(Ok(Value::Str(stripped.join("\n"))))
+        }
+        "Number::doubleValue" => Some(Ok(Value::Double(arg_f64(args.first())))),
+        "Number::intValue" => {
+            let n = match args.first() {
+                Some(Value::Int(i)) => *i,
+                Some(Value::Double(d)) => *d as i32,
+                _ => 0,
+            };
+            Some(Ok(Value::Int(n)))
+        }
 
         _ => None,
     }

@@ -425,6 +425,21 @@ impl<'a> Lexer<'a> {
                     Some('"') => value.push('"'),
                     Some('\'') => value.push('\''),
                     Some('0') => value.push('\0'),
+                    Some('b') => value.push('\x08'),
+                    Some('f') => value.push('\x0C'),
+                    Some('u') => {
+                        let mut hex = String::new();
+                        for _ in 0..4 {
+                            if let Some(h) = self.advance_char() {
+                                hex.push(h);
+                            }
+                        }
+                        if let Ok(code) = u32::from_str_radix(&hex, 16) {
+                            if let Some(c) = char::from_u32(code) {
+                                value.push(c);
+                            }
+                        }
+                    }
                     Some(other) => {
                         self.diagnostics.push(Diagnostic::lex(
                             format!("不明なエスケープシーケンス '\\{}' です", other),
