@@ -115,7 +115,12 @@ pub enum OpCode {
     JumpIfTrue(i32),
 
     Call(u16, u8),
+    /// 動的ディスパッチ（method_name の定数プールインデックス, 引数数（this 含む））
+    CallVirtual(u16, u8),
     CallBuiltin(BuiltinId, u8),
+    NewObject(u16),
+    GetField(u16),
+    SetField(u16),
     NewArray(ElemType),
     NewArray2D(ElemType),
     BuildArray(u16),
@@ -138,10 +143,23 @@ pub struct FunctionChunk {
     pub lines: Vec<u32>,
 }
 
+/// クラス実行時メタデータ（VM での動的ディスパッチ・toString・equals 用）
+#[derive(Debug, Clone)]
+pub struct ClassMeta {
+    pub name: String,
+    pub parent: Option<u16>,
+    pub is_record: bool,
+    pub field_names: Vec<String>,
+    pub field_defaults: Vec<ElemType>,
+    /// メソッド名 -> func_id の vtable（親クラスのメソッドも継承済み）
+    pub vtable: Vec<(String, u16)>,
+}
+
 /// コンパイル済みプログラム全体
 #[derive(Debug, Clone)]
 pub struct BytecodeProgram {
     pub constants: Vec<Constant>,
     pub functions: Vec<FunctionChunk>,
+    pub classes: Vec<ClassMeta>,
     pub entry_function: u16,
 }

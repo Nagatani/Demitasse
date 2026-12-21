@@ -11,6 +11,10 @@ pub enum Value {
     Str(String),
     Array(Rc<RefCell<Vec<Value>>>),
     List(Rc<RefCell<Vec<Value>>>),
+    Object {
+        class_id: u16,
+        fields: Rc<RefCell<Vec<Value>>>,
+    },
     Null,
 }
 
@@ -21,6 +25,13 @@ impl Value {
 
     pub fn new_list(elems: Vec<Value>) -> Self {
         Value::List(Rc::new(RefCell::new(elems)))
+    }
+
+    pub fn new_object(class_id: u16, fields: Vec<Value>) -> Self {
+        Value::Object {
+            class_id,
+            fields: Rc::new(RefCell::new(fields)),
+        }
     }
 
     /// Java 互換の文字列表現へ変換する
@@ -44,6 +55,7 @@ impl Value {
                 out.push(']');
                 out
             }
+            Value::Object { class_id, .. } => format!("Object#{}", class_id),
             Value::Null => "null".to_string(),
         }
     }
@@ -109,6 +121,16 @@ impl Value {
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b),
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
+            (
+                Value::Object {
+                    class_id: ca,
+                    fields: fa,
+                },
+                Value::Object {
+                    class_id: cb,
+                    fields: fb,
+                },
+            ) => ca == cb && Rc::ptr_eq(fa, fb),
             (Value::Null, Value::Null) => true,
             _ => false,
         }

@@ -308,7 +308,17 @@ impl Vm {
             }
             OpCode::ToString => {
                 let v = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::Str(v.to_java_string()));
+                if let Value::Object { class_id, .. } = &v {
+                    if let Some(to_str_fid) = self.find_vtable_method(*class_id, "toString") {
+                        self.stack.push(v);
+                        if let Some(err) = self.invoke_function(to_str_fid, 1, line) {
+                            return Some(err);
+                        }
+                        return None;
+                    }
+                }
+                let s = self.format_value(&v);
+                self.stack.push(Value::Str(s));
             }
             OpCode::ConcatStr => {
                 let b = self.stack.pop().unwrap_or(Value::Null).to_java_string();
@@ -321,12 +331,12 @@ impl Vm {
             OpCode::Eq => {
                 let b = self.stack.pop().unwrap_or(Value::Null);
                 let a = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::Bool(a.equals(&b)));
+                self.stack.push(Value::Bool(self.values_equal(&a, &b)));
             }
             OpCode::Ne => {
                 let b = self.stack.pop().unwrap_or(Value::Null);
                 let a = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::Bool(!a.equals(&b)));
+                self.stack.push(Value::Bool(!self.values_equal(&a, &b)));
             }
             OpCode::LtInt => {
                 let b = self.pop_int();
@@ -391,27 +401,112 @@ impl Vm {
                 }
             }
             OpCode::Call(target_id, argc) => {
-                if self.frames.len() >= self.config.max_call_depth {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!(
-                            "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
-                            self.config.max_call_depth
-                        ),
-                        line,
-                    )));
+                if let Some(err) = self.invoke_function(target_id, argc, line) {
+                    return Some(err);
                 }
-                let local_count = self.program.functions[target_id as usize].local_count as usize;
-                let mut locals = vec![Value::Null; local_count];
-                let argc = argc as usize;
-                for i in (0..argc).rev() {
-                    locals[i] = self.stack.pop().unwrap_or(Value::Null);
+            }
+            OpCode::CallVirtual(name_const_idx, argc) => {
+                let argc_usize = argc as usize;
+                let recv_idx = self.stack.len().saturating_sub(argc_usize);
+                let recv = self.stack.get(recv_idx).cloned().unwrap_or(Value::Null);
+                let method_name = match &self.program.constants[name_const_idx as usize] {
+                    Constant::String(s) => s.clone(),
+                    _ => String::new(),
+                };
+                match recv {
+                    Value::Object { class_id, .. } => {
+                        if let Some(target_id) = self.find_vtable_method(class_id, &method_name) {
+                            if let Some(err) = self.invoke_function(target_id, argc, line) {
+                                return Some(err);
+                            }
+                        } else {
+                            self.finished = true;
+                            return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                                format!("メソッド '{}' が見つかりません", method_name),
+                                line,
+                            )));
+                        }
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            format!(
+                                "null に対してメソッド '{}' を呼び出しました（NullPointerException）",
+                                method_name
+                            ),
+                            line,
+                        )));
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            format!("オブジェクトではない値にメソッド '{}' を呼び出しました", method_name),
+                            line,
+                        )));
+                    }
                 }
-                self.frames.push(CallFrame {
-                    func_id: target_id,
-                    ip: 0,
-                    locals,
-                });
+            }
+            OpCode::NewObject(class_id) => {
+                let defaults = self.program.classes[class_id as usize]
+                    .field_defaults
+                    .iter()
+                    .map(|&e| default_value_for(e))
+                    .collect();
+                self.stack.push(Value::new_object(class_id, defaults));
+            }
+            OpCode::GetField(field_idx) => {
+                let target = self.stack.pop().unwrap_or(Value::Null);
+                match target {
+                    Value::Object { fields, .. } => {
+                        let val = fields
+                            .borrow()
+                            .get(field_idx as usize)
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        self.stack.push(val);
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "null のオブジェクトのフィールドを参照しました（NullPointerException）",
+                            line,
+                        )));
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "オブジェクトではない値のフィールドを参照しました",
+                            line,
+                        )));
+                    }
+                }
+            }
+            OpCode::SetField(field_idx) => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let target = self.stack.pop().unwrap_or(Value::Null);
+                match target {
+                    Value::Object { fields, .. } => {
+                        let mut borrow = fields.borrow_mut();
+                        if (field_idx as usize) < borrow.len() {
+                            borrow[field_idx as usize] = val.clone();
+                        }
+                        self.stack.push(val);
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "null のオブジェクトのフィールドに代入しました（NullPointerException）",
+                            line,
+                        )));
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "オブジェクトではない値のフィールドに代入しました",
+                            line,
+                        )));
+                    }
+                }
             }
             OpCode::CallBuiltin(builtin, _argc) => {
                 if let Some(outcome) = self.exec_builtin(builtin, line) {
@@ -586,13 +681,15 @@ impl Vm {
             }
             BuiltinId::IoPrintln => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                self.output.push_str(&val.to_java_string());
+                let s = self.format_value(&val);
+                self.output.push_str(&s);
                 self.output.push('\n');
                 None
             }
             BuiltinId::IoPrint => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                self.output.push_str(&val.to_java_string());
+                let s = self.format_value(&val);
+                self.output.push_str(&s);
                 None
             }
             BuiltinId::IoReadln => {
@@ -1124,6 +1221,119 @@ impl Vm {
         }
     }
 
+    fn invoke_function(&mut self, target_id: u16, argc: u8, line: u32) -> Option<VmOutcome> {
+        if self.frames.len() >= self.config.max_call_depth {
+            self.finished = true;
+            return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                format!(
+                    "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
+                    self.config.max_call_depth
+                ),
+                line,
+            )));
+        }
+        let local_count = self.program.functions[target_id as usize].local_count as usize;
+        let mut locals = vec![Value::Null; local_count];
+        let argc = argc as usize;
+        for i in (0..argc).rev() {
+            locals[i] = self.stack.pop().unwrap_or(Value::Null);
+        }
+        self.frames.push(CallFrame {
+            func_id: target_id,
+            ip: 0,
+            locals,
+        });
+        None
+    }
+
+    fn find_vtable_method(&self, class_id: u16, name: &str) -> Option<u16> {
+        self.program
+            .classes
+            .get(class_id as usize)?
+            .vtable
+            .iter()
+            .find(|(m, _)| m == name)
+            .map(|(_, id)| *id)
+    }
+
+    fn format_value(&self, val: &Value) -> String {
+        match val {
+            Value::Object { class_id, fields } => {
+                if let Some(meta) = self.program.classes.get(*class_id as usize) {
+                    let borrow = fields.borrow();
+                    let mut out = String::new();
+                    out.push_str(&meta.name);
+                    out.push(if meta.is_record { '[' } else { '{' });
+                    for (i, fname) in meta.field_names.iter().enumerate() {
+                        if i > 0 {
+                            out.push_str(", ");
+                        }
+                        out.push_str(fname);
+                        out.push('=');
+                        if let Some(fv) = borrow.get(i) {
+                            out.push_str(&self.format_value(fv));
+                        } else {
+                            out.push_str("null");
+                        }
+                    }
+                    out.push(if meta.is_record { ']' } else { '}' });
+                    out
+                } else {
+                    val.to_java_string()
+                }
+            }
+            Value::List(rc) => {
+                let borrow = rc.borrow();
+                let mut out = String::from("[");
+                for (i, el) in borrow.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&self.format_value(el));
+                }
+                out.push(']');
+                out
+            }
+            other => other.to_java_string(),
+        }
+    }
+
+    fn values_equal(&self, a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (
+                Value::Object {
+                    class_id: ca,
+                    fields: fa,
+                },
+                Value::Object {
+                    class_id: cb,
+                    fields: fb,
+                },
+            ) => {
+                if ca != cb {
+                    return false;
+                }
+                if self
+                    .program
+                    .classes
+                    .get(*ca as usize)
+                    .is_some_and(|m| m.is_record)
+                {
+                    let ba = fa.borrow();
+                    let bb = fb.borrow();
+                    ba.len() == bb.len()
+                        && ba
+                            .iter()
+                            .zip(bb.iter())
+                            .all(|(x, y)| self.values_equal(x, y))
+                } else {
+                    std::rc::Rc::ptr_eq(fa, fb)
+                }
+            }
+            _ => a.equals(b),
+        }
+    }
+
     fn pop_bool(&mut self) -> bool {
         self.stack
             .pop()
@@ -1138,7 +1348,7 @@ fn default_value_for(elem: ElemType) -> Value {
         ElemType::Double => Value::Double(0.0),
         ElemType::Char => Value::Char('\0'),
         ElemType::Boolean => Value::Bool(false),
-        ElemType::String => Value::Null,
+        ElemType::String | ElemType::Class(_) => Value::Null,
     }
 }
 

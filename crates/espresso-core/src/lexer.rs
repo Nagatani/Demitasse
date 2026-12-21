@@ -34,6 +34,10 @@ pub enum TokenKind {
     KwReturn,
     KwNew,
     KwClass,
+    KwRecord,
+    KwExtends,
+    KwThis,
+    KwSuper,
     KwPublic,
     KwPrivate,
     KwProtected,
@@ -78,6 +82,7 @@ pub enum TokenKind {
     Semicolon,    // ;
     Comma,        // ,
     Dot,          // .
+    At,           // @
 
     Eof,
 }
@@ -237,6 +242,7 @@ impl<'a> Lexer<'a> {
             ';' => TokenKind::Semicolon,
             ',' => TokenKind::Comma,
             '.' => TokenKind::Dot,
+            '@' => TokenKind::At,
             '?' => TokenKind::Question,
             ':' => TokenKind::Colon,
             '+' => {
@@ -607,6 +613,10 @@ impl<'a> Lexer<'a> {
             "return" => TokenKind::KwReturn,
             "new" => TokenKind::KwNew,
             "class" => TokenKind::KwClass,
+            "record" => TokenKind::KwRecord,
+            "extends" => TokenKind::KwExtends,
+            "this" => TokenKind::KwThis,
+            "super" => TokenKind::KwSuper,
             "public" => TokenKind::KwPublic,
             "private" => TokenKind::KwPrivate,
             "protected" => TokenKind::KwProtected,

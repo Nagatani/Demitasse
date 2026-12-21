@@ -598,6 +598,74 @@ fn list_arraylist_and_foreach_loops() {
     );
 }
 
+#[test]
+fn classes_inheritance_super_override_and_records() {
+    let out = run_ok(
+        r#"
+        class Animal {
+            String name;
+
+            Animal(String name) {
+                this.name = name;
+            }
+
+            String speak() {
+                return name + " makes a sound";
+            }
+        }
+
+        class Dog extends Animal {
+            String breed;
+
+            Dog(String name, String breed) {
+                super(name);
+                this.breed = breed;
+            }
+
+            @Override
+            String speak() {
+                return super.speak() + " -> Woof! (" + breed + ")";
+            }
+
+            @Override
+            String toString() {
+                return "Dog(" + name + ")";
+            }
+        }
+
+        record Point(int x, int y) {
+            int sum() {
+                return x + y;
+            }
+        }
+
+        void main() {
+            Animal a = new Dog("Pochi", "Shiba");
+            IO.println(a.speak());
+            IO.println(a);
+
+            var p1 = new Point(3, 4);
+            var p2 = new Point(3, 4);
+            IO.println(p1);
+            IO.println(p1.x() + "," + p1.y() + " sum=" + p1.sum());
+            IO.println(p1.equals(p2));
+
+            List<Point> pts = new ArrayList<>();
+            pts.add(p1);
+            pts.add(new Point(10, 20));
+            for (var p : pts) {
+                IO.println(p.sum());
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "Pochi makes a sound -> Woof! (Shiba)\nDog(Pochi)\nPoint[x=3, y=4]\n3,4 sum=7\ntrue\n7\n30\n"
+    );
+}
+
+
 
 
 

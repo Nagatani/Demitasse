@@ -20,6 +20,7 @@ impl Parser {
 
     pub fn parse_program(mut self) -> Result<Program, Vec<Diagnostic>> {
         let mut methods = Vec::new();
+        let mut classes = Vec::new();
 
         // Skip optional package / import declarations
         while matches!(self.peek_kind(), TokenKind::KwPackage | TokenKind::KwImport) {
@@ -28,12 +29,18 @@ impl Parser {
 
         while !self.is_eof() {
             let start_pos = self.pos;
-            let (is_static, _has_modifier) = self.consume_modifiers();
+            let (is_static, is_override, _has_modifier) = self.consume_modifiers_and_annotations();
 
             if self.peek_kind() == &TokenKind::KwClass {
-                self.parse_class(&mut methods);
+                self.parse_class(&mut methods, &mut classes);
+            } else if self.peek_kind() == &TokenKind::KwRecord {
+                if let Some(cls) = self.parse_record() {
+                    classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
             } else if self.is_type_start() {
-                if let Some(m) = self.parse_method(is_static) {
+                if let Some(m) = self.parse_method(is_static, is_override) {
                     methods.push(m);
                 } else {
                     self.synchronize_top_level();
@@ -41,7 +48,7 @@ impl Parser {
             } else {
                 let span = self.current_span();
                 self.error(
-                    "メソッド定義（例: void main() { ... }）または class 宣言が必要です",
+                    "メソッド定義（例: void main() { ... }）または class / record 宣言が必要です",
                     span,
                 );
                 self.synchronize_top_level();
@@ -53,36 +60,234 @@ impl Parser {
         }
 
         if self.diagnostics.is_empty() {
-            Ok(Program { methods })
+            Ok(Program { methods, classes })
         } else {
             Err(self.diagnostics)
         }
     }
 
-    fn parse_class(&mut self, methods: &mut Vec<MethodDecl>) {
-        self.advance(); // 'class'
-        if self.expect_ident("クラス名").is_none() {
-            self.synchronize_top_level();
-            return;
+    fn parse_record(&mut self) -> Option<ClassDecl> {
+        let start = self.current_span();
+        self.advance(); // 'record'
+        let (name, name_span) = self.expect_ident("record 名")?;
+        if !self.expect(&TokenKind::LParen, "'('") {
+            return None;
         }
+
+        let mut fields = Vec::new();
+        let mut ctor_params = Vec::new();
+        let mut ctor_body = Vec::new();
+        let mut methods = Vec::new();
+
+        if self.peek_kind() != &TokenKind::RParen {
+            loop {
+                let f_start = self.current_span();
+                let ty = self.parse_type_ref()?;
+                let (f_name, f_span) = self.expect_ident("コンポーネント名")?;
+                let span = f_start.merge(f_span);
+
+                fields.push(FieldDecl {
+                    is_final: true,
+                    ty: ty.clone(),
+                    name: f_name.clone(),
+                    init: None,
+                    span,
+                });
+                ctor_params.push(Param {
+                    name: f_name.clone(),
+                    ty: ty.clone(),
+                    span,
+                });
+                // this.field = field;
+                ctor_body.push(Stmt {
+                    kind: StmtKind::ExprStmt(Expr {
+                        kind: ExprKind::FieldAssign {
+                            target: Box::new(Expr {
+                                kind: ExprKind::This,
+                                span,
+                            }),
+                            name: f_name.clone(),
+                            op: AssignOp::Assign,
+                            value: Box::new(Expr {
+                                kind: ExprKind::Ident(f_name.clone()),
+                                span,
+                            }),
+                        },
+                        span,
+                    }),
+                    span,
+                });
+                // Accessor method: `Type field() { return this.field; }`
+                methods.push(MethodDecl {
+                    name: f_name.clone(),
+                    params: vec![],
+                    return_type: ty,
+                    body: vec![Stmt {
+                        kind: StmtKind::Return(Some(Expr {
+                            kind: ExprKind::FieldAccess {
+                                target: Box::new(Expr {
+                                    kind: ExprKind::This,
+                                    span,
+                                }),
+                                name: f_name,
+                            },
+                            span,
+                        })),
+                        span,
+                    }],
+                    is_static: false,
+                    is_override: false,
+                    span,
+                });
+
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect(&TokenKind::RParen, "')'");
+
+        if !self.expect(&TokenKind::LBrace, "'{'") {
+            return None;
+        }
+        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+            let start_pos = self.pos;
+            let (is_static, is_override, _) = self.consume_modifiers_and_annotations();
+            if self.is_type_start() {
+                if let Some(m) = self.parse_method(is_static, is_override) {
+                    methods.push(m);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else {
+                let sp = self.current_span();
+                self.error("record 本体にはメソッド定義を記述してください", sp);
+                self.synchronize_top_level();
+            }
+            if self.pos == start_pos && !self.is_eof() {
+                self.advance();
+            }
+        }
+        self.expect(&TokenKind::RBrace, "'}'");
+
+        Some(ClassDecl {
+            name,
+            super_class: None,
+            is_record: true,
+            fields,
+            constructors: vec![ConstructorDecl {
+                params: ctor_params,
+                body: ctor_body,
+                span: start.merge(name_span),
+            }],
+            methods,
+            span: start.merge(name_span),
+        })
+    }
+
+    fn parse_class(&mut self, top_methods: &mut Vec<MethodDecl>, classes: &mut Vec<ClassDecl>) {
+        let start = self.current_span();
+        self.advance(); // 'class'
+        let (class_name, name_span) = match self.expect_ident("クラス名") {
+            Some(v) => v,
+            None => {
+                self.synchronize_top_level();
+                return;
+            }
+        };
+        let super_class = if self.peek_kind() == &TokenKind::KwExtends {
+            self.advance();
+            self.expect_ident("親クラス名").map(|(n, _)| n)
+        } else {
+            None
+        };
         if !self.expect(&TokenKind::LBrace, "'{'") {
             self.synchronize_top_level();
             return;
         }
 
+        let mut fields = Vec::new();
+        let mut constructors = Vec::new();
+        let mut class_methods = Vec::new();
+        let mut has_main = false;
+
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
-            let (is_static, _) = self.consume_modifiers();
-            if self.is_type_start() {
-                if let Some(m) = self.parse_method(is_static) {
-                    methods.push(m);
+            let (is_static, is_override, _) = self.consume_modifiers_and_annotations();
+
+            // Constructor: `ClassName(...) { ... }`
+            if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &class_name)
+                && self.peek_kind_at(1) == &TokenKind::LParen
+            {
+                if let Some(ctor) = self.parse_constructor() {
+                    constructors.push(ctor);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else if self.peek_kind() == &TokenKind::KwFinal || self.is_type_start() {
+                let member_start = self.current_span();
+                let is_final = if self.peek_kind() == &TokenKind::KwFinal {
+                    self.advance();
+                    true
+                } else {
+                    false
+                };
+                if let Some(mut ty) = self.parse_type_ref() {
+                    if let Some((member_name, member_name_span)) = self.expect_ident("メンバー名") {
+                        if !is_final && self.peek_kind() == &TokenKind::LParen {
+                            // Method declaration
+                            if let Some(m) = self.parse_method_rest(
+                                ty,
+                                member_name,
+                                member_start.merge(member_name_span),
+                                is_static,
+                                is_override,
+                            ) {
+                                if m.name == "main" {
+                                    has_main = true;
+                                }
+                                if m.is_static || m.name == "main" {
+                                    top_methods.push(m);
+                                } else {
+                                    class_methods.push(m);
+                                }
+                            } else {
+                                self.synchronize_top_level();
+                            }
+                        } else {
+                            // Field declaration
+                            while self.peek_kind() == &TokenKind::LBracket {
+                                self.advance();
+                                self.expect(&TokenKind::RBracket, "']'");
+                                ty.dims += 1;
+                            }
+                            let init = if self.peek_kind() == &TokenKind::Eq {
+                                self.advance();
+                                self.parse_expr_or_array_lit()
+                            } else {
+                                None
+                            };
+                            self.expect(&TokenKind::Semicolon, "';'");
+                            fields.push(FieldDecl {
+                                is_final,
+                                ty,
+                                name: member_name,
+                                init,
+                                span: member_start.merge(member_name_span),
+                            });
+                        }
+                    } else {
+                        self.synchronize_top_level();
+                    }
                 } else {
                     self.synchronize_top_level();
                 }
             } else {
                 let span = self.current_span();
                 self.error(
-                    "クラス内にはメソッド定義を記述してください（Phase 1 ではフィールド未対応です）",
+                    "クラス内にはフィールド、コンストラクタ、またはメソッド定義を記述してください",
                     span,
                 );
                 self.synchronize_top_level();
@@ -93,13 +298,55 @@ impl Parser {
         }
 
         self.expect(&TokenKind::RBrace, "'}'");
+
+        // Register user-defined class unless it's purely a static Main wrapper with no fields/ctors/instance methods
+        if !has_main || !fields.is_empty() || !constructors.is_empty() || !class_methods.is_empty() || super_class.is_some() {
+            classes.push(ClassDecl {
+                name: class_name,
+                super_class,
+                is_record: false,
+                fields,
+                constructors,
+                methods: class_methods,
+                span: start.merge(name_span),
+            });
+        }
     }
 
-    fn consume_modifiers(&mut self) -> (bool, bool) {
+    fn parse_constructor(&mut self) -> Option<ConstructorDecl> {
+        let start = self.current_span();
+        self.advance(); // class name
+        if !self.expect(&TokenKind::LParen, "'('") {
+            return None;
+        }
+        let params = self.parse_param_list()?;
+        if !self.expect(&TokenKind::RParen, "')'") {
+            return None;
+        }
+        let body = self.parse_block_stmts()?;
+        Some(ConstructorDecl {
+            params,
+            body,
+            span: start,
+        })
+    }
+
+    fn consume_modifiers_and_annotations(&mut self) -> (bool, bool, bool) {
         let mut is_static = false;
+        let mut is_override = false;
         let mut any = false;
         loop {
             match self.peek_kind() {
+                TokenKind::At => {
+                    any = true;
+                    self.advance();
+                    if let TokenKind::Ident(ann) = self.peek_kind().clone() {
+                        if ann == "Override" {
+                            is_override = true;
+                        }
+                        self.advance();
+                    }
+                }
                 TokenKind::KwPublic | TokenKind::KwPrivate | TokenKind::KwProtected => {
                     any = true;
                     self.advance();
@@ -112,18 +359,44 @@ impl Parser {
                 _ => break,
             }
         }
-        (is_static, any)
+        (is_static, is_override, any)
     }
 
-    fn parse_method(&mut self, is_static: bool) -> Option<MethodDecl> {
+    fn parse_method(&mut self, is_static: bool, is_override: bool) -> Option<MethodDecl> {
         let start_span = self.current_span();
         let return_type = self.parse_type_ref()?;
         let (name, name_span) = self.expect_ident("メソッド名")?;
+        self.parse_method_rest(return_type, name, start_span.merge(name_span), is_static, is_override)
+    }
 
+    fn parse_method_rest(
+        &mut self,
+        return_type: TypeRef,
+        name: String,
+        span: Span,
+        is_static: bool,
+        is_override: bool,
+    ) -> Option<MethodDecl> {
         if !self.expect(&TokenKind::LParen, "'('") {
             return None;
         }
+        let params = self.parse_param_list()?;
+        if !self.expect(&TokenKind::RParen, "')'") {
+            return None;
+        }
+        let body = self.parse_block_stmts()?;
+        Some(MethodDecl {
+            name,
+            params,
+            return_type,
+            body,
+            is_static,
+            is_override,
+            span,
+        })
+    }
 
+    fn parse_param_list(&mut self) -> Option<Vec<Param>> {
         let mut params = Vec::new();
         if self.peek_kind() != &TokenKind::RParen {
             loop {
@@ -148,20 +421,7 @@ impl Parser {
                 }
             }
         }
-
-        if !self.expect(&TokenKind::RParen, "')'") {
-            return None;
-        }
-
-        let body = self.parse_block_stmts()?;
-        Some(MethodDecl {
-            name,
-            params,
-            return_type,
-            body,
-            is_static,
-            span: start_span.merge(name_span),
-        })
+        Some(params)
     }
 
     fn parse_block_stmts(&mut self) -> Option<Vec<Stmt>> {
@@ -586,8 +846,17 @@ impl Parser {
                 },
                 span,
             }),
+            ExprKind::FieldAccess { target, name } => Some(Expr {
+                kind: ExprKind::FieldAssign {
+                    target,
+                    name,
+                    op,
+                    value: Box::new(rhs),
+                },
+                span,
+            }),
             _ => {
-                self.error("代入演算子の左辺は変数または配列要素である必要があります", lhs.span);
+                self.error("代入演算子の左辺は変数、フィールド、または配列要素である必要があります", lhs.span);
                 None
             }
         }
@@ -879,6 +1148,12 @@ impl Parser {
                                 span: expr.span.merge(end_span),
                             };
                         }
+                        ExprKind::Super => {
+                            expr = Expr {
+                                kind: ExprKind::SuperCtorCall { args },
+                                span: expr.span.merge(end_span),
+                            };
+                        }
                         _ => {
                             self.error("関数呼び出しの対象が不正です", expr.span);
                             return None;
@@ -966,6 +1241,14 @@ impl Parser {
                 kind: ExprKind::NullLit,
                 span: tok.span,
             }),
+            TokenKind::KwThis => Some(Expr {
+                kind: ExprKind::This,
+                span: tok.span,
+            }),
+            TokenKind::KwSuper => Some(Expr {
+                kind: ExprKind::Super,
+                span: tok.span,
+            }),
             TokenKind::Ident(name) => Some(Expr {
                 kind: ExprKind::Ident(name),
                 span: tok.span,
@@ -1011,6 +1294,21 @@ impl Parser {
                 kind: ExprKind::NewList { elem_ty },
                 span: start.merge(end),
             });
+        }
+
+        // Object construction: `new ClassName(args...)`
+        if let TypeAnn::Named(ref class_name) = base {
+            if self.peek_kind() == &TokenKind::LParen {
+                let args = self.parse_arg_list()?;
+                let end = self.prev_span();
+                return Some(Expr {
+                    kind: ExprKind::NewObject {
+                        class_name: class_name.clone(),
+                        args,
+                    },
+                    span: start.merge(end),
+                });
+            }
         }
 
         let mut sizes = Vec::new();
@@ -1067,15 +1365,8 @@ impl Parser {
             | TokenKind::KwChar
             | TokenKind::KwBoolean
             | TokenKind::KwVoid
-            | TokenKind::KwVar => true,
-            TokenKind::Ident(s)
-                if matches!(
-                    s.as_str(),
-                    "String" | "List" | "ArrayList" | "Integer" | "Double" | "Character" | "Boolean"
-                ) =>
-            {
-                true
-            }
+            | TokenKind::KwVar
+            | TokenKind::Ident(_) => true,
             _ => false,
         }
     }
@@ -1088,17 +1379,21 @@ impl Parser {
             | TokenKind::KwChar
             | TokenKind::KwBoolean
             | TokenKind::KwVar => true,
-            TokenKind::Ident(s)
-                if matches!(
-                    s.as_str(),
-                    "String" | "List" | "ArrayList" | "Integer" | "Double" | "Character" | "Boolean"
-                ) =>
-            {
-                // Disambiguate `List<T> x = ...` / `String[] x = ...` from `List.of(...)` / `Integer.parseInt(...)`
-                matches!(
-                    self.peek_kind_at(1),
-                    TokenKind::Ident(_) | TokenKind::LBracket | TokenKind::Lt
-                )
+            TokenKind::Ident(_) => {
+                // `Type x`, `List<T> x`, `Type[] x`, `Type[][] x`
+                match self.peek_kind_at(1) {
+                    TokenKind::Ident(_) => true,
+                    TokenKind::Lt => {
+                        // Look ahead past `<...>` for an identifier (disambiguate from `a < b`)
+                        matches!(self.peek_kind_at(3), TokenKind::Gt)
+                            && matches!(self.peek_kind_at(4), TokenKind::Ident(_))
+                    }
+                    TokenKind::LBracket => {
+                        // `Type[] x` (not `arr[0] = 1`)
+                        matches!(self.peek_kind_at(2), TokenKind::RBracket)
+                    }
+                    _ => false,
+                }
             }
             _ => false,
         }
@@ -1142,6 +1437,7 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "Character" => Some(TypeAnn::Char),
             TokenKind::Ident(ref s) if s == "Boolean" => Some(TypeAnn::Boolean),
             TokenKind::Ident(ref s) if s == "List" || s == "ArrayList" => Some(TypeAnn::List),
+            TokenKind::Ident(s) => Some(TypeAnn::Named(s)),
             _ => {
                 self.error(
                     "型名（int, double, char, boolean, String, List<T>, void, var）が必要です",

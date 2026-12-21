@@ -38,6 +38,7 @@ impl Compiler {
         BytecodeProgram {
             constants: self.constants,
             functions,
+            classes: program.classes.clone(),
             entry_function: program.entry_function,
         }
     }
@@ -616,6 +617,71 @@ impl Compiler {
             TypedExprKind::ArrayLen(target) => {
                 self.compile_expr(target);
                 self.emit(OpCode::ArrayLen, line);
+            }
+            TypedExprKind::NewObject {
+                class_id,
+                ctor_func_id,
+                args,
+            } => {
+                // Push newly allocated object, duplicate it so constructor consumes one as `this`
+                // and the other remains as the expression value.
+                self.emit(OpCode::NewObject(*class_id), line);
+                self.emit(OpCode::Dup, line);
+                for a in args {
+                    self.compile_expr(a);
+                }
+                self.emit(OpCode::Call(*ctor_func_id, (args.len() + 1) as u8), line);
+            }
+            TypedExprKind::GetField { target, field_idx } => {
+                self.compile_expr(target);
+                self.emit(OpCode::GetField(*field_idx), line);
+            }
+            TypedExprKind::SetField {
+                target,
+                field_idx,
+                op,
+                value,
+            } => {
+                if *op == AssignOp::Assign {
+                    self.compile_expr(target);
+                    self.compile_expr(value);
+                    self.emit(OpCode::SetField(*field_idx), line);
+                } else {
+                    self.compile_expr(target);
+                    self.emit(OpCode::Dup, line);
+                    self.emit(OpCode::GetField(*field_idx), line);
+                    self.compile_expr(value);
+                    match (op, expr.ty) {
+                        (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
+                        (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
+                        (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
+                        (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
+                        (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
+                        (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
+                        (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
+                        (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
+                        (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
+                        (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
+                        (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
+                        (AssignOp::Assign, _) => unreachable!(),
+                    }
+                    self.emit(OpCode::SetField(*field_idx), line);
+                }
+            }
+            TypedExprKind::CallVirtual {
+                receiver,
+                method_name,
+                args,
+            } => {
+                self.compile_expr(receiver);
+                for a in args {
+                    self.compile_expr(a);
+                }
+                let name_idx = self.add_const(Constant::String(method_name.clone()));
+                self.emit(
+                    OpCode::CallVirtual(name_idx, (args.len() + 1) as u8),
+                    line,
+                );
             }
         }
     }

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::ast::*;
-use crate::bytecode::BuiltinId;
+use crate::bytecode::{BuiltinId, ClassMeta};
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
 use crate::types::{ElemType, Type};
@@ -9,6 +9,7 @@ use crate::types::{ElemType, Type};
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
     pub functions: Vec<TypedFunction>,
+    pub classes: Vec<ClassMeta>,
     pub entry_function: u16,
 }
 
@@ -156,6 +157,51 @@ pub enum TypedExprKind {
         value: Box<TypedExpr>,
     },
     ArrayLen(Box<TypedExpr>),
+    NewObject {
+        class_id: u16,
+        ctor_func_id: u16,
+        args: Vec<TypedExpr>,
+    },
+    GetField {
+        target: Box<TypedExpr>,
+        field_idx: u16,
+    },
+    SetField {
+        target: Box<TypedExpr>,
+        field_idx: u16,
+        op: AssignOp,
+        value: Box<TypedExpr>,
+    },
+    CallVirtual {
+        receiver: Box<TypedExpr>,
+        method_name: String,
+        args: Vec<TypedExpr>,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct FieldInfo {
+    name: String,
+    idx: u16,
+    ty: Type,
+}
+
+#[derive(Debug, Clone)]
+struct ClassMethodInfo {
+    func_id: u16,
+    params: Vec<Type>,
+    return_type: Type,
+}
+
+#[derive(Debug, Clone)]
+struct ClassInfo {
+    name: String,
+    parent: Option<u16>,
+    is_record: bool,
+    fields: Vec<FieldInfo>,
+    ctor_func_id: u16,
+    ctor_params: Vec<Type>,
+    methods: HashMap<String, ClassMethodInfo>,
 }
 
 #[derive(Debug, Clone)]
@@ -176,6 +222,9 @@ struct LocalVar {
 
 pub struct Analyzer {
     functions: HashMap<String, FuncSig>,
+    classes: Vec<ClassInfo>,
+    class_name_to_id: HashMap<String, u16>,
+    current_class: Option<u16>,
     scopes: Vec<HashMap<String, LocalVar>>,
     next_slot: u16,
     max_slot: u16,
@@ -189,6 +238,9 @@ impl Analyzer {
     pub fn new() -> Self {
         Self {
             functions: HashMap::new(),
+            classes: Vec::new(),
+            class_name_to_id: HashMap::new(),
+            current_class: None,
             scopes: Vec::new(),
             next_slot: 0,
             max_slot: 0,
@@ -200,12 +252,59 @@ impl Analyzer {
     }
 
     pub fn analyze(mut self, program: &Program) -> Result<TypedProgram, Vec<Diagnostic>> {
-        // 1. Register all method signatures
-        let mut entry_function: Option<u16> = None;
+        // 0. Register class names first so types can reference any class in any order
+        for (i, cls) in program.classes.iter().enumerate() {
+            let id = i as u16;
+            if self.class_name_to_id.contains_key(&cls.name) {
+                self.error(
+                    format!("クラス / record '{}' が重複定義されています", cls.name),
+                    cls.span,
+                );
+            } else {
+                self.class_name_to_id.insert(cls.name.clone(), id);
+            }
+            self.classes.push(ClassInfo {
+                name: cls.name.clone(),
+                parent: None,
+                is_record: cls.is_record,
+                fields: Vec::new(),
+                ctor_func_id: 0,
+                ctor_params: Vec::new(),
+                methods: HashMap::new(),
+            });
+        }
 
-        for (idx, method) in program.methods.iter().enumerate() {
-            let func_id = idx as u16;
-            let return_type = self.resolve_type_ref(method.return_type, method.span, true, false);
+        // Resolve parent classes
+        for (i, cls) in program.classes.iter().enumerate() {
+            if let Some(ref sup_name) = cls.super_class {
+                match self.class_name_to_id.get(sup_name).copied() {
+                    Some(pid) if pid == i as u16 => {
+                        self.error(
+                            format!("クラス '{}' は自分自身を継承できません", cls.name),
+                            cls.span,
+                        );
+                    }
+                    Some(pid) => {
+                        self.classes[i].parent = Some(pid);
+                    }
+                    None => {
+                        self.error(
+                            format!("親クラス '{}' が見つかりません", sup_name),
+                            cls.span,
+                        );
+                    }
+                }
+            }
+        }
+
+        // 1. Register top-level method signatures
+        let mut entry_function: Option<u16> = None;
+        let mut next_func_id: u16 = 0;
+
+        for method in &program.methods {
+            let func_id = next_func_id;
+            next_func_id += 1;
+            let return_type = self.resolve_type_ref(&method.return_type, method.span, true, false);
             let mut param_types = Vec::new();
             let mut is_main_with_args = false;
 
@@ -222,14 +321,14 @@ impl Analyzer {
                 param_types.push(Type::Array(ElemType::String, 1));
             } else {
                 for p in &method.params {
-                    param_types.push(self.resolve_type_ref(p.ty, p.span, false, false));
+                    param_types.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                 }
             }
 
             if self.functions.contains_key(&method.name) {
                 self.error(
                     format!(
-                        "メソッド '{}' が重複定義されています（Phase 1 ではオーバーロード未対応です）",
+                        "メソッド '{}' が重複定義されています（オーバーロード未対応です）",
                         method.name
                     ),
                     method.span,
@@ -254,6 +353,99 @@ impl Analyzer {
             }
         }
 
+        // 2. Build class fields (inheriting parent fields first), constructors, and method vtables
+        let mut class_method_func_ids: Vec<Vec<u16>> = vec![Vec::new(); program.classes.len()];
+
+        // Resolve own fields & ctor & own methods first
+        let mut own_fields_all: Vec<Vec<(String, Type, bool, Span)>> =
+            vec![Vec::new(); program.classes.len()];
+        let mut own_methods_all: Vec<Vec<(String, ClassMethodInfo, bool, Span)>> =
+            vec![Vec::new(); program.classes.len()];
+
+        for (i, cls) in program.classes.iter().enumerate() {
+            let ctor_id = next_func_id;
+            next_func_id += 1;
+            self.classes[i].ctor_func_id = ctor_id;
+
+            if let Some(ctor) = cls.constructors.first() {
+                let mut cparams = Vec::new();
+                for p in &ctor.params {
+                    cparams.push(self.resolve_type_ref(&p.ty, p.span, false, false));
+                }
+                self.classes[i].ctor_params = cparams;
+            }
+
+            for f in &cls.fields {
+                let fty = self.resolve_type_ref(&f.ty, f.span, false, false);
+                own_fields_all[i].push((f.name.clone(), fty, f.is_final, f.span));
+            }
+
+            for m in &cls.methods {
+                let mid = next_func_id;
+                next_func_id += 1;
+                class_method_func_ids[i].push(mid);
+                let rty = self.resolve_type_ref(&m.return_type, m.span, true, false);
+                let mut ptypes = Vec::new();
+                for p in &m.params {
+                    ptypes.push(self.resolve_type_ref(&p.ty, p.span, false, false));
+                }
+                own_methods_all[i].push((
+                    m.name.clone(),
+                    ClassMethodInfo {
+                        func_id: mid,
+                        params: ptypes,
+                        return_type: rty,
+                    },
+                    m.is_override,
+                    m.span,
+                ));
+            }
+        }
+
+        // Flatten inherited fields and methods by walking parent chain
+        for i in 0..program.classes.len() {
+            let mut chain = Vec::new();
+            let mut cur = Some(i as u16);
+            let mut guard = 0;
+            while let Some(cid) = cur {
+                if guard > 32 {
+                    self.error("クラスの継承関係が循環しています", program.classes[i].span);
+                    break;
+                }
+                chain.push(cid as usize);
+                cur = self.classes[cid as usize].parent;
+                guard += 1;
+            }
+            chain.reverse(); // root parent first
+
+            let mut flat_fields = Vec::new();
+            let mut vtable: HashMap<String, ClassMethodInfo> = HashMap::new();
+            for &cid in &chain {
+                for (fname, fty, _is_final, _) in &own_fields_all[cid] {
+                    let idx = flat_fields.len() as u16;
+                    flat_fields.push(FieldInfo {
+                        name: fname.clone(),
+                        idx,
+                        ty: *fty,
+                    });
+                }
+                for (mname, minfo, is_override, span) in &own_methods_all[cid] {
+                    if cid == i && *is_override && !vtable.contains_key(mname) && mname != "toString" && mname != "equals" {
+                        self.error(
+                            format!(
+                                "@Override が指定されたメソッド '{}' は親クラスに存在しません",
+                                mname
+                            ),
+                            *span,
+                        );
+                    }
+                    vtable.insert(mname.clone(), minfo.clone());
+                }
+            }
+            self.classes[i].fields = flat_fields;
+            self.classes[i].methods = vtable;
+        }
+
         let entry_id = match entry_function {
             Some(id) => id,
             None => {
@@ -265,21 +457,225 @@ impl Analyzer {
             }
         };
 
-        // 2. Analyze each method body
-        let mut typed_functions = Vec::with_capacity(program.methods.len());
+        // 3. Analyze top-level methods
+        let mut typed_functions = Vec::with_capacity(next_func_id as usize);
+        self.current_class = None;
         for method in &program.methods {
             let sig = self.functions.get(&method.name).cloned().unwrap();
             let tf = self.analyze_method(method, &sig);
             typed_functions.push(tf);
         }
 
+        // 4. Analyze class constructors and instance methods
+        for (i, cls) in program.classes.iter().enumerate() {
+            let cid = i as u16;
+            self.current_class = Some(cid);
+            let ctor_tf = self.analyze_constructor(cls, cid);
+            typed_functions.push(ctor_tf);
+
+            for (m_idx, m) in cls.methods.iter().enumerate() {
+                let mid = class_method_func_ids[i][m_idx];
+                let minfo = own_methods_all[i][m_idx].1.clone();
+                let tf = self.analyze_class_method(cls, m, mid, &minfo);
+                typed_functions.push(tf);
+            }
+        }
+        self.current_class = None;
+
+        // Build ClassMeta for VM
+        let class_metas: Vec<ClassMeta> = self
+            .classes
+            .iter()
+            .map(|c| {
+                let field_names = c.fields.iter().map(|f| f.name.clone()).collect();
+                let field_defaults = c
+                    .fields
+                    .iter()
+                    .map(|f| type_to_default_elem(f.ty))
+                    .collect();
+                let vtable = c
+                    .methods
+                    .iter()
+                    .map(|(name, info)| (name.clone(), info.func_id))
+                    .collect();
+                ClassMeta {
+                    name: c.name.clone(),
+                    parent: c.parent,
+                    is_record: c.is_record,
+                    field_names,
+                    field_defaults,
+                    vtable,
+                }
+            })
+            .collect();
+
         if self.diagnostics.is_empty() {
             Ok(TypedProgram {
                 functions: typed_functions,
+                classes: class_metas,
                 entry_function: entry_id,
             })
         } else {
             Err(self.diagnostics)
+        }
+    }
+
+    fn analyze_constructor(&mut self, cls: &ClassDecl, cid: u16) -> TypedFunction {
+        self.scopes.clear();
+        self.next_slot = 0;
+        self.max_slot = 0;
+        self.current_return_type = Type::Void;
+        self.loop_depth = 0;
+        self.switch_depth = 0;
+
+        self.push_scope();
+        // Slot 0 = `this`
+        let _this_slot = self.declare_var("this", Type::Class(cid), true, true, cls.span);
+
+        let ctor_params = self.classes[cid as usize].ctor_params.clone();
+        let mut body = Vec::new();
+
+        // Bind constructor parameters if explicit constructor exists
+        if let Some(ctor) = cls.constructors.first() {
+            for (p, &ty) in ctor.params.iter().zip(ctor_params.iter()) {
+                self.declare_var(&p.name, ty, false, true, p.span);
+            }
+        }
+
+        // Field initializers for this class's own fields
+        let own_field_offset = self.classes[cid as usize].fields.len() - cls.fields.len();
+        let mut field_init_stmts = Vec::new();
+        for (idx_in_cls, f) in cls.fields.iter().enumerate() {
+            if let Some(ref init_expr) = f.init {
+                let field_idx = (own_field_offset + idx_in_cls) as u16;
+                let fty = self.classes[cid as usize].fields[field_idx as usize].ty;
+                let te = self.analyze_expr_with_expected(init_expr, Some(fty));
+                let coerced =
+                    self.coerce_for_assignment(te, fty, init_expr.span, &format!("フィールド '{}'", f.name));
+                field_init_stmts.push(TypedStmt {
+                    kind: TypedStmtKind::ExprStmt(TypedExpr {
+                        kind: TypedExprKind::SetField {
+                            target: Box::new(TypedExpr {
+                                kind: TypedExprKind::LocalGet(0),
+                                ty: Type::Class(cid),
+                                line: f.span.line,
+                            }),
+                            field_idx,
+                            op: AssignOp::Assign,
+                            value: Box::new(coerced),
+                        },
+                        ty: fty,
+                        line: f.span.line,
+                    }),
+                    line: f.span.line,
+                });
+            }
+        }
+
+        if let Some(ctor) = cls.constructors.first() {
+            // If first stmt is `super(...)`, emit it before field initializers
+            let mut stmts_iter = ctor.body.iter().peekable();
+            if let Some(first) = stmts_iter.peek() {
+                if matches!(
+                    first.kind,
+                    StmtKind::ExprStmt(Expr {
+                        kind: ExprKind::SuperCtorCall { .. },
+                        ..
+                    })
+                ) {
+                    let s = stmts_iter.next().unwrap();
+                    body.push(self.analyze_stmt(s));
+                }
+            }
+            body.extend(field_init_stmts);
+            for s in stmts_iter {
+                body.push(self.analyze_stmt(s));
+            }
+        } else {
+            // Default constructor: call parent's 0-arg constructor if parent exists
+            if let Some(pid) = self.classes[cid as usize].parent {
+                let p_ctor_id = self.classes[pid as usize].ctor_func_id;
+                let p_params_len = self.classes[pid as usize].ctor_params.len();
+                if p_params_len == 0 {
+                    body.push(TypedStmt {
+                        kind: TypedStmtKind::ExprStmt(TypedExpr {
+                            kind: TypedExprKind::CallUser {
+                                func_id: p_ctor_id,
+                                args: vec![TypedExpr {
+                                    kind: TypedExprKind::LocalGet(0),
+                                    ty: Type::Class(cid),
+                                    line: cls.span.line,
+                                }],
+                            },
+                            ty: Type::Void,
+                            line: cls.span.line,
+                        }),
+                        line: cls.span.line,
+                    });
+                }
+            }
+            body.extend(field_init_stmts);
+        }
+
+        self.pop_scope();
+
+        TypedFunction {
+            name: format!("{}::<init>", cls.name),
+            param_count: (ctor_params.len() + 1) as u8,
+            local_count: self.max_slot,
+            return_type: Type::Void,
+            body,
+        }
+    }
+
+    fn analyze_class_method(
+        &mut self,
+        cls: &ClassDecl,
+        method: &MethodDecl,
+        _func_id: u16,
+        minfo: &ClassMethodInfo,
+    ) -> TypedFunction {
+        self.scopes.clear();
+        self.next_slot = 0;
+        self.max_slot = 0;
+        self.current_return_type = minfo.return_type;
+        self.loop_depth = 0;
+        self.switch_depth = 0;
+
+        self.push_scope();
+        let cid = self.class_name_to_id[&cls.name];
+        let _this_slot = self.declare_var("this", Type::Class(cid), true, true, method.span);
+
+        for (p, &ty) in method.params.iter().zip(minfo.params.iter()) {
+            self.declare_var(&p.name, ty, false, true, p.span);
+        }
+
+        let mut body = Vec::with_capacity(method.body.len());
+        for stmt in &method.body {
+            body.push(self.analyze_stmt(stmt));
+        }
+
+        self.pop_scope();
+
+        if minfo.return_type != Type::Void
+            && minfo.return_type != Type::Error
+            && !stmts_definitely_return(&body)
+        {
+            self.error(
+                format!(
+                    "メソッド '{}.{}' は {} 型の値を返す必要がありますが、return 文に到達しない経路があります",
+                    cls.name, method.name, minfo.return_type
+                ),
+                method.span,
+            );
+        }
+
+        TypedFunction {
+            name: format!("{}::{}", cls.name, method.name),
+            param_count: (method.params.len() + 1) as u8,
+            local_count: self.max_slot,
+            return_type: minfo.return_type,
+            body,
         }
     }
 
@@ -381,7 +777,7 @@ impl Analyzer {
                         }
                     }
                 } else {
-                    let declared = self.resolve_type_ref(*ty, stmt.span, false, false);
+                    let declared = self.resolve_type_ref(ty, stmt.span, false, false);
                     let typed_init = init.as_ref().map(|expr| {
                         let te = self.analyze_expr_with_expected(expr, Some(declared));
                         self.coerce_for_assignment(te, declared, expr.span, &format!("変数 '{}'", name))
@@ -482,8 +878,8 @@ impl Analyzer {
                 let item_ty = if ty.base == TypeAnn::Var && ty.dims == 0 {
                     inferred_elem
                 } else {
-                    let declared = self.resolve_type_ref(*ty, stmt.span, false, false);
-                    if !inferred_elem.is_assignable_to(declared) {
+                    let declared = self.resolve_type_ref(ty, stmt.span, false, false);
+                    if !self.is_assignable(inferred_elem, declared) {
                         self.error(
                             format!(
                                 "拡張 for 文の変数 '{}'（{} 型）に要素型 {} は代入できません",
@@ -675,8 +1071,31 @@ impl Analyzer {
                 ty: Type::Null,
                 line,
             },
-            ExprKind::Ident(name) => match self.lookup_var(name) {
-                Some(var) => {
+            ExprKind::This => match self.current_class {
+                Some(cid) => TypedExpr {
+                    kind: TypedExprKind::LocalGet(0),
+                    ty: Type::Class(cid),
+                    line,
+                },
+                None => {
+                    self.error("this はインスタンスメソッドまたはコンストラクタ内でのみ使用できます", expr.span);
+                    TypedExpr {
+                        kind: TypedExprKind::NullLit,
+                        ty: Type::Error,
+                        line,
+                    }
+                }
+            },
+            ExprKind::Super => {
+                self.error("super は super(...) または super.メソッド名(...) の形で使用してください", expr.span);
+                TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Error,
+                    line,
+                }
+            }
+            ExprKind::Ident(name) => {
+                if let Some(var) = self.lookup_var(name) {
                     if !var.initialized {
                         self.error(
                             format!("変数 '{}' は初期化される前に参照されています", name),
@@ -688,8 +1107,20 @@ impl Analyzer {
                         ty: var.ty,
                         line,
                     }
-                }
-                None => {
+                } else if let Some((cid, finfo)) = self.lookup_current_class_field(name) {
+                    TypedExpr {
+                        kind: TypedExprKind::GetField {
+                            target: Box::new(TypedExpr {
+                                kind: TypedExprKind::LocalGet(0),
+                                ty: Type::Class(cid),
+                                line,
+                            }),
+                            field_idx: finfo.idx,
+                        },
+                        ty: finfo.ty,
+                        line,
+                    }
+                } else {
                     self.error(format!("未定義の変数 '{}' です", name), expr.span);
                     TypedExpr {
                         kind: TypedExprKind::NullLit,
@@ -697,9 +1128,9 @@ impl Analyzer {
                         line,
                     }
                 }
-            },
+            }
             ExprKind::Cast { target_ty, expr: inner } => {
-                let target = self.resolve_type_ann(*target_ty, expr.span, false, false);
+                let target = self.resolve_type_ann(target_ty, expr.span, false, false);
                 let ti = self.analyze_expr(inner);
                 if ti.ty == Type::Error || target == Type::Error || ti.ty == target {
                     return ti;
@@ -843,6 +1274,28 @@ impl Analyzer {
                 let var = match self.lookup_var_mut(name) {
                     Some(v) => v.clone(),
                     None => {
+                        if let Some((cid, finfo)) = self.lookup_current_class_field(name) {
+                            let coerced = self.coerce_for_assignment(
+                                tv,
+                                finfo.ty,
+                                value.span,
+                                &format!("フィールド '{}'", name),
+                            );
+                            return TypedExpr {
+                                kind: TypedExprKind::SetField {
+                                    target: Box::new(TypedExpr {
+                                        kind: TypedExprKind::LocalGet(0),
+                                        ty: Type::Class(cid),
+                                        line,
+                                    }),
+                                    field_idx: finfo.idx,
+                                    op: *op,
+                                    value: Box::new(coerced),
+                                },
+                                ty: finfo.ty,
+                                line,
+                            };
+                        }
                         self.error(format!("未定義の変数 '{}' です", name), *name_span);
                         return TypedExpr {
                             kind: TypedExprKind::NullLit,
@@ -978,9 +1431,21 @@ impl Analyzer {
                         line,
                     };
                 }
+                if let Type::Class(cid) = tt.ty {
+                    if let Some(finfo) = self.lookup_class_field(cid, name) {
+                        return TypedExpr {
+                            kind: TypedExprKind::GetField {
+                                target: Box::new(tt),
+                                field_idx: finfo.idx,
+                            },
+                            ty: finfo.ty,
+                            line,
+                        };
+                    }
+                }
                 if tt.ty != Type::Error {
                     self.error(
-                        format!("{} 型にフィールド '.{}' は存在しません", tt.ty, name),
+                        format!("{} 型にフィールド '.{}' は存在しません", self.format_type(tt.ty), name),
                         expr.span,
                     );
                 }
@@ -990,12 +1455,148 @@ impl Analyzer {
                     line,
                 }
             }
+            ExprKind::FieldAssign {
+                target,
+                name,
+                op,
+                value,
+            } => {
+                let tt = self.analyze_expr(target);
+                let tv = self.analyze_expr(value);
+                if let Type::Class(cid) = tt.ty {
+                    if let Some(finfo) = self.lookup_class_field(cid, name) {
+                        let coerced = if *op == AssignOp::AddAssign && finfo.ty == Type::String {
+                            to_string_if_needed(tv)
+                        } else {
+                            self.coerce_for_assignment(
+                                tv,
+                                finfo.ty,
+                                value.span,
+                                &format!("フィールド '{}'", name),
+                            )
+                        };
+                        return TypedExpr {
+                            kind: TypedExprKind::SetField {
+                                target: Box::new(tt),
+                                field_idx: finfo.idx,
+                                op: *op,
+                                value: Box::new(coerced),
+                            },
+                            ty: finfo.ty,
+                            line,
+                        };
+                    }
+                }
+                if tt.ty != Type::Error {
+                    self.error(
+                        format!("{} 型にフィールド '.{}' は存在しません", self.format_type(tt.ty), name),
+                        expr.span,
+                    );
+                }
+                TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Error,
+                    line,
+                }
+            }
+            ExprKind::SuperCtorCall { args } => {
+                let cid = match self.current_class {
+                    Some(c) => c,
+                    None => {
+                        self.error("super(...) はサブクラスのコンストラクタ内でのみ使用できます", expr.span);
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                    }
+                };
+                let pid = match self.classes[cid as usize].parent {
+                    Some(p) => p,
+                    None => {
+                        self.error("親クラスが存在しないため super(...) を呼び出せません", expr.span);
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                    }
+                };
+                let p_ctor_id = self.classes[pid as usize].ctor_func_id;
+                let p_params = self.classes[pid as usize].ctor_params.clone();
+                if args.len() != p_params.len() {
+                    self.error(
+                        format!(
+                            "super(...) は {}個の引数を必要としますが、{}個渡されました",
+                            p_params.len(),
+                            args.len()
+                        ),
+                        expr.span,
+                    );
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let mut call_args = vec![TypedExpr {
+                    kind: TypedExprKind::LocalGet(0),
+                    ty: Type::Class(cid),
+                    line,
+                }];
+                for (a, &pty) in args.iter().zip(p_params.iter()) {
+                    let ta = self.analyze_expr_with_expected(a, Some(pty));
+                    call_args.push(self.coerce_for_assignment(ta, pty, a.span, "super(...) の引数"));
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallUser {
+                        func_id: p_ctor_id,
+                        args: call_args,
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            ExprKind::NewObject { class_name, args } => {
+                let cid = match self.class_name_to_id.get(class_name).copied() {
+                    Some(id) => id,
+                    None => {
+                        self.error(format!("未定義のクラス '{}' です", class_name), expr.span);
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                    }
+                };
+                let ctor_id = self.classes[cid as usize].ctor_func_id;
+                let ctor_params = self.classes[cid as usize].ctor_params.clone();
+                if args.len() != ctor_params.len() {
+                    self.error(
+                        format!(
+                            "コンストラクタ '{}' は {}個の引数を必要としますが、{}個渡されました",
+                            class_name,
+                            ctor_params.len(),
+                            args.len()
+                        ),
+                        expr.span,
+                    );
+                    return TypedExpr {
+                        kind: TypedExprKind::NullLit,
+                        ty: Type::Class(cid),
+                        line,
+                    };
+                }
+                let mut checked_args = Vec::with_capacity(args.len());
+                for (a, &pty) in args.iter().zip(ctor_params.iter()) {
+                    let ta = self.analyze_expr_with_expected(a, Some(pty));
+                    checked_args.push(self.coerce_for_assignment(
+                        ta,
+                        pty,
+                        a.span,
+                        &format!("new {} の引数", class_name),
+                    ));
+                }
+                TypedExpr {
+                    kind: TypedExprKind::NewObject {
+                        class_id: cid,
+                        ctor_func_id: ctor_id,
+                        args: checked_args,
+                    },
+                    ty: Type::Class(cid),
+                    line,
+                }
+            }
             ExprKind::MethodCall { target, name, args } => {
                 self.analyze_method_call(target.as_deref(), name, args, expected, expr.span)
             }
             ExprKind::NewList { elem_ty } => {
                 let resolved_elem = if let Some(ann) = elem_ty {
-                    self.resolve_elem_type(*ann, expr.span)
+                    self.resolve_elem_type(ann, expr.span)
                 } else if let Some(Type::List(e)) = expected {
                     Some(e)
                 } else {
@@ -1019,7 +1620,7 @@ impl Analyzer {
                 }
             }
             ExprKind::NewArray { elem_ty, sizes } => {
-                let elem = match self.resolve_elem_type(*elem_ty, expr.span) {
+                let elem = match self.resolve_elem_type(elem_ty, expr.span) {
                     Some(e) => e,
                     None => {
                         return TypedExpr {
@@ -1072,7 +1673,7 @@ impl Analyzer {
             }
             ExprKind::ArrayLiteral { elem_ty, elements } => {
                 let arr_ty = if let Some(tr) = elem_ty {
-                    self.resolve_type_ref(*tr, expr.span, false, false)
+                    self.resolve_type_ref(tr, expr.span, false, false)
                 } else if let Some(exp) = expected {
                     if exp.is_array() {
                         exp
@@ -1417,6 +2018,59 @@ impl Analyzer {
             }
         }
 
+        // `super.method(...)`
+        if let Some(Expr {
+            kind: ExprKind::Super,
+            ..
+        }) = target
+        {
+            let cid = match self.current_class {
+                Some(c) => c,
+                None => {
+                    self.error("super はサブクラスのメソッド内でのみ使用できます", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+            };
+            let pid = match self.classes[cid as usize].parent {
+                Some(p) => p,
+                None => {
+                    self.error("親クラスが存在しないため super を使用できません", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+            };
+            let minfo = match self.classes[pid as usize].methods.get(name).cloned() {
+                Some(m) => m,
+                None => {
+                    self.error(format!("親クラスにメソッド '{}' が見つかりません", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+            };
+            if args.len() != minfo.params.len() {
+                self.error(
+                    format!("super.{} は {}個の引数を必要とします", name, minfo.params.len()),
+                    span,
+                );
+                return TypedExpr { kind: TypedExprKind::NullLit, ty: minfo.return_type, line };
+            }
+            let mut call_args = vec![TypedExpr {
+                kind: TypedExprKind::LocalGet(0),
+                ty: Type::Class(cid),
+                line,
+            }];
+            for (a, &pty) in args.iter().zip(minfo.params.iter()) {
+                let ta = self.analyze_expr_with_expected(a, Some(pty));
+                call_args.push(self.coerce_for_assignment(ta, pty, a.span, &format!("super.{} の引数", name)));
+            }
+            return TypedExpr {
+                kind: TypedExprKind::CallUser {
+                    func_id: minfo.func_id,
+                    args: call_args,
+                },
+                ty: minfo.return_type,
+                line,
+            };
+        }
+
         if let Some(target_expr) = target {
             let tt = self.analyze_expr(target_expr);
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
@@ -1426,9 +2080,12 @@ impl Analyzer {
             if let Type::List(elem) = tt.ty {
                 return self.analyze_list_method(tt, elem, name, typed_args, args, span);
             }
+            if let Type::Class(cid) = tt.ty {
+                return self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
+            }
             if tt.ty != Type::Error {
                 self.error(
-                    format!("{} 型にメソッド '.{}' は存在しません", tt.ty, name),
+                    format!("{} 型にメソッド '.{}' は存在しません", self.format_type(tt.ty), name),
                     span,
                 );
             }
@@ -1439,9 +2096,101 @@ impl Analyzer {
             };
         }
 
-        // User-defined method call
+        // Unqualified method call: check current class instance methods first
+        if let Some(cid) = self.current_class {
+            if self.classes[cid as usize].methods.contains_key(name) {
+                let receiver = TypedExpr {
+                    kind: TypedExprKind::LocalGet(0),
+                    ty: Type::Class(cid),
+                    line,
+                };
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                return self.analyze_class_method_call(receiver, cid, name, typed_args, args, span);
+            }
+        }
+
+        // User-defined top-level method call
         let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
         self.analyze_user_call(name, typed_args, args, span)
+    }
+
+    fn analyze_class_method_call(
+        &mut self,
+        receiver: TypedExpr,
+        cid: u16,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        if let Some(minfo) = self.classes[cid as usize].methods.get(name).cloned() {
+            if typed_args.len() != minfo.params.len() {
+                self.error(
+                    format!(
+                        "メソッド '{}.{}' は {}個の引数を必要としますが、{}個渡されました",
+                        self.classes[cid as usize].name,
+                        name,
+                        minfo.params.len(),
+                        typed_args.len()
+                    ),
+                    span,
+                );
+                return TypedExpr { kind: TypedExprKind::NullLit, ty: minfo.return_type, line };
+            }
+            let mut checked = Vec::with_capacity(typed_args.len());
+            for ((arg, &pty), raw) in typed_args.into_iter().zip(minfo.params.iter()).zip(raw_args.iter()) {
+                checked.push(self.coerce_for_assignment(
+                    arg,
+                    pty,
+                    raw.span,
+                    &format!("メソッド '{}' の引数", name),
+                ));
+            }
+            return TypedExpr {
+                kind: TypedExprKind::CallVirtual {
+                    receiver: Box::new(receiver),
+                    method_name: name.to_string(),
+                    args: checked,
+                },
+                ty: minfo.return_type,
+                line,
+            };
+        }
+
+        // Built-in fallback for Object.toString() and Object.equals(other)
+        if name == "toString" && typed_args.is_empty() {
+            return TypedExpr {
+                kind: TypedExprKind::ToString(Box::new(receiver)),
+                ty: Type::String,
+                line,
+            };
+        }
+        if name == "equals" && typed_args.len() == 1 {
+            let other = typed_args.into_iter().next().unwrap();
+            return TypedExpr {
+                kind: TypedExprKind::Binary {
+                    op: BinaryOp::Eq,
+                    left: Box::new(receiver),
+                    right: Box::new(other),
+                },
+                ty: Type::Boolean,
+                line,
+            };
+        }
+
+        self.error(
+            format!(
+                "クラス '{}' にメソッド '.{}' は存在しません",
+                self.classes[cid as usize].name, name
+            ),
+            span,
+        );
+        TypedExpr {
+            kind: TypedExprKind::NullLit,
+            ty: Type::Error,
+            line,
+        }
     }
 
     fn analyze_list_of(&mut self, args: &[Expr], expected: Option<Type>, span: Span) -> TypedExpr {
@@ -1477,6 +2226,7 @@ impl Analyzer {
             Type::Char => Some(ElemType::Char),
             Type::Boolean => Some(ElemType::Boolean),
             Type::String => Some(ElemType::String),
+            Type::Class(cid) => Some(ElemType::Class(cid)),
             Type::Error => None,
             other => {
                 self.error(
@@ -1969,6 +2719,11 @@ impl Analyzer {
                             raw_args[0].span,
                         );
                     }
+                    let arg = if arg.ty.is_class() {
+                        to_string_if_needed(arg)
+                    } else {
+                        arg
+                    };
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin: BuiltinId::IoPrintln,
@@ -2017,6 +2772,11 @@ impl Analyzer {
                         raw_args[0].span,
                     );
                 }
+                let arg = if arg.ty.is_class() {
+                    to_string_if_needed(arg)
+                } else {
+                    arg
+                };
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::IoPrint,
@@ -2415,6 +3175,69 @@ impl Analyzer {
         }
     }
 
+    fn is_subclass(&self, sub: u16, sup: u16) -> bool {
+        let mut cur = Some(sub);
+        let mut guard = 0;
+        while let Some(c) = cur {
+            if c == sup {
+                return true;
+            }
+            if guard > 32 {
+                break;
+            }
+            cur = self.classes.get(c as usize).and_then(|ci| ci.parent);
+            guard += 1;
+        }
+        false
+    }
+
+    fn is_assignable(&self, from: Type, to: Type) -> bool {
+        if from.is_assignable_to(to) {
+            return true;
+        }
+        if let (Type::Class(sub), Type::Class(sup)) = (from, to) {
+            return self.is_subclass(sub, sup);
+        }
+        false
+    }
+
+    fn format_type(&self, ty: Type) -> String {
+        match ty {
+            Type::Class(id) => self
+                .classes
+                .get(id as usize)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| format!("Class#{}", id)),
+            Type::Array(ElemType::Class(id), dims) => {
+                let mut s = self.format_type(Type::Class(id));
+                for _ in 0..dims {
+                    s.push_str("[]");
+                }
+                s
+            }
+            Type::List(ElemType::Class(id)) => {
+                format!("List<{}>", self.format_type(Type::Class(id)))
+            }
+            other => other.display_name(),
+        }
+    }
+
+    fn lookup_class_field(&self, cid: u16, name: &str) -> Option<FieldInfo> {
+        self.classes
+            .get(cid as usize)?
+            .fields
+            .iter()
+            .rev()
+            .find(|f| f.name == name)
+            .cloned()
+    }
+
+    fn lookup_current_class_field(&self, name: &str) -> Option<(u16, FieldInfo)> {
+        let cid = self.current_class?;
+        let finfo = self.lookup_class_field(cid, name)?;
+        Some((cid, finfo))
+    }
+
     fn coerce_for_assignment(
         &mut self,
         expr: TypedExpr,
@@ -2428,6 +3251,11 @@ impl Analyzer {
         if expr.ty == target {
             return expr;
         }
+        if let (Type::Class(sub), Type::Class(sup)) = (expr.ty, target) {
+            if self.is_subclass(sub, sup) {
+                return expr;
+            }
+        }
         if expr.ty == Type::Int && target == Type::Double {
             return promote_to_double(expr);
         }
@@ -2437,30 +3265,37 @@ impl Analyzer {
         if expr.ty == Type::Char && target == Type::Double {
             return promote_to_double(promote_char_to_int(expr));
         }
-        if expr.ty == Type::Null
-            && (target == Type::String || target.is_array() || target.is_list())
-        {
+        if expr.ty == Type::Null && target.is_reference() {
             return expr;
         }
         self.error(
             format!(
                 "型が一致しません。{} には {} 型が必要ですが、{} 型が渡されました",
-                context, target, expr.ty
+                context,
+                self.format_type(target),
+                self.format_type(expr.ty)
             ),
             span,
         );
         expr
     }
 
-    fn resolve_elem_type(&mut self, ann: TypeAnn, span: Span) -> Option<ElemType> {
+    fn resolve_elem_type(&mut self, ann: &TypeAnn, span: Span) -> Option<ElemType> {
         match ann {
             TypeAnn::Int => Some(ElemType::Int),
             TypeAnn::Double => Some(ElemType::Double),
             TypeAnn::Char => Some(ElemType::Char),
             TypeAnn::Boolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
+            TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
+                Some(id) => Some(ElemType::Class(id)),
+                None => {
+                    self.error(format!("未定義の型 '{}' です", name), span);
+                    None
+                }
+            },
             _ => {
-                self.error("配列の要素型として指定できない型です", span);
+                self.error("配列・List の要素型として指定できない型です", span);
                 None
             }
         }
@@ -2468,7 +3303,7 @@ impl Analyzer {
 
     fn resolve_type_ref(
         &mut self,
-        tr: TypeRef,
+        tr: &TypeRef,
         span: Span,
         allow_void: bool,
         allow_var: bool,
@@ -2478,7 +3313,7 @@ impl Analyzer {
                 self.error("List の配列型は未対応です", span);
                 return Type::Error;
             }
-            match tr.type_arg {
+            match &tr.type_arg {
                 Some(inner) => match self.resolve_elem_type(inner, span) {
                     Some(e) => Type::List(e),
                     None => Type::Error,
@@ -2489,7 +3324,7 @@ impl Analyzer {
                 }
             }
         } else if tr.dims == 0 {
-            self.resolve_type_ann(tr.base, span, allow_void, allow_var)
+            self.resolve_type_ann(&tr.base, span, allow_void, allow_var)
         } else {
             if tr.dims > 2 {
                 self.error(
@@ -2498,7 +3333,7 @@ impl Analyzer {
                 );
                 return Type::Error;
             }
-            match self.resolve_elem_type(tr.base, span) {
+            match self.resolve_elem_type(&tr.base, span) {
                 Some(elem) => Type::Array(elem, tr.dims),
                 None => Type::Error,
             }
@@ -2507,7 +3342,7 @@ impl Analyzer {
 
     fn resolve_type_ann(
         &mut self,
-        ann: TypeAnn,
+        ann: &TypeAnn,
         span: Span,
         allow_void: bool,
         allow_var: bool,
@@ -2518,6 +3353,13 @@ impl Analyzer {
             TypeAnn::Char => Type::Char,
             TypeAnn::Boolean => Type::Boolean,
             TypeAnn::String => Type::String,
+            TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
+                Some(id) => Type::Class(id),
+                None => {
+                    self.error(format!("未定義の型 '{}' です", name), span);
+                    Type::Error
+                }
+            },
             TypeAnn::List => {
                 self.error("List には要素型（例: List<String>）を指定してください", span);
                 Type::Error
@@ -2607,6 +3449,17 @@ impl Analyzer {
 
     fn error(&mut self, message: impl Into<String>, span: Span) {
         self.diagnostics.push(Diagnostic::type_err(message, span));
+    }
+}
+
+fn type_to_default_elem(ty: Type) -> ElemType {
+    match ty {
+        Type::Int => ElemType::Int,
+        Type::Double => ElemType::Double,
+        Type::Char => ElemType::Char,
+        Type::Boolean => ElemType::Boolean,
+        Type::Class(id) => ElemType::Class(id),
+        _ => ElemType::String,
     }
 }
 

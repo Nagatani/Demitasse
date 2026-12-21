@@ -3,6 +3,34 @@ use crate::span::Span;
 #[derive(Debug, Clone)]
 pub struct Program {
     pub methods: Vec<MethodDecl>,
+    pub classes: Vec<ClassDecl>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClassDecl {
+    pub name: String,
+    pub super_class: Option<String>,
+    pub is_record: bool,
+    pub fields: Vec<FieldDecl>,
+    pub constructors: Vec<ConstructorDecl>,
+    pub methods: Vec<MethodDecl>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldDecl {
+    pub is_final: bool,
+    pub ty: TypeRef,
+    pub name: String,
+    pub init: Option<Expr>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConstructorDecl {
+    pub params: Vec<Param>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -12,6 +40,7 @@ pub struct MethodDecl {
     pub return_type: TypeRef,
     pub body: Vec<Stmt>,
     pub is_static: bool,
+    pub is_override: bool,
     pub span: Span,
 }
 
@@ -22,7 +51,7 @@ pub struct Param {
     pub span: Span,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeRef {
     pub base: TypeAnn,
     pub dims: u8,
@@ -39,7 +68,7 @@ impl TypeRef {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeAnn {
     Int,
     Double,
@@ -47,6 +76,7 @@ pub enum TypeAnn {
     Boolean,
     String,
     List,
+    Named(String),
     Void,
     Var,
 }
@@ -126,6 +156,8 @@ pub enum ExprKind {
     BoolLit(bool),
     StringLit(String),
     NullLit,
+    This,
+    Super,
     Ident(String),
     Cast {
         target_ty: TypeAnn,
@@ -161,9 +193,18 @@ pub enum ExprKind {
         target: Box<Expr>,
         name: String,
     },
+    FieldAssign {
+        target: Box<Expr>,
+        name: String,
+        op: AssignOp,
+        value: Box<Expr>,
+    },
     MethodCall {
         target: Option<Box<Expr>>,
         name: String,
+        args: Vec<Expr>,
+    },
+    SuperCtorCall {
         args: Vec<Expr>,
     },
     NewArray {
@@ -172,6 +213,10 @@ pub enum ExprKind {
     },
     NewList {
         elem_ty: Option<TypeAnn>,
+    },
+    NewObject {
+        class_name: String,
+        args: Vec<Expr>,
     },
     ArrayLiteral {
         elem_ty: Option<TypeRef>,
