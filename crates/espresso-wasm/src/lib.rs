@@ -66,6 +66,17 @@ impl EspressoSession {
         }
     }
 
+    /// VM の安全上限（最大ステップ数・最大再帰深さ・最大配列長）を変更する（0 を指定した項目は変更しない）
+    pub fn set_limits(&mut self, max_steps: u64, max_call_depth: u32, max_array_length: u32) {
+        if let Some(vm) = self.vm.as_mut() {
+            vm.set_limits(
+                if max_steps > 0 { Some(max_steps) } else { None },
+                if max_call_depth > 0 { Some(max_call_depth as usize) } else { None },
+                if max_array_length > 0 { Some(max_array_length as usize) } else { None },
+            );
+        }
+    }
+
     /// 終了・入力待ち・エラーのいずれかまで実行し、結果を JSON 文字列で返す
     pub fn run(&mut self) -> String {
         if let Some(ref err_json) = self.compile_errors_json {

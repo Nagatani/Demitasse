@@ -9154,6 +9154,7 @@ fn is_builtin_exception_name(name: &str) -> bool {
             | "EmptyStackException"
             | "UnsupportedOperationException"
             | "ClassCastException"
+            | "StackOverflowError"
     )
 }
 

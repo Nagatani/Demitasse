@@ -12,8 +12,8 @@ pub enum Value {
     Str(String),
     Array(Rc<RefCell<Vec<Value>>>),
     List(Rc<RefCell<Vec<Value>>>),
-    Set(Rc<RefCell<Vec<Value>>>),
-    Map(Rc<RefCell<Vec<(Value, Value)>>>),
+    Set(Rc<RefCell<crate::hash_table::JavaHashSet>>),
+    Map(Rc<RefCell<crate::hash_table::JavaHashMap>>),
     Optional(Option<Box<Value>>),
     Stream(Vec<Value>),
     StringBuilder(Rc<RefCell<String>>),
@@ -656,11 +656,11 @@ impl Value {
     }
 
     pub fn new_set(elems: Vec<Value>) -> Self {
-        Value::Set(Rc::new(RefCell::new(elems)))
+        Value::Set(Rc::new(RefCell::new(crate::hash_table::JavaHashSet::from_elems(elems))))
     }
 
     pub fn new_map(entries: Vec<(Value, Value)>) -> Self {
-        Value::Map(Rc::new(RefCell::new(entries)))
+        Value::Map(Rc::new(RefCell::new(crate::hash_table::JavaHashMap::from_entries(entries))))
     }
 
     pub fn new_sb(initial: String) -> Self {
@@ -683,7 +683,19 @@ impl Value {
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Value::Str(s) => s.clone(),
             Value::Array(_) => "[Array]".to_string(),
-            Value::List(rc) | Value::Set(rc) => {
+            Value::List(rc) => {
+                let borrow = rc.borrow();
+                let mut out = String::from("[");
+                for (i, el) in borrow.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&el.to_java_string());
+                }
+                out.push(']');
+                out
+            }
+            Value::Set(rc) => {
                 let borrow = rc.borrow();
                 let mut out = String::from("[");
                 for (i, el) in borrow.iter().enumerate() {

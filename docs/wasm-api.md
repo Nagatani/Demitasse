@@ -52,6 +52,10 @@ Wasm バイナリを非同期に読み込み・初期化します。`EspressoSes
 
 > **注意**: コンストラクタ / `from_files` 自体は例外を投げません。コンパイルエラーが発生した場合もセッションオブジェクトを返し、最初の `run()` 呼び出し時に `status: "compile_error"` を返します。
 
+### `session.set_limits(max_steps, max_call_depth, max_array_length) : void`
+
+VM の各種上限をホスト側から変更します（`0` を渡した項目は現在の設定を維持します）。デフォルトは `max_steps = 1_000_000`、`max_call_depth = 8_192`、`max_array_length = 10_000_000` です。
+
 ### `session.run() : string`
 
 VM を「正常終了」「入力待ち」「エラー」のいずれかに到達するまで実行し、結果を JSON 文字列で返します。

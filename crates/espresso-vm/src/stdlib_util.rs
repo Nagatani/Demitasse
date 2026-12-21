@@ -233,7 +233,7 @@ pub(crate) fn dispatch_util(
         }
         "Collections::unmodifiableMap" => {
             if let Some(Value::Map(rc)) = args.first() {
-                Some(Ok(Value::new_map(rc.borrow().clone())))
+                Some(Ok(Value::Map(Rc::new(RefCell::new(rc.borrow().clone())))))
             } else {
                 Some(Ok(Value::new_map(Vec::new())))
             }
@@ -269,10 +269,9 @@ pub(crate) fn dispatch_util(
                     }
                 }
                 Some(Value::Set(rc)) => {
-                    let mut v = rc.borrow_mut();
+                    let mut s = rc.borrow_mut();
                     for item in &args[1..] {
-                        if !v.iter().any(|x| vm.values_equal(x, item)) {
-                            v.push(item.clone());
+                        if s.add_with(item.clone(), |a, b| vm.values_equal(a, b)) {
                             changed = true;
                         }
                     }
@@ -562,10 +561,9 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.get(1));
             let mut changed = false;
             if let Some(Value::Set(rc)) = args.first() {
-                let mut v = rc.borrow_mut();
+                let mut s = rc.borrow_mut();
                 for item in items {
-                    if !v.iter().any(|x| vm.values_equal(x, &item)) {
-                        v.push(item);
+                    if s.add_with(item, |a, b| vm.values_equal(a, b)) {
                         changed = true;
                     }
                 }
@@ -576,10 +574,12 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.get(1));
             let mut changed = false;
             if let Some(Value::Set(rc)) = args.first() {
-                let mut v = rc.borrow_mut();
-                let before = v.len();
-                v.retain(|x| !items.iter().any(|y| vm.values_equal(x, y)));
-                changed = v.len() != before;
+                let mut s = rc.borrow_mut();
+                for item in &items {
+                    if s.remove_with(item, |a, b| vm.values_equal(a, b)) {
+                        changed = true;
+                    }
+                }
             }
             Some(Ok(Value::Bool(changed)))
         }
@@ -587,26 +587,22 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.get(1));
             let mut changed = false;
             if let Some(Value::Set(rc)) = args.first() {
-                let mut v = rc.borrow_mut();
-                let before = v.len();
-                v.retain(|x| items.iter().any(|y| vm.values_equal(x, y)));
-                changed = v.len() != before;
+                let mut s = rc.borrow_mut();
+                changed = s.retain(|x| items.iter().any(|y| vm.values_equal(x, y)));
             }
             Some(Ok(Value::Bool(changed)))
         }
         "Set::copyOf" => {
             let items = extract_collection(args.first());
-            let mut out = Vec::new();
+            let mut out = crate::hash_table::JavaHashSet::new();
             for item in items {
-                if !out.iter().any(|x| vm.values_equal(x, &item)) {
-                    out.push(item);
-                }
+                out.add_with(item, |a, b| vm.values_equal(a, b));
             }
-            Some(Ok(Value::new_set(out)))
+            Some(Ok(Value::Set(Rc::new(RefCell::new(out)))))
         }
         "Set::forEach" => {
             if let (Some(Value::Set(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
-                let items = rc.borrow().clone();
+                let items = rc.borrow().to_vec();
                 for item in items {
                     if let Err(outcome) = vm.call_closure_sync(&func, vec![item], line) {
                         return Some(Err(outcome));
@@ -619,21 +615,17 @@ pub(crate) fn dispatch_util(
         // ===== Map extras =====
         "Map::copy" => {
             if let Some(Value::Map(rc)) = args.first() {
-                Some(Ok(Value::new_map(rc.borrow().clone())))
+                Some(Ok(Value::Map(Rc::new(RefCell::new(rc.borrow().clone())))))
             } else {
                 Some(Ok(Value::new_map(Vec::new())))
             }
         }
         "Map::putAll" => {
             if let (Some(Value::Map(dest)), Some(Value::Map(src))) = (args.first(), args.get(1)) {
-                let entries = src.borrow().clone();
+                let entries = src.borrow().entries();
                 let mut d = dest.borrow_mut();
                 for (k, v) in entries {
-                    if let Some((_, existing)) = d.iter_mut().find(|(ek, _)| vm.values_equal(ek, &k)) {
-                        *existing = v;
-                    } else {
-                        d.push((k, v));
-                    }
+                    d.put_with(k, v, |a, b| vm.values_equal(a, b));
                 }
             }
             Some(Ok(Value::Null))
@@ -642,11 +634,11 @@ pub(crate) fn dispatch_util(
             if let Some(Value::Map(rc)) = args.first() {
                 let key = args.get(1).cloned().unwrap_or(Value::Null);
                 let val = args.get(2).cloned().unwrap_or(Value::Null);
-                let mut entries = rc.borrow_mut();
-                if let Some((_, existing)) = entries.iter().find(|(ek, _)| vm.values_equal(ek, &key)) {
+                let mut m = rc.borrow_mut();
+                if let Some(existing) = m.get_with(&key, |a, b| vm.values_equal(a, b)) {
                     return Some(Ok(existing.clone()));
                 }
-                entries.push((key, val));
+                m.put_with(key, val, |a, b| vm.values_equal(a, b));
             }
             Some(Ok(Value::Null))
         }
@@ -654,10 +646,9 @@ pub(crate) fn dispatch_util(
             if let Some(Value::Map(rc)) = args.first() {
                 let key = args.get(1).cloned().unwrap_or(Value::Null);
                 let val = args.get(2).cloned().unwrap_or(Value::Null);
-                let mut entries = rc.borrow_mut();
-                if let Some((_, existing)) = entries.iter_mut().find(|(ek, _)| vm.values_equal(ek, &key)) {
-                    let old = existing.clone();
-                    *existing = val;
+                let mut m = rc.borrow_mut();
+                if m.contains_key_with(&key, |a, b| vm.values_equal(a, b)) {
+                    let old = m.put_with(key, val, |a, b| vm.values_equal(a, b)).unwrap_or(Value::Null);
                     return Some(Ok(old));
                 }
             }
@@ -667,13 +658,13 @@ pub(crate) fn dispatch_util(
             if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
                 (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
             {
-                if let Some((_, existing)) = rc.borrow().iter().find(|(ek, _)| vm.values_equal(ek, &key)) {
+                if let Some(existing) = rc.borrow().get_with(&key, |a, b| vm.values_equal(a, b)) {
                     return Some(Ok(existing.clone()));
                 }
                 match vm.call_closure_sync(&func, vec![key.clone()], line) {
                     Ok(computed) => {
                         if !matches!(computed, Value::Null) {
-                            rc.borrow_mut().push((key, computed.clone()));
+                            rc.borrow_mut().put_with(key, computed.clone(), |a, b| vm.values_equal(a, b));
                         }
                         return Some(Ok(computed));
                     }
@@ -691,9 +682,8 @@ pub(crate) fn dispatch_util(
             ) {
                 let existing = rc
                     .borrow()
-                    .iter()
-                    .find(|(ek, _)| vm.values_equal(ek, &key))
-                    .map(|(_, ev)| ev.clone());
+                    .get_with(&key, |a, b| vm.values_equal(a, b))
+                    .cloned();
                 let new_val = if let Some(old_v) = existing {
                     match vm.call_closure_sync(&func, vec![old_v, val], line) {
                         Ok(res) => res,
@@ -702,19 +692,14 @@ pub(crate) fn dispatch_util(
                 } else {
                     val
                 };
-                let mut entries = rc.borrow_mut();
-                if let Some((_, slot)) = entries.iter_mut().find(|(ek, _)| vm.values_equal(ek, &key)) {
-                    *slot = new_val.clone();
-                } else {
-                    entries.push((key, new_val.clone()));
-                }
+                rc.borrow_mut().put_with(key, new_val.clone(), |a, b| vm.values_equal(a, b));
                 return Some(Ok(new_val));
             }
             Some(Ok(Value::Null))
         }
         "Map::forEach" => {
             if let (Some(Value::Map(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
-                let entries = rc.borrow().clone();
+                let entries = rc.borrow().entries();
                 for (k, v) in entries {
                     if let Err(outcome) = vm.call_closure_sync(&func, vec![k, v], line) {
                         return Some(Err(outcome));
@@ -760,9 +745,10 @@ pub(crate) fn dispatch_util(
         }
         "Set::iterator" => {
             if let Some(Value::Set(rc)) = args.first() {
+                let snap = Rc::new(RefCell::new(rc.borrow().to_vec()));
                 return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(
                     RefCell::new(crate::value::IteratorState {
-                        backing: rc.clone(),
+                        backing: snap,
                         index: 0,
                         can_remove: false,
                     }),
@@ -848,7 +834,7 @@ pub(crate) fn dispatch_util(
         }
         "Map::descendingMap" => {
             if let Some(Value::Map(rc)) = args.first() {
-                let mut entries = rc.borrow().clone();
+                let mut entries = rc.borrow().entries();
                 entries.sort_by(|(k1, _), (k2, _)| compare_sortable_values(k2, k1));
                 return Some(Ok(Value::new_map(entries)));
             }
@@ -915,17 +901,19 @@ pub(crate) fn dispatch_util(
             Some(Ok(Value::new_set(Vec::new())))
         }
         "Dynamic::stream" => match args.first() {
-            Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
+            Some(Value::List(rc)) | Some(Value::Array(rc)) => {
                 Some(Ok(Value::Stream(rc.borrow().clone())))
             }
+            Some(Value::Set(rc)) => Some(Ok(Value::Stream(rc.borrow().to_vec()))),
             Some(Value::Optional(Some(v))) => Some(Ok(Value::Stream(vec![(**v).clone()]))),
             Some(Value::Optional(None)) => Some(Ok(Value::Stream(Vec::new()))),
             _ => Some(Ok(Value::Stream(Vec::new()))),
         },
         "Dynamic::size" => match args.first() {
-            Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
+            Some(Value::List(rc)) | Some(Value::Array(rc)) => {
                 Some(Ok(Value::Int(rc.borrow().len() as i32)))
             }
+            Some(Value::Set(rc)) => Some(Ok(Value::Int(rc.borrow().len() as i32))),
             Some(Value::Map(rc)) => Some(Ok(Value::Int(rc.borrow().len() as i32))),
             _ => Some(Ok(Value::Int(0))),
         },
@@ -967,9 +955,10 @@ pub(crate) fn dispatch_util(
         }
         "Dynamic::isEmpty" => match args.first() {
             Some(Value::Str(s)) => Some(Ok(Value::Bool(s.is_empty()))),
-            Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
+            Some(Value::List(rc)) | Some(Value::Array(rc)) => {
                 Some(Ok(Value::Bool(rc.borrow().is_empty())))
             }
+            Some(Value::Set(rc)) => Some(Ok(Value::Bool(rc.borrow().is_empty()))),
             Some(Value::Map(rc)) => Some(Ok(Value::Bool(rc.borrow().is_empty()))),
             _ => Some(Ok(Value::Bool(true))),
         },
@@ -1162,9 +1151,8 @@ fn xorshift_next(state: &mut u64) -> u64 {
 
 fn extract_collection(v: Option<&Value>) -> Vec<Value> {
     match v {
-        Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
-            rc.borrow().clone()
-        }
+        Some(Value::List(rc)) | Some(Value::Array(rc)) => rc.borrow().clone(),
+        Some(Value::Set(rc)) => rc.borrow().to_vec(),
         _ => Vec::new(),
     }
 }
