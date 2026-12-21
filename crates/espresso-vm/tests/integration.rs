@@ -1475,6 +1475,34 @@ fn stream_collectors_and_java_lang_extras() {
     );
 }
 
+#[test]
+fn java_util_regex_pattern_matcher_and_string_regex() {
+    let out = run_ok(
+        r##"
+        import java.util.regex.*;
+        import java.util.Arrays;
+
+        void main() {
+            IO.println("2025-12-21".matches("\\d{4}-\\d{2}-\\d{2}"));
+            IO.println("hello123world456".replaceAll("\\d+", "#"));
+            IO.println("2025-12-21".replaceFirst("(\\d{4})-(\\d{2})-(\\d{2})", "$2/$3/$1"));
+
+            Pattern p = Pattern.compile("([a-z]+)=(\\d+)", Pattern.CASE_INSENSITIVE);
+            Matcher m = p.matcher("Apple=120, Banana=80, Tea=150");
+            while (m.find()) {
+                IO.println(m.group(1) + ":" + m.group(2));
+            }
+            IO.println(Arrays.toString(Pattern.compile("[,\\s]+").split("a, b  c,d")));
+        }
+        "##,
+    );
+    assert_eq!(
+        out,
+        "true\nhello#world#\n12/21/2025\nApple:120\nBanana:80\nTea:150\n[a, b, c, d]\n"
+    );
+}
+
+
 
 
 

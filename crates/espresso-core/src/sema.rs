@@ -2154,6 +2154,21 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if q == "Pattern" {
+                        let f = match name.as_str() {
+                            "CASE_INSENSITIVE" => Some(2),
+                            "MULTILINE" => Some(8),
+                            "DOTALL" => Some(32),
+                            _ => None,
+                        };
+                        if let Some(fv) = f {
+                            return TypedExpr {
+                                kind: TypedExprKind::IntLit(fv),
+                                ty: Type::Int,
+                                line,
+                            };
+                        }
+                    }
                     if q == "DateTimeFormatter" {
                         let pat = match name.as_str() {
                             "ISO_LOCAL_DATE" | "ISO_DATE" => Some("yyyy-MM-dd"),
@@ -3382,6 +3397,7 @@ impl Analyzer {
                     | "DateTimeFormatter"
                     | "DayOfWeek"
                     | "Month"
+                    | "Pattern"
             ) {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
@@ -5667,6 +5683,30 @@ impl Analyzer {
                 ty: Type::Stream(ElemType::String),
                 line,
             },
+            "matches" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "String::matches".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "replaceAll" | "replaceFirst" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("String::{}", name),
+                        args: call_args,
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
             _ => {
                 self.error(format!("String 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr {
@@ -7258,6 +7298,9 @@ impl Analyzer {
             ("DateTimeFormatter", "ofPattern") => Type::Builtin(BuiltinClass::DateTimeFormatter),
             ("DayOfWeek", "of") => Type::Builtin(BuiltinClass::DayOfWeek),
             ("Month", "of") => Type::Builtin(BuiltinClass::Month),
+            ("Pattern", "compile") => Type::Builtin(BuiltinClass::Pattern),
+            ("Pattern", "matches") => Type::Boolean,
+            ("Pattern", "quote") => Type::String,
 
             ("Character", "isDigit" | "isLetter" | "isLetterOrDigit" | "isWhitespace" | "isUpperCase" | "isLowerCase") => Type::Boolean,
             ("Character", "toUpperCase" | "toLowerCase") => Type::Char,
@@ -7440,6 +7483,14 @@ impl Analyzer {
             (BuiltinClass::Month, "getValue" | "length") => Type::Int,
             (BuiltinClass::Month, "name") => Type::String,
             (BuiltinClass::ChronoUnit, "between") => Type::Int,
+            (BuiltinClass::Pattern, "matcher") => Type::Builtin(BuiltinClass::Matcher),
+            (BuiltinClass::Pattern, "pattern") => Type::String,
+            (BuiltinClass::Pattern, "flags") => Type::Int,
+            (BuiltinClass::Pattern, "split") => Type::Array(ElemType::String, 1),
+            (BuiltinClass::Matcher, "matches" | "lookingAt" | "find") => Type::Boolean,
+            (BuiltinClass::Matcher, "group" | "replaceAll" | "replaceFirst") => Type::String,
+            (BuiltinClass::Matcher, "groupCount" | "start" | "end") => Type::Int,
+            (BuiltinClass::Matcher, "reset") => Type::Builtin(BuiltinClass::Matcher),
             _ => {
                 self.error(
                     format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),

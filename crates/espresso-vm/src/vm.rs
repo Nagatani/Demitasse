@@ -2399,6 +2399,9 @@ impl Vm {
         if let Some(res) = crate::stdlib_lang_stream::dispatch_lang_stream(self, name, args, line) {
             return res;
         }
+        if let Some(res) = crate::stdlib_regex::dispatch_regex(self, name, args, line) {
+            return res;
+        }
         Err(VmOutcome::RuntimeError(Diagnostic::runtime(
             format!("未実装の標準ライブラリ呼び出し: {}", name),
             line,

@@ -1,0 +1,809 @@
+use crate::value::{MatcherState, NativeValue, Value};
+use crate::vm::{Vm, VmOutcome};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+pub const FLAG_CASE_INSENSITIVE: i32 = 2;
+pub const FLAG_MULTILINE: i32 = 8;
+pub const FLAG_DOTALL: i32 = 32;
+
+pub(crate) fn dispatch_regex(
+    vm: &mut Vm,
+    name: &str,
+    args: &[Value],
+    line: u32,
+) -> Option<Result<Value, VmOutcome>> {
+    match name {
+        // ===== Pattern =====
+        "Pattern::compile" => {
+            let pat = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let flags = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            if let Err(msg) = parse_regex(&pat) {
+                if let Some(o) = vm.raise_exception("PatternSyntaxException", msg, line) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            Some(Ok(Value::Native(NativeValue::Pattern { pattern: pat, flags })))
+        }
+        "Pattern::matches" => {
+            let pat = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let input = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let matched = regex_full_match(&pat, 0, &input).is_some();
+            Some(Ok(Value::Bool(matched)))
+        }
+        "Pattern::quote" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let mut out = String::new();
+            for ch in s.chars() {
+                if "\\.^$|?*+()[]{}".contains(ch) {
+                    out.push('\\');
+                }
+                out.push(ch);
+            }
+            Some(Ok(Value::Str(out)))
+        }
+        "Pattern::pattern" => {
+            if let Some(Value::Native(NativeValue::Pattern { pattern, .. })) = args.first() {
+                return Some(Ok(Value::Str(pattern.clone())));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+        "Pattern::flags" => {
+            if let Some(Value::Native(NativeValue::Pattern { flags, .. })) = args.first() {
+                return Some(Ok(Value::Int(*flags)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "Pattern::matcher" => {
+            if let Some(Value::Native(NativeValue::Pattern { pattern, flags })) = args.first() {
+                let input = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                let st = MatcherState {
+                    pattern: pattern.clone(),
+                    flags: *flags,
+                    input,
+                    search_pos: 0,
+                    last_groups: None,
+                };
+                return Some(Ok(Value::Native(NativeValue::Matcher(Rc::new(RefCell::new(st))))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Pattern::split" => {
+            if let Some(Value::Native(NativeValue::Pattern { pattern, flags })) = args.first() {
+                let input = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                let parts = regex_split(pattern, *flags, &input);
+                return Some(Ok(Value::new_array(parts.into_iter().map(Value::Str).collect())));
+            }
+            Some(Ok(Value::new_array(Vec::new())))
+        }
+
+        // ===== Matcher =====
+        "Matcher::matches" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if let Some(groups) = regex_full_match(&st.pattern, st.flags, &st.input) {
+                    st.last_groups = Some(groups);
+                    return Some(Ok(Value::Bool(true)));
+                }
+                st.last_groups = None;
+                return Some(Ok(Value::Bool(false)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Matcher::lookingAt" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if let Some(groups) = regex_match_at(&st.pattern, st.flags, &st.input, 0) {
+                    st.last_groups = Some(groups);
+                    return Some(Ok(Value::Bool(true)));
+                }
+                st.last_groups = None;
+                return Some(Ok(Value::Bool(false)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Matcher::find" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                let start_from = if let Some(s) = args.get(1).and_then(|v| v.as_int()) {
+                    s.max(0) as usize
+                } else {
+                    st.search_pos
+                };
+                if let Some(groups) = regex_find_from(&st.pattern, st.flags, &st.input, start_from) {
+                    let end = groups[0].map(|(_, e)| e).unwrap_or(start_from);
+                    st.search_pos = if end == start_from { end + 1 } else { end };
+                    st.last_groups = Some(groups);
+                    return Some(Ok(Value::Bool(true)));
+                }
+                st.last_groups = None;
+                return Some(Ok(Value::Bool(false)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Matcher::group" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as usize;
+                let st = rc.borrow();
+                if let Some(ref groups) = st.last_groups {
+                    if let Some(Some((s, e))) = groups.get(idx) {
+                        let chars: Vec<char> = st.input.chars().collect();
+                        let sub: String = chars[*s..*e].iter().collect();
+                        return Some(Ok(Value::Str(sub)));
+                    }
+                    return Some(Ok(Value::Null));
+                }
+                if let Some(o) = vm.raise_exception(
+                    "IllegalStateException",
+                    "マッチが成立していない状態で group() が呼ばれました".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Matcher::groupCount" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let st = rc.borrow();
+                let cnt = st
+                    .last_groups
+                    .as_ref()
+                    .map(|g| g.len().saturating_sub(1) as i32)
+                    .unwrap_or_else(|| {
+                        parse_regex(&st.pattern).map(|(_, g)| g as i32).unwrap_or(0)
+                    });
+                return Some(Ok(Value::Int(cnt)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "Matcher::start" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as usize;
+                let st = rc.borrow();
+                if let Some(ref groups) = st.last_groups {
+                    let pos = groups.get(idx).and_then(|g| g.map(|(s, _)| s as i32)).unwrap_or(-1);
+                    return Some(Ok(Value::Int(pos)));
+                }
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+        "Matcher::end" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as usize;
+                let st = rc.borrow();
+                if let Some(ref groups) = st.last_groups {
+                    let pos = groups.get(idx).and_then(|g| g.map(|(_, e)| e as i32)).unwrap_or(-1);
+                    return Some(Ok(Value::Int(pos)));
+                }
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+        "Matcher::replaceAll" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let repl = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                let st = rc.borrow();
+                return Some(Ok(Value::Str(regex_replace_all(&st.pattern, st.flags, &st.input, &repl))));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+        "Matcher::replaceFirst" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let repl = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                let st = rc.borrow();
+                return Some(Ok(Value::Str(regex_replace_first(&st.pattern, st.flags, &st.input, &repl))));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+        "Matcher::reset" => {
+            if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if let Some(new_in) = args.get(1) {
+                    st.input = vm.format_value(new_in);
+                }
+                st.search_pos = 0;
+                st.last_groups = None;
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+
+        // ===== String regex methods =====
+        "String::matches" => {
+            let input = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Bool(regex_full_match(&pat, 0, &input).is_some())))
+        }
+        "String::replaceAll" => {
+            let input = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let repl = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Str(regex_replace_all(&pat, 0, &input, &repl))))
+        }
+        "String::replaceFirst" => {
+            let input = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let repl = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Str(regex_replace_first(&pat, 0, &input, &repl))))
+        }
+
+        _ => None,
+    }
+}
+
+// ===== Compact Pure-Rust Regex Engine =====
+
+#[derive(Debug, Clone)]
+enum Node {
+    Alt(Vec<Node>),
+    Seq(Vec<Node>),
+    Lit(char),
+    Dot,
+    AnchorStart,
+    AnchorEnd,
+    WordBoundary(bool),
+    Class { negated: bool, items: Vec<ClassItem> },
+    Group { index: Option<usize>, inner: Box<Node> },
+    Repeat { inner: Box<Node>, min: usize, max: Option<usize>, lazy: bool },
+}
+
+#[derive(Debug, Clone)]
+enum ClassItem {
+    Single(char),
+    Range(char, char),
+    Digit(bool),
+    Word(bool),
+    Space(bool),
+}
+
+struct RegexParser {
+    chars: Vec<char>,
+    pos: usize,
+    group_count: usize,
+}
+
+impl RegexParser {
+    fn new(pat: &str) -> Self {
+        Self {
+            chars: pat.chars().collect(),
+            pos: 0,
+            group_count: 0,
+        }
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.pos).copied()
+    }
+
+    fn next(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.pos += 1;
+        Some(c)
+    }
+
+    fn parse_alt(&mut self) -> Result<Node, String> {
+        let mut branches = vec![self.parse_seq()?];
+        while self.peek() == Some('|') {
+            self.next();
+            branches.push(self.parse_seq()?);
+        }
+        if branches.len() == 1 {
+            Ok(branches.pop().unwrap())
+        } else {
+            Ok(Node::Alt(branches))
+        }
+    }
+
+    fn parse_seq(&mut self) -> Result<Node, String> {
+        let mut items = Vec::new();
+        while let Some(c) = self.peek() {
+            if c == ')' || c == '|' {
+                break;
+            }
+            items.push(self.parse_quantified()?);
+        }
+        if items.len() == 1 {
+            Ok(items.pop().unwrap())
+        } else {
+            Ok(Node::Seq(items))
+        }
+    }
+
+    fn parse_quantified(&mut self) -> Result<Node, String> {
+        let atom = self.parse_atom()?;
+        let (min, max) = match self.peek() {
+            Some('*') => {
+                self.next();
+                (0, None)
+            }
+            Some('+') => {
+                self.next();
+                (1, None)
+            }
+            Some('?') => {
+                self.next();
+                (0, Some(1))
+            }
+            Some('{') => {
+                if let Some((lo, hi)) = self.try_parse_brace_quant() {
+                    (lo, hi)
+                } else {
+                    return Ok(atom);
+                }
+            }
+            _ => return Ok(atom),
+        };
+        let lazy = if self.peek() == Some('?') {
+            self.next();
+            true
+        } else {
+            false
+        };
+        Ok(Node::Repeat {
+            inner: Box::new(atom),
+            min,
+            max,
+            lazy,
+        })
+    }
+
+    fn try_parse_brace_quant(&mut self) -> Option<(usize, Option<usize>)> {
+        let saved = self.pos;
+        self.next(); // '{'
+        let mut s1 = String::new();
+        while let Some(c) = self.peek() {
+            if c.is_ascii_digit() {
+                s1.push(c);
+                self.next();
+            } else {
+                break;
+            }
+        }
+        if s1.is_empty() {
+            self.pos = saved;
+            return None;
+        }
+        let min: usize = s1.parse().ok()?;
+        match self.peek() {
+            Some('}') => {
+                self.next();
+                Some((min, Some(min)))
+            }
+            Some(',') => {
+                self.next();
+                let mut s2 = String::new();
+                while let Some(c) = self.peek() {
+                    if c.is_ascii_digit() {
+                        s2.push(c);
+                        self.next();
+                    } else {
+                        break;
+                    }
+                }
+                if self.peek() == Some('}') {
+                    self.next();
+                    let max = if s2.is_empty() { None } else { Some(s2.parse().ok()?) };
+                    Some((min, max))
+                } else {
+                    self.pos = saved;
+                    None
+                }
+            }
+            _ => {
+                self.pos = saved;
+                None
+            }
+        }
+    }
+
+    fn parse_atom(&mut self) -> Result<Node, String> {
+        let c = self.next().ok_or_else(|| "正規表現が予期せず終了しました".to_string())?;
+        match c {
+            '.' => Ok(Node::Dot),
+            '^' => Ok(Node::AnchorStart),
+            '$' => Ok(Node::AnchorEnd),
+            '(' => {
+                let non_capturing = self.peek() == Some('?') && self.chars.get(self.pos + 1) == Some(&':');
+                let idx = if non_capturing {
+                    self.pos += 2;
+                    None
+                } else {
+                    self.group_count += 1;
+                    Some(self.group_count)
+                };
+                let inner = self.parse_alt()?;
+                if self.next() != Some(')') {
+                    return Err("正規表現の ')' が閉じていません".to_string());
+                }
+                Ok(Node::Group {
+                    index: idx,
+                    inner: Box::new(inner),
+                })
+            }
+            '[' => self.parse_class(),
+            '\\' => {
+                let esc = self.next().ok_or_else(|| "正規表現末尾の単独 '\\' です".to_string())?;
+                match esc {
+                    'd' => Ok(Node::Class { negated: false, items: vec![ClassItem::Digit(false)] }),
+                    'D' => Ok(Node::Class { negated: false, items: vec![ClassItem::Digit(true)] }),
+                    'w' => Ok(Node::Class { negated: false, items: vec![ClassItem::Word(false)] }),
+                    'W' => Ok(Node::Class { negated: false, items: vec![ClassItem::Word(true)] }),
+                    's' => Ok(Node::Class { negated: false, items: vec![ClassItem::Space(false)] }),
+                    'S' => Ok(Node::Class { negated: false, items: vec![ClassItem::Space(true)] }),
+                    'b' => Ok(Node::WordBoundary(false)),
+                    'B' => Ok(Node::WordBoundary(true)),
+                    'n' => Ok(Node::Lit('\n')),
+                    'r' => Ok(Node::Lit('\r')),
+                    't' => Ok(Node::Lit('\t')),
+                    other => Ok(Node::Lit(other)),
+                }
+            }
+            other => Ok(Node::Lit(other)),
+        }
+    }
+
+    fn parse_class(&mut self) -> Result<Node, String> {
+        let negated = if self.peek() == Some('^') {
+            self.next();
+            true
+        } else {
+            false
+        };
+        let mut items = Vec::new();
+        while let Some(c) = self.next() {
+            if c == ']' && !items.is_empty() {
+                return Ok(Node::Class { negated, items });
+            }
+            if c == '\\' {
+                let esc = self.next().ok_or_else(|| "文字クラス内のエスケープが不正です".to_string())?;
+                match esc {
+                    'd' => items.push(ClassItem::Digit(false)),
+                    'D' => items.push(ClassItem::Digit(true)),
+                    'w' => items.push(ClassItem::Word(false)),
+                    'W' => items.push(ClassItem::Word(true)),
+                    's' => items.push(ClassItem::Space(false)),
+                    'S' => items.push(ClassItem::Space(true)),
+                    'n' => items.push(ClassItem::Single('\n')),
+                    'r' => items.push(ClassItem::Single('\r')),
+                    't' => items.push(ClassItem::Single('\t')),
+                    other => items.push(ClassItem::Single(other)),
+                }
+                continue;
+            }
+            if self.peek() == Some('-') && self.chars.get(self.pos + 1).is_some_and(|&n| n != ']') {
+                self.next(); // '-'
+                let end = self.next().unwrap();
+                items.push(ClassItem::Range(c, end));
+            } else {
+                items.push(ClassItem::Single(c));
+            }
+        }
+        Err("文字クラス '[...]' が閉じていません".to_string())
+    }
+}
+
+fn parse_regex(pat: &str) -> Result<(Node, usize), String> {
+    let mut p = RegexParser::new(pat);
+    let node = p.parse_alt()?;
+    if p.pos < p.chars.len() {
+        return Err(format!("正規表現に余分な文字があります: '{}'", p.chars[p.pos]));
+    }
+    Ok((node, p.group_count))
+}
+
+#[derive(Clone)]
+struct MatchState {
+    pos: usize,
+    groups: Vec<Option<(usize, usize)>>,
+}
+
+fn eval_node(
+    node: &Node,
+    chars: &[char],
+    flags: i32,
+    state: MatchState,
+    steps: &mut usize,
+) -> Vec<MatchState> {
+    if *steps > 50_000 {
+        return Vec::new();
+    }
+    *steps += 1;
+    let ci = (flags & FLAG_CASE_INSENSITIVE) != 0;
+    let dotall = (flags & FLAG_DOTALL) != 0;
+    let multiline = (flags & FLAG_MULTILINE) != 0;
+
+    match node {
+        Node::Lit(target) => {
+            if let Some(&c) = chars.get(state.pos) {
+                let ok = if ci {
+                    c.to_lowercase().eq(target.to_lowercase())
+                } else {
+                    c == *target
+                };
+                if ok {
+                    let mut next = state;
+                    next.pos += 1;
+                    return vec![next];
+                }
+            }
+            Vec::new()
+        }
+        Node::Dot => {
+            if let Some(&c) = chars.get(state.pos) {
+                if dotall || (c != '\n' && c != '\r') {
+                    let mut next = state;
+                    next.pos += 1;
+                    return vec![next];
+                }
+            }
+            Vec::new()
+        }
+        Node::AnchorStart => {
+            let ok = state.pos == 0 || (multiline && state.pos > 0 && chars[state.pos - 1] == '\n');
+            if ok { vec![state] } else { Vec::new() }
+        }
+        Node::AnchorEnd => {
+            let ok = state.pos == chars.len() || (multiline && chars.get(state.pos) == Some(&'\n'));
+            if ok { vec![state] } else { Vec::new() }
+        }
+        Node::WordBoundary(neg) => {
+            let prev_w = state.pos > 0 && is_word_char(chars[state.pos - 1]);
+            let next_w = state.pos < chars.len() && is_word_char(chars[state.pos]);
+            let is_b = prev_w != next_w;
+            if is_b != *neg { vec![state] } else { Vec::new() }
+        }
+        Node::Class { negated, items } => {
+            if let Some(&c) = chars.get(state.pos) {
+                let matched = items.iter().any(|it| match_class_item(it, c, ci));
+                if matched != *negated {
+                    let mut next = state;
+                    next.pos += 1;
+                    return vec![next];
+                }
+            }
+            Vec::new()
+        }
+        Node::Seq(nodes) => {
+            let mut states = vec![state];
+            for n in nodes {
+                let mut next_states = Vec::new();
+                for st in states {
+                    next_states.extend(eval_node(n, chars, flags, st, steps));
+                }
+                states = next_states;
+                if states.is_empty() {
+                    break;
+                }
+            }
+            states
+        }
+        Node::Alt(branches) => {
+            let mut out = Vec::new();
+            for b in branches {
+                out.extend(eval_node(b, chars, flags, state.clone(), steps));
+            }
+            out
+        }
+        Node::Group { index, inner } => {
+            let start = state.pos;
+            let mut out = eval_node(inner, chars, flags, state, steps);
+            if let Some(idx) = *index {
+                for st in &mut out {
+                    if idx < st.groups.len() {
+                        st.groups[idx] = Some((start, st.pos));
+                    }
+                }
+            }
+            out
+        }
+        Node::Repeat { inner, min, max, lazy } => {
+            let mut layers: Vec<Vec<MatchState>> = vec![vec![state]];
+            let limit = max.unwrap_or(chars.len() + 1);
+            for _ in 0..limit {
+                let prev = layers.last().unwrap();
+                let mut next_layer = Vec::new();
+                for st in prev {
+                    let results = eval_node(inner, chars, flags, st.clone(), steps);
+                    for r in results {
+                        // Avoid infinite loop on zero-width repeat
+                        if r.pos == st.pos && layers.len() > *min {
+                            continue;
+                        }
+                        next_layer.push(r);
+                    }
+                }
+                if next_layer.is_empty() {
+                    break;
+                }
+                layers.push(next_layer);
+            }
+            let mut out = Vec::new();
+            if *lazy {
+                for (count, layer) in layers.into_iter().enumerate() {
+                    if count >= *min {
+                        out.extend(layer);
+                    }
+                }
+            } else {
+                for (count, layer) in layers.into_iter().enumerate().rev() {
+                    if count >= *min {
+                        out.extend(layer);
+                    }
+                }
+            }
+            out
+        }
+    }
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn match_class_item(item: &ClassItem, c: char, ci: bool) -> bool {
+    match item {
+        ClassItem::Single(t) => {
+            if ci {
+                c.to_lowercase().eq(t.to_lowercase())
+            } else {
+                c == *t
+            }
+        }
+        ClassItem::Range(lo, hi) => {
+            if ci {
+                let cl = c.to_ascii_lowercase();
+                cl >= lo.to_ascii_lowercase() && cl <= hi.to_ascii_lowercase()
+            } else {
+                c >= *lo && c <= *hi
+            }
+        }
+        ClassItem::Digit(neg) => c.is_ascii_digit() != *neg,
+        ClassItem::Word(neg) => is_word_char(c) != *neg,
+        ClassItem::Space(neg) => c.is_whitespace() != *neg,
+    }
+}
+
+fn regex_match_at(
+    pat: &str,
+    flags: i32,
+    input: &str,
+    start: usize,
+) -> Option<Vec<Option<(usize, usize)>>> {
+    let (node, gcount) = parse_regex(pat).ok()?;
+    let chars: Vec<char> = input.chars().collect();
+    if start > chars.len() {
+        return None;
+    }
+    let init = MatchState {
+        pos: start,
+        groups: vec![None; gcount + 1],
+    };
+    let mut steps = 0;
+    let results = eval_node(&node, &chars, flags, init, &mut steps);
+    results.into_iter().next().map(|mut st| {
+        st.groups[0] = Some((start, st.pos));
+        st.groups
+    })
+}
+
+fn regex_full_match(pat: &str, flags: i32, input: &str) -> Option<Vec<Option<(usize, usize)>>> {
+    let (node, gcount) = parse_regex(pat).ok()?;
+    let chars: Vec<char> = input.chars().collect();
+    let init = MatchState {
+        pos: 0,
+        groups: vec![None; gcount + 1],
+    };
+    let mut steps = 0;
+    let results = eval_node(&node, &chars, flags, init, &mut steps);
+    results.into_iter().find(|st| st.pos == chars.len()).map(|mut st| {
+        st.groups[0] = Some((0, chars.len()));
+        st.groups
+    })
+}
+
+fn regex_find_from(
+    pat: &str,
+    flags: i32,
+    input: &str,
+    from: usize,
+) -> Option<Vec<Option<(usize, usize)>>> {
+    let (node, gcount) = parse_regex(pat).ok()?;
+    let chars: Vec<char> = input.chars().collect();
+    for start in from..=chars.len() {
+        let init = MatchState {
+            pos: start,
+            groups: vec![None; gcount + 1],
+        };
+        let mut steps = 0;
+        let results = eval_node(&node, &chars, flags, init, &mut steps);
+        if let Some(mut st) = results.into_iter().next() {
+            st.groups[0] = Some((start, st.pos));
+            return Some(st.groups);
+        }
+    }
+    None
+}
+
+fn expand_replacement(repl: &str, chars: &[char], groups: &[Option<(usize, usize)>]) -> String {
+    let mut out = String::new();
+    let rchars: Vec<char> = repl.chars().collect();
+    let mut i = 0;
+    while i < rchars.len() {
+        if rchars[i] == '$' && i + 1 < rchars.len() && rchars[i + 1].is_ascii_digit() {
+            let idx = (rchars[i + 1] as u8 - b'0') as usize;
+            if let Some(Some((s, e))) = groups.get(idx) {
+                for &c in &chars[*s..*e] {
+                    out.push(c);
+                }
+            }
+            i += 2;
+        } else {
+            out.push(rchars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn regex_replace_all(pat: &str, flags: i32, input: &str, repl: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::new();
+    let mut pos = 0;
+    while pos <= chars.len() {
+        if let Some(groups) = regex_find_from(pat, flags, input, pos) {
+            let (s, e) = groups[0].unwrap();
+            for &c in &chars[pos..s] {
+                out.push(c);
+            }
+            out.push_str(&expand_replacement(repl, &chars, &groups));
+            if e == pos {
+                if pos < chars.len() {
+                    out.push(chars[pos]);
+                }
+                pos += 1;
+            } else {
+                pos = e;
+            }
+        } else {
+            for &c in &chars[pos..] {
+                out.push(c);
+            }
+            break;
+        }
+    }
+    out
+}
+
+fn regex_replace_first(pat: &str, flags: i32, input: &str, repl: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    if let Some(groups) = regex_find_from(pat, flags, input, 0) {
+        let (s, e) = groups[0].unwrap();
+        let mut out: String = chars[..s].iter().collect();
+        out.push_str(&expand_replacement(repl, &chars, &groups));
+        out.extend(chars[e..].iter());
+        out
+    } else {
+        input.to_string()
+    }
+}
+
+fn regex_split(pat: &str, flags: i32, input: &str) -> Vec<String> {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut pos = 0;
+    while pos <= chars.len() {
+        if let Some(groups) = regex_find_from(pat, flags, input, pos) {
+            let (s, e) = groups[0].unwrap();
+            out.push(chars[pos..s].iter().collect());
+            pos = if e == pos { pos + 1 } else { e };
+        } else {
+            out.push(chars[pos..].iter().collect());
+            break;
+        }
+    }
+    while out.len() > 1 && out.last().is_some_and(|s| s.is_empty()) {
+        out.pop();
+    }
+    out
+}

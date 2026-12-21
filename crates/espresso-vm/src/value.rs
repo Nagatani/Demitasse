@@ -51,6 +51,15 @@ impl StringJoinerState {
 }
 
 #[derive(Debug, Clone)]
+pub struct MatcherState {
+    pub pattern: String,
+    pub flags: i32,
+    pub input: String,
+    pub search_pos: usize,
+    pub last_groups: Option<Vec<Option<(usize, usize)>>>,
+}
+
+#[derive(Debug, Clone)]
 pub enum NativeValue {
     Random(Rc<RefCell<u64>>),
     Uuid(String),
@@ -104,6 +113,11 @@ pub enum NativeValue {
     DayOfWeek(u8),
     Month(u8),
     ChronoUnit(String),
+    Pattern {
+        pattern: String,
+        flags: i32,
+    },
+    Matcher(Rc<RefCell<MatcherState>>),
 }
 
 impl NativeValue {
@@ -125,6 +139,8 @@ impl NativeValue {
             NativeValue::DayOfWeek(_) => BuiltinClass::DayOfWeek,
             NativeValue::Month(_) => BuiltinClass::Month,
             NativeValue::ChronoUnit(_) => BuiltinClass::ChronoUnit,
+            NativeValue::Pattern { .. } => BuiltinClass::Pattern,
+            NativeValue::Matcher(_) => BuiltinClass::Matcher,
         }
     }
 
@@ -168,6 +184,8 @@ impl NativeValue {
             NativeValue::DayOfWeek(d) => day_of_week_name(*d).to_string(),
             NativeValue::Month(m) => month_name(*m).to_string(),
             NativeValue::ChronoUnit(u) => u.clone(),
+            NativeValue::Pattern { pattern, .. } => pattern.clone(),
+            NativeValue::Matcher(rc) => format!("Matcher[pattern={}]", rc.borrow().pattern),
         }
     }
 
@@ -213,6 +231,11 @@ impl NativeValue {
             (NativeValue::DayOfWeek(a), NativeValue::DayOfWeek(b)) => a == b,
             (NativeValue::Month(a), NativeValue::Month(b)) => a == b,
             (NativeValue::ChronoUnit(a), NativeValue::ChronoUnit(b)) => a == b,
+            (
+                NativeValue::Pattern { pattern: p1, flags: f1 },
+                NativeValue::Pattern { pattern: p2, flags: f2 },
+            ) => p1 == p2 && f1 == f2,
+            (NativeValue::Matcher(a), NativeValue::Matcher(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
