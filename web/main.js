@@ -105,6 +105,78 @@ int fib(int n) {
 `,
   },
   {
+    name: "クラス・継承 & ポリモーフィズム (class / extends / super)",
+    code: `class Animal {
+    String name;
+
+    Animal(String name) {
+        this.name = name;
+    }
+
+    String speak() {
+        return name + " が鳴いた";
+    }
+}
+
+class Dog extends Animal {
+    String breed;
+
+    Dog(String name, String breed) {
+        super(name);
+        this.breed = breed;
+    }
+
+    @Override
+    String speak() {
+        return super.speak() + "「ワン！」(" + breed + ")";
+    }
+}
+
+void main() {
+    List<Animal> pets = new ArrayList<>();
+    pets.add(new Animal("タマ"));
+    pets.add(new Dog("ポチ", "柴犬"));
+
+    for (var pet : pets) {
+        IO.println(pet.speak());
+    }
+}
+`,
+  },
+  {
+    name: "record & List & 拡張 for 文",
+    code: `record Point(int x, int y) {
+    double distanceFromOrigin() {
+        return Math.sqrt(x * x + y * y);
+    }
+}
+
+void main() {
+    var points = List.of(new Point(3, 4), new Point(5, 12), new Point(8, 15));
+    for (var p : points) {
+        IO.println(p + " -> 原点からの距離 = " + p.distanceFromOrigin());
+    }
+}
+`,
+  },
+  {
+    name: "例外処理 (try-catch-finally)",
+    code: `void main() {
+    var inputs = List.of("42", "abc", "100");
+    for (var s : inputs) {
+        try {
+            int n = Integer.parseInt(s);
+            IO.println(s + " -> 2倍すると " + (n * 2));
+        } catch (NumberFormatException e) {
+            IO.println("変換エラー: " + e.getMessage());
+        } finally {
+            IO.println("---");
+        }
+    }
+}
+`,
+  },
+  {
     name: "従来クラス形式 (public class Main)",
     code: `public class Main {
     public static void main(String[] args) {
