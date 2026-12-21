@@ -29,7 +29,7 @@ impl Default for VmConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VmOutcome {
-    Finished { steps: u64 },
+    Finished { steps: u64, exit_code: i32 },
     WaitingForInput { prompt: Option<String> },
     RuntimeError(Diagnostic),
 }
@@ -60,6 +60,7 @@ pub struct Vm {
     next_handler_group: u32,
     steps: u64,
     output: String,
+    stderr: String,
     waiting_for_input: bool,
     finished: bool,
     rng_state: u64,
@@ -99,6 +100,7 @@ impl Vm {
             next_handler_group: 1,
             steps: 0,
             output: String::new(),
+            stderr: String::new(),
             waiting_for_input: false,
             finished: false,
             rng_state: seed,
@@ -114,9 +116,19 @@ impl Vm {
         std::mem::take(&mut self.output)
     }
 
+    /// 溜まった標準エラー出力を取り出す（内部バッファはクリアされる）
+    pub fn take_stderr(&mut self) -> String {
+        std::mem::take(&mut self.stderr)
+    }
+
     /// 出力バッファを参照する
     pub fn output(&self) -> &str {
         &self.output
+    }
+
+    /// 標準エラー出力バッファを参照する
+    pub fn stderr(&self) -> &str {
+        &self.stderr
     }
 
     /// 入力待ち状態からユーザー入力を渡して再開する
@@ -130,7 +142,10 @@ impl Vm {
     /// 終了・入力待ち・実行時エラーのいずれかになるまで実行する
     pub fn run(&mut self) -> VmOutcome {
         if self.finished {
-            return VmOutcome::Finished { steps: self.steps };
+            return VmOutcome::Finished {
+                steps: self.steps,
+                exit_code: 0,
+            };
         }
         if self.waiting_for_input {
             return VmOutcome::WaitingForInput { prompt: None };
@@ -139,7 +154,10 @@ impl Vm {
         loop {
             if self.frames.is_empty() {
                 self.finished = true;
-                return VmOutcome::Finished { steps: self.steps };
+                return VmOutcome::Finished {
+                    steps: self.steps,
+                    exit_code: 0,
+                };
             }
 
             if self.steps >= self.config.max_steps {
@@ -2431,6 +2449,35 @@ impl Vm {
     }
 
     fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if name == "System::exit" {
+            let code = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            self.finished = true;
+            return Err(VmOutcome::Finished {
+                steps: self.steps,
+                exit_code: code,
+            });
+        }
+        if name == "System.err::printlnEmpty" {
+            self.stderr.push('\n');
+            return Ok(Value::Null);
+        }
+        if name == "System.err::println" {
+            let s = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            self.stderr.push_str(&s);
+            self.stderr.push('\n');
+            return Ok(Value::Null);
+        }
+        if name == "System.err::print" {
+            let s = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            self.stderr.push_str(&s);
+            return Ok(Value::Null);
+        }
+        if name == "System.err::printf" {
+            let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
+            self.stderr.push_str(&formatted);
+            return Ok(Value::Null);
+        }
         if name == "Object::getClass" {
             let cname = match args.first() {
                 Some(Value::Object { class_id, .. }) => self
@@ -2724,7 +2771,9 @@ impl Vm {
             None
         } else {
             self.finished = true;
-            Some(VmOutcome::RuntimeError(Diagnostic::runtime(message, line)))
+            Some(VmOutcome::RuntimeError(
+                Diagnostic::runtime(message, line).with_exception(ex_type),
+            ))
         }
     }
 

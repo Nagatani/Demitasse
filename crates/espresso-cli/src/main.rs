@@ -74,9 +74,18 @@ fn main() {
             print!("{}", out);
             let _ = stdout.flush();
         }
+        let err = vm.take_stderr();
+        if !err.is_empty() {
+            eprint!("{}", err);
+        }
 
         match outcome {
-            VmOutcome::Finished { .. } => break,
+            VmOutcome::Finished { exit_code, .. } => {
+                if exit_code != 0 {
+                    process::exit(exit_code);
+                }
+                break;
+            }
             VmOutcome::WaitingForInput { prompt } => {
                 if let Some(p) = prompt {
                     print!("{}", p);
