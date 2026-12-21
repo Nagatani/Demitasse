@@ -4,7 +4,28 @@
 
 ---
 
-## 1. Wasm パッケージのビルド
+## 1. Wasm パッケージの取得・ビルド
+
+### 方法 A: GitHub Releases からビルド済みパッケージを取得する（推奨）
+
+Rust 環境がない場合でも、[GitHub Releases](https://github.com/Nagatani/Espresso/releases) から各ターゲット向けのビルド済みアセットをそのまま利用できます。
+
+| アセット | 用途 |
+| --- | --- |
+| `espresso-wasm-web-vX.Y.Z.tar.gz` / `.zip` | ブラウザ ES Modules・Vite・React・Vue・静的サイト向け（最も汎用） |
+| `espresso-wasm-bundler-vX.Y.Z.tar.gz` / `.zip` | Webpack 等の `.wasm` 直接 import バンドラー向け |
+| `espresso-wasm-nodejs-vX.Y.Z.tar.gz` / `.zip` | Node.js（自動採点サーバーや CLI テスト等）向け |
+| `SHA256SUMS.txt` | 各アーカイブの SHA-256 チェックサム |
+
+`.tar.gz` は npm パッケージ形式（`package/` ルート）になっているため、Node.js / Vite プロジェクトから直接インストールできます。
+
+```bash
+npm install https://github.com/Nagatani/Espresso/releases/download/v0.1.0/espresso-wasm-web-v0.1.0.tar.gz
+```
+
+静的サイトに配置する場合は `.zip` を展開し、`espresso_wasm.js` と `espresso_wasm_bg.wasm` を公開ディレクトリへコピーしてください。
+
+### 方法 B: ソースから自分でビルドする
 
 前提として Rust と [`wasm-pack`](https://rustwasm.github.io/wasm-pack/) が必要です。
 

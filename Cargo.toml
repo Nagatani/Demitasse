@@ -11,7 +11,8 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/nagatani/Espresso"
+repository = "https://github.com/Nagatani/Espresso"
+homepage = "https://nagatani.github.io/Espresso/"
 
 [profile.release]
 opt-level = "s"

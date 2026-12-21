@@ -1,8 +1,13 @@
 [package]
 name = "espresso-wasm"
+description = "Lightweight WebAssembly-based Java 25 subset compiler and stack-machine VM for browsers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["java", "wasm", "webassembly", "compiler", "vm"]
+categories = ["wasm", "compilers"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
