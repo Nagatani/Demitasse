@@ -3245,11 +3245,20 @@ impl Parser {
                 loop {
                     if self.peek_kind() == &TokenKind::Question {
                         self.advance();
-                        if matches!(self.peek_kind(), TokenKind::KwExtends | TokenKind::KwSuper) {
+                        if matches!(self.peek_kind(), TokenKind::KwExtends) {
+                            self.advance();
+                            if let Some(bound_tr) = self.parse_type_ref() {
+                                type_args.push(bound_tr.base);
+                            } else {
+                                type_args.push(TypeAnn::Object);
+                            }
+                        } else if matches!(self.peek_kind(), TokenKind::KwSuper) {
                             self.advance();
                             let _ = self.parse_type_ref();
+                            type_args.push(TypeAnn::Object);
+                        } else {
+                            type_args.push(TypeAnn::Object);
                         }
-                        type_args.push(TypeAnn::Object);
                     } else {
                         let arg_ann = self.parse_type_ann()?;
                         self.skip_type_args();
@@ -3313,6 +3322,11 @@ impl Parser {
                 Some(TypeAnn::List)
             }
             TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" || s == "EnumSet" => Some(TypeAnn::Set),
+            TokenKind::Ident(ref s) if s == "Map" && self.peek_kind() == &TokenKind::Dot && matches!(self.peek_kind_at(1), TokenKind::Ident(inner) if inner == "Entry") => {
+                self.advance(); // '.'
+                self.advance(); // 'Entry'
+                Some(TypeAnn::Named("Map.Entry".to_string()))
+            }
             TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),
             TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" || s == "DoubleStream" => Some(TypeAnn::Stream),

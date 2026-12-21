@@ -44,6 +44,7 @@ pub enum BuiltinClass {
     MonthDay,
     ZoneId,
     ZonedDateTime,
+    MapEntry,
 }
 
 impl BuiltinClass {
@@ -90,6 +91,7 @@ impl BuiltinClass {
             "MonthDay" => Some(Self::MonthDay),
             "ZoneId" => Some(Self::ZoneId),
             "ZonedDateTime" => Some(Self::ZonedDateTime),
+            "Map.Entry" => Some(Self::MapEntry),
             _ => None,
         }
     }
@@ -137,6 +139,7 @@ impl BuiltinClass {
             Self::MonthDay => "MonthDay",
             Self::ZoneId => "ZoneId",
             Self::ZonedDateTime => "ZonedDateTime",
+            Self::MapEntry => "Map.Entry",
         }
     }
 }

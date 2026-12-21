@@ -1980,6 +1980,38 @@ fn anonymous_classes_qualified_nested_types_and_enum_collections() {
     assert_eq!(out, "Hello, Espresso!\nran!\n[a, cc, bbb]\n42\n3\n赤\n");
 }
 
+#[test]
+fn map_entry_arraylist_ref_and_nested_collections() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+        import java.util.function.Supplier;
+
+        void main() {
+            Map<String, Integer> scores = new LinkedHashMap<>();
+            scores.put("Alice", 95);
+            scores.put("Bob", 80);
+            for (Map.Entry<String, Integer> e : scores.entrySet()) {
+                String k = e.getKey();
+                int v = e.getValue();
+                IO.println(k + "=" + v);
+            }
+
+            Supplier<List<String>> mkList = ArrayList::new;
+            List<String> created = mkList.get();
+            created.add("ok");
+            IO.println(created);
+
+            List<List<String>> nested = List.of(List.of("a", "b"), List.of("c"));
+            var flat = nested.stream().flatMap(l -> l.stream()).toList();
+            IO.println(flat);
+        }
+        "#,
+    );
+    assert_eq!(out, "Alice=95\nBob=80\n[ok]\n[a, b, c]\n");
+}
+
+
 
 
 

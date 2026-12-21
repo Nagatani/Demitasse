@@ -262,6 +262,7 @@ pub enum NativeValue {
         nano: u32,
         zone: String,
     },
+    MapEntry(Box<(Value, Value)>),
 }
 
 impl NativeValue {
@@ -308,6 +309,7 @@ impl NativeValue {
             NativeValue::MonthDay { .. } => BuiltinClass::MonthDay,
             NativeValue::ZoneId(_) => BuiltinClass::ZoneId,
             NativeValue::ZonedDateTime { .. } => BuiltinClass::ZonedDateTime,
+            NativeValue::MapEntry(_) => BuiltinClass::MapEntry,
         }
     }
 
@@ -414,6 +416,9 @@ impl NativeValue {
                     format_local_time(*hour, *minute, *second, *nano),
                     zone
                 )
+            }
+            NativeValue::MapEntry(pair) => {
+                format!("{}={}", pair.0.to_java_string(), pair.1.to_java_string())
             }
         }
     }

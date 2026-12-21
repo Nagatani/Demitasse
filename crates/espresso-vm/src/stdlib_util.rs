@@ -723,6 +723,87 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
+        "Map::entrySet" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let items: Vec<Value> = rc
+                    .borrow()
+                    .iter()
+                    .map(|(k, v)| Value::Native(NativeValue::MapEntry(Box::new((k.clone(), v.clone())))))
+                    .collect();
+                return Some(Ok(Value::new_set(items)));
+            }
+            Some(Ok(Value::new_set(Vec::new())))
+        }
+        "Map.Entry::getKey" => {
+            if let Some(Value::Native(NativeValue::MapEntry(pair))) = args.first() {
+                return Some(Ok(pair.0.clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map.Entry::getValue" => {
+            if let Some(Value::Native(NativeValue::MapEntry(pair))) = args.first() {
+                return Some(Ok(pair.1.clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Dynamic::stream" => match args.first() {
+            Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
+                Some(Ok(Value::Stream(rc.borrow().clone())))
+            }
+            Some(Value::Optional(Some(v))) => Some(Ok(Value::Stream(vec![(**v).clone()]))),
+            Some(Value::Optional(None)) => Some(Ok(Value::Stream(Vec::new()))),
+            _ => Some(Ok(Value::Stream(Vec::new()))),
+        },
+        "Dynamic::size" => match args.first() {
+            Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
+                Some(Ok(Value::Int(rc.borrow().len() as i32)))
+            }
+            Some(Value::Map(rc)) => Some(Ok(Value::Int(rc.borrow().len() as i32))),
+            _ => Some(Ok(Value::Int(0))),
+        },
+        "Dynamic::length" => match args.first() {
+            Some(Value::Str(s)) => Some(Ok(Value::Int(s.chars().count() as i32))),
+            Some(Value::Array(rc)) => Some(Ok(Value::Int(rc.borrow().len() as i32))),
+            _ => Some(Ok(Value::Int(0))),
+        },
+        "Dynamic::compareTo" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            let b = args.get(1).unwrap_or(&Value::Null);
+            let n = match compare_sortable_values(a, b) {
+                Ordering::Less => -1,
+                Ordering::Equal => 0,
+                Ordering::Greater => 1,
+            };
+            Some(Ok(Value::Int(n)))
+        }
+        "Dynamic::toUpperCase" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Str(s.to_uppercase())))
+        }
+        "Dynamic::toLowerCase" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Str(s.to_lowercase())))
+        }
+        "Dynamic::test" => {
+            if let Some(Value::Closure(func)) = args.first().cloned() {
+                let arg = args.get(1).cloned().unwrap_or(Value::Null);
+                match vm.call_closure_sync(&func, vec![arg], line) {
+                    Ok(v) => return Some(Ok(v)),
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Dynamic::apply" => {
+            if let Some(Value::Closure(func)) = args.first().cloned() {
+                let call_args: Vec<Value> = args[1..].to_vec();
+                match vm.call_closure_sync(&func, call_args, line) {
+                    Ok(v) => return Some(Ok(v)),
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::Null))
+        }
 
         // ===== java.util.Random =====
         "Random::new" => {

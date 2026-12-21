@@ -4003,6 +4003,32 @@ impl Analyzer {
                     return self.analyze_list_functional_method(tt, elem, name, args, span);
                 }
             }
+            if matches!(tt.ty, Type::Object | Type::Any)
+                && matches!(
+                    name,
+                    "stream" | "size" | "length" | "compareTo" | "toUpperCase" | "toLowerCase" | "test" | "apply"
+                )
+            {
+                let mut call_args = vec![tt];
+                for a in args {
+                    call_args.push(self.analyze_expr(a));
+                }
+                let ret_ty = match name {
+                    "stream" => Type::Stream(ElemType::Object),
+                    "size" | "length" | "compareTo" => Type::Int,
+                    "toUpperCase" | "toLowerCase" => Type::String,
+                    "test" => Type::Boolean,
+                    _ => Type::Any,
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("Dynamic::{}", name),
+                        args: call_args,
+                    },
+                    ty: ret_ty,
+                    line,
+                };
+            }
             if matches!(tt.ty, Type::Int | Type::Double | Type::Any | Type::Object)
                 && matches!(name, "doubleValue" | "intValue" | "longValue")
             {
@@ -4552,12 +4578,13 @@ impl Analyzer {
                     &format!("Map.{} のキー", name),
                 );
                 let builtin = if name == "get" { BuiltinId::MapGet } else { BuiltinId::MapRemove };
+                let out_ty = if v == ElemType::Object { Type::Any } else { v_ty };
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin,
                         args: vec![receiver, ka],
                     },
-                    ty: v_ty,
+                    ty: out_ty,
                     line,
                 }
             }
@@ -4656,6 +4683,14 @@ impl Analyzer {
                     args: vec![receiver],
                 },
                 ty: Type::List(v),
+                line,
+            },
+            "entrySet" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Map::entrySet".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Set(ElemType::Builtin(BuiltinClass::MapEntry)),
                 line,
             },
             "putAll" => {
@@ -7002,6 +7037,17 @@ impl Analyzer {
         if from.is_assignable_to(to) {
             return true;
         }
+        if matches!(
+            (from, to),
+            (Type::List(ElemType::Object), Type::List(_))
+                | (Type::List(_), Type::List(ElemType::Object))
+                | (Type::Array(_, 1), Type::Array(ElemType::Object, 1))
+        ) {
+            return true;
+        }
+        if let (Type::List(ElemType::Class(sub)), Type::List(ElemType::Class(sup))) = (from, to) {
+            return self.is_subclass(sub, sup);
+        }
         if let (Type::Class(sub), Type::Class(sup)) = (from, to) {
             return self.is_subclass(sub, sup);
         }
@@ -7090,8 +7136,14 @@ impl Analyzer {
                 | (Type::Map(_, _), Type::Map(ElemType::Object, ElemType::Object))
                 | (Type::Optional(ElemType::Object), Type::Optional(_))
                 | (Type::Optional(_), Type::Optional(ElemType::Object))
+                | (Type::Array(_, 1), Type::Array(ElemType::Object, 1))
         ) {
             return expr;
+        }
+        if let (Type::List(ElemType::Class(sub)), Type::List(ElemType::Class(sup))) = (expr.ty, target) {
+            if self.is_subclass(sub, sup) {
+                return expr;
+            }
         }
         if let (Type::Class(sub), Type::Class(sup)) = (expr.ty, target) {
             if self.is_subclass(sub, sup) {
@@ -7632,16 +7684,33 @@ impl Analyzer {
 
         let body_expr = if method == "new" {
             let class_name = target.last().cloned().unwrap_or_default();
-            let args = param_names
-                .iter()
-                .map(|p| Expr {
-                    kind: ExprKind::Ident(p.clone()),
+            if matches!(class_name.as_str(), "ArrayList" | "LinkedList" | "ArrayDeque") {
+                Expr {
+                    kind: ExprKind::NewList { elem_ty: None, init: None },
                     span,
-                })
-                .collect();
-            Expr {
-                kind: ExprKind::NewObject { class_name, args },
-                span,
+                }
+            } else if matches!(class_name.as_str(), "HashSet" | "LinkedHashSet" | "TreeSet") {
+                Expr {
+                    kind: ExprKind::NewSet { elem_ty: None, init: None },
+                    span,
+                }
+            } else if matches!(class_name.as_str(), "HashMap" | "LinkedHashMap" | "TreeMap") {
+                Expr {
+                    kind: ExprKind::NewMap { key_ty: None, val_ty: None, init: None },
+                    span,
+                }
+            } else {
+                let args = param_names
+                    .iter()
+                    .map(|p| Expr {
+                        kind: ExprKind::Ident(p.clone()),
+                        span,
+                    })
+                    .collect();
+                Expr {
+                    kind: ExprKind::NewObject { class_name, args },
+                    span,
+                }
             }
         } else if is_static_target {
             let mut recv: Expr = Expr {
@@ -7749,7 +7818,7 @@ impl Analyzer {
                         callee: Box::new(receiver.clone()),
                         args: vec![coerced],
                     },
-                    ty: r.to_type(),
+                    ty: if r == ElemType::Object { Type::Any } else { r.to_type() },
                     line,
                 })
             }
@@ -7794,7 +7863,7 @@ impl Analyzer {
                         callee: Box::new(receiver.clone()),
                         args: vec![a0, a1],
                     },
-                    ty: r.to_type(),
+                    ty: if r == ElemType::Object { Type::Any } else { r.to_type() },
                     line,
                 })
             }
@@ -7815,7 +7884,7 @@ impl Analyzer {
                     callee: Box::new(receiver.clone()),
                     args: vec![],
                 },
-                ty: t.to_type(),
+                ty: if t == ElemType::Object { Type::Any } else { t.to_type() },
                 line,
             }),
             (Type::Comparator(t), "compare") => {
@@ -8414,6 +8483,7 @@ impl Analyzer {
             (BuiltinClass::ZonedDateTime, "toLocalDate") => Type::Builtin(BuiltinClass::LocalDate),
             (BuiltinClass::ZonedDateTime, "toLocalTime") => Type::Builtin(BuiltinClass::LocalTime),
             (BuiltinClass::ZonedDateTime, "getZone") => Type::Builtin(BuiltinClass::ZoneId),
+            (BuiltinClass::MapEntry, "getKey" | "getValue") => Type::Any,
             _ => {
                 self.error(
                     format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),
