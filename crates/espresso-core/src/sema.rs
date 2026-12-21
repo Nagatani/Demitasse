@@ -83,6 +83,7 @@ pub enum TypedStmtKind {
     Break,
     Continue,
     Return(Option<TypedExpr>),
+    Yield(TypedExpr),
     Empty,
 }
 
@@ -218,6 +219,23 @@ pub enum TypedExprKind {
         method_name: String,
         args: Vec<TypedExpr>,
     },
+    SwitchExpr {
+        selector: Box<TypedExpr>,
+        selector_slot: u16,
+        arms: Vec<TypedSwitchExprArm>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct TypedSwitchExprArm {
+    pub labels: Vec<TypedExpr>,
+    pub body: TypedSwitchExprBody,
+}
+
+#[derive(Debug, Clone)]
+pub enum TypedSwitchExprBody {
+    Expr(TypedExpr),
+    Block(Vec<TypedStmt>),
 }
 
 #[derive(Debug, Clone)]
@@ -924,6 +942,10 @@ impl Analyzer {
         let line = stmt.span.line;
         let kind = match &stmt.kind {
             StmtKind::Empty => TypedStmtKind::Empty,
+            StmtKind::Yield(expr) => {
+                let te = self.analyze_expr(expr);
+                TypedStmtKind::Yield(te)
+            }
             StmtKind::Block(stmts) => {
                 self.push_scope();
                 let mut typed = Vec::with_capacity(stmts.len());
@@ -2179,6 +2201,101 @@ impl Analyzer {
                     line,
                 }
             }
+            ExprKind::NewStringBuilder { init } => {
+                if let Some(expr) = init {
+                    let te = self.analyze_expr(expr);
+                    let te = to_string_if_needed(te);
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::SbNewFromStr,
+                            args: vec![te],
+                        },
+                        ty: Type::StringBuilder,
+                        line,
+                    }
+                } else {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::SbNew,
+                            args: vec![],
+                        },
+                        ty: Type::StringBuilder,
+                        line,
+                    }
+                }
+            }
+            ExprKind::SwitchExpr { selector, arms } => {
+                let ts = self.analyze_expr(selector);
+                let sel_ty = ts.ty;
+                let selector_slot = self.next_slot;
+                self.next_slot += 1;
+                if self.next_slot > self.max_slot {
+                    self.max_slot = self.next_slot;
+                }
+                let mut result_ty = expected.unwrap_or(Type::Error);
+                let mut typed_arms = Vec::with_capacity(arms.len());
+                for arm in arms {
+                    let mut typed_labels = Vec::with_capacity(arm.labels.len());
+                    for lbl in &arm.labels {
+                        let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &lbl.kind) {
+                            if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
+                                TypedExpr {
+                                    kind: TypedExprKind::GlobalGet(gvar.slot),
+                                    ty: gvar.ty,
+                                    line: lbl.span.line,
+                                }
+                            } else {
+                                self.analyze_expr(lbl)
+                            }
+                        } else {
+                            self.analyze_expr(lbl)
+                        };
+                        typed_labels.push(self.coerce_for_assignment(tl, sel_ty, lbl.span, "case ラベル"));
+                    }
+                    let typed_body = match &arm.body {
+                        SwitchExprBody::Expr(e) => {
+                            let te = self.analyze_expr_with_expected(
+                                e,
+                                if result_ty == Type::Error { None } else { Some(result_ty) },
+                            );
+                            if result_ty == Type::Error {
+                                result_ty = te.ty;
+                            }
+                            let te = self.coerce_for_assignment(te, result_ty, e.span, "switch 式の値");
+                            TypedSwitchExprBody::Expr(te)
+                        }
+                        SwitchExprBody::Block(stmts) => {
+                            self.push_scope();
+                            let mut tstmts = Vec::with_capacity(stmts.len());
+                            for s in stmts {
+                                let ts_stmt = self.analyze_stmt(s);
+                                if let TypedStmtKind::Yield(ref ye) = ts_stmt.kind {
+                                    if result_ty == Type::Error {
+                                        result_ty = ye.ty;
+                                    }
+                                }
+                                tstmts.push(ts_stmt);
+                            }
+                            self.pop_scope();
+                            TypedSwitchExprBody::Block(tstmts)
+                        }
+                    };
+                    typed_arms.push(TypedSwitchExprArm {
+                        labels: typed_labels,
+                        body: typed_body,
+                    });
+                }
+                self.next_slot -= 1;
+                TypedExpr {
+                    kind: TypedExprKind::SwitchExpr {
+                        selector: Box::new(ts),
+                        selector_slot,
+                        arms: typed_arms,
+                    },
+                    ty: result_ty,
+                    line,
+                }
+            }
             ExprKind::NewArray { elem_ty, sizes } => {
                 let elem = match self.resolve_elem_type(elem_ty, expr.span) {
                     Some(e) => e,
@@ -2718,6 +2835,9 @@ impl Analyzer {
             }
             if let Type::Map(k, v) = tt.ty {
                 return self.analyze_map_method(tt, k, v, name, typed_args, args, span);
+            }
+            if tt.ty == Type::StringBuilder {
+                return self.analyze_sb_method(tt, name, typed_args, span);
             }
             if let Type::Class(cid) = tt.ty {
                 return self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
@@ -3394,6 +3514,61 @@ impl Analyzer {
             }
             _ => {
                 self.error(format!("List 型にメソッド '.{}' は存在しません", name), span);
+                TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+            }
+        }
+    }
+
+    fn analyze_sb_method(
+        &mut self,
+        receiver: TypedExpr,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        match name {
+            "append" => {
+                if typed_args.len() != 1 {
+                    self.error("StringBuilder.append の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::StringBuilder, line };
+                }
+                let val = to_string_if_needed(typed_args.into_iter().next().unwrap());
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::SbAppend,
+                        args: vec![receiver, val],
+                    },
+                    ty: Type::StringBuilder,
+                    line,
+                }
+            }
+            "toString" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::SbToString,
+                    args: vec![receiver],
+                },
+                ty: Type::String,
+                line,
+            },
+            "length" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::SbLength,
+                    args: vec![receiver],
+                },
+                ty: Type::Int,
+                line,
+            },
+            "reverse" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::SbReverse,
+                    args: vec![receiver],
+                },
+                ty: Type::StringBuilder,
+                line,
+            },
+            _ => {
+                self.error(format!("StringBuilder 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
             }
         }
@@ -4468,6 +4643,7 @@ impl Analyzer {
             TypeAnn::Char => Type::Char,
             TypeAnn::Boolean => Type::Boolean,
             TypeAnn::String => Type::String,
+            TypeAnn::StringBuilder => Type::StringBuilder,
             TypeAnn::Object => Type::Object,
             TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
                 Some(id) => Type::Class(id),

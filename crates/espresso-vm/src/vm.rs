@@ -1616,6 +1616,76 @@ impl Vm {
                 self.stack.push(Value::new_list(vals));
                 None
             }
+            BuiltinId::SbNew => {
+                self.stack.push(Value::new_sb(String::new()));
+                None
+            }
+            BuiltinId::SbNewFromStr => {
+                let s = match self.pop_non_null_string(line, "StringBuilder") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::new_sb(s));
+                None
+            }
+            BuiltinId::SbAppend => {
+                let part = self.stack.pop().unwrap_or(Value::Null).to_java_string();
+                let sb = self.stack.pop().unwrap_or(Value::Null);
+                if let Value::StringBuilder(rc) = sb {
+                    rc.borrow_mut().push_str(&part);
+                    self.stack.push(Value::StringBuilder(rc));
+                    None
+                } else {
+                    self.raise_exception(
+                        "NullPointerException",
+                        "null の StringBuilder に append を呼び出しました".to_string(),
+                        line,
+                    )
+                }
+            }
+            BuiltinId::SbToString => {
+                let sb = self.stack.pop().unwrap_or(Value::Null);
+                if let Value::StringBuilder(rc) = sb {
+                    let s = rc.borrow().clone();
+                    self.stack.push(Value::Str(s));
+                    None
+                } else {
+                    self.raise_exception(
+                        "NullPointerException",
+                        "null の StringBuilder に toString を呼び出しました".to_string(),
+                        line,
+                    )
+                }
+            }
+            BuiltinId::SbLength => {
+                let sb = self.stack.pop().unwrap_or(Value::Null);
+                if let Value::StringBuilder(rc) = sb {
+                    let len = rc.borrow().chars().count() as i32;
+                    self.stack.push(Value::Int(len));
+                    None
+                } else {
+                    self.raise_exception(
+                        "NullPointerException",
+                        "null の StringBuilder に length を呼び出しました".to_string(),
+                        line,
+                    )
+                }
+            }
+            BuiltinId::SbReverse => {
+                let sb = self.stack.pop().unwrap_or(Value::Null);
+                if let Value::StringBuilder(rc) = sb {
+                    let rev: String = rc.borrow().chars().rev().collect();
+                    *rc.borrow_mut() = rev;
+                    self.stack.push(Value::StringBuilder(rc));
+                    None
+                } else {
+                    self.raise_exception(
+                        "NullPointerException",
+                        "null の StringBuilder に reverse を呼び出しました".to_string(),
+                        line,
+                    )
+                }
+            }
         }
     }
 

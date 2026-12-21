@@ -966,6 +966,45 @@ fn interfaces_default_methods_and_abstract_classes() {
     );
 }
 
+#[test]
+fn switch_expression_text_blocks_and_string_builder() {
+    let out = run_ok(
+        r#"
+        String grade(int score) {
+            return switch (score / 10) {
+                case 10, 9 -> "A";
+                case 8 -> "B";
+                case 7 -> {
+                    var msg = "C";
+                    yield msg;
+                }
+                default -> "D";
+            };
+        }
+
+        void main() {
+            IO.println(grade(95));
+            IO.println(grade(72));
+            IO.println(grade(50));
+
+            String block = """
+                    line1
+                    line2
+                    """;
+            IO.print(block);
+
+            var sb = new StringBuilder("abc");
+            sb.append("-").append(123);
+            IO.println(sb.toString());
+            IO.println(sb.length());
+            IO.println(sb.reverse().toString());
+        }
+        "#,
+    );
+    assert_eq!(out, "A\nC\nD\nline1\nline2\nabc-123\n7\n321-cba\n");
+}
+
+
 
 
 

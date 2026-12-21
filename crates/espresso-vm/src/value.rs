@@ -13,6 +13,7 @@ pub enum Value {
     List(Rc<RefCell<Vec<Value>>>),
     Set(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
+    StringBuilder(Rc<RefCell<String>>),
     Object {
         class_id: u16,
         fields: Rc<RefCell<Vec<Value>>>,
@@ -35,6 +36,10 @@ impl Value {
 
     pub fn new_map(entries: Vec<(Value, Value)>) -> Self {
         Value::Map(Rc::new(RefCell::new(entries)))
+    }
+
+    pub fn new_sb(initial: String) -> Self {
+        Value::StringBuilder(Rc::new(RefCell::new(initial)))
     }
 
     pub fn new_object(class_id: u16, fields: Vec<Value>) -> Self {
@@ -79,6 +84,7 @@ impl Value {
                 out.push('}');
                 out
             }
+            Value::StringBuilder(rc) => rc.borrow().clone(),
             Value::Object { class_id, .. } => format!("Object#{}", class_id),
             Value::Null => "null".to_string(),
         }
@@ -147,6 +153,7 @@ impl Value {
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
             (Value::Set(a), Value::Set(b)) => Rc::ptr_eq(a, b),
             (Value::Map(a), Value::Map(b)) => Rc::ptr_eq(a, b),
+            (Value::StringBuilder(a), Value::StringBuilder(b)) => Rc::ptr_eq(a, b),
             (
                 Value::Object {
                     class_id: ca,

@@ -58,6 +58,8 @@ pub enum Type {
     Set(ElemType),
     /// Map<K, V> / HashMap<K, V>
     Map(ElemType, ElemType),
+    /// StringBuilder
+    StringBuilder,
     /// catch ブロック内の例外オブジェクト
     Exception,
     Void,
@@ -94,6 +96,7 @@ impl Type {
                 | Type::List(_)
                 | Type::Set(_)
                 | Type::Map(_, _)
+                | Type::StringBuilder
         )
     }
 
@@ -130,6 +133,7 @@ impl Type {
                 | (Type::Null, Type::List(_))
                 | (Type::Null, Type::Set(_))
                 | (Type::Null, Type::Map(_, _))
+                | (Type::Null, Type::StringBuilder)
         )
     }
 
@@ -152,6 +156,7 @@ impl Type {
             Type::List(elem) => format!("List<{}>", elem.display_name()),
             Type::Set(elem) => format!("Set<{}>", elem.display_name()),
             Type::Map(k, v) => format!("Map<{}, {}>", k.display_name(), v.display_name()),
+            Type::StringBuilder => "StringBuilder".to_string(),
             Type::Exception => "Exception".to_string(),
             Type::Void => "void".to_string(),
             Type::Null => "null".to_string(),

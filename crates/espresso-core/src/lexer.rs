@@ -385,6 +385,13 @@ impl<'a> Lexer<'a> {
         let start = self.pos;
         let line = self.line;
         let col = self.column;
+        // Text block: """ ... """
+        if self.peek_byte() == Some(b'"')
+            && self.peek_byte_at(1) == Some(b'"')
+            && self.peek_byte_at(2) == Some(b'"')
+        {
+            return self.lex_text_block();
+        }
         self.advance_char(); // opening '"'
         let mut value = String::new();
         while let Some(ch) = self.peek_char() {
@@ -435,6 +442,89 @@ impl<'a> Lexer<'a> {
             Span::new(start, self.pos, line, col),
         ));
         None
+    }
+
+    fn lex_text_block(&mut self) -> Option<Token> {
+        let start = self.pos;
+        let line = self.line;
+        let col = self.column;
+        self.advance_char();
+        self.advance_char();
+        self.advance_char();
+        // Skip trailing whitespace and first newline after opening """
+        while let Some(ch) = self.peek_char() {
+            if ch == '\n' {
+                self.advance_char();
+                break;
+            } else if ch.is_whitespace() {
+                self.advance_char();
+            } else {
+                break;
+            }
+        }
+        let mut raw = String::new();
+        let mut closed = false;
+        while !self.is_eof() {
+            if self.peek_byte() == Some(b'"')
+                && self.peek_byte_at(1) == Some(b'"')
+                && self.peek_byte_at(2) == Some(b'"')
+            {
+                self.advance_char();
+                self.advance_char();
+                self.advance_char();
+                closed = true;
+                break;
+            }
+            let ch = self.advance_char().unwrap();
+            if ch == '\\' {
+                match self.advance_char() {
+                    Some('n') => raw.push('\n'),
+                    Some('r') => raw.push('\r'),
+                    Some('t') => raw.push('\t'),
+                    Some('\\') => raw.push('\\'),
+                    Some('"') => raw.push('"'),
+                    Some('\'') => raw.push('\''),
+                    Some('\n') => {} // line continuation
+                    Some(other) => {
+                        raw.push('\\');
+                        raw.push(other);
+                    }
+                    None => break,
+                }
+            } else {
+                raw.push(ch);
+            }
+        }
+        if !closed {
+            self.diagnostics.push(Diagnostic::lex(
+                "テキストブロック '\"\"\"' が閉じられていません",
+                Span::new(start, self.pos, line, col),
+            ));
+            return None;
+        }
+        // Strip common incidental indentation (Java text block rule)
+        let lines: Vec<&str> = raw.split('\n').collect();
+        let min_indent = lines
+            .iter()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
+            .min()
+            .unwrap_or(0);
+        let stripped: Vec<&str> = lines
+            .iter()
+            .map(|l| {
+                if l.len() >= min_indent && l[..min_indent].trim().is_empty() {
+                    &l[min_indent..]
+                } else {
+                    l.trim_start()
+                }
+            })
+            .collect();
+        let result = stripped.join("\n");
+        Some(Token {
+            kind: TokenKind::StringLit(result),
+            span: Span::new(start, self.pos, line, col),
+        })
     }
 
     fn lex_char(&mut self) -> Option<Token> {

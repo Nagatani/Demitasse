@@ -1131,6 +1131,17 @@ impl Parser {
                     span: start,
                 })
             }
+            TokenKind::Ident(s)
+                if s == "yield" && !matches!(self.peek_kind_at(1), TokenKind::Eq | TokenKind::LParen | TokenKind::Semicolon) =>
+            {
+                self.advance();
+                let expr = self.parse_expr()?;
+                self.expect(&TokenKind::Semicolon, "';'");
+                Some(Stmt {
+                    kind: StmtKind::Yield(expr),
+                    span: start,
+                })
+            }
             _ if self.is_var_decl_start() => {
                 let stmt = self.parse_var_decl(true)?;
                 Some(stmt)
@@ -1943,6 +1954,7 @@ impl Parser {
                 span: tok.span,
             }),
             TokenKind::KwNew => self.parse_new_expr(tok.span),
+            TokenKind::KwSwitch => self.parse_switch_expr(tok.span),
             TokenKind::LParen => {
                 let inner = self.parse_expr()?;
                 self.expect(&TokenKind::RParen, "')'");
@@ -1991,6 +2003,21 @@ impl Parser {
             };
             return Some(Expr {
                 kind,
+                span: start.merge(end),
+            });
+        }
+
+        if base == TypeAnn::StringBuilder {
+            self.expect(&TokenKind::LParen, "'('");
+            let init = if self.peek_kind() != &TokenKind::RParen {
+                Some(Box::new(self.parse_expr()?))
+            } else {
+                None
+            };
+            self.expect(&TokenKind::RParen, "')'");
+            let end = self.prev_span();
+            return Some(Expr {
+                kind: ExprKind::NewStringBuilder { init },
                 span: start.merge(end),
             });
         }
@@ -2070,6 +2097,66 @@ impl Parser {
             kind: ExprKind::NewArray {
                 elem_ty: base,
                 sizes,
+            },
+            span: start.merge(end),
+        })
+    }
+
+    fn parse_switch_expr(&mut self, start: Span) -> Option<Expr> {
+        self.expect(&TokenKind::LParen, "'('");
+        let selector = self.parse_expr()?;
+        self.expect(&TokenKind::RParen, "')'");
+        if !self.expect(&TokenKind::LBrace, "'{'") {
+            return None;
+        }
+        let mut arms = Vec::new();
+        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+            let arm_start = self.current_span();
+            let labels = match self.peek_kind() {
+                TokenKind::KwCase => {
+                    self.advance();
+                    let mut ls = Vec::new();
+                    loop {
+                        ls.push(self.parse_expr()?);
+                        if self.peek_kind() == &TokenKind::Comma {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    ls
+                }
+                TokenKind::KwDefault => {
+                    self.advance();
+                    Vec::new()
+                }
+                _ => {
+                    self.error("switch 式の中には 'case' または 'default' が必要です", arm_start);
+                    self.advance();
+                    continue;
+                }
+            };
+            self.expect(&TokenKind::Arrow, "'->'");
+            let body = if self.peek_kind() == &TokenKind::LBrace {
+                let stmts = self.parse_block_stmts()?;
+                SwitchExprBody::Block(stmts)
+            } else {
+                let expr = self.parse_expr()?;
+                self.expect(&TokenKind::Semicolon, "';'");
+                SwitchExprBody::Expr(expr)
+            };
+            arms.push(SwitchExprArm {
+                labels,
+                body,
+                span: arm_start,
+            });
+        }
+        let end = self.current_span();
+        self.expect(&TokenKind::RBrace, "'}'");
+        Some(Expr {
+            kind: ExprKind::SwitchExpr {
+                selector: Box::new(selector),
+                arms,
             },
             span: start.merge(end),
         })
@@ -2249,6 +2336,7 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "List" || s == "ArrayList" || s == "LinkedList" => Some(TypeAnn::List),
             TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" => Some(TypeAnn::Set),
             TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" => Some(TypeAnn::Map),
+            TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
             TokenKind::Ident(s) => Some(TypeAnn::Named(s)),
             _ => {
                 self.error(

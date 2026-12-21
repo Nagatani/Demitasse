@@ -90,6 +90,7 @@ pub enum TypeAnn {
     List,
     Set,
     Map,
+    StringBuilder,
     Named(String),
     Void,
     Var,
@@ -150,6 +151,7 @@ pub enum StmtKind {
     Break,
     Continue,
     Return(Option<Expr>),
+    Yield(Expr),
     Empty,
 }
 
@@ -160,6 +162,19 @@ pub struct SwitchArm {
     pub is_arrow: bool,
     pub body: Vec<Stmt>,
     pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct SwitchExprArm {
+    pub labels: Vec<Expr>,
+    pub body: SwitchExprBody,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum SwitchExprBody {
+    Expr(Expr),
+    Block(Vec<Stmt>),
 }
 
 #[derive(Debug, Clone)]
@@ -254,6 +269,13 @@ pub enum ExprKind {
     NewMap {
         key_ty: Option<TypeAnn>,
         val_ty: Option<TypeAnn>,
+    },
+    NewStringBuilder {
+        init: Option<Box<Expr>>,
+    },
+    SwitchExpr {
+        selector: Box<Expr>,
+        arms: Vec<SwitchExprArm>,
     },
     NewObject {
         class_name: String,

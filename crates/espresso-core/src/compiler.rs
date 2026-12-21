@@ -1,6 +1,9 @@
 use crate::ast::{AssignOp, BinaryOp, UnaryOp, UpdateOp};
 use crate::bytecode::{BuiltinId, BytecodeProgram, Constant, FunctionChunk, OpCode};
-use crate::sema::{TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt, TypedStmtKind};
+use crate::sema::{
+    TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt, TypedStmtKind,
+    TypedSwitchExprBody,
+};
 use crate::types::Type;
 
 struct LoopContext {
@@ -417,6 +420,13 @@ impl Compiler {
                     self.emit(OpCode::ReturnVoid, line);
                 }
             }
+            TypedStmtKind::Yield(expr) => {
+                self.compile_expr(expr);
+                let j = self.emit_jump(OpCode::Jump(0), line);
+                if let Some(ctx) = self.loops.last_mut() {
+                    ctx.break_jumps.push(j);
+                }
+            }
         }
     }
 
@@ -829,6 +839,74 @@ impl Compiler {
                     OpCode::CallVirtual(name_idx, (args.len() + 1) as u8),
                     line,
                 );
+            }
+            TypedExprKind::SwitchExpr {
+                selector,
+                selector_slot,
+                arms,
+            } => {
+                self.compile_expr(selector);
+                self.emit(OpCode::StoreLocal(*selector_slot), selector.line);
+
+                let mut arm_dispatch_jumps: Vec<Vec<usize>> = vec![Vec::new(); arms.len()];
+                let mut default_arm_idx: Option<usize> = None;
+
+                for (i, arm) in arms.iter().enumerate() {
+                    if arm.labels.is_empty() {
+                        default_arm_idx = Some(i);
+                    } else {
+                        for lbl in &arm.labels {
+                            self.emit(OpCode::LoadLocal(*selector_slot), lbl.line);
+                            self.compile_expr(lbl);
+                            self.emit(OpCode::Eq, lbl.line);
+                            let j = self.emit_jump(OpCode::JumpIfTrue(0), lbl.line);
+                            arm_dispatch_jumps[i].push(j);
+                        }
+                    }
+                }
+
+                let default_or_end = self.emit_jump(OpCode::Jump(0), line);
+
+                self.loops.push(LoopContext {
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                    continue_target: None,
+                    is_switch: true,
+                });
+
+                let mut end_jumps = Vec::new();
+                for (i, arm) in arms.iter().enumerate() {
+                    for j in &arm_dispatch_jumps[i] {
+                        self.patch_jump(*j);
+                    }
+                    if default_arm_idx == Some(i) {
+                        self.patch_jump(default_or_end);
+                    }
+                    match &arm.body {
+                        TypedSwitchExprBody::Expr(e) => {
+                            self.compile_expr(e);
+                            end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
+                        }
+                        TypedSwitchExprBody::Block(stmts) => {
+                            for s in stmts {
+                                self.compile_stmt(s);
+                            }
+                            end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
+                        }
+                    }
+                }
+
+                let ctx = self.loops.pop().unwrap();
+                if default_arm_idx.is_none() {
+                    self.patch_jump(default_or_end);
+                    self.emit(OpCode::PushNull, line);
+                }
+                for ej in end_jumps {
+                    self.patch_jump(ej);
+                }
+                for bj in ctx.break_jumps {
+                    self.patch_jump(bj);
+                }
             }
         }
     }

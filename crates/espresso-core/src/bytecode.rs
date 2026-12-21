@@ -81,6 +81,12 @@ pub enum BuiltinId {
     MapClear,
     MapKeySet,
     MapValues,
+    SbNew,
+    SbNewFromStr,
+    SbAppend,
+    SbToString,
+    SbLength,
+    SbReverse,
 }
 
 /// 定数プールに格納される値
