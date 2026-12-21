@@ -1388,6 +1388,49 @@ fn java_math_bigdecimal_and_biginteger() {
     );
 }
 
+#[test]
+fn java_time_comprehensive() {
+    let out = run_ok(
+        r#"
+        import java.time.*;
+        import java.time.format.DateTimeFormatter;
+        import java.time.temporal.ChronoUnit;
+
+        void main() {
+            LocalDate d = LocalDate.of(2024, 2, 28);
+            IO.println(d.isLeapYear());
+            IO.println(d.plusDays(1));
+            IO.println(d.plusDays(2));
+            IO.println(d.getDayOfWeek());
+
+            LocalTime t = LocalTime.of(14, 30, 5);
+            IO.println(t.plusMinutes(45));
+
+            LocalDateTime dt = d.atTime(t);
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss");
+            IO.println(dt.format(fmt));
+
+            LocalDate parsed = LocalDate.parse("2025-12-25");
+            Period p = Period.between(LocalDate.of(2024, 2, 28), parsed);
+            IO.println(p.getYears() + "y" + p.getMonths() + "m" + p.getDays() + "d");
+
+            Duration dur = Duration.between(LocalTime.of(9, 0), LocalTime.of(17, 30));
+            IO.println(dur.toHours() + "h/" + dur.toMinutes() + "m");
+
+            IO.println(ChronoUnit.DAYS.between(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 1, 31)));
+
+            Instant inst = Instant.ofEpochSecond(0);
+            IO.println(inst.plusSeconds(3661));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\n2024-02-29\n2024-03-01\nWEDNESDAY\n15:15:05\n2024/02/28 14:30:05\n1y9m27d\n8h/510m\n30\n1970-01-01T01:01:01Z\n"
+    );
+}
+
+
 
 
 

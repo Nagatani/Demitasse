@@ -1,4 +1,5 @@
 pub mod stdlib_math;
+pub mod stdlib_time;
 pub mod stdlib_util;
 pub mod value;
 pub mod vm;

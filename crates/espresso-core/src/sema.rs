@@ -2090,6 +2090,89 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if q == "DayOfWeek" {
+                        let d = match name.as_str() {
+                            "MONDAY" => Some(1),
+                            "TUESDAY" => Some(2),
+                            "WEDNESDAY" => Some(3),
+                            "THURSDAY" => Some(4),
+                            "FRIDAY" => Some(5),
+                            "SATURDAY" => Some(6),
+                            "SUNDAY" => Some(7),
+                            _ => None,
+                        };
+                        if let Some(dv) = d {
+                            return TypedExpr {
+                                kind: TypedExprKind::CallNative {
+                                    name: "DayOfWeek::const".to_string(),
+                                    args: vec![TypedExpr { kind: TypedExprKind::IntLit(dv), ty: Type::Int, line }],
+                                },
+                                ty: Type::Builtin(BuiltinClass::DayOfWeek),
+                                line,
+                            };
+                        }
+                    }
+                    if q == "Month" {
+                        let m = match name.as_str() {
+                            "JANUARY" => Some(1),
+                            "FEBRUARY" => Some(2),
+                            "MARCH" => Some(3),
+                            "APRIL" => Some(4),
+                            "MAY" => Some(5),
+                            "JUNE" => Some(6),
+                            "JULY" => Some(7),
+                            "AUGUST" => Some(8),
+                            "SEPTEMBER" => Some(9),
+                            "OCTOBER" => Some(10),
+                            "NOVEMBER" => Some(11),
+                            "DECEMBER" => Some(12),
+                            _ => None,
+                        };
+                        if let Some(mv) = m {
+                            return TypedExpr {
+                                kind: TypedExprKind::CallNative {
+                                    name: "Month::const".to_string(),
+                                    args: vec![TypedExpr { kind: TypedExprKind::IntLit(mv), ty: Type::Int, line }],
+                                },
+                                ty: Type::Builtin(BuiltinClass::Month),
+                                line,
+                            };
+                        }
+                    }
+                    if q == "ChronoUnit"
+                        && matches!(
+                            name.as_str(),
+                            "DAYS" | "HOURS" | "MINUTES" | "SECONDS" | "MILLIS" | "WEEKS" | "MONTHS" | "YEARS"
+                        )
+                    {
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "ChronoUnit::const".to_string(),
+                                args: vec![TypedExpr { kind: TypedExprKind::StringLit(name.clone()), ty: Type::String, line }],
+                            },
+                            ty: Type::Builtin(BuiltinClass::ChronoUnit),
+                            line,
+                        };
+                    }
+                    if q == "DateTimeFormatter" {
+                        let pat = match name.as_str() {
+                            "ISO_LOCAL_DATE" | "ISO_DATE" => Some("yyyy-MM-dd"),
+                            "ISO_LOCAL_TIME" | "ISO_TIME" => Some("HH:mm:ss"),
+                            "ISO_LOCAL_DATE_TIME" | "ISO_DATE_TIME" => Some("yyyy-MM-dd'T'HH:mm:ss"),
+                            "BASIC_ISO_DATE" => Some("yyyyMMdd"),
+                            _ => None,
+                        };
+                        if let Some(p) = pat {
+                            return TypedExpr {
+                                kind: TypedExprKind::CallNative {
+                                    name: "DateTimeFormatter::ofPattern".to_string(),
+                                    args: vec![TypedExpr { kind: TypedExprKind::StringLit(p.to_string()), ty: Type::String, line }],
+                                },
+                                ty: Type::Builtin(BuiltinClass::DateTimeFormatter),
+                                line,
+                            };
+                        }
+                    }
                     if let Some(&cid) = self.class_name_to_id.get(q) {
                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
                             return TypedExpr {
@@ -3168,7 +3251,23 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(q.as_str(), "Objects" | "Collections" | "UUID" | "BigDecimal" | "BigInteger") {
+            if matches!(
+                q.as_str(),
+                "Objects"
+                    | "Collections"
+                    | "UUID"
+                    | "BigDecimal"
+                    | "BigInteger"
+                    | "LocalDate"
+                    | "LocalTime"
+                    | "LocalDateTime"
+                    | "Instant"
+                    | "Duration"
+                    | "Period"
+                    | "DateTimeFormatter"
+                    | "DayOfWeek"
+                    | "Month"
+            ) {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
             if q == "Arrays"
@@ -6796,6 +6895,19 @@ impl Analyzer {
             ("UUID", "randomUUID" | "fromString") => Type::Builtin(BuiltinClass::Uuid),
             ("BigDecimal", "valueOf") => Type::Builtin(BuiltinClass::BigDecimal),
             ("BigInteger", "valueOf") => Type::Builtin(BuiltinClass::BigInteger),
+            ("LocalDate", "now" | "of" | "ofEpochDay" | "parse") => Type::Builtin(BuiltinClass::LocalDate),
+            ("LocalTime", "now" | "of" | "parse") => Type::Builtin(BuiltinClass::LocalTime),
+            ("LocalDateTime", "now" | "of" | "parse") => Type::Builtin(BuiltinClass::LocalDateTime),
+            ("Instant", "now" | "ofEpochSecond" | "ofEpochMilli" | "parse") => Type::Builtin(BuiltinClass::Instant),
+            ("Duration", "ofDays" | "ofHours" | "ofMinutes" | "ofSeconds" | "ofMillis" | "between") => {
+                Type::Builtin(BuiltinClass::Duration)
+            }
+            ("Period", "of" | "ofYears" | "ofMonths" | "ofDays" | "between") => {
+                Type::Builtin(BuiltinClass::Period)
+            }
+            ("DateTimeFormatter", "ofPattern") => Type::Builtin(BuiltinClass::DateTimeFormatter),
+            ("DayOfWeek", "of") => Type::Builtin(BuiltinClass::DayOfWeek),
+            ("Month", "of") => Type::Builtin(BuiltinClass::Month),
             _ => {
                 self.error(
                     format!("標準ライブラリに '{}.{}' は存在しません", class_name, method),
@@ -6871,6 +6983,82 @@ impl Analyzer {
                 Type::Int
             }
             (BuiltinClass::BigInteger, "doubleValue") => Type::Double,
+
+            // java.time instance methods
+            (
+                BuiltinClass::LocalDate,
+                "getYear" | "getMonthValue" | "getDayOfMonth" | "getDayOfYear"
+                | "lengthOfMonth" | "lengthOfYear" | "toEpochDay" | "compareTo",
+            ) => Type::Int,
+            (BuiltinClass::LocalDate, "getMonth") => Type::Builtin(BuiltinClass::Month),
+            (BuiltinClass::LocalDate, "getDayOfWeek") => Type::Builtin(BuiltinClass::DayOfWeek),
+            (BuiltinClass::LocalDate, "isLeapYear" | "isBefore" | "isAfter" | "isEqual") => Type::Boolean,
+            (
+                BuiltinClass::LocalDate,
+                "plusDays" | "minusDays" | "plusWeeks" | "minusWeeks" | "plusMonths"
+                | "minusMonths" | "plusYears" | "minusYears" | "withYear" | "withMonth"
+                | "withDayOfMonth",
+            ) => Type::Builtin(BuiltinClass::LocalDate),
+            (BuiltinClass::LocalDate, "atStartOfDay" | "atTime") => {
+                Type::Builtin(BuiltinClass::LocalDateTime)
+            }
+            (BuiltinClass::LocalDate, "format") => Type::String,
+
+            (
+                BuiltinClass::LocalTime,
+                "getHour" | "getMinute" | "getSecond" | "getNano" | "toSecondOfDay" | "compareTo",
+            ) => Type::Int,
+            (BuiltinClass::LocalTime, "isBefore" | "isAfter") => Type::Boolean,
+            (
+                BuiltinClass::LocalTime,
+                "plusHours" | "minusHours" | "plusMinutes" | "minusMinutes" | "plusSeconds"
+                | "minusSeconds",
+            ) => Type::Builtin(BuiltinClass::LocalTime),
+            (BuiltinClass::LocalTime, "format") => Type::String,
+
+            (BuiltinClass::LocalDateTime, "toLocalDate") => Type::Builtin(BuiltinClass::LocalDate),
+            (BuiltinClass::LocalDateTime, "toLocalTime") => Type::Builtin(BuiltinClass::LocalTime),
+            (
+                BuiltinClass::LocalDateTime,
+                "getYear" | "getMonthValue" | "getDayOfMonth" | "getDayOfYear" | "getHour"
+                | "getMinute" | "getSecond" | "getNano" | "compareTo",
+            ) => Type::Int,
+            (BuiltinClass::LocalDateTime, "getMonth") => Type::Builtin(BuiltinClass::Month),
+            (BuiltinClass::LocalDateTime, "getDayOfWeek") => Type::Builtin(BuiltinClass::DayOfWeek),
+            (BuiltinClass::LocalDateTime, "isBefore" | "isAfter" | "isEqual") => Type::Boolean,
+            (
+                BuiltinClass::LocalDateTime,
+                "plusDays" | "minusDays" | "plusWeeks" | "minusWeeks" | "plusMonths"
+                | "minusMonths" | "plusYears" | "minusYears" | "plusHours" | "minusHours"
+                | "plusMinutes" | "minusMinutes" | "plusSeconds" | "minusSeconds",
+            ) => Type::Builtin(BuiltinClass::LocalDateTime),
+            (BuiltinClass::LocalDateTime, "format") => Type::String,
+
+            (BuiltinClass::Instant, "getEpochSecond" | "toEpochMilli" | "compareTo") => Type::Int,
+            (BuiltinClass::Instant, "isBefore" | "isAfter") => Type::Boolean,
+            (
+                BuiltinClass::Instant,
+                "plusSeconds" | "minusSeconds" | "plusMillis" | "minusMillis",
+            ) => Type::Builtin(BuiltinClass::Instant),
+
+            (
+                BuiltinClass::Duration,
+                "toDays" | "toHours" | "toMinutes" | "toSeconds" | "getSeconds" | "toMillis",
+            ) => Type::Int,
+            (BuiltinClass::Duration, "isNegative" | "isZero") => Type::Boolean,
+            (BuiltinClass::Duration, "plus" | "minus" | "abs") => {
+                Type::Builtin(BuiltinClass::Duration)
+            }
+
+            (BuiltinClass::Period, "getYears" | "getMonths" | "getDays") => Type::Int,
+            (BuiltinClass::Period, "isZero" | "isNegative") => Type::Boolean,
+
+            (BuiltinClass::DateTimeFormatter, "format") => Type::String,
+            (BuiltinClass::DayOfWeek, "getValue") => Type::Int,
+            (BuiltinClass::DayOfWeek, "name") => Type::String,
+            (BuiltinClass::Month, "getValue" | "length") => Type::Int,
+            (BuiltinClass::Month, "name") => Type::String,
+            (BuiltinClass::ChronoUnit, "between") => Type::Int,
             _ => {
                 self.error(
                     format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),

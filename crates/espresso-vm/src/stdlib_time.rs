@@ -1,0 +1,1062 @@
+use crate::value::{civil_from_days, day_of_week_name, month_name, NativeValue, Value};
+use crate::vm::{Vm, VmOutcome};
+use std::cmp::Ordering;
+
+pub(crate) fn dispatch_time(
+    vm: &mut Vm,
+    name: &str,
+    args: &[Value],
+    line: u32,
+) -> Option<Result<Value, VmOutcome>> {
+    match name {
+        // ===== DayOfWeek / Month / ChronoUnit constants & methods =====
+        "DayOfWeek::const" | "DayOfWeek::of" => {
+            let v = args.first().and_then(|x| x.as_int()).unwrap_or(1).clamp(1, 7) as u8;
+            Some(Ok(Value::Native(NativeValue::DayOfWeek(v))))
+        }
+        "DayOfWeek::getValue" => {
+            if let Some(Value::Native(NativeValue::DayOfWeek(v))) = args.first() {
+                return Some(Ok(Value::Int(*v as i32)));
+            }
+            Some(Ok(Value::Int(1)))
+        }
+        "DayOfWeek::name" => {
+            if let Some(Value::Native(NativeValue::DayOfWeek(v))) = args.first() {
+                return Some(Ok(Value::Str(day_of_week_name(*v).to_string())));
+            }
+            Some(Ok(Value::Str("MONDAY".to_string())))
+        }
+        "Month::const" | "Month::of" => {
+            let v = args.first().and_then(|x| x.as_int()).unwrap_or(1).clamp(1, 12) as u8;
+            Some(Ok(Value::Native(NativeValue::Month(v))))
+        }
+        "Month::getValue" => {
+            if let Some(Value::Native(NativeValue::Month(v))) = args.first() {
+                return Some(Ok(Value::Int(*v as i32)));
+            }
+            Some(Ok(Value::Int(1)))
+        }
+        "Month::name" => {
+            if let Some(Value::Native(NativeValue::Month(v))) = args.first() {
+                return Some(Ok(Value::Str(month_name(*v).to_string())));
+            }
+            Some(Ok(Value::Str("JANUARY".to_string())))
+        }
+        "Month::length" => {
+            if let Some(Value::Native(NativeValue::Month(m))) = args.first() {
+                let leap = args.get(1).and_then(|v| v.as_bool()).unwrap_or(false);
+                let len = days_in_month(if leap { 2024 } else { 2023 }, *m) as i32;
+                return Some(Ok(Value::Int(len)));
+            }
+            Some(Ok(Value::Int(30)))
+        }
+        "ChronoUnit::const" => {
+            let u = args.first().map(|v| vm.format_value(v)).unwrap_or_else(|| "DAYS".to_string());
+            Some(Ok(Value::Native(NativeValue::ChronoUnit(u))))
+        }
+        "ChronoUnit::between" => {
+            if let Some(Value::Native(NativeValue::ChronoUnit(unit))) = args.first() {
+                let res = chrono_between(unit, args.get(1), args.get(2));
+                return Some(Ok(Value::Int(res as i32)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+
+        // ===== DateTimeFormatter =====
+        "DateTimeFormatter::ofPattern" => {
+            let pat = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Native(NativeValue::DateTimeFormatter(pat))))
+        }
+        "DateTimeFormatter::format" => {
+            if let (Some(Value::Native(NativeValue::DateTimeFormatter(pat))), Some(temporal)) =
+                (args.first(), args.get(1))
+            {
+                return Some(Ok(Value::Str(format_temporal(temporal, pat))));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+
+        // ===== LocalDate =====
+        "LocalDate::now" => {
+            let ms = current_epoch_ms();
+            let days = ms.div_euclid(86_400_000);
+            let (year, month, day) = civil_from_days(days);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year, month, day })))
+        }
+        "LocalDate::of" => {
+            let y = args.first().and_then(|v| v.as_int()).unwrap_or(1970);
+            let m = match args.get(1) {
+                Some(Value::Native(NativeValue::Month(mo))) => *mo,
+                Some(v) => v.as_int().unwrap_or(1) as u8,
+                None => 1,
+            };
+            let d = args.get(2).and_then(|v| v.as_int()).unwrap_or(1) as u8;
+            if !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
+                if let Some(o) = vm.raise_exception(
+                    "DateTimeException",
+                    format!("不正な日付です: {}-{:02}-{:02}", y, m, d),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: y, month: m, day: d })))
+        }
+        "LocalDate::ofEpochDay" => {
+            let ed = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let (year, month, day) = civil_from_days(ed);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year, month, day })))
+        }
+        "LocalDate::parse" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let pat = match args.get(1) {
+                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(p.as_str()),
+                _ => None,
+            };
+            match parse_local_date(&s, pat) {
+                Ok((year, month, day)) => {
+                    Some(Ok(Value::Native(NativeValue::LocalDate { year, month, day })))
+                }
+                Err(msg) => {
+                    if let Some(o) = vm.raise_exception("DateTimeParseException", msg, line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Null))
+                }
+            }
+        }
+        "LocalDate::getYear" => {
+            let (y, _, _) = extract_date(args.first()?)?;
+            Some(Ok(Value::Int(y)))
+        }
+        "LocalDate::getMonthValue" => {
+            let (_, m, _) = extract_date(args.first()?)?;
+            Some(Ok(Value::Int(m as i32)))
+        }
+        "LocalDate::getMonth" => {
+            let (_, m, _) = extract_date(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::Month(m))))
+        }
+        "LocalDate::getDayOfMonth" => {
+            let (_, _, d) = extract_date(args.first()?)?;
+            Some(Ok(Value::Int(d as i32)))
+        }
+        "LocalDate::getDayOfWeek" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let dow = day_of_week_from_ymd(y, m, d);
+            Some(Ok(Value::Native(NativeValue::DayOfWeek(dow))))
+        }
+        "LocalDate::getDayOfYear" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            Some(Ok(Value::Int(day_of_year(y, m, d) as i32)))
+        }
+        "LocalDate::isLeapYear" => {
+            let (y, _, _) = extract_date(args.first()?)?;
+            Some(Ok(Value::Bool(is_leap_year(y))))
+        }
+        "LocalDate::lengthOfMonth" => {
+            let (y, m, _) = extract_date(args.first()?)?;
+            Some(Ok(Value::Int(days_in_month(y, m) as i32)))
+        }
+        "LocalDate::lengthOfYear" => {
+            let (y, _, _) = extract_date(args.first()?)?;
+            Some(Ok(Value::Int(if is_leap_year(y) { 366 } else { 365 })))
+        }
+        "LocalDate::toEpochDay" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            Some(Ok(Value::Int(days_from_civil(y, m, d) as i32)))
+        }
+        "LocalDate::plusDays" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let (ny, nm, nd) = civil_from_days(days_from_civil(y, m, d) + n);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
+        }
+        "LocalDate::minusDays" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let (ny, nm, nd) = civil_from_days(days_from_civil(y, m, d) - n);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
+        }
+        "LocalDate::plusWeeks" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let (ny, nm, nd) = civil_from_days(days_from_civil(y, m, d) + n * 7);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
+        }
+        "LocalDate::minusWeeks" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let (ny, nm, nd) = civil_from_days(days_from_civil(y, m, d) - n * 7);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
+        }
+        "LocalDate::plusMonths" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let (ny, nm, nd) = add_months(y, m, d, n);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
+        }
+        "LocalDate::minusMonths" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let (ny, nm, nd) = add_months(y, m, d, -n);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
+        }
+        "LocalDate::plusYears" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let (ny, nm, nd) = add_months(y, m, d, n * 12);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
+        }
+        "LocalDate::minusYears" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let (ny, nm, nd) = add_months(y, m, d, -n * 12);
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
+        }
+        "LocalDate::withYear" => {
+            let (_, m, d) = extract_date(args.first()?)?;
+            let ny = args.get(1).and_then(|v| v.as_int()).unwrap_or(1970);
+            let nd = d.min(days_in_month(ny, m));
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: m, day: nd })))
+        }
+        "LocalDate::withMonth" => {
+            let (y, _, d) = extract_date(args.first()?)?;
+            let nm = args.get(1).and_then(|v| v.as_int()).unwrap_or(1).clamp(1, 12) as u8;
+            let nd = d.min(days_in_month(y, nm));
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: y, month: nm, day: nd })))
+        }
+        "LocalDate::withDayOfMonth" => {
+            let (y, m, _) = extract_date(args.first()?)?;
+            let nd = args.get(1).and_then(|v| v.as_int()).unwrap_or(1).clamp(1, days_in_month(y, m) as i32) as u8;
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: y, month: m, day: nd })))
+        }
+        "LocalDate::isBefore" => {
+            let a = extract_date(args.first()?)?;
+            let b = extract_date(args.get(1)?)?;
+            Some(Ok(Value::Bool(a < b)))
+        }
+        "LocalDate::isAfter" => {
+            let a = extract_date(args.first()?)?;
+            let b = extract_date(args.get(1)?)?;
+            Some(Ok(Value::Bool(a > b)))
+        }
+        "LocalDate::isEqual" => {
+            let a = extract_date(args.first()?)?;
+            let b = extract_date(args.get(1)?)?;
+            Some(Ok(Value::Bool(a == b)))
+        }
+        "LocalDate::compareTo" => {
+            let a = extract_date(args.first()?)?;
+            let b = extract_date(args.get(1)?)?;
+            Some(Ok(Value::Int(ord_to_int(a.cmp(&b)))))
+        }
+        "LocalDate::atStartOfDay" => {
+            let (year, month, day) = extract_date(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::LocalDateTime {
+                year,
+                month,
+                day,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                nano: 0,
+            })))
+        }
+        "LocalDate::atTime" => {
+            let (year, month, day) = extract_date(args.first()?)?;
+            if let Some(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })) = args.get(1) {
+                return Some(Ok(Value::Native(NativeValue::LocalDateTime {
+                    year,
+                    month,
+                    day,
+                    hour: *hour,
+                    minute: *minute,
+                    second: *second,
+                    nano: *nano,
+                })));
+            }
+            let hour = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 23) as u8;
+            let minute = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
+            let second = args.get(3).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
+            Some(Ok(Value::Native(NativeValue::LocalDateTime {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+                nano: 0,
+            })))
+        }
+        "LocalDate::format" | "LocalTime::format" | "LocalDateTime::format" => {
+            if let (Some(temporal), Some(Value::Native(NativeValue::DateTimeFormatter(pat)))) =
+                (args.first(), args.get(1))
+            {
+                return Some(Ok(Value::Str(format_temporal(temporal, pat))));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+
+        // ===== LocalTime =====
+        "LocalTime::now" => {
+            let ms = current_epoch_ms();
+            let secs_of_day = ms.div_euclid(1000).rem_euclid(86400);
+            let hour = (secs_of_day / 3600) as u8;
+            let minute = ((secs_of_day % 3600) / 60) as u8;
+            let second = (secs_of_day % 60) as u8;
+            let nano = (ms.rem_euclid(1000) * 1_000_000) as u32;
+            Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
+        }
+        "LocalTime::of" => {
+            let hour = args.first().and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 23) as u8;
+            let minute = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
+            let second = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
+            let nano = args.get(3).and_then(|v| v.as_int()).unwrap_or(0).max(0) as u32;
+            Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
+        }
+        "LocalTime::parse" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            match parse_local_time(&s) {
+                Ok((hour, minute, second, nano)) => {
+                    Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
+                }
+                Err(msg) => {
+                    if let Some(o) = vm.raise_exception("DateTimeParseException", msg, line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Null))
+                }
+            }
+        }
+        "LocalTime::getHour" => Some(Ok(Value::Int(extract_time(args.first()?)?.0 as i32))),
+        "LocalTime::getMinute" => Some(Ok(Value::Int(extract_time(args.first()?)?.1 as i32))),
+        "LocalTime::getSecond" => Some(Ok(Value::Int(extract_time(args.first()?)?.2 as i32))),
+        "LocalTime::getNano" => Some(Ok(Value::Int(extract_time(args.first()?)?.3 as i32))),
+        "LocalTime::toSecondOfDay" => {
+            let (h, m, s, _) = extract_time(args.first()?)?;
+            Some(Ok(Value::Int(h as i32 * 3600 + m as i32 * 60 + s as i32)))
+        }
+        "LocalTime::plusHours" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 3600))),
+        "LocalTime::minusHours" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 3600))),
+        "LocalTime::plusMinutes" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 60))),
+        "LocalTime::minusMinutes" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 60))),
+        "LocalTime::plusSeconds" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64))),
+        "LocalTime::minusSeconds" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64)))),
+        "LocalTime::isBefore" => Some(Ok(Value::Bool(extract_time(args.first()?)? < extract_time(args.get(1)?)?))),
+        "LocalTime::isAfter" => Some(Ok(Value::Bool(extract_time(args.first()?)? > extract_time(args.get(1)?)?))),
+        "LocalTime::compareTo" => Some(Ok(Value::Int(ord_to_int(extract_time(args.first()?)?.cmp(&extract_time(args.get(1)?)?))))),
+
+        // ===== LocalDateTime =====
+        "LocalDateTime::now" => {
+            let ms = current_epoch_ms();
+            let days = ms.div_euclid(86_400_000);
+            let secs_of_day = ms.div_euclid(1000).rem_euclid(86400);
+            let (year, month, day) = civil_from_days(days);
+            let hour = (secs_of_day / 3600) as u8;
+            let minute = ((secs_of_day % 3600) / 60) as u8;
+            let second = (secs_of_day % 60) as u8;
+            let nano = (ms.rem_euclid(1000) * 1_000_000) as u32;
+            Some(Ok(Value::Native(NativeValue::LocalDateTime {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+                nano,
+            })))
+        }
+        "LocalDateTime::of" => {
+            if args.len() == 2 {
+                if let (Some((year, month, day)), Some((hour, minute, second, nano))) =
+                    (extract_date(&args[0]), extract_time(&args[1]))
+                {
+                    return Some(Ok(Value::Native(NativeValue::LocalDateTime {
+                        year,
+                        month,
+                        day,
+                        hour,
+                        minute,
+                        second,
+                        nano,
+                    })));
+                }
+            }
+            let year = args.first().and_then(|v| v.as_int()).unwrap_or(1970);
+            let month = match args.get(1) {
+                Some(Value::Native(NativeValue::Month(mo))) => *mo,
+                Some(v) => v.as_int().unwrap_or(1) as u8,
+                None => 1,
+            };
+            let day = args.get(2).and_then(|v| v.as_int()).unwrap_or(1) as u8;
+            let hour = args.get(3).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 23) as u8;
+            let minute = args.get(4).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
+            let second = args.get(5).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
+            let nano = args.get(6).and_then(|v| v.as_int()).unwrap_or(0).max(0) as u32;
+            Some(Ok(Value::Native(NativeValue::LocalDateTime {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+                nano,
+            })))
+        }
+        "LocalDateTime::parse" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let pat = match args.get(1) {
+                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(p.as_str()),
+                _ => None,
+            };
+            match parse_local_datetime(&s, pat) {
+                Ok((year, month, day, hour, minute, second, nano)) => {
+                    Some(Ok(Value::Native(NativeValue::LocalDateTime {
+                        year,
+                        month,
+                        day,
+                        hour,
+                        minute,
+                        second,
+                        nano,
+                    })))
+                }
+                Err(msg) => {
+                    if let Some(o) = vm.raise_exception("DateTimeParseException", msg, line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Null))
+                }
+            }
+        }
+        "LocalDateTime::toLocalDate" => {
+            let (year, month, day, _, _, _, _) = extract_dt(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::LocalDate { year, month, day })))
+        }
+        "LocalDateTime::toLocalTime" => {
+            let (_, _, _, hour, minute, second, nano) = extract_dt(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
+        }
+        "LocalDateTime::getYear" => Some(Ok(Value::Int(extract_dt(args.first()?)?.0))),
+        "LocalDateTime::getMonthValue" => Some(Ok(Value::Int(extract_dt(args.first()?)?.1 as i32))),
+        "LocalDateTime::getMonth" => Some(Ok(Value::Native(NativeValue::Month(extract_dt(args.first()?)?.1)))),
+        "LocalDateTime::getDayOfMonth" => Some(Ok(Value::Int(extract_dt(args.first()?)?.2 as i32))),
+        "LocalDateTime::getDayOfWeek" => {
+            let (y, m, d, _, _, _, _) = extract_dt(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::DayOfWeek(day_of_week_from_ymd(y, m, d)))))
+        }
+        "LocalDateTime::getDayOfYear" => {
+            let (y, m, d, _, _, _, _) = extract_dt(args.first()?)?;
+            Some(Ok(Value::Int(day_of_year(y, m, d) as i32)))
+        }
+        "LocalDateTime::getHour" => Some(Ok(Value::Int(extract_dt(args.first()?)?.3 as i32))),
+        "LocalDateTime::getMinute" => Some(Ok(Value::Int(extract_dt(args.first()?)?.4 as i32))),
+        "LocalDateTime::getSecond" => Some(Ok(Value::Int(extract_dt(args.first()?)?.5 as i32))),
+        "LocalDateTime::getNano" => Some(Ok(Value::Int(extract_dt(args.first()?)?.6 as i32))),
+        "LocalDateTime::plusDays" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 86400))),
+        "LocalDateTime::minusDays" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 86400))),
+        "LocalDateTime::plusWeeks" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 7 * 86400))),
+        "LocalDateTime::minusWeeks" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 7 * 86400))),
+        "LocalDateTime::plusHours" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 3600))),
+        "LocalDateTime::minusHours" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 3600))),
+        "LocalDateTime::plusMinutes" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 60))),
+        "LocalDateTime::minusMinutes" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 60))),
+        "LocalDateTime::plusSeconds" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64))),
+        "LocalDateTime::minusSeconds" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64)))),
+        "LocalDateTime::plusMonths" => {
+            let (y, m, d, h, mi, s, n) = extract_dt(args.first()?)?;
+            let delta = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let (ny, nm, nd) = add_months(y, m, d, delta);
+            Some(Ok(Value::Native(NativeValue::LocalDateTime { year: ny, month: nm, day: nd, hour: h, minute: mi, second: s, nano: n })))
+        }
+        "LocalDateTime::minusMonths" => {
+            let (y, m, d, h, mi, s, n) = extract_dt(args.first()?)?;
+            let delta = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let (ny, nm, nd) = add_months(y, m, d, -delta);
+            Some(Ok(Value::Native(NativeValue::LocalDateTime { year: ny, month: nm, day: nd, hour: h, minute: mi, second: s, nano: n })))
+        }
+        "LocalDateTime::plusYears" => {
+            let (y, m, d, h, mi, s, n) = extract_dt(args.first()?)?;
+            let delta = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let (ny, nm, nd) = add_months(y, m, d, delta * 12);
+            Some(Ok(Value::Native(NativeValue::LocalDateTime { year: ny, month: nm, day: nd, hour: h, minute: mi, second: s, nano: n })))
+        }
+        "LocalDateTime::minusYears" => {
+            let (y, m, d, h, mi, s, n) = extract_dt(args.first()?)?;
+            let delta = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let (ny, nm, nd) = add_months(y, m, d, -delta * 12);
+            Some(Ok(Value::Native(NativeValue::LocalDateTime { year: ny, month: nm, day: nd, hour: h, minute: mi, second: s, nano: n })))
+        }
+        "LocalDateTime::isBefore" => Some(Ok(Value::Bool(extract_dt(args.first()?)? < extract_dt(args.get(1)?)?))),
+        "LocalDateTime::isAfter" => Some(Ok(Value::Bool(extract_dt(args.first()?)? > extract_dt(args.get(1)?)?))),
+        "LocalDateTime::isEqual" => Some(Ok(Value::Bool(extract_dt(args.first()?)? == extract_dt(args.get(1)?)?))),
+        "LocalDateTime::compareTo" => Some(Ok(Value::Int(ord_to_int(extract_dt(args.first()?)?.cmp(&extract_dt(args.get(1)?)?))))),
+
+        // ===== Instant =====
+        "Instant::now" => {
+            let ms = current_epoch_ms();
+            let epoch_sec = ms.div_euclid(1000);
+            let nano = (ms.rem_euclid(1000) * 1_000_000) as u32;
+            Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
+        }
+        "Instant::ofEpochSecond" => {
+            let epoch_sec = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano: 0 })))
+        }
+        "Instant::ofEpochMilli" => {
+            let ms = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let epoch_sec = ms.div_euclid(1000);
+            let nano = (ms.rem_euclid(1000) * 1_000_000) as u32;
+            Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
+        }
+        "Instant::parse" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let trimmed = s.trim().trim_end_matches('Z');
+            match parse_local_datetime(trimmed, None) {
+                Ok((y, m, d, h, mi, sec, nano)) => {
+                    let epoch_sec = days_from_civil(y, m, d) * 86400 + h as i64 * 3600 + mi as i64 * 60 + sec as i64;
+                    Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
+                }
+                Err(msg) => {
+                    if let Some(o) = vm.raise_exception("DateTimeParseException", msg, line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Null))
+                }
+            }
+        }
+        "Instant::getEpochSecond" => {
+            let (sec, _) = extract_instant(args.first()?)?;
+            Some(Ok(Value::Int(sec as i32)))
+        }
+        "Instant::toEpochMilli" => {
+            let (sec, nano) = extract_instant(args.first()?)?;
+            Some(Ok(Value::Int((sec * 1000 + (nano / 1_000_000) as i64) as i32)))
+        }
+        "Instant::plusSeconds" => {
+            let (sec, nano) = extract_instant(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            Some(Ok(Value::Native(NativeValue::Instant { epoch_sec: sec + n, nano })))
+        }
+        "Instant::minusSeconds" => {
+            let (sec, nano) = extract_instant(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            Some(Ok(Value::Native(NativeValue::Instant { epoch_sec: sec - n, nano })))
+        }
+        "Instant::plusMillis" => {
+            let (sec, nano) = extract_instant(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let total_ms = sec * 1000 + (nano / 1_000_000) as i64 + n;
+            Some(Ok(Value::Native(NativeValue::Instant {
+                epoch_sec: total_ms.div_euclid(1000),
+                nano: (total_ms.rem_euclid(1000) * 1_000_000) as u32,
+            })))
+        }
+        "Instant::minusMillis" => {
+            let (sec, nano) = extract_instant(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let total_ms = sec * 1000 + (nano / 1_000_000) as i64 - n;
+            Some(Ok(Value::Native(NativeValue::Instant {
+                epoch_sec: total_ms.div_euclid(1000),
+                nano: (total_ms.rem_euclid(1000) * 1_000_000) as u32,
+            })))
+        }
+        "Instant::isBefore" => Some(Ok(Value::Bool(extract_instant(args.first()?)? < extract_instant(args.get(1)?)?))),
+        "Instant::isAfter" => Some(Ok(Value::Bool(extract_instant(args.first()?)? > extract_instant(args.get(1)?)?))),
+        "Instant::compareTo" => Some(Ok(Value::Int(ord_to_int(extract_instant(args.first()?)?.cmp(&extract_instant(args.get(1)?)?))))),
+
+        // ===== Duration =====
+        "Duration::ofDays" => {
+            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            Some(Ok(Value::Native(NativeValue::Duration { seconds: n * 86400, nanos: 0 })))
+        }
+        "Duration::ofHours" => {
+            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            Some(Ok(Value::Native(NativeValue::Duration { seconds: n * 3600, nanos: 0 })))
+        }
+        "Duration::ofMinutes" => {
+            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            Some(Ok(Value::Native(NativeValue::Duration { seconds: n * 60, nanos: 0 })))
+        }
+        "Duration::ofSeconds" => {
+            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            Some(Ok(Value::Native(NativeValue::Duration { seconds: n, nanos: 0 })))
+        }
+        "Duration::ofMillis" => {
+            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            Some(Ok(Value::Native(NativeValue::Duration {
+                seconds: n / 1000,
+                nanos: ((n % 1000) * 1_000_000) as i32,
+            })))
+        }
+        "Duration::between" => {
+            let (s1, n1) = temporal_to_epoch_sec_nano(args.first()?)?;
+            let (s2, n2) = temporal_to_epoch_sec_nano(args.get(1)?)?;
+            let mut sec = s2 - s1;
+            let mut ns = n2 as i32 - n1 as i32;
+            if ns < 0 {
+                sec -= 1;
+                ns += 1_000_000_000;
+            }
+            Some(Ok(Value::Native(NativeValue::Duration { seconds: sec, nanos: ns })))
+        }
+        "Duration::toDays" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 / 86400) as i32))),
+        "Duration::toHours" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 / 3600) as i32))),
+        "Duration::toMinutes" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 / 60) as i32))),
+        "Duration::toSeconds" | "Duration::getSeconds" => Some(Ok(Value::Int(extract_dur(args.first()?)?.0 as i32))),
+        "Duration::toMillis" => {
+            let (s, n) = extract_dur(args.first()?)?;
+            Some(Ok(Value::Int((s * 1000 + (n / 1_000_000) as i64) as i32)))
+        }
+        "Duration::isNegative" => Some(Ok(Value::Bool(extract_dur(args.first()?)?.0 < 0))),
+        "Duration::isZero" => {
+            let (s, n) = extract_dur(args.first()?)?;
+            Some(Ok(Value::Bool(s == 0 && n == 0)))
+        }
+        "Duration::abs" => {
+            let (s, n) = extract_dur(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::Duration { seconds: s.abs(), nanos: n.abs() })))
+        }
+        "Duration::plus" => {
+            let (s1, n1) = extract_dur(args.first()?)?;
+            let (s2, n2) = extract_dur(args.get(1)?)?;
+            let mut s = s1 + s2;
+            let mut n = n1 + n2;
+            if n >= 1_000_000_000 {
+                s += 1;
+                n -= 1_000_000_000;
+            }
+            Some(Ok(Value::Native(NativeValue::Duration { seconds: s, nanos: n })))
+        }
+        "Duration::minus" => {
+            let (s1, n1) = extract_dur(args.first()?)?;
+            let (s2, n2) = extract_dur(args.get(1)?)?;
+            let mut s = s1 - s2;
+            let mut n = n1 - n2;
+            if n < 0 {
+                s -= 1;
+                n += 1_000_000_000;
+            }
+            Some(Ok(Value::Native(NativeValue::Duration { seconds: s, nanos: n })))
+        }
+
+        // ===== Period =====
+        "Period::of" => {
+            let y = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            let m = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let d = args.get(2).and_then(|v| v.as_int()).unwrap_or(0);
+            Some(Ok(Value::Native(NativeValue::Period { years: y, months: m, days: d })))
+        }
+        "Period::ofYears" => Some(Ok(Value::Native(NativeValue::Period { years: args.first().and_then(|v| v.as_int()).unwrap_or(0), months: 0, days: 0 }))),
+        "Period::ofMonths" => Some(Ok(Value::Native(NativeValue::Period { years: 0, months: args.first().and_then(|v| v.as_int()).unwrap_or(0), days: 0 }))),
+        "Period::ofDays" => Some(Ok(Value::Native(NativeValue::Period { years: 0, months: 0, days: args.first().and_then(|v| v.as_int()).unwrap_or(0) }))),
+        "Period::between" => {
+            let (y1, m1, d1) = extract_date(args.first()?)?;
+            let (y2, m2, d2) = extract_date(args.get(1)?)?;
+            let mut total_months = (y2 - y1) * 12 + (m2 as i32 - m1 as i32);
+            let mut days = d2 as i32 - d1 as i32;
+            if total_months > 0 && days < 0 {
+                total_months -= 1;
+                let (py, pm, _) = add_months(y1, m1, 1, total_months);
+                days = (days_from_civil(y2, m2, d2) - days_from_civil(py, pm, d1.min(days_in_month(py, pm)))) as i32;
+            } else if total_months < 0 && days > 0 {
+                total_months += 1;
+                days -= days_in_month(y2, m2) as i32;
+            }
+            let years = total_months / 12;
+            let months = total_months % 12;
+            Some(Ok(Value::Native(NativeValue::Period { years, months, days })))
+        }
+        "Period::getYears" => Some(Ok(Value::Int(extract_period(args.first()?)?.0))),
+        "Period::getMonths" => Some(Ok(Value::Int(extract_period(args.first()?)?.1))),
+        "Period::getDays" => Some(Ok(Value::Int(extract_period(args.first()?)?.2))),
+        "Period::isZero" => {
+            let (y, m, d) = extract_period(args.first()?)?;
+            Some(Ok(Value::Bool(y == 0 && m == 0 && d == 0)))
+        }
+        "Period::isNegative" => {
+            let (y, m, d) = extract_period(args.first()?)?;
+            Some(Ok(Value::Bool(y < 0 || m < 0 || d < 0)))
+        }
+
+        _ => None,
+    }
+}
+
+fn current_epoch_ms() -> i64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        // Safe fallback on wasm32-unknown-unknown without js-sys dependency in espresso-vm
+        1_735_689_600_000 // 2025-01-01T00:00:00Z
+    }
+}
+
+fn is_leap_year(y: i32) -> bool {
+    (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+}
+
+fn days_in_month(y: i32, m: u8) -> u8 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if is_leap_year(y) { 29 } else { 28 },
+        _ => 30,
+    }
+}
+
+fn day_of_year(y: i32, m: u8, d: u8) -> u16 {
+    let mut sum = 0u16;
+    for mo in 1..m {
+        sum += days_in_month(y, mo) as u16;
+    }
+    sum + d as u16
+}
+
+fn days_from_civil(y: i32, m: u8, d: u8) -> i64 {
+    let y = y as i64 - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = m as u64;
+    let d = d as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + (doe as i64) - 719468
+}
+
+fn day_of_week_from_ymd(y: i32, m: u8, d: u8) -> u8 {
+    // 1970-01-01 was Thursday (4)
+    let days = days_from_civil(y, m, d);
+    ((days + 3).rem_euclid(7) + 1) as u8
+}
+
+fn add_months(y: i32, m: u8, d: u8, delta: i32) -> (i32, u8, u8) {
+    let total = y * 12 + (m as i32 - 1) + delta;
+    let ny = total.div_euclid(12);
+    let nm = (total.rem_euclid(12) + 1) as u8;
+    let nd = d.min(days_in_month(ny, nm));
+    (ny, nm, nd)
+}
+
+fn shift_time(t: (u8, u8, u8, u32), delta_secs: i64) -> Value {
+    let cur = t.0 as i64 * 3600 + t.1 as i64 * 60 + t.2 as i64;
+    let next = (cur + delta_secs).rem_euclid(86400);
+    Value::Native(NativeValue::LocalTime {
+        hour: (next / 3600) as u8,
+        minute: ((next % 3600) / 60) as u8,
+        second: (next % 60) as u8,
+        nano: t.3,
+    })
+}
+
+fn shift_dt_seconds(dt: (i32, u8, u8, u8, u8, u8, u32), delta_secs: i64) -> Value {
+    let base_secs = days_from_civil(dt.0, dt.1, dt.2) * 86400
+        + dt.3 as i64 * 3600
+        + dt.4 as i64 * 60
+        + dt.5 as i64
+        + delta_secs;
+    let days = base_secs.div_euclid(86400);
+    let rem = base_secs.rem_euclid(86400);
+    let (year, month, day) = civil_from_days(days);
+    Value::Native(NativeValue::LocalDateTime {
+        year,
+        month,
+        day,
+        hour: (rem / 3600) as u8,
+        minute: ((rem % 3600) / 60) as u8,
+        second: (rem % 60) as u8,
+        nano: dt.6,
+    })
+}
+
+fn extract_date(v: &Value) -> Option<(i32, u8, u8)> {
+    match v {
+        Value::Native(NativeValue::LocalDate { year, month, day }) => Some((*year, *month, *day)),
+        _ => None,
+    }
+}
+
+fn extract_time(v: &Value) -> Option<(u8, u8, u8, u32)> {
+    match v {
+        Value::Native(NativeValue::LocalTime { hour, minute, second, nano }) => {
+            Some((*hour, *minute, *second, *nano))
+        }
+        _ => None,
+    }
+}
+
+fn extract_dt(v: &Value) -> Option<(i32, u8, u8, u8, u8, u8, u32)> {
+    match v {
+        Value::Native(NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano }) => {
+            Some((*year, *month, *day, *hour, *minute, *second, *nano))
+        }
+        _ => None,
+    }
+}
+
+fn extract_instant(v: &Value) -> Option<(i64, u32)> {
+    match v {
+        Value::Native(NativeValue::Instant { epoch_sec, nano }) => Some((*epoch_sec, *nano)),
+        _ => None,
+    }
+}
+
+fn extract_dur(v: &Value) -> Option<(i64, i32)> {
+    match v {
+        Value::Native(NativeValue::Duration { seconds, nanos }) => Some((*seconds, *nanos)),
+        _ => None,
+    }
+}
+
+fn extract_period(v: &Value) -> Option<(i32, i32, i32)> {
+    match v {
+        Value::Native(NativeValue::Period { years, months, days }) => Some((*years, *months, *days)),
+        _ => None,
+    }
+}
+
+fn temporal_to_epoch_sec_nano(v: &Value) -> Option<(i64, u32)> {
+    match v {
+        Value::Native(NativeValue::Instant { epoch_sec, nano }) => Some((*epoch_sec, *nano)),
+        Value::Native(NativeValue::LocalTime { hour, minute, second, nano }) => {
+            Some((*hour as i64 * 3600 + *minute as i64 * 60 + *second as i64, *nano))
+        }
+        Value::Native(NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano }) => {
+            Some((
+                days_from_civil(*year, *month, *day) * 86400
+                    + *hour as i64 * 3600
+                    + *minute as i64 * 60
+                    + *second as i64,
+                *nano,
+            ))
+        }
+        Value::Native(NativeValue::LocalDate { year, month, day }) => {
+            Some((days_from_civil(*year, *month, *day) * 86400, 0))
+        }
+        _ => None,
+    }
+}
+
+fn chrono_between(unit: &str, a: Option<&Value>, b: Option<&Value>) -> i64 {
+    let (Some(a), Some(b)) = (a, b) else {
+        return 0;
+    };
+    match unit {
+        "YEARS" => {
+            if let (Some((y1, m1, d1)), Some((y2, m2, d2))) = (extract_date(a), extract_date(b)) {
+                let mut yrs = (y2 - y1) as i64;
+                if yrs > 0 && (m2, d2) < (m1, d1) {
+                    yrs -= 1;
+                } else if yrs < 0 && (m2, d2) > (m1, d1) {
+                    yrs += 1;
+                }
+                return yrs;
+            }
+            0
+        }
+        "MONTHS" => {
+            if let (Some((y1, m1, d1)), Some((y2, m2, d2))) = (extract_date(a), extract_date(b)) {
+                let mut mos = ((y2 - y1) * 12 + (m2 as i32 - m1 as i32)) as i64;
+                if mos > 0 && d2 < d1 {
+                    mos -= 1;
+                } else if mos < 0 && d2 > d1 {
+                    mos += 1;
+                }
+                return mos;
+            }
+            0
+        }
+        _ => {
+            let (Some((s1, n1)), Some((s2, n2))) =
+                (temporal_to_epoch_sec_nano(a), temporal_to_epoch_sec_nano(b))
+            else {
+                return 0;
+            };
+            let diff_sec = s2 - s1;
+            match unit {
+                "DAYS" => diff_sec / 86400,
+                "WEEKS" => diff_sec / (7 * 86400),
+                "HOURS" => diff_sec / 3600,
+                "MINUTES" => diff_sec / 60,
+                "SECONDS" => diff_sec,
+                "MILLIS" => diff_sec * 1000 + (n2 as i64 - n1 as i64) / 1_000_000,
+                _ => diff_sec,
+            }
+        }
+    }
+}
+
+fn parse_local_date(s: &str, _pat: Option<&str>) -> Result<(i32, u8, u8), String> {
+    let nums = extract_number_groups(s);
+    if nums.len() >= 3 {
+        let y = nums[0];
+        let m = nums[1] as u8;
+        let d = nums[2] as u8;
+        if (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m) {
+            return Ok((y, m, d));
+        }
+    }
+    Err(format!("日付を解析できません: '{}'", s))
+}
+
+fn parse_local_time(s: &str) -> Result<(u8, u8, u8, u32), String> {
+    let nums = extract_number_groups(s);
+    if nums.len() >= 2 {
+        let h = nums[0] as u8;
+        let m = nums[1] as u8;
+        let sec = nums.get(2).copied().unwrap_or(0) as u8;
+        if h <= 23 && m <= 59 && sec <= 59 {
+            return Ok((h, m, sec, 0));
+        }
+    }
+    Err(format!("時刻を解析できません: '{}'", s))
+}
+
+fn parse_local_datetime(
+    s: &str,
+    _pat: Option<&str>,
+) -> Result<(i32, u8, u8, u8, u8, u8, u32), String> {
+    let nums = extract_number_groups(s);
+    if nums.len() >= 5 {
+        let y = nums[0];
+        let mo = nums[1] as u8;
+        let d = nums[2] as u8;
+        let h = nums[3] as u8;
+        let mi = nums[4] as u8;
+        let sec = nums.get(5).copied().unwrap_or(0) as u8;
+        if (1..=12).contains(&mo) && d >= 1 && d <= days_in_month(y, mo) && h <= 23 && mi <= 59 && sec <= 59 {
+            return Ok((y, mo, d, h, mi, sec, 0));
+        }
+    }
+    Err(format!("日時を解析できません: '{}'", s))
+}
+
+fn extract_number_groups(s: &str) -> Vec<i32> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for ch in s.chars() {
+        if ch.is_ascii_digit() {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            if let Ok(n) = cur.parse::<i32>() {
+                out.push(n);
+            }
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        if let Ok(n) = cur.parse::<i32>() {
+            out.push(n);
+        }
+    }
+    out
+}
+
+fn format_temporal(v: &Value, pattern: &str) -> String {
+    let (year, month, day, hour, minute, second) = match v {
+        Value::Native(NativeValue::LocalDate { year, month, day }) => (*year, *month, *day, 0, 0, 0),
+        Value::Native(NativeValue::LocalTime { hour, minute, second, .. }) => {
+            (1970, 1, 1, *hour, *minute, *second)
+        }
+        Value::Native(NativeValue::LocalDateTime { year, month, day, hour, minute, second, .. }) => {
+            (*year, *month, *day, *hour, *minute, *second)
+        }
+        _ => return v.to_java_string(),
+    };
+
+    let mut out = String::new();
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\'' {
+            i += 1;
+            while i < chars.len() && chars[i] != '\'' {
+                out.push(chars[i]);
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        let mut count = 1;
+        while i + count < chars.len() && chars[i + count] == c {
+            count += 1;
+        }
+        match c {
+            'y' => {
+                if count == 2 {
+                    out.push_str(&format!("{:02}", year.rem_euclid(100)));
+                } else {
+                    out.push_str(&format!("{:04}", year));
+                }
+            }
+            'M' => {
+                if count >= 2 {
+                    out.push_str(&format!("{:02}", month));
+                } else {
+                    out.push_str(&format!("{}", month));
+                }
+            }
+            'd' => {
+                if count >= 2 {
+                    out.push_str(&format!("{:02}", day));
+                } else {
+                    out.push_str(&format!("{}", day));
+                }
+            }
+            'H' => {
+                if count >= 2 {
+                    out.push_str(&format!("{:02}", hour));
+                } else {
+                    out.push_str(&format!("{}", hour));
+                }
+            }
+            'm' => {
+                if count >= 2 {
+                    out.push_str(&format!("{:02}", minute));
+                } else {
+                    out.push_str(&format!("{}", minute));
+                }
+            }
+            's' => {
+                if count >= 2 {
+                    out.push_str(&format!("{:02}", second));
+                } else {
+                    out.push_str(&format!("{}", second));
+                }
+            }
+            'E' => {
+                let dow = day_of_week_name(day_of_week_from_ymd(year, month, day));
+                if count >= 4 {
+                    out.push_str(dow);
+                } else {
+                    out.push_str(&dow[..3]);
+                }
+            }
+            _ => {
+                for _ in 0..count {
+                    out.push(c);
+                }
+            }
+        }
+        i += count;
+    }
+    out
+}
+
+fn ord_to_int(o: Ordering) -> i32 {
+    match o {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }
+}
