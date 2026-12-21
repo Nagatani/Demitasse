@@ -280,6 +280,50 @@ void main() {
 `,
   },
   {
+    name: "パターンマッチング・java.time・BigDecimal",
+    code: `import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+
+record Item(String category, String name, int price) {}
+
+String describe(Object obj) {
+    return switch (obj) {
+        case null -> "null";
+        case String s when s.length() > 3 -> "長い文字列: " + s.toUpperCase();
+        case String s -> "短い文字列: " + s;
+        case Integer n when n > 0 -> "正の整数: " + n;
+        case Item it -> "商品: " + it.name() + " (" + it.price() + "円)";
+        default -> "その他";
+    };
+}
+
+void main() {
+    IO.println(describe("espresso"));
+    IO.println(describe(42));
+    IO.println(describe(new Item("drink", "Coffee", 450)));
+
+    var price = new BigDecimal("1980");
+    var tax = price.multiply(new BigDecimal("0.10")).setScale(0, RoundingMode.HALF_UP);
+    IO.println("税込価格: " + price.add(tax) + "円");
+
+    var date = LocalDate.of(2025, 12, 25);
+    var fmt = DateTimeFormatter.ofPattern("yyyy年MM月dd日 (E)");
+    IO.println("クリスマス: " + date.format(fmt));
+
+    var items = List.of(
+        new Item("drink", "Coffee", 450),
+        new Item("drink", "Tea", 380),
+        new Item("food", "Cake", 620)
+    );
+    var totals = items.stream()
+        .collect(Collectors.groupingBy(Item::category, Collectors.summingInt(Item::price)));
+    IO.println("カテゴリ別合計: " + totals);
+}
+`,
+  },
+  {
     name: "従来クラス形式 (public class Main)",
     code: `public class Main {
     public static void main(String[] args) {
