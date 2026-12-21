@@ -3,6 +3,15 @@ use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 use crate::span::Span;
 
+struct Modifiers {
+    is_static: bool,
+    is_final: bool,
+    is_abstract: bool,
+    is_override: bool,
+    is_sealed: bool,
+    is_non_sealed: bool,
+}
+
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -30,13 +39,16 @@ impl Parser {
 
         while !self.is_eof() {
             let start_pos = self.pos;
-            let (is_static, is_final, is_abstract, is_override, _has_modifier) =
-                self.consume_modifiers_and_annotations();
+            let mods = self.consume_modifiers_and_annotations();
+            let is_static = mods.is_static;
+            let is_final = mods.is_final;
+            let is_abstract = mods.is_abstract;
+            let is_override = mods.is_override;
 
             if self.peek_kind() == &TokenKind::KwClass {
-                self.parse_class(is_abstract, &mut methods, &mut classes);
+                self.parse_class(is_abstract, is_final, mods.is_sealed, mods.is_non_sealed, &mut methods, &mut classes);
             } else if self.peek_kind() == &TokenKind::KwInterface {
-                if let Some(cls) = self.parse_interface() {
+                if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, &mut methods, &mut classes) {
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
@@ -232,8 +244,10 @@ impl Parser {
         let mut compact_ctor_prefix: Vec<Stmt> = Vec::new();
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
-            let (is_static, _is_final, is_abstract, is_override, _) =
-                self.consume_modifiers_and_annotations();
+            let mods = self.consume_modifiers_and_annotations();
+            let is_static = mods.is_static;
+            let is_abstract = mods.is_abstract;
+            let is_override = mods.is_override;
             // Compact constructor: `public RecordName { ... }`
             if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
                 && self.peek_kind_at(1) == &TokenKind::LBrace
@@ -272,6 +286,10 @@ impl Parser {
             is_enum: false,
             is_interface: false,
             is_abstract: false,
+            is_final: true,
+            is_sealed: false,
+            is_non_sealed: false,
+            permits: Vec::new(),
             fields,
             constructors: vec![ConstructorDecl {
                 params: ctor_params,
@@ -283,7 +301,13 @@ impl Parser {
         })
     }
 
-    fn parse_interface(&mut self) -> Option<ClassDecl> {
+    fn parse_interface(
+        &mut self,
+        is_sealed: bool,
+        is_non_sealed: bool,
+        top_methods: &mut Vec<MethodDecl>,
+        classes: &mut Vec<ClassDecl>,
+    ) -> Option<ClassDecl> {
         let start = self.current_span();
         self.advance(); // 'interface'
         let (iface_name, name_span) = self.expect_ident("インターフェース名")?;
@@ -303,7 +327,7 @@ impl Parser {
                 }
             }
         }
-        self.skip_permits_clause();
+        let permits = self.parse_permits_clause();
         if !self.expect(&TokenKind::LBrace, "'{'") {
             return None;
         }
@@ -312,9 +336,30 @@ impl Parser {
         let mut methods = Vec::new();
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
-            let (is_static, _is_final, _is_abstract, is_override, _) =
-                self.consume_modifiers_and_annotations();
-            if self.is_type_start() {
+            let mods = self.consume_modifiers_and_annotations();
+            let is_static = mods.is_static;
+            let is_override = mods.is_override;
+            if self.peek_kind() == &TokenKind::KwClass {
+                self.parse_class(mods.is_abstract, mods.is_final, mods.is_sealed, mods.is_non_sealed, top_methods, classes);
+            } else if self.peek_kind() == &TokenKind::KwInterface {
+                if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, top_methods, classes) {
+                    classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else if self.peek_kind() == &TokenKind::KwRecord {
+                if let Some(cls) = self.parse_record() {
+                    classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else if self.peek_kind() == &TokenKind::KwEnum {
+                if let Some(cls) = self.parse_enum() {
+                    classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else if self.is_type_start() {
                 let mstart = self.current_span();
                 if let Some(mut ty) = self.parse_type_ref() {
                     if let Some((mname, mspan)) = self.expect_ident("メンバー名") {
@@ -377,6 +422,10 @@ impl Parser {
             is_enum: false,
             is_interface: true,
             is_abstract: true,
+            is_final: false,
+            is_sealed,
+            is_non_sealed,
+            permits,
             fields,
             constructors: Vec::new(),
             methods,
@@ -468,8 +517,11 @@ impl Parser {
         let mut methods = Vec::new();
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
-            let (is_static, is_final, is_abstract, is_override, _) =
-                self.consume_modifiers_and_annotations();
+            let mods = self.consume_modifiers_and_annotations();
+            let is_static = mods.is_static;
+            let is_final = mods.is_final;
+            let is_abstract = mods.is_abstract;
+            let is_override = mods.is_override;
             if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &enum_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
@@ -687,6 +739,10 @@ impl Parser {
             is_enum: true,
             is_interface: false,
             is_abstract: false,
+            is_final: true,
+            is_sealed: false,
+            is_non_sealed: false,
+            permits: Vec::new(),
             fields,
             constructors: vec![ConstructorDecl {
                 params: ctor_params,
@@ -701,6 +757,9 @@ impl Parser {
     fn parse_class(
         &mut self,
         is_abstract: bool,
+        is_final: bool,
+        is_sealed: bool,
+        is_non_sealed: bool,
         top_methods: &mut Vec<MethodDecl>,
         classes: &mut Vec<ClassDecl>,
     ) {
@@ -735,7 +794,7 @@ impl Parser {
                 }
             }
         }
-        self.skip_permits_clause();
+        let permits = self.parse_permits_clause();
         if !self.expect(&TokenKind::LBrace, "'{'") {
             self.synchronize_top_level();
             return;
@@ -748,14 +807,18 @@ impl Parser {
 
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
-            let (is_static, is_final, m_abstract, is_override, _) =
-                self.consume_modifiers_and_annotations();
+            let mods = self.consume_modifiers_and_annotations();
+            let is_static = mods.is_static;
+            let m_final = mods.is_final;
+            let m_abstract = mods.is_abstract;
+            let is_override = mods.is_override;
+            let is_final = m_final;
 
             // Nested class / interface / record / enum
             if self.peek_kind() == &TokenKind::KwClass {
-                self.parse_class(m_abstract, top_methods, classes);
+                self.parse_class(m_abstract, m_final, mods.is_sealed, mods.is_non_sealed, top_methods, classes);
             } else if self.peek_kind() == &TokenKind::KwInterface {
-                if let Some(cls) = self.parse_interface() {
+                if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, top_methods, classes) {
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
@@ -868,6 +931,10 @@ impl Parser {
                 is_enum: false,
                 is_interface: false,
                 is_abstract,
+                is_final,
+                is_sealed,
+                is_non_sealed,
+                permits,
                 fields,
                 constructors,
                 methods: class_methods,
@@ -876,11 +943,13 @@ impl Parser {
         }
     }
 
-    fn skip_permits_clause(&mut self) {
+    fn parse_permits_clause(&mut self) -> Vec<String> {
+        let mut permits = Vec::new();
         if self.peek_kind() == &TokenKind::KwPermits {
             self.advance();
             loop {
-                if matches!(self.peek_kind(), TokenKind::Ident(_)) {
+                if let TokenKind::Ident(name) = self.peek_kind().clone() {
+                    permits.push(name);
                     self.advance();
                 } else {
                     break;
@@ -892,6 +961,7 @@ impl Parser {
                 }
             }
         }
+        permits
     }
 
     fn parse_constructor(&mut self) -> Option<ConstructorDecl> {
@@ -913,51 +983,64 @@ impl Parser {
         })
     }
 
-    fn consume_modifiers_and_annotations(&mut self) -> (bool, bool, bool, bool, bool) {
-        let mut is_static = false;
-        let mut is_final = false;
-        let mut is_abstract = false;
-        let mut is_override = false;
-        let mut any = false;
+    fn consume_modifiers_and_annotations(&mut self) -> Modifiers {
+        let mut mods = Modifiers {
+            is_static: false,
+            is_final: false,
+            is_abstract: false,
+            is_override: false,
+            is_sealed: false,
+            is_non_sealed: false,
+        };
         loop {
             match self.peek_kind() {
                 TokenKind::At => {
-                    any = true;
                     self.advance();
                     if let TokenKind::Ident(ann) = self.peek_kind().clone() {
                         if ann == "Override" {
-                            is_override = true;
+                            mods.is_override = true;
                         }
                         self.advance();
+                    }
+                }
+                TokenKind::Ident(s) if s == "non" => {
+                    let is_non_sealed = self.tokens.get(self.pos + 1).is_some_and(|t| t.kind == TokenKind::Minus)
+                        && self.tokens.get(self.pos + 2).is_some_and(|t| t.kind == TokenKind::KwSealed);
+                    if is_non_sealed {
+                        self.advance();
+                        self.advance();
+                        self.advance();
+                        mods.is_non_sealed = true;
+                    } else {
+                        break;
                     }
                 }
                 TokenKind::KwPublic
                 | TokenKind::KwPrivate
                 | TokenKind::KwProtected
-                | TokenKind::KwDefault
-                | TokenKind::KwSealed => {
-                    any = true;
+                | TokenKind::KwDefault => {
+                    self.advance();
+                }
+                TokenKind::KwSealed => {
+                    mods.is_sealed = true;
                     self.advance();
                 }
                 TokenKind::KwStatic => {
-                    any = true;
-                    is_static = true;
+                    mods.is_static = true;
                     self.advance();
                 }
                 TokenKind::KwFinal => {
-                    any = true;
-                    is_final = true;
+                    mods.is_final = true;
                     self.advance();
                 }
                 TokenKind::KwAbstract => {
-                    any = true;
-                    is_abstract = true;
+                    mods.is_abstract = true;
                     self.advance();
                 }
                 _ => break,
             }
         }
-        (is_static, is_final, is_abstract, is_override, any)
+        mods
     }
 
     fn parse_method(

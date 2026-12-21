@@ -404,6 +404,33 @@ impl Analyzer {
                     }
                     Some(pid) => {
                         self.classes[i].parent = Some(pid);
+                        let parent_decl = &program.classes[pid as usize];
+                        if parent_decl.is_final && !parent_decl.is_interface {
+                            self.error(
+                                format!("final クラス '{}' は継承できません", sup_name),
+                                cls.span,
+                            );
+                        }
+                        if parent_decl.is_sealed {
+                            if !parent_decl.permits.is_empty() && !parent_decl.permits.contains(&cls.name) {
+                                self.error(
+                                    format!(
+                                        "クラス '{}' は sealed クラス '{}' の permits に含まれていません",
+                                        cls.name, sup_name
+                                    ),
+                                    cls.span,
+                                );
+                            }
+                            if !cls.is_final && !cls.is_sealed && !cls.is_non_sealed && !cls.is_record && !cls.is_enum {
+                                self.error(
+                                    format!(
+                                        "sealed クラス '{}' を継承する '{}' には final / sealed / non-sealed のいずれかが必要です",
+                                        sup_name, cls.name
+                                    ),
+                                    cls.span,
+                                );
+                            }
+                        }
                     }
                     None => {
                         self.error(
@@ -417,6 +444,27 @@ impl Analyzer {
                 if let Some(&iid) = self.class_name_to_id.get(iname) {
                     if iid != i as u16 {
                         self.classes[i].interfaces.push(iid);
+                        let iface_decl = &program.classes[iid as usize];
+                        if iface_decl.is_sealed {
+                            if !iface_decl.permits.is_empty() && !iface_decl.permits.contains(&cls.name) {
+                                self.error(
+                                    format!(
+                                        "型 '{}' は sealed インターフェース '{}' の permits に含まれていません",
+                                        cls.name, iname
+                                    ),
+                                    cls.span,
+                                );
+                            }
+                            if !cls.is_final && !cls.is_sealed && !cls.is_non_sealed && !cls.is_record && !cls.is_enum {
+                                self.error(
+                                    format!(
+                                        "sealed インターフェース '{}' を実装する '{}' には final / sealed / non-sealed のいずれかが必要です",
+                                        iname, cls.name
+                                    ),
+                                    cls.span,
+                                );
+                            }
+                        }
                     }
                 } else {
                     self.error(

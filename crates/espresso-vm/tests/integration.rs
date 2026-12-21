@@ -1614,6 +1614,61 @@ fn java_text_and_time_complements() {
     );
 }
 
+#[test]
+fn sealed_classes_interfaces_permits_and_non_sealed() {
+    let out = run_ok(
+        r#"
+        sealed interface Shape permits Circle, Rect, Poly {
+            double area();
+        }
+        record Circle(double r) implements Shape {
+            public double area() { return 3.0 * r * r; }
+        }
+        final class Rect implements Shape {
+            double w;
+            double h;
+            Rect(double w, double h) { this.w = w; this.h = h; }
+            public double area() { return w * h; }
+        }
+        non-sealed class Poly implements Shape {
+            public double area() { return 0.0; }
+        }
+        class Triangle extends Poly {
+            double b;
+            double h;
+            Triangle(double b, double h) { this.b = b; this.h = h; }
+            @Override
+            public double area() { return b * h / 2.0; }
+        }
+
+        void main() {
+            List<Shape> shapes = List.of(new Circle(2.0), new Rect(3.0, 4.0), new Triangle(6.0, 4.0));
+            for (Shape s : shapes) {
+                IO.println(s.area());
+            }
+        }
+        "#,
+    );
+    assert_eq!(out, "12.0\n12.0\n12.0\n");
+
+    // Verify permits violation produces a clear compile error
+    let err = espresso_core::compile(
+        r#"
+        sealed interface Expr permits Lit {}
+        record Lit(int v) implements Expr {}
+        record Bad(int v) implements Expr {}
+        void main() {}
+        "#,
+    )
+    .unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("permits")),
+        "expected permits error, got: {:?}",
+        err
+    );
+}
+
+
 
 
 
