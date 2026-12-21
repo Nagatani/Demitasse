@@ -6694,8 +6694,31 @@ impl Analyzer {
                 }
             }
             "split" => {
+                if typed_args.len() == 2 {
+                    let mut it = typed_args.into_iter();
+                    let sep = self.coerce_for_assignment(
+                        it.next().unwrap(),
+                        Type::String,
+                        raw_args[0].span,
+                        "String.split の第1引数",
+                    );
+                    let limit = self.coerce_for_assignment(
+                        it.next().unwrap(),
+                        Type::Int,
+                        raw_args[1].span,
+                        "String.split の第2引数",
+                    );
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "String::splitLimit".to_string(),
+                            args: vec![receiver, sep, limit],
+                        },
+                        ty: Type::Array(ElemType::String, 1),
+                        line,
+                    };
+                }
                 if typed_args.len() != 1 {
-                    self.error("String.split の引数は 1個（String）である必要があります", span);
+                    self.error("String.split の引数は 1個または 2個である必要があります", span);
                     return TypedExpr {
                         kind: TypedExprKind::NullLit,
                         ty: Type::Array(ElemType::String, 1),

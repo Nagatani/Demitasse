@@ -1262,15 +1262,10 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let mut parts: Vec<Value> = if sep.is_empty() {
-                    s.chars().map(|c| Value::Str(c.to_string())).collect()
-                } else {
-                    s.split(&sep).map(|p| Value::Str(p.to_string())).collect()
-                };
-                // Java String.split(regex) drops trailing empty strings
-                while matches!(parts.last(), Some(Value::Str(last)) if last.is_empty()) {
-                    parts.pop();
-                }
+                let parts: Vec<Value> = crate::stdlib_regex::regex_split_limit(&sep, 0, &s, 0)
+                    .into_iter()
+                    .map(Value::Str)
+                    .collect();
                 self.stack.push(Value::new_array(parts));
                 None
             }
