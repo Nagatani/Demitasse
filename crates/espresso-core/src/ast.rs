@@ -2,6 +2,7 @@ use crate::span::Span;
 
 #[derive(Debug, Clone)]
 pub struct Program {
+    pub globals: Vec<FieldDecl>,
     pub methods: Vec<MethodDecl>,
     pub classes: Vec<ClassDecl>,
 }
@@ -19,6 +20,7 @@ pub struct ClassDecl {
 
 #[derive(Debug, Clone)]
 pub struct FieldDecl {
+    pub is_static: bool,
     pub is_final: bool,
     pub ty: TypeRef,
     pub name: String,

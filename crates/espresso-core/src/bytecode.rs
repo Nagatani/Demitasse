@@ -84,6 +84,8 @@ pub enum OpCode {
 
     LoadLocal(u16),
     StoreLocal(u16),
+    LoadGlobal(u16),
+    StoreGlobal(u16),
 
     AddInt,
     SubInt,
@@ -178,5 +180,7 @@ pub struct BytecodeProgram {
     pub constants: Vec<Constant>,
     pub functions: Vec<FunctionChunk>,
     pub classes: Vec<ClassMeta>,
+    pub global_count: u16,
+    pub init_function: Option<u16>,
     pub entry_function: u16,
 }

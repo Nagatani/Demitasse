@@ -737,6 +737,44 @@ fn numeric_types_formatting_string_extras_and_list_remove_value() {
     );
 }
 
+#[test]
+fn top_level_vars_static_members_final_class_and_compact_record() {
+    let out = run_ok(
+        r#"
+        String greeting = "Hello";
+
+        public final class MathUtils {
+            public static final double PI = 3.14;
+            public static int count = 0;
+
+            public static double circleArea(double r) {
+                count++;
+                return PI * r * r;
+            }
+        }
+
+        record Box(int size) {
+            public Box {
+                if (size < 0) {
+                    size = 0;
+                }
+            }
+        }
+
+        void main() {
+            IO.println(greeting + "!");
+            IO.println(MathUtils.PI);
+            IO.println(MathUtils.circleArea(2.0));
+            IO.println(MathUtils.count);
+            var b = new Box(-5);
+            IO.println(b);
+        }
+        "#,
+    );
+    assert_eq!(out, "Hello!\n3.14\n12.56\n1\nBox[size=0]\n");
+}
+
+
 
 
 

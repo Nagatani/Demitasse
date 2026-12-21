@@ -39,6 +39,8 @@ impl Compiler {
             constants: self.constants,
             functions,
             classes: program.classes.clone(),
+            global_count: program.global_count,
+            init_function: program.init_function,
             entry_function: program.entry_function,
         }
     }
@@ -429,6 +431,67 @@ impl Compiler {
             }
             TypedExprKind::NullLit => self.emit(OpCode::PushNull, line),
             TypedExprKind::LocalGet(slot) => self.emit(OpCode::LoadLocal(*slot), line),
+            TypedExprKind::GlobalGet(slot) => self.emit(OpCode::LoadGlobal(*slot), line),
+            TypedExprKind::GlobalSet { slot, op, value } => {
+                if *op == AssignOp::Assign {
+                    self.compile_expr(value);
+                } else {
+                    self.emit(OpCode::LoadGlobal(*slot), line);
+                    self.compile_expr(value);
+                    match (op, expr.ty) {
+                        (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
+                        (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
+                        (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
+                        (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
+                        (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
+                        (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
+                        (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
+                        (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
+                        (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
+                        (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
+                        (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
+                        (AssignOp::Assign, _) => unreachable!(),
+                    }
+                }
+                self.emit(OpCode::Dup, line);
+                self.emit(OpCode::StoreGlobal(*slot), line);
+            }
+            TypedExprKind::GlobalUpdate {
+                slot,
+                op,
+                is_prefix,
+            } => {
+                self.emit(OpCode::LoadGlobal(*slot), line);
+                if !is_prefix {
+                    self.emit(OpCode::Dup, line);
+                }
+                if expr.ty == Type::Double {
+                    let one = self.add_const(Constant::Double(1.0));
+                    self.emit(OpCode::PushConst(one), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddDouble, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubDouble, line),
+                    }
+                } else if expr.ty == Type::Char {
+                    self.emit(OpCode::CharToInt, line);
+                    self.emit(OpCode::PushInt(1), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddInt, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubInt, line),
+                    }
+                    self.emit(OpCode::IntToChar, line);
+                } else {
+                    self.emit(OpCode::PushInt(1), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddInt, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubInt, line),
+                    }
+                }
+                if *is_prefix {
+                    self.emit(OpCode::Dup, line);
+                }
+                self.emit(OpCode::StoreGlobal(*slot), line);
+            }
             TypedExprKind::IntToDouble(inner) => {
                 self.compile_expr(inner);
                 self.emit(OpCode::IntToDouble, line);

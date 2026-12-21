@@ -10,6 +10,8 @@ use crate::types::{ElemType, Type};
 pub struct TypedProgram {
     pub functions: Vec<TypedFunction>,
     pub classes: Vec<ClassMeta>,
+    pub global_count: u16,
+    pub init_function: Option<u16>,
     pub entry_function: u16,
 }
 
@@ -110,6 +112,17 @@ pub enum TypedExprKind {
     StringLit(String),
     NullLit,
     LocalGet(u16),
+    GlobalGet(u16),
+    GlobalSet {
+        slot: u16,
+        op: AssignOp,
+        value: Box<TypedExpr>,
+    },
+    GlobalUpdate {
+        slot: u16,
+        op: UpdateOp,
+        is_prefix: bool,
+    },
     IntToDouble(Box<TypedExpr>),
     DoubleToInt(Box<TypedExpr>),
     IntToByte(Box<TypedExpr>),
@@ -207,15 +220,24 @@ struct ClassMethodInfo {
     return_type: Type,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct GlobalVar {
+    slot: u16,
+    ty: Type,
+    is_final: bool,
+}
+
 #[derive(Debug, Clone)]
 struct ClassInfo {
     name: String,
     parent: Option<u16>,
     is_record: bool,
     fields: Vec<FieldInfo>,
+    static_fields: HashMap<String, GlobalVar>,
     ctor_func_id: u16,
     ctor_params: Vec<Type>,
     methods: HashMap<String, ClassMethodInfo>,
+    static_methods: HashMap<String, ClassMethodInfo>,
 }
 
 #[derive(Debug, Clone)]
@@ -236,6 +258,8 @@ struct LocalVar {
 
 pub struct Analyzer {
     functions: HashMap<String, FuncSig>,
+    globals: HashMap<String, GlobalVar>,
+    next_global_slot: u16,
     classes: Vec<ClassInfo>,
     class_name_to_id: HashMap<String, u16>,
     current_class: Option<u16>,
@@ -252,6 +276,8 @@ impl Analyzer {
     pub fn new() -> Self {
         Self {
             functions: HashMap::new(),
+            globals: HashMap::new(),
+            next_global_slot: 0,
             classes: Vec::new(),
             class_name_to_id: HashMap::new(),
             current_class: None,
@@ -282,9 +308,11 @@ impl Analyzer {
                 parent: None,
                 is_record: cls.is_record,
                 fields: Vec::new(),
+                static_fields: HashMap::new(),
                 ctor_func_id: 0,
                 ctor_params: Vec::new(),
                 methods: HashMap::new(),
+                static_methods: HashMap::new(),
             });
         }
 
@@ -367,13 +395,30 @@ impl Analyzer {
             }
         }
 
+        // Register top-level global variables (Compact Source Files)
+        let mut global_init_list: Vec<(u16, Type, Option<Expr>, Span, String)> = Vec::new();
+        for g in &program.globals {
+            let gty = self.resolve_type_ref(&g.ty, g.span, false, false);
+            let slot = self.next_global_slot;
+            self.next_global_slot += 1;
+            self.globals.insert(
+                g.name.clone(),
+                GlobalVar {
+                    slot,
+                    ty: gty,
+                    is_final: g.is_final,
+                },
+            );
+            global_init_list.push((slot, gty, g.init.clone(), g.span, g.name.clone()));
+        }
+
         // 2. Build class fields (inheriting parent fields first), constructors, and method vtables
         let mut class_method_func_ids: Vec<Vec<u16>> = vec![Vec::new(); program.classes.len()];
 
         // Resolve own fields & ctor & own methods first
         let mut own_fields_all: Vec<Vec<(String, Type, bool, Span)>> =
             vec![Vec::new(); program.classes.len()];
-        let mut own_methods_all: Vec<Vec<(String, ClassMethodInfo, bool, Span)>> =
+        let mut own_methods_all: Vec<Vec<(String, ClassMethodInfo, bool, bool, Span)>> =
             vec![Vec::new(); program.classes.len()];
 
         for (i, cls) in program.classes.iter().enumerate() {
@@ -391,7 +436,21 @@ impl Analyzer {
 
             for f in &cls.fields {
                 let fty = self.resolve_type_ref(&f.ty, f.span, false, false);
-                own_fields_all[i].push((f.name.clone(), fty, f.is_final, f.span));
+                if f.is_static {
+                    let slot = self.next_global_slot;
+                    self.next_global_slot += 1;
+                    self.classes[i].static_fields.insert(
+                        f.name.clone(),
+                        GlobalVar {
+                            slot,
+                            ty: fty,
+                            is_final: f.is_final,
+                        },
+                    );
+                    global_init_list.push((slot, fty, f.init.clone(), f.span, f.name.clone()));
+                } else {
+                    own_fields_all[i].push((f.name.clone(), fty, f.is_final, f.span));
+                }
             }
 
             for m in &cls.methods {
@@ -403,16 +462,17 @@ impl Analyzer {
                 for p in &m.params {
                     ptypes.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                 }
-                own_methods_all[i].push((
-                    m.name.clone(),
-                    ClassMethodInfo {
-                        func_id: mid,
-                        params: ptypes,
-                        return_type: rty,
-                    },
-                    m.is_override,
-                    m.span,
-                ));
+                let minfo = ClassMethodInfo {
+                    func_id: mid,
+                    params: ptypes,
+                    return_type: rty,
+                };
+                if m.is_static {
+                    self.classes[i]
+                        .static_methods
+                        .insert(m.name.clone(), minfo.clone());
+                }
+                own_methods_all[i].push((m.name.clone(), minfo, m.is_static, m.is_override, m.span));
             }
         }
 
@@ -443,7 +503,10 @@ impl Analyzer {
                         ty: *fty,
                     });
                 }
-                for (mname, minfo, is_override, span) in &own_methods_all[cid] {
+                for (mname, minfo, is_static, is_override, span) in &own_methods_all[cid] {
+                    if *is_static {
+                        continue;
+                    }
                     if cid == i && *is_override && !vtable.contains_key(mname) && mname != "toString" && mname != "equals" {
                         self.error(
                             format!(
@@ -472,7 +535,7 @@ impl Analyzer {
         };
 
         // 3. Analyze top-level methods
-        let mut typed_functions = Vec::with_capacity(next_func_id as usize);
+        let mut typed_functions = Vec::with_capacity(next_func_id as usize + 1);
         self.current_class = None;
         for method in &program.methods {
             let sig = self.functions.get(&method.name).cloned().unwrap();
@@ -480,7 +543,7 @@ impl Analyzer {
             typed_functions.push(tf);
         }
 
-        // 4. Analyze class constructors and instance methods
+        // 4. Analyze class constructors and instance/static methods
         for (i, cls) in program.classes.iter().enumerate() {
             let cid = i as u16;
             self.current_class = Some(cid);
@@ -490,11 +553,64 @@ impl Analyzer {
             for (m_idx, m) in cls.methods.iter().enumerate() {
                 let mid = class_method_func_ids[i][m_idx];
                 let minfo = own_methods_all[i][m_idx].1.clone();
-                let tf = self.analyze_class_method(cls, m, mid, &minfo);
-                typed_functions.push(tf);
+                if m.is_static {
+                    let sig = FuncSig {
+                        id: mid,
+                        params: minfo.params.clone(),
+                        return_type: minfo.return_type,
+                        is_main_with_args: false,
+                    };
+                    let tf = self.analyze_method(m, &sig);
+                    typed_functions.push(tf);
+                } else {
+                    let tf = self.analyze_class_method(cls, m, mid, &minfo);
+                    typed_functions.push(tf);
+                }
             }
         }
         self.current_class = None;
+
+        // 5. Build <clinit> function if any global/static fields exist
+        let init_function = if !global_init_list.is_empty() {
+            let init_id = typed_functions.len() as u16;
+            self.scopes.clear();
+            self.next_slot = 0;
+            self.max_slot = 0;
+            self.current_return_type = Type::Void;
+            self.push_scope();
+            let mut init_body = Vec::new();
+            for (slot, gty, init_opt, span, name) in global_init_list {
+                let val_expr = if let Some(expr) = init_opt {
+                    let te = self.analyze_expr_with_expected(&expr, Some(gty));
+                    self.coerce_for_assignment(te, gty, expr.span, &format!("変数 '{}'", name))
+                } else {
+                    default_typed_expr(gty, span.line)
+                };
+                init_body.push(TypedStmt {
+                    kind: TypedStmtKind::ExprStmt(TypedExpr {
+                        kind: TypedExprKind::GlobalSet {
+                            slot,
+                            op: AssignOp::Assign,
+                            value: Box::new(val_expr),
+                        },
+                        ty: gty,
+                        line: span.line,
+                    }),
+                    line: span.line,
+                });
+            }
+            self.pop_scope();
+            typed_functions.push(TypedFunction {
+                name: "<clinit>".to_string(),
+                param_count: 0,
+                local_count: self.max_slot,
+                return_type: Type::Void,
+                body: init_body,
+            });
+            Some(init_id)
+        } else {
+            None
+        };
 
         // Build ClassMeta for VM
         let class_metas: Vec<ClassMeta> = self
@@ -527,6 +643,8 @@ impl Analyzer {
             Ok(TypedProgram {
                 functions: typed_functions,
                 classes: class_metas,
+                global_count: self.next_global_slot,
+                init_function,
                 entry_function: entry_id,
             })
         } else {
@@ -556,10 +674,11 @@ impl Analyzer {
             }
         }
 
-        // Field initializers for this class's own fields
-        let own_field_offset = self.classes[cid as usize].fields.len() - cls.fields.len();
+        // Field initializers for this class's own instance fields
+        let instance_fields: Vec<&FieldDecl> = cls.fields.iter().filter(|f| !f.is_static).collect();
+        let own_field_offset = self.classes[cid as usize].fields.len() - instance_fields.len();
         let mut field_init_stmts = Vec::new();
-        for (idx_in_cls, f) in cls.fields.iter().enumerate() {
+        for (idx_in_cls, f) in instance_fields.iter().enumerate() {
             if let Some(ref init_expr) = f.init {
                 let field_idx = (own_field_offset + idx_in_cls) as u16;
                 let fty = self.classes[cid as usize].fields[field_idx as usize].ty;
@@ -1178,6 +1297,12 @@ impl Analyzer {
                         ty: finfo.ty,
                         line,
                     }
+                } else if let Some(gvar) = self.lookup_global_or_static_field(name) {
+                    TypedExpr {
+                        kind: TypedExprKind::GlobalGet(gvar.slot),
+                        ty: gvar.ty,
+                        line,
+                    }
                 } else {
                     self.error(format!("未定義の変数 '{}' です", name), expr.span);
                     TypedExpr {
@@ -1331,6 +1456,23 @@ impl Analyzer {
                     }
                 }
                 None => {
+                    if let Some(gvar) = self.lookup_global_or_static_field(name) {
+                        if gvar.is_final {
+                            self.error(
+                                format!("final 変数 '{}' の値は変更できません", name),
+                                *name_span,
+                            );
+                        }
+                        return TypedExpr {
+                            kind: TypedExprKind::GlobalUpdate {
+                                slot: gvar.slot,
+                                op: *op,
+                                is_prefix: *is_prefix,
+                            },
+                            ty: gvar.ty,
+                            line,
+                        };
+                    }
                     self.error(format!("未定義の変数 '{}' です", name), *name_span);
                     TypedExpr {
                         kind: TypedExprKind::NullLit,
@@ -1368,6 +1510,28 @@ impl Analyzer {
                                     value: Box::new(coerced),
                                 },
                                 ty: finfo.ty,
+                                line,
+                            };
+                        }
+                        if let Some(gvar) = self.lookup_global_or_static_field(name) {
+                            if gvar.is_final {
+                                self.error(
+                                    format!("final 変数 '{}' に再代入することはできません", name),
+                                    *name_span,
+                                );
+                            }
+                            let coerced = if *op == AssignOp::AddAssign && gvar.ty == Type::String {
+                                to_string_if_needed(tv)
+                            } else {
+                                self.coerce_for_assignment(tv, gvar.ty, value.span, &format!("変数 '{}'", name))
+                            };
+                            return TypedExpr {
+                                kind: TypedExprKind::GlobalSet {
+                                    slot: gvar.slot,
+                                    op: *op,
+                                    value: Box::new(coerced),
+                                },
+                                ty: gvar.ty,
                                 line,
                             };
                         }
@@ -1497,6 +1661,15 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if let Some(&cid) = self.class_name_to_id.get(q) {
+                        if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
+                            return TypedExpr {
+                                kind: TypedExprKind::GlobalGet(gvar.slot),
+                                ty: gvar.ty,
+                                line,
+                            };
+                        }
+                    }
                 }
                 let tt = self.analyze_expr(target);
                 if tt.ty.is_array() && name == "length" {
@@ -1536,6 +1709,33 @@ impl Analyzer {
                 op,
                 value,
             } => {
+                if let ExprKind::Ident(ref q) = target.kind {
+                    if let Some(&cid) = self.class_name_to_id.get(q) {
+                        if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
+                            let tv = self.analyze_expr(value);
+                            if gvar.is_final {
+                                self.error(
+                                    format!("final フィールド '{}.{}' に再代入することはできません", q, name),
+                                    expr.span,
+                                );
+                            }
+                            let coerced = if *op == AssignOp::AddAssign && gvar.ty == Type::String {
+                                to_string_if_needed(tv)
+                            } else {
+                                self.coerce_for_assignment(tv, gvar.ty, value.span, &format!("フィールド '{}.{}'", q, name))
+                            };
+                            return TypedExpr {
+                                kind: TypedExprKind::GlobalSet {
+                                    slot: gvar.slot,
+                                    op: *op,
+                                    value: Box::new(coerced),
+                                },
+                                ty: gvar.ty,
+                                line,
+                            };
+                        }
+                    }
+                }
                 let tt = self.analyze_expr(target);
                 let tv = self.analyze_expr(value);
                 if let Type::Class(cid) = tt.ty {
@@ -2133,6 +2333,41 @@ impl Analyzer {
             if matches!(q.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 return self.analyze_static_builtin(q, name, typed_args, args, span);
+            }
+            if let Some(&cid) = self.class_name_to_id.get(q) {
+                if let Some(minfo) = self.classes[cid as usize].static_methods.get(name).cloned() {
+                    let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                    if typed_args.len() != minfo.params.len() {
+                        self.error(
+                            format!(
+                                "static メソッド '{}.{}' は {}個の引数を必要としますが、{}個渡されました",
+                                q,
+                                name,
+                                minfo.params.len(),
+                                typed_args.len()
+                            ),
+                            span,
+                        );
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: minfo.return_type, line };
+                    }
+                    let mut checked = Vec::with_capacity(typed_args.len());
+                    for ((arg, &pty), raw) in typed_args.into_iter().zip(minfo.params.iter()).zip(args.iter()) {
+                        checked.push(self.coerce_for_assignment(
+                            arg,
+                            pty,
+                            raw.span,
+                            &format!("メソッド '{}.{}' の引数", q, name),
+                        ));
+                    }
+                    return TypedExpr {
+                        kind: TypedExprKind::CallUser {
+                            func_id: minfo.func_id,
+                            args: checked,
+                        },
+                        ty: minfo.return_type,
+                        line,
+                    };
+                }
             }
         }
 
@@ -3478,6 +3713,24 @@ impl Analyzer {
         Some((cid, finfo))
     }
 
+    fn lookup_global_or_static_field(&self, name: &str) -> Option<GlobalVar> {
+        if let Some(cid) = self.current_class {
+            if let Some(&g) = self.classes[cid as usize].static_fields.get(name) {
+                return Some(g);
+            }
+        }
+        if let Some(&g) = self.globals.get(name) {
+            return Some(g);
+        }
+        // Fallback: check static fields of any single-file class (e.g. Main class static fields accessed from main())
+        for cls in &self.classes {
+            if let Some(&g) = cls.static_fields.get(name) {
+                return Some(g);
+            }
+        }
+        None
+    }
+
     fn coerce_for_assignment(
         &mut self,
         expr: TypedExpr,
@@ -3690,6 +3943,17 @@ impl Analyzer {
     fn error(&mut self, message: impl Into<String>, span: Span) {
         self.diagnostics.push(Diagnostic::type_err(message, span));
     }
+}
+
+fn default_typed_expr(ty: Type, line: u32) -> TypedExpr {
+    let kind = match ty {
+        Type::Int => TypedExprKind::IntLit(0),
+        Type::Double => TypedExprKind::DoubleLit(0.0),
+        Type::Char => TypedExprKind::CharLit('\0'),
+        Type::Boolean => TypedExprKind::BoolLit(false),
+        _ => TypedExprKind::NullLit,
+    };
+    TypedExpr { kind, ty, line }
 }
 
 fn type_to_default_elem(ty: Type) -> ElemType {

@@ -54,6 +54,7 @@ pub struct Vm {
     program: BytecodeProgram,
     config: VmConfig,
     stack: Vec<Value>,
+    globals: Vec<Value>,
     frames: Vec<CallFrame>,
     handlers: Vec<ExceptionHandler>,
     next_handler_group: u32,
@@ -67,12 +68,22 @@ pub struct Vm {
 impl Vm {
     pub fn new(program: BytecodeProgram, config: VmConfig) -> Self {
         let entry = program.entry_function;
-        let local_count = program.functions[entry as usize].local_count as usize;
-        let initial_frame = CallFrame {
+        let entry_locals = program.functions[entry as usize].local_count as usize;
+        let mut frames = vec![CallFrame {
             func_id: entry,
             ip: 0,
-            locals: vec![Value::Null; local_count],
-        };
+            locals: vec![Value::Null; entry_locals],
+        }];
+        // Push <clinit> on top of main so it runs first and returns into main
+        if let Some(init_id) = program.init_function {
+            let init_locals = program.functions[init_id as usize].local_count as usize;
+            frames.push(CallFrame {
+                func_id: init_id,
+                ip: 0,
+                locals: vec![Value::Null; init_locals],
+            });
+        }
+        let global_count = program.global_count as usize;
         let seed = if config.rng_seed == 0 {
             0x9E37_79B9_7F4A_7C15
         } else {
@@ -82,7 +93,8 @@ impl Vm {
             program,
             config,
             stack: Vec::with_capacity(64),
-            frames: vec![initial_frame],
+            globals: vec![Value::Null; global_count],
+            frames,
             handlers: Vec::new(),
             next_handler_group: 1,
             steps: 0,
@@ -229,6 +241,14 @@ impl Vm {
             OpCode::StoreLocal(slot) => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 self.frames[frame_idx].locals[slot as usize] = val;
+            }
+            OpCode::LoadGlobal(slot) => {
+                let val = self.globals[slot as usize].clone();
+                self.stack.push(val);
+            }
+            OpCode::StoreGlobal(slot) => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                self.globals[slot as usize] = val;
             }
             OpCode::AddInt => {
                 let b = self.pop_int();
