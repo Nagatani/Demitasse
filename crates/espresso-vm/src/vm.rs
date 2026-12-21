@@ -655,6 +655,36 @@ impl Vm {
                 let elems: Vec<Value> = self.stack.drain(start..).collect();
                 self.stack.push(Value::new_list(elems));
             }
+            OpCode::BuildSet(count) => {
+                let count = count as usize;
+                let start = self.stack.len().saturating_sub(count);
+                let raw: Vec<Value> = self.stack.drain(start..).collect();
+                let mut elems = Vec::new();
+                for v in raw {
+                    if !elems.iter().any(|x| self.values_equal(x, &v)) {
+                        elems.push(v);
+                    }
+                }
+                self.stack.push(Value::new_set(elems));
+            }
+            OpCode::BuildMap(pair_count) => {
+                let total = (pair_count as usize) * 2;
+                let start = self.stack.len().saturating_sub(total);
+                let raw: Vec<Value> = self.stack.drain(start..).collect();
+                let mut entries: Vec<(Value, Value)> = Vec::new();
+                for chunk in raw.chunks(2) {
+                    if chunk.len() == 2 {
+                        let k = chunk[0].clone();
+                        let v = chunk[1].clone();
+                        if let Some(existing) = entries.iter_mut().find(|(ek, _)| self.values_equal(ek, &k)) {
+                            existing.1 = v;
+                        } else {
+                            entries.push((k, v));
+                        }
+                    }
+                }
+                self.stack.push(Value::new_map(entries));
+            }
             OpCode::ArrayGet => {
                 let idx = self.pop_int();
                 let target = self.stack.pop().unwrap_or(Value::Null);
@@ -1359,6 +1389,233 @@ impl Vm {
                 list.borrow_mut().clear();
                 None
             }
+            BuiltinId::SetNew => {
+                self.stack.push(Value::new_set(Vec::new()));
+                None
+            }
+            BuiltinId::SetCopy => {
+                let src = self.stack.pop().unwrap_or(Value::Null);
+                let raw = match src {
+                    Value::List(rc) | Value::Set(rc) => rc.borrow().clone(),
+                    _ => {
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null を HashSet コンストラクタに渡しました".to_string(),
+                            line,
+                        );
+                    }
+                };
+                let mut elems = Vec::new();
+                for v in raw {
+                    if !elems.iter().any(|x| self.values_equal(x, &v)) {
+                        elems.push(v);
+                    }
+                }
+                self.stack.push(Value::new_set(elems));
+                None
+            }
+            BuiltinId::SetAdd => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let set = match self.pop_non_null_set(line, "add") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let mut borrow = set.borrow_mut();
+                if borrow.iter().any(|x| self.values_equal(x, &val)) {
+                    self.stack.push(Value::Bool(false));
+                } else {
+                    borrow.push(val);
+                    self.stack.push(Value::Bool(true));
+                }
+                None
+            }
+            BuiltinId::SetRemove => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let set = match self.pop_non_null_set(line, "remove") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let mut borrow = set.borrow_mut();
+                if let Some(pos) = borrow.iter().position(|x| self.values_equal(x, &val)) {
+                    borrow.remove(pos);
+                    self.stack.push(Value::Bool(true));
+                } else {
+                    self.stack.push(Value::Bool(false));
+                }
+                None
+            }
+            BuiltinId::SetContains => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let set = match self.pop_non_null_set(line, "contains") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let found = set.borrow().iter().any(|x| self.values_equal(x, &val));
+                self.stack.push(Value::Bool(found));
+                None
+            }
+            BuiltinId::SetSize => {
+                let set = match self.pop_non_null_set(line, "size") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Int(set.borrow().len() as i32));
+                None
+            }
+            BuiltinId::SetIsEmpty => {
+                let set = match self.pop_non_null_set(line, "isEmpty") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Bool(set.borrow().is_empty()));
+                None
+            }
+            BuiltinId::SetClear => {
+                let set = match self.pop_non_null_set(line, "clear") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                set.borrow_mut().clear();
+                None
+            }
+            BuiltinId::SetToList => {
+                let set = match self.pop_non_null_set(line, "iterator") {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
+                let cloned = set.borrow().clone();
+                self.stack.push(Value::new_list(cloned));
+                None
+            }
+            BuiltinId::MapNew => {
+                self.stack.push(Value::new_map(Vec::new()));
+                None
+            }
+            BuiltinId::MapPut => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let key = self.stack.pop().unwrap_or(Value::Null);
+                let map = match self.pop_non_null_map(line, "put") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                let mut borrow = map.borrow_mut();
+                if let Some(entry) = borrow.iter_mut().find(|(ek, _)| self.values_equal(ek, &key)) {
+                    let old = std::mem::replace(&mut entry.1, val);
+                    self.stack.push(old);
+                } else {
+                    borrow.push((key, val));
+                    self.stack.push(Value::Null);
+                }
+                None
+            }
+            BuiltinId::MapGet => {
+                let key = self.stack.pop().unwrap_or(Value::Null);
+                let map = match self.pop_non_null_map(line, "get") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                let borrow = map.borrow();
+                let res = borrow
+                    .iter()
+                    .find(|(ek, _)| self.values_equal(ek, &key))
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or(Value::Null);
+                self.stack.push(res);
+                None
+            }
+            BuiltinId::MapGetOrDefault => {
+                let default_val = self.stack.pop().unwrap_or(Value::Null);
+                let key = self.stack.pop().unwrap_or(Value::Null);
+                let map = match self.pop_non_null_map(line, "getOrDefault") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                let borrow = map.borrow();
+                let res = borrow
+                    .iter()
+                    .find(|(ek, _)| self.values_equal(ek, &key))
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or(default_val);
+                self.stack.push(res);
+                None
+            }
+            BuiltinId::MapContainsKey => {
+                let key = self.stack.pop().unwrap_or(Value::Null);
+                let map = match self.pop_non_null_map(line, "containsKey") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                let found = map.borrow().iter().any(|(ek, _)| self.values_equal(ek, &key));
+                self.stack.push(Value::Bool(found));
+                None
+            }
+            BuiltinId::MapContainsValue => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let map = match self.pop_non_null_map(line, "containsValue") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                let found = map.borrow().iter().any(|(_, ev)| self.values_equal(ev, &val));
+                self.stack.push(Value::Bool(found));
+                None
+            }
+            BuiltinId::MapRemove => {
+                let key = self.stack.pop().unwrap_or(Value::Null);
+                let map = match self.pop_non_null_map(line, "remove") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                let mut borrow = map.borrow_mut();
+                if let Some(pos) = borrow.iter().position(|(ek, _)| self.values_equal(ek, &key)) {
+                    let (_, old) = borrow.remove(pos);
+                    self.stack.push(old);
+                } else {
+                    self.stack.push(Value::Null);
+                }
+                None
+            }
+            BuiltinId::MapSize => {
+                let map = match self.pop_non_null_map(line, "size") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Int(map.borrow().len() as i32));
+                None
+            }
+            BuiltinId::MapIsEmpty => {
+                let map = match self.pop_non_null_map(line, "isEmpty") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Bool(map.borrow().is_empty()));
+                None
+            }
+            BuiltinId::MapClear => {
+                let map = match self.pop_non_null_map(line, "clear") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                map.borrow_mut().clear();
+                None
+            }
+            BuiltinId::MapKeySet => {
+                let map = match self.pop_non_null_map(line, "keySet") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                let keys: Vec<Value> = map.borrow().iter().map(|(k, _)| k.clone()).collect();
+                self.stack.push(Value::new_set(keys));
+                None
+            }
+            BuiltinId::MapValues => {
+                let map = match self.pop_non_null_map(line, "values") {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
+                let vals: Vec<Value> = map.borrow().iter().map(|(_, v)| v.clone()).collect();
+                self.stack.push(Value::new_list(vals));
+                None
+            }
         }
     }
 
@@ -1383,6 +1640,40 @@ impl Vm {
             .pop()
             .and_then(|v| v.as_double())
             .unwrap_or(0.0)
+    }
+
+    fn pop_non_null_set(
+        &mut self,
+        line: u32,
+        ctx: &str,
+    ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<Value>>>, VmOutcome> {
+        match self.stack.pop().unwrap_or(Value::Null) {
+            Value::Set(rc) => Ok(rc),
+            _ => {
+                self.finished = true;
+                Err(VmOutcome::RuntimeError(Diagnostic::runtime(
+                    format!("null に対して Set.{} を呼び出しました（NullPointerException）", ctx),
+                    line,
+                )))
+            }
+        }
+    }
+
+    fn pop_non_null_map(
+        &mut self,
+        line: u32,
+        ctx: &str,
+    ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<(Value, Value)>>>, VmOutcome> {
+        match self.stack.pop().unwrap_or(Value::Null) {
+            Value::Map(rc) => Ok(rc),
+            _ => {
+                self.finished = true;
+                Err(VmOutcome::RuntimeError(Diagnostic::runtime(
+                    format!("null に対して Map.{} を呼び出しました（NullPointerException）", ctx),
+                    line,
+                )))
+            }
+        }
     }
 
     fn pop_non_null_list(
@@ -1544,7 +1835,7 @@ impl Vm {
                     val.to_java_string()
                 }
             }
-            Value::List(rc) => {
+            Value::List(rc) | Value::Set(rc) => {
                 let borrow = rc.borrow();
                 let mut out = String::from("[");
                 for (i, el) in borrow.iter().enumerate() {
@@ -1554,6 +1845,20 @@ impl Vm {
                     out.push_str(&self.format_value(el));
                 }
                 out.push(']');
+                out
+            }
+            Value::Map(rc) => {
+                let borrow = rc.borrow();
+                let mut out = String::from("{");
+                for (i, (k, v)) in borrow.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&self.format_value(k));
+                    out.push('=');
+                    out.push_str(&self.format_value(v));
+                }
+                out.push('}');
                 out
             }
             other => other.to_java_string(),

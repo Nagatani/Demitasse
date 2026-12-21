@@ -54,6 +54,10 @@ pub enum Type {
     Array(ElemType, u8),
     /// List<T> / ArrayList<T>
     List(ElemType),
+    /// Set<T> / HashSet<T>
+    Set(ElemType),
+    /// Map<K, V> / HashMap<K, V>
+    Map(ElemType, ElemType),
     /// catch ブロック内の例外オブジェクト
     Exception,
     Void,
@@ -83,7 +87,13 @@ impl Type {
     pub fn is_reference(self) -> bool {
         matches!(
             self,
-            Type::String | Type::Object | Type::Class(_) | Type::Array(_, _) | Type::List(_)
+            Type::String
+                | Type::Object
+                | Type::Class(_)
+                | Type::Array(_, _)
+                | Type::List(_)
+                | Type::Set(_)
+                | Type::Map(_, _)
         )
     }
 
@@ -118,6 +128,8 @@ impl Type {
                 | (Type::Null, Type::Class(_))
                 | (Type::Null, Type::Array(_, _))
                 | (Type::Null, Type::List(_))
+                | (Type::Null, Type::Set(_))
+                | (Type::Null, Type::Map(_, _))
         )
     }
 
@@ -138,6 +150,8 @@ impl Type {
                 s
             }
             Type::List(elem) => format!("List<{}>", elem.display_name()),
+            Type::Set(elem) => format!("Set<{}>", elem.display_name()),
+            Type::Map(k, v) => format!("Map<{}, {}>", k.display_name(), v.display_name()),
             Type::Exception => "Exception".to_string(),
             Type::Void => "void".to_string(),
             Type::Null => "null".to_string(),

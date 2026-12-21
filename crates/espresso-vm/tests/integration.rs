@@ -823,6 +823,48 @@ fn throw_throws_object_cast_and_instanceof() {
     );
 }
 
+#[test]
+fn set_and_map_collections() {
+    let out = run_ok(
+        r#"
+        void main() {
+            Set<String> tags = new HashSet<>();
+            IO.println(tags.add("Java"));
+            IO.println(tags.add("Rust"));
+            IO.println(tags.add("Java"));
+            IO.println(tags.size());
+            IO.println(tags.contains("Rust"));
+            tags.remove("Java");
+            for (var t : tags) {
+                IO.println("tag=" + t);
+            }
+
+            Map<String, Integer> scores = new HashMap<>();
+            scores.put("Alice", 90);
+            scores.put("Bob", 85);
+            scores.put("Alice", 95);
+            IO.println(scores.get("Alice"));
+            IO.println(scores.getOrDefault("Charlie", 0));
+            IO.println(scores.containsKey("Bob"));
+            IO.println(scores.size());
+            int total = 0;
+            for (var k : scores.keySet()) {
+                total += scores.get(k);
+            }
+            IO.println(total);
+
+            var fixed = Map.of("x", 1, "y", 2);
+            IO.println(fixed.get("x") + fixed.get("y"));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\ntrue\nfalse\n2\ntrue\ntag=Rust\n95\n0\ntrue\n2\n180\n3\n"
+    );
+}
+
+
 
 
 

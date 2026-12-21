@@ -1410,7 +1410,7 @@ impl Parser {
 
     fn parse_new_expr(&mut self, start: Span) -> Option<Expr> {
         let base = self.parse_type_ann()?;
-        if base == TypeAnn::List {
+        if base == TypeAnn::List || base == TypeAnn::Set {
             let elem_ty = if self.peek_kind() == &TokenKind::Lt {
                 self.advance(); // '<'
                 if self.peek_kind() == &TokenKind::Gt {
@@ -1432,8 +1432,38 @@ impl Parser {
             };
             self.expect(&TokenKind::RParen, "')'");
             let end = self.prev_span();
+            let kind = if base == TypeAnn::List {
+                ExprKind::NewList { elem_ty, init }
+            } else {
+                ExprKind::NewSet { elem_ty, init }
+            };
             return Some(Expr {
-                kind: ExprKind::NewList { elem_ty, init },
+                kind,
+                span: start.merge(end),
+            });
+        }
+
+        if base == TypeAnn::Map {
+            let (key_ty, val_ty) = if self.peek_kind() == &TokenKind::Lt {
+                self.advance(); // '<'
+                if self.peek_kind() == &TokenKind::Gt {
+                    self.advance(); // '>'
+                    (None, None)
+                } else {
+                    let k = self.parse_type_ann()?;
+                    self.expect(&TokenKind::Comma, "','");
+                    let v = self.parse_type_ann()?;
+                    self.expect(&TokenKind::Gt, "'>'");
+                    (Some(k), Some(v))
+                }
+            } else {
+                (None, None)
+            };
+            self.expect(&TokenKind::LParen, "'('");
+            self.expect(&TokenKind::RParen, "')'");
+            let end = self.prev_span();
+            return Some(Expr {
+                kind: ExprKind::NewMap { key_ty, val_ty },
                 span: start.merge(end),
             });
         }
@@ -1472,7 +1502,7 @@ impl Parser {
             let mut lit = self.parse_array_literal(Some(TypeRef {
                 base,
                 dims: empty_dims,
-                type_arg: None,
+                type_args: Vec::new(),
             }))?;
             lit.span = start.merge(lit.span);
             return Some(lit);
@@ -1579,9 +1609,26 @@ impl Parser {
                 match self.peek_kind_at(1) {
                     TokenKind::Ident(_) => true,
                     TokenKind::Lt => {
-                        // Look ahead past `<...>` for an identifier (disambiguate from `a < b`)
-                        matches!(self.peek_kind_at(3), TokenKind::Gt)
-                            && matches!(self.peek_kind_at(4), TokenKind::Ident(_))
+                        // Look ahead past `<T>` or `<K, V>` for an identifier (disambiguate from `a < b`)
+                        let mut depth = 0usize;
+                        let mut k = 1usize;
+                        let mut found = false;
+                        while k < 16 {
+                            match self.peek_kind_at(k) {
+                                TokenKind::Lt => depth += 1,
+                                TokenKind::Gt => {
+                                    depth -= 1;
+                                    if depth == 0 {
+                                        found = matches!(self.peek_kind_at(k + 1), TokenKind::Ident(_));
+                                        break;
+                                    }
+                                }
+                                TokenKind::Eof | TokenKind::Semicolon | TokenKind::LBrace => break,
+                                _ => {}
+                            }
+                            k += 1;
+                        }
+                        found
                     }
                     TokenKind::LBracket => {
                         // `Type[] x` (not `arr[0] = 1`)
@@ -1596,14 +1643,21 @@ impl Parser {
 
     fn parse_type_ref(&mut self) -> Option<TypeRef> {
         let base = self.parse_type_ann()?;
-        let type_arg = if self.peek_kind() == &TokenKind::Lt {
+        let mut type_args = Vec::new();
+        if self.peek_kind() == &TokenKind::Lt {
             self.advance(); // '<'
-            let inner = self.parse_type_ann()?;
+            if self.peek_kind() != &TokenKind::Gt {
+                loop {
+                    type_args.push(self.parse_type_ann()?);
+                    if self.peek_kind() == &TokenKind::Comma {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+            }
             self.expect(&TokenKind::Gt, "'>'");
-            Some(inner)
-        } else {
-            None
-        };
+        }
         let mut dims: u8 = 0;
         while self.peek_kind() == &TokenKind::LBracket {
             self.advance();
@@ -1613,7 +1667,7 @@ impl Parser {
         Some(TypeRef {
             base,
             dims,
-            type_arg,
+            type_args,
         })
     }
 
@@ -1640,7 +1694,9 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "Float" => Some(TypeAnn::Float),
             TokenKind::Ident(ref s) if s == "Character" => Some(TypeAnn::Char),
             TokenKind::Ident(ref s) if s == "Boolean" => Some(TypeAnn::Boolean),
-            TokenKind::Ident(ref s) if s == "List" || s == "ArrayList" => Some(TypeAnn::List),
+            TokenKind::Ident(ref s) if s == "List" || s == "ArrayList" || s == "LinkedList" => Some(TypeAnn::List),
+            TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" => Some(TypeAnn::Set),
+            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" => Some(TypeAnn::Map),
             TokenKind::Ident(s) => Some(TypeAnn::Named(s)),
             _ => {
                 self.error(

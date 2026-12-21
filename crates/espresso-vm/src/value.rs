@@ -11,6 +11,8 @@ pub enum Value {
     Str(String),
     Array(Rc<RefCell<Vec<Value>>>),
     List(Rc<RefCell<Vec<Value>>>),
+    Set(Rc<RefCell<Vec<Value>>>),
+    Map(Rc<RefCell<Vec<(Value, Value)>>>),
     Object {
         class_id: u16,
         fields: Rc<RefCell<Vec<Value>>>,
@@ -25,6 +27,14 @@ impl Value {
 
     pub fn new_list(elems: Vec<Value>) -> Self {
         Value::List(Rc::new(RefCell::new(elems)))
+    }
+
+    pub fn new_set(elems: Vec<Value>) -> Self {
+        Value::Set(Rc::new(RefCell::new(elems)))
+    }
+
+    pub fn new_map(entries: Vec<(Value, Value)>) -> Self {
+        Value::Map(Rc::new(RefCell::new(entries)))
     }
 
     pub fn new_object(class_id: u16, fields: Vec<Value>) -> Self {
@@ -43,7 +53,7 @@ impl Value {
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Value::Str(s) => s.clone(),
             Value::Array(_) => "[Array]".to_string(),
-            Value::List(rc) => {
+            Value::List(rc) | Value::Set(rc) => {
                 let borrow = rc.borrow();
                 let mut out = String::from("[");
                 for (i, el) in borrow.iter().enumerate() {
@@ -53,6 +63,20 @@ impl Value {
                     out.push_str(&el.to_java_string());
                 }
                 out.push(']');
+                out
+            }
+            Value::Map(rc) => {
+                let borrow = rc.borrow();
+                let mut out = String::from("{");
+                for (i, (k, v)) in borrow.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&k.to_java_string());
+                    out.push('=');
+                    out.push_str(&v.to_java_string());
+                }
+                out.push('}');
                 out
             }
             Value::Object { class_id, .. } => format!("Object#{}", class_id),
@@ -121,6 +145,8 @@ impl Value {
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b),
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
+            (Value::Set(a), Value::Set(b)) => Rc::ptr_eq(a, b),
+            (Value::Map(a), Value::Map(b)) => Rc::ptr_eq(a, b),
             (
                 Value::Object {
                     class_id: ca,

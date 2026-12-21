@@ -708,6 +708,18 @@ impl Compiler {
                 }
                 self.emit(OpCode::BuildList(elements.len() as u16), line);
             }
+            TypedExprKind::BuildSet(elements) => {
+                for el in elements {
+                    self.compile_expr(el);
+                }
+                self.emit(OpCode::BuildSet(elements.len() as u16), line);
+            }
+            TypedExprKind::BuildMap(kv_pairs) => {
+                for el in kv_pairs {
+                    self.compile_expr(el);
+                }
+                self.emit(OpCode::BuildMap((kv_pairs.len() / 2) as u16), line);
+            }
             TypedExprKind::ArrayGet { target, index } => {
                 self.compile_expr(target);
                 self.compile_expr(index);

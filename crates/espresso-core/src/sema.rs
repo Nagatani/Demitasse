@@ -185,6 +185,8 @@ pub enum TypedExprKind {
     },
     BuildArray(Vec<TypedExpr>),
     BuildList(Vec<TypedExpr>),
+    BuildSet(Vec<TypedExpr>),
+    BuildMap(Vec<TypedExpr>),
     ArrayGet {
         target: Box<TypedExpr>,
         index: Box<TypedExpr>,
@@ -368,7 +370,7 @@ impl Analyzer {
                     == (TypeRef {
                         base: TypeAnn::String,
                         dims: 1,
-                        type_arg: None,
+                        type_args: Vec::new(),
                     })
             {
                 is_main_with_args = true;
@@ -1004,19 +1006,34 @@ impl Analyzer {
                 body,
             } => {
                 let ti = self.analyze_expr(iterable);
-                let (is_list, inferred_elem) = match ti.ty {
-                    Type::Array(_, _) => (false, ti.ty.array_element_type().unwrap_or(Type::Error)),
-                    Type::List(elem) => (true, elem.to_type()),
-                    Type::Error => (false, Type::Error),
+                let (ti, is_list, inferred_elem) = match ti.ty {
+                    Type::Array(_, _) => {
+                        let elem = ti.ty.array_element_type().unwrap_or(Type::Error);
+                        (ti, false, elem)
+                    }
+                    Type::List(elem) => (ti, true, elem.to_type()),
+                    Type::Set(elem) => {
+                        let l = ti.line;
+                        let as_list = TypedExpr {
+                            kind: TypedExprKind::CallBuiltin {
+                                builtin: BuiltinId::SetToList,
+                                args: vec![ti],
+                            },
+                            ty: Type::List(elem),
+                            line: l,
+                        };
+                        (as_list, true, elem.to_type())
+                    }
+                    Type::Error => (ti, false, Type::Error),
                     other => {
                         self.error(
                             format!(
-                                "拡張 for 文の対象には配列または List が必要です（実際は {} 型です）",
-                                other
+                                "拡張 for 文の対象には配列・List・Set が必要です（実際は {} 型です）",
+                                self.format_type(other)
                             ),
                             iterable.span,
                         );
-                        (false, Type::Error)
+                        (ti, false, Type::Error)
                     }
                 };
 
@@ -2018,6 +2035,83 @@ impl Analyzer {
                     }
                 }
             }
+            ExprKind::NewSet { elem_ty, init } => {
+                let typed_init = init.as_ref().map(|e| self.analyze_expr_with_expected(e, expected));
+                let resolved_elem = if let Some(ann) = elem_ty {
+                    self.resolve_elem_type(ann, expr.span)
+                } else if let Some(Type::Set(e)) = expected {
+                    Some(e)
+                } else if let Some(ref ti) = typed_init {
+                    match ti.ty {
+                        Type::List(e) | Type::Set(e) => Some(e),
+                        _ => None,
+                    }
+                } else {
+                    self.error(
+                        "HashSet の要素型を推論できません（例: new HashSet<String>() のように型を指定してください）",
+                        expr.span,
+                    );
+                    None
+                };
+                let ty = match resolved_elem {
+                    Some(e) => Type::Set(e),
+                    None => Type::Error,
+                };
+                if let Some(ti) = typed_init {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::SetCopy,
+                            args: vec![ti],
+                        },
+                        ty,
+                        line,
+                    }
+                } else {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::SetNew,
+                            args: vec![],
+                        },
+                        ty,
+                        line,
+                    }
+                }
+            }
+            ExprKind::NewMap { key_ty, val_ty } => {
+                let resolved = match (key_ty, val_ty) {
+                    (Some(k), Some(v)) => {
+                        match (
+                            self.resolve_elem_type(k, expr.span),
+                            self.resolve_elem_type(v, expr.span),
+                        ) {
+                            (Some(ke), Some(ve)) => Some((ke, ve)),
+                            _ => None,
+                        }
+                    }
+                    _ => match expected {
+                        Some(Type::Map(ke, ve)) => Some((ke, ve)),
+                        _ => {
+                            self.error(
+                                "HashMap のキー・値型を推論できません（例: new HashMap<String, Integer>() のように型を指定してください）",
+                                expr.span,
+                            );
+                            None
+                        }
+                    },
+                };
+                let ty = match resolved {
+                    Some((ke, ve)) => Type::Map(ke, ve),
+                    None => Type::Error,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::MapNew,
+                        args: vec![],
+                    },
+                    ty,
+                    line,
+                }
+            }
             ExprKind::NewArray { elem_ty, sizes } => {
                 let elem = match self.resolve_elem_type(elem_ty, expr.span) {
                     Some(e) => e,
@@ -2412,6 +2506,12 @@ impl Analyzer {
             if q == "List" && name == "of" {
                 return self.analyze_list_of(args, expected, span);
             }
+            if q == "Set" && name == "of" {
+                return self.analyze_set_of(args, expected, span);
+            }
+            if q == "Map" && name == "of" {
+                return self.analyze_map_of(args, expected, span);
+            }
             if q == "String" && (name == "valueOf" || name == "format") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 if name == "valueOf" {
@@ -2545,6 +2645,12 @@ impl Analyzer {
             }
             if let Type::List(elem) = tt.ty {
                 return self.analyze_list_method(tt, elem, name, typed_args, args, span);
+            }
+            if let Type::Set(elem) = tt.ty {
+                return self.analyze_set_method(tt, elem, name, typed_args, args, span);
+            }
+            if let Type::Map(k, v) = tt.ty {
+                return self.analyze_map_method(tt, k, v, name, typed_args, args, span);
             }
             if let Type::Class(cid) = tt.ty {
                 return self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
@@ -2717,6 +2823,310 @@ impl Analyzer {
             kind: TypedExprKind::BuildList(typed_args),
             ty,
             line,
+        }
+    }
+
+    fn analyze_set_of(&mut self, args: &[Expr], expected: Option<Type>, span: Span) -> TypedExpr {
+        let line = span.line;
+        if args.is_empty() {
+            let ty = match expected {
+                Some(Type::Set(e)) => Type::Set(e),
+                _ => {
+                    self.error("空の Set.of() は型を推論できません", span);
+                    Type::Error
+                }
+            };
+            return TypedExpr {
+                kind: TypedExprKind::BuildSet(vec![]),
+                ty,
+                line,
+            };
+        }
+        let elem_expected = match expected {
+            Some(Type::Set(e)) => Some(e.to_type()),
+            _ => None,
+        };
+        let first = self.analyze_expr_with_expected(&args[0], elem_expected);
+        let inferred_ty = elem_expected.unwrap_or(first.ty);
+        let elem = type_to_elem_opt(inferred_ty);
+        let mut typed_args = vec![self.coerce_for_assignment(first, inferred_ty, args[0].span, "Set.of の要素")];
+        for a in &args[1..] {
+            let ta = self.analyze_expr_with_expected(a, Some(inferred_ty));
+            typed_args.push(self.coerce_for_assignment(ta, inferred_ty, a.span, "Set.of の要素"));
+        }
+        TypedExpr {
+            kind: TypedExprKind::BuildSet(typed_args),
+            ty: elem.map(Type::Set).unwrap_or(Type::Error),
+            line,
+        }
+    }
+
+    fn analyze_map_of(&mut self, args: &[Expr], expected: Option<Type>, span: Span) -> TypedExpr {
+        let line = span.line;
+        if args.len() % 2 != 0 {
+            self.error("Map.of はキーと値のペア（偶数個の引数）で指定してください", span);
+            return TypedExpr { kind: TypedExprKind::BuildMap(vec![]), ty: Type::Error, line };
+        }
+        if args.is_empty() {
+            let ty = match expected {
+                Some(Type::Map(k, v)) => Type::Map(k, v),
+                _ => {
+                    self.error("空の Map.of() は型を推論できません", span);
+                    Type::Error
+                }
+            };
+            return TypedExpr { kind: TypedExprKind::BuildMap(vec![]), ty, line };
+        }
+        let (k_exp, v_exp) = match expected {
+            Some(Type::Map(k, v)) => (Some(k.to_type()), Some(v.to_type())),
+            _ => (None, None),
+        };
+        let fk = self.analyze_expr_with_expected(&args[0], k_exp);
+        let fv = self.analyze_expr_with_expected(&args[1], v_exp);
+        let k_ty = k_exp.unwrap_or(fk.ty);
+        let v_ty = v_exp.unwrap_or(fv.ty);
+        let mut typed_args = vec![
+            self.coerce_for_assignment(fk, k_ty, args[0].span, "Map.of のキー"),
+            self.coerce_for_assignment(fv, v_ty, args[1].span, "Map.of の値"),
+        ];
+        for pair in args[2..].chunks(2) {
+            let tk = self.analyze_expr_with_expected(&pair[0], Some(k_ty));
+            let tv = self.analyze_expr_with_expected(&pair[1], Some(v_ty));
+            typed_args.push(self.coerce_for_assignment(tk, k_ty, pair[0].span, "Map.of のキー"));
+            typed_args.push(self.coerce_for_assignment(tv, v_ty, pair[1].span, "Map.of の値"));
+        }
+        let ty = match (type_to_elem_opt(k_ty), type_to_elem_opt(v_ty)) {
+            (Some(ke), Some(ve)) => Type::Map(ke, ve),
+            _ => Type::Error,
+        };
+        TypedExpr {
+            kind: TypedExprKind::BuildMap(typed_args),
+            ty,
+            line,
+        }
+    }
+
+    fn analyze_set_method(
+        &mut self,
+        receiver: TypedExpr,
+        elem: ElemType,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let elem_ty = elem.to_type();
+        match name {
+            "add" | "remove" | "contains" => {
+                if typed_args.len() != 1 {
+                    self.error(format!("Set.{} の引数は 1個である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
+                }
+                let val = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    elem_ty,
+                    raw_args[0].span,
+                    &format!("Set.{} の引数", name),
+                );
+                let builtin = match name {
+                    "add" => BuiltinId::SetAdd,
+                    "remove" => BuiltinId::SetRemove,
+                    _ => BuiltinId::SetContains,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![receiver, val],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "size" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::SetSize,
+                    args: vec![receiver],
+                },
+                ty: Type::Int,
+                line,
+            },
+            "isEmpty" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::SetIsEmpty,
+                    args: vec![receiver],
+                },
+                ty: Type::Boolean,
+                line,
+            },
+            "clear" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::SetClear,
+                    args: vec![receiver],
+                },
+                ty: Type::Void,
+                line,
+            },
+            _ => {
+                self.error(format!("Set 型にメソッド '.{}' は存在しません", name), span);
+                TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+            }
+        }
+    }
+
+    fn analyze_map_method(
+        &mut self,
+        receiver: TypedExpr,
+        k: ElemType,
+        v: ElemType,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let k_ty = k.to_type();
+        let v_ty = v.to_type();
+        match name {
+            "put" => {
+                if typed_args.len() != 2 {
+                    self.error("Map.put の引数は 2個（key, value）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: v_ty, line };
+                }
+                let mut it = typed_args.into_iter();
+                let ka = self.coerce_for_assignment(it.next().unwrap(), k_ty, raw_args[0].span, "Map.put のキー");
+                let va = self.coerce_for_assignment(it.next().unwrap(), v_ty, raw_args[1].span, "Map.put の値");
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::MapPut,
+                        args: vec![receiver, ka, va],
+                    },
+                    ty: v_ty,
+                    line,
+                }
+            }
+            "get" | "remove" => {
+                if typed_args.len() != 1 {
+                    self.error(format!("Map.{} の引数は 1個である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: v_ty, line };
+                }
+                let ka = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    k_ty,
+                    raw_args[0].span,
+                    &format!("Map.{} のキー", name),
+                );
+                let builtin = if name == "get" { BuiltinId::MapGet } else { BuiltinId::MapRemove };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![receiver, ka],
+                    },
+                    ty: v_ty,
+                    line,
+                }
+            }
+            "getOrDefault" => {
+                if typed_args.len() != 2 {
+                    self.error("Map.getOrDefault の引数は 2個（key, defaultValue）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: v_ty, line };
+                }
+                let mut it = typed_args.into_iter();
+                let ka = self.coerce_for_assignment(it.next().unwrap(), k_ty, raw_args[0].span, "Map.getOrDefault のキー");
+                let da = self.coerce_for_assignment(it.next().unwrap(), v_ty, raw_args[1].span, "Map.getOrDefault のデフォルト値");
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::MapGetOrDefault,
+                        args: vec![receiver, ka, da],
+                    },
+                    ty: v_ty,
+                    line,
+                }
+            }
+            "containsKey" => {
+                if typed_args.len() != 1 {
+                    self.error("Map.containsKey の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
+                }
+                let ka = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    k_ty,
+                    raw_args[0].span,
+                    "Map.containsKey のキー",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::MapContainsKey,
+                        args: vec![receiver, ka],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "containsValue" => {
+                if typed_args.len() != 1 {
+                    self.error("Map.containsValue の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
+                }
+                let va = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    v_ty,
+                    raw_args[0].span,
+                    "Map.containsValue の値",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::MapContainsValue,
+                        args: vec![receiver, va],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "size" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::MapSize,
+                    args: vec![receiver],
+                },
+                ty: Type::Int,
+                line,
+            },
+            "isEmpty" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::MapIsEmpty,
+                    args: vec![receiver],
+                },
+                ty: Type::Boolean,
+                line,
+            },
+            "clear" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::MapClear,
+                    args: vec![receiver],
+                },
+                ty: Type::Void,
+                line,
+            },
+            "keySet" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::MapKeySet,
+                    args: vec![receiver],
+                },
+                ty: Type::Set(k),
+                line,
+            },
+            "values" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::MapValues,
+                    args: vec![receiver],
+                },
+                ty: Type::List(v),
+                line,
+            },
+            _ => {
+                self.error(format!("Map 型にメソッド '.{}' は存在しません", name), span);
+                TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+            }
         }
     }
 
@@ -3913,7 +4323,7 @@ impl Analyzer {
                 self.error("List の配列型は未対応です", span);
                 return Type::Error;
             }
-            match &tr.type_arg {
+            match tr.type_args.first() {
                 Some(inner) => match self.resolve_elem_type(inner, span) {
                     Some(e) => Type::List(e),
                     None => Type::Error,
@@ -3922,6 +4332,37 @@ impl Analyzer {
                     self.error("List / ArrayList には要素型（例: List<String>）を指定してください", span);
                     Type::Error
                 }
+            }
+        } else if tr.base == TypeAnn::Set {
+            if tr.dims > 0 {
+                self.error("Set の配列型は未対応です", span);
+                return Type::Error;
+            }
+            match tr.type_args.first() {
+                Some(inner) => match self.resolve_elem_type(inner, span) {
+                    Some(e) => Type::Set(e),
+                    None => Type::Error,
+                },
+                None => {
+                    self.error("Set / HashSet には要素型（例: Set<String>）を指定してください", span);
+                    Type::Error
+                }
+            }
+        } else if tr.base == TypeAnn::Map {
+            if tr.dims > 0 {
+                self.error("Map の配列型は未対応です", span);
+                return Type::Error;
+            }
+            if tr.type_args.len() != 2 {
+                self.error("Map / HashMap にはキー型と値型（例: Map<String, Integer>）を指定してください", span);
+                return Type::Error;
+            }
+            match (
+                self.resolve_elem_type(&tr.type_args[0], span),
+                self.resolve_elem_type(&tr.type_args[1], span),
+            ) {
+                (Some(k), Some(v)) => Type::Map(k, v),
+                _ => Type::Error,
             }
         } else if tr.dims == 0 {
             self.resolve_type_ann(&tr.base, span, allow_void, allow_var)
@@ -3963,6 +4404,14 @@ impl Analyzer {
             },
             TypeAnn::List => {
                 self.error("List には要素型（例: List<String>）を指定してください", span);
+                Type::Error
+            }
+            TypeAnn::Set => {
+                self.error("Set には要素型（例: Set<String>）を指定してください", span);
+                Type::Error
+            }
+            TypeAnn::Map => {
+                self.error("Map にはキー型と値型（例: Map<String, Integer>）を指定してください", span);
                 Type::Error
             }
             TypeAnn::Void => {
@@ -4050,6 +4499,19 @@ impl Analyzer {
 
     fn error(&mut self, message: impl Into<String>, span: Span) {
         self.diagnostics.push(Diagnostic::type_err(message, span));
+    }
+}
+
+fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
+    match ty {
+        Type::Int => Some(ElemType::Int),
+        Type::Double => Some(ElemType::Double),
+        Type::Char => Some(ElemType::Char),
+        Type::Boolean => Some(ElemType::Boolean),
+        Type::String => Some(ElemType::String),
+        Type::Class(cid) => Some(ElemType::Class(cid)),
+        Type::Object => Some(ElemType::Object),
+        _ => None,
     }
 }
 

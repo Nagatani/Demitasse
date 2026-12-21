@@ -57,7 +57,7 @@ pub struct Param {
 pub struct TypeRef {
     pub base: TypeAnn,
     pub dims: u8,
-    pub type_arg: Option<TypeAnn>,
+    pub type_args: Vec<TypeAnn>,
 }
 
 impl TypeRef {
@@ -65,7 +65,7 @@ impl TypeRef {
         Self {
             base,
             dims: 0,
-            type_arg: None,
+            type_args: Vec::new(),
         }
     }
 }
@@ -83,6 +83,8 @@ pub enum TypeAnn {
     String,
     Object,
     List,
+    Set,
+    Map,
     Named(String),
     Void,
     Var,
@@ -239,6 +241,14 @@ pub enum ExprKind {
     NewList {
         elem_ty: Option<TypeAnn>,
         init: Option<Box<Expr>>,
+    },
+    NewSet {
+        elem_ty: Option<TypeAnn>,
+        init: Option<Box<Expr>>,
+    },
+    NewMap {
+        key_ty: Option<TypeAnn>,
+        val_ty: Option<TypeAnn>,
     },
     NewObject {
         class_name: String,
