@@ -41,11 +41,22 @@ struct CallFrame {
     locals: Vec<Value>,
 }
 
+#[derive(Debug, Clone)]
+struct ExceptionHandler {
+    frame_depth: usize,
+    stack_depth: usize,
+    catch_ip: usize,
+    exception_type: String,
+    group_id: u32,
+}
+
 pub struct Vm {
     program: BytecodeProgram,
     config: VmConfig,
     stack: Vec<Value>,
     frames: Vec<CallFrame>,
+    handlers: Vec<ExceptionHandler>,
+    next_handler_group: u32,
     steps: u64,
     output: String,
     waiting_for_input: bool,
@@ -72,6 +83,8 @@ impl Vm {
             config,
             stack: Vec::with_capacity(64),
             frames: vec![initial_frame],
+            handlers: Vec::new(),
+            next_handler_group: 1,
             steps: 0,
             output: String::new(),
             waiting_for_input: false,
@@ -236,11 +249,11 @@ impl Vm {
                 let b = self.pop_int();
                 let a = self.pop_int();
                 if b == 0 {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        "0 で割ることはできません（ArithmeticException: / by zero）",
+                    return self.raise_exception(
+                        "ArithmeticException",
+                        "0 で割ることはできません（ArithmeticException: / by zero）".to_string(),
                         line,
-                    )));
+                    );
                 }
                 self.stack.push(Value::Int(a.wrapping_div(b)));
             }
@@ -248,11 +261,11 @@ impl Vm {
                 let b = self.pop_int();
                 let a = self.pop_int();
                 if b == 0 {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        "0 で剰余（%）を求めることはできません",
+                    return self.raise_exception(
+                        "ArithmeticException",
+                        "0 で剰余（%）を求めることはできません".to_string(),
                         line,
-                    )));
+                    );
                 }
                 self.stack.push(Value::Int(a.wrapping_rem(b)));
             }
@@ -398,6 +411,27 @@ impl Vm {
                 if cond {
                     let ip = self.frames[frame_idx].ip as isize + offset as isize;
                     self.frames[frame_idx].ip = ip as usize;
+                }
+            }
+            OpCode::EnterTry(type_const_idx, offset) => {
+                let ex_type = match &self.program.constants[type_const_idx as usize] {
+                    Constant::String(s) => s.clone(),
+                    _ => "Exception".to_string(),
+                };
+                let catch_ip = (self.frames[frame_idx].ip as isize + offset as isize) as usize;
+                let group_id = self.next_handler_group;
+                self.next_handler_group = self.next_handler_group.wrapping_add(1);
+                self.handlers.push(ExceptionHandler {
+                    frame_depth: self.frames.len(),
+                    stack_depth: self.stack.len(),
+                    catch_ip,
+                    exception_type: ex_type,
+                    group_id,
+                });
+            }
+            OpCode::LeaveTry(count) => {
+                for _ in 0..count {
+                    self.handlers.pop();
                 }
             }
             OpCode::Call(target_id, argc) => {
@@ -575,24 +609,25 @@ impl Vm {
                     Value::Array(rc) => {
                         let borrow = rc.borrow();
                         if idx < 0 || (idx as usize) >= borrow.len() {
-                            self.finished = true;
-                            return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            let len = borrow.len();
+                            drop(borrow);
+                            return self.raise_exception(
+                                "ArrayIndexOutOfBoundsException",
                                 format!(
                                     "配列のインデックス {} が範囲外です（配列の長さ: {}）",
-                                    idx,
-                                    borrow.len()
+                                    idx, len
                                 ),
                                 line,
-                            )));
+                            );
                         }
                         self.stack.push(borrow[idx as usize].clone());
                     }
                     Value::Null => {
-                        self.finished = true;
-                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            "null の配列にアクセスしようとしました（NullPointerException）",
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null の配列にアクセスしようとしました（NullPointerException）".to_string(),
                             line,
-                        )));
+                        );
                     }
                     _ => {
                         self.finished = true;
@@ -711,24 +746,20 @@ impl Vm {
                             self.stack.push(Value::Int(n));
                             None
                         }
-                        Err(_) => {
-                            self.finished = true;
-                            Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                                format!(
-                                    "文字列 '{}' を int 型の整数に変換できません（NumberFormatException）",
-                                    s
-                                ),
-                                line,
-                            )))
-                        }
-                    },
-                    _ => {
-                        self.finished = true;
-                        Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            "null を int 型の整数に変換できません（NumberFormatException）",
+                        Err(_) => self.raise_exception(
+                            "NumberFormatException",
+                            format!(
+                                "文字列 '{}' を int 型の整数に変換できません（NumberFormatException）",
+                                s
+                            ),
                             line,
-                        )))
-                    }
+                        ),
+                    },
+                    _ => self.raise_exception(
+                        "NumberFormatException",
+                        "null を int 型の整数に変換できません（NumberFormatException）".to_string(),
+                        line,
+                    ),
                 }
             }
             BuiltinId::DoubleParseDouble => {
@@ -739,24 +770,20 @@ impl Vm {
                             self.stack.push(Value::Double(d));
                             None
                         }
-                        Err(_) => {
-                            self.finished = true;
-                            Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                                format!(
-                                    "文字列 '{}' を double 型の小数に変換できません（NumberFormatException）",
-                                    s
-                                ),
-                                line,
-                            )))
-                        }
-                    },
-                    _ => {
-                        self.finished = true;
-                        Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            "null を double 型の小数に変換できません（NullPointerException）",
+                        Err(_) => self.raise_exception(
+                            "NumberFormatException",
+                            format!(
+                                "文字列 '{}' を double 型の小数に変換できません（NumberFormatException）",
+                                s
+                            ),
                             line,
-                        )))
-                    }
+                        ),
+                    },
+                    _ => self.raise_exception(
+                        "NullPointerException",
+                        "null を double 型の小数に変換できません（NullPointerException）".to_string(),
+                        line,
+                    ),
                 }
             }
             BuiltinId::MathAbsInt => {
@@ -1221,6 +1248,44 @@ impl Vm {
         }
     }
 
+    fn raise_exception(
+        &mut self,
+        ex_type: &str,
+        message: String,
+        line: u32,
+    ) -> Option<VmOutcome> {
+        let matched_idx = self
+            .handlers
+            .iter()
+            .rposition(|h| exception_matches(&h.exception_type, ex_type));
+        if let Some(idx) = matched_idx {
+            let handler = self.handlers[idx].clone();
+            // Pop this handler and any sibling handlers pushed for the same try block
+            // (all handlers at same frame_depth with catch_ip >= this one are popped; truncating to idx
+            // leaves enclosing try blocks intact while dropping inner/matched ones)
+            let target_frame_depth = handler.frame_depth;
+            let mut drop_from = idx;
+            while drop_from > 0
+                && self.handlers[drop_from - 1].frame_depth == target_frame_depth
+                && self.handlers[drop_from - 1].stack_depth == handler.stack_depth
+            {
+                drop_from -= 1;
+            }
+            self.handlers.truncate(drop_from);
+            self.frames.truncate(handler.frame_depth);
+            self.stack.truncate(handler.stack_depth);
+            if let Some(frame) = self.frames.last_mut() {
+                frame.ip = handler.catch_ip;
+            }
+            self.stack.push(Value::Str(message));
+            let _ = handler.group_id;
+            None
+        } else {
+            self.finished = true;
+            Some(VmOutcome::RuntimeError(Diagnostic::runtime(message, line)))
+        }
+    }
+
     fn invoke_function(&mut self, target_id: u16, argc: u8, line: u32) -> Option<VmOutcome> {
         if self.frames.len() >= self.config.max_call_depth {
             self.finished = true;
@@ -1340,6 +1405,22 @@ impl Vm {
             .and_then(|v| v.as_bool())
             .unwrap_or(false)
     }
+}
+
+fn exception_matches(catch_type: &str, thrown_type: &str) -> bool {
+    if catch_type == "Exception" || catch_type == "RuntimeException" || catch_type == "Throwable" {
+        return true;
+    }
+    if catch_type == thrown_type {
+        return true;
+    }
+    if catch_type == "IndexOutOfBoundsException"
+        && (thrown_type == "ArrayIndexOutOfBoundsException"
+            || thrown_type == "StringIndexOutOfBoundsException")
+    {
+        return true;
+    }
+    false
 }
 
 fn default_value_for(elem: ElemType) -> Value {

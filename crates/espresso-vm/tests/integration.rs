@@ -665,6 +665,50 @@ fn classes_inheritance_super_override_and_records() {
     );
 }
 
+#[test]
+fn try_catch_finally_handles_runtime_exceptions() {
+    let out = run_ok(
+        r#"
+        int riskyDiv(int a, int b) {
+            return a / b;
+        }
+
+        void main() {
+            try {
+                int x = riskyDiv(10, 0);
+                IO.println(x);
+            } catch (ArithmeticException e) {
+                IO.println("caught arith");
+                IO.println(e.getMessage().contains("0 で割る"));
+            } finally {
+                IO.println("finally1");
+            }
+
+            try {
+                int n = Integer.parseInt("not-a-number");
+                IO.println(n);
+            } catch (ArithmeticException e) {
+                IO.println("wrong catch");
+            } catch (NumberFormatException e) {
+                IO.println("caught number format");
+            }
+
+            try {
+                int[] a = { 1, 2 };
+                IO.println(a[10]);
+            } catch (Exception e) {
+                IO.println("caught generic");
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "caught arith\ntrue\nfinally1\ncaught number format\ncaught generic\n"
+    );
+}
+
+
 
 
 

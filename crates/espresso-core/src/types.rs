@@ -49,6 +49,8 @@ pub enum Type {
     Array(ElemType, u8),
     /// List<T> / ArrayList<T>
     List(ElemType),
+    /// catch ブロック内の例外オブジェクト
+    Exception,
     Void,
     /// `null` リテラルの型（参照型に代入可能）
     Null,
@@ -130,6 +132,7 @@ impl Type {
                 s
             }
             Type::List(elem) => format!("List<{}>", elem.display_name()),
+            Type::Exception => "Exception".to_string(),
             Type::Void => "void".to_string(),
             Type::Null => "null".to_string(),
             Type::Error => "<unknown>".to_string(),

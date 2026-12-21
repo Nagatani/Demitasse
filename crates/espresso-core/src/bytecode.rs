@@ -113,6 +113,10 @@ pub enum OpCode {
     JumpIfFalse(i32),
     /// スタックトップをポップし、true ならジャンプ
     JumpIfTrue(i32),
+    /// 例外ハンドラを登録（例外型名の定数インデックス, catch 先頭への相対オフセット）
+    EnterTry(u16, i32),
+    /// 直近の例外ハンドラを解除（pop する個数）
+    LeaveTry(u8),
 
     Call(u16, u8),
     /// 動的ディスパッチ（method_name の定数プールインデックス, 引数数（this 含む））

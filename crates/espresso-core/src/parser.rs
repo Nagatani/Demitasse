@@ -463,6 +463,7 @@ impl Parser {
             }
             TokenKind::KwIf => self.parse_if(),
             TokenKind::KwSwitch => self.parse_switch(),
+            TokenKind::KwTry => self.parse_try_catch(),
             TokenKind::KwWhile => self.parse_while(),
             TokenKind::KwDo => self.parse_do_while(),
             TokenKind::KwFor => self.parse_for(),
@@ -682,6 +683,45 @@ impl Parser {
         self.expect(&TokenKind::RBrace, "'}'");
         Some(Stmt {
             kind: StmtKind::Switch { selector, arms },
+            span: start,
+        })
+    }
+
+    fn parse_try_catch(&mut self) -> Option<Stmt> {
+        let start = self.current_span();
+        self.advance(); // 'try'
+        let try_body = self.parse_block_stmts()?;
+        let mut catches = Vec::new();
+        while self.peek_kind() == &TokenKind::KwCatch {
+            let c_start = self.current_span();
+            self.advance(); // 'catch'
+            self.expect(&TokenKind::LParen, "'('");
+            let (ex_type, _) = self.expect_ident("例外型名（例: Exception）")?;
+            let (var_name, _) = self.expect_ident("例外変数名（例: e）")?;
+            self.expect(&TokenKind::RParen, "')'");
+            let body = self.parse_block_stmts()?;
+            catches.push(CatchClause {
+                exception_type: ex_type,
+                var_name,
+                body,
+                span: c_start,
+            });
+        }
+        let finally_body = if self.peek_kind() == &TokenKind::KwFinally {
+            self.advance();
+            Some(self.parse_block_stmts()?)
+        } else {
+            None
+        };
+        if catches.is_empty() && finally_body.is_none() {
+            self.error("try 文には catch または finally ブロックが必要です", start);
+        }
+        Some(Stmt {
+            kind: StmtKind::TryCatch {
+                try_body,
+                catches,
+                finally_body,
+            },
             span: start,
         })
     }

@@ -127,6 +127,11 @@ pub enum StmtKind {
         selector: Expr,
         arms: Vec<SwitchArm>,
     },
+    TryCatch {
+        try_body: Vec<Stmt>,
+        catches: Vec<CatchClause>,
+        finally_body: Option<Vec<Stmt>>,
+    },
     Break,
     Continue,
     Return(Option<Expr>),
@@ -138,6 +143,14 @@ pub struct SwitchArm {
     /// 空なら `default`
     pub labels: Vec<Expr>,
     pub is_arrow: bool,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct CatchClause {
+    pub exception_type: String,
+    pub var_name: String,
     pub body: Vec<Stmt>,
     pub span: Span,
 }

@@ -69,6 +69,11 @@ pub enum TypedStmtKind {
         selector_slot: u16,
         arms: Vec<TypedSwitchArm>,
     },
+    TryCatch {
+        try_body: Vec<TypedStmt>,
+        catches: Vec<TypedCatch>,
+        finally_body: Option<Vec<TypedStmt>>,
+    },
     Break,
     Continue,
     Return(Option<TypedExpr>),
@@ -79,6 +84,13 @@ pub enum TypedStmtKind {
 pub struct TypedSwitchArm {
     pub labels: Vec<TypedExpr>,
     pub is_arrow: bool,
+    pub body: Vec<TypedStmt>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypedCatch {
+    pub exception_type: String,
+    pub var_slot: u16,
     pub body: Vec<TypedStmt>,
 }
 
@@ -976,6 +988,50 @@ impl Analyzer {
                     selector: ts,
                     selector_slot,
                     arms: typed_arms,
+                }
+            }
+            StmtKind::TryCatch {
+                try_body,
+                catches,
+                finally_body,
+            } => {
+                self.push_scope();
+                let mut typed_try = Vec::with_capacity(try_body.len());
+                for s in try_body {
+                    typed_try.push(self.analyze_stmt(s));
+                }
+                self.pop_scope();
+
+                let mut typed_catches = Vec::with_capacity(catches.len());
+                for c in catches {
+                    self.push_scope();
+                    let var_slot = self.declare_var(&c.var_name, Type::Exception, false, true, c.span);
+                    let mut typed_body = Vec::with_capacity(c.body.len());
+                    for s in &c.body {
+                        typed_body.push(self.analyze_stmt(s));
+                    }
+                    self.pop_scope();
+                    typed_catches.push(TypedCatch {
+                        exception_type: c.exception_type.clone(),
+                        var_slot,
+                        body: typed_body,
+                    });
+                }
+
+                let typed_finally = finally_body.as_ref().map(|fb| {
+                    self.push_scope();
+                    let mut out = Vec::with_capacity(fb.len());
+                    for s in fb {
+                        out.push(self.analyze_stmt(s));
+                    }
+                    self.pop_scope();
+                    out
+                });
+
+                TypedStmtKind::TryCatch {
+                    try_body: typed_try,
+                    catches: typed_catches,
+                    finally_body: typed_finally,
                 }
             }
             StmtKind::Break => {
@@ -2074,6 +2130,13 @@ impl Analyzer {
         if let Some(target_expr) = target {
             let tt = self.analyze_expr(target_expr);
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+            if tt.ty == Type::Exception && (name == "getMessage" || name == "toString") && typed_args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::ToString(Box::new(tt)),
+                    ty: Type::String,
+                    line,
+                };
+            }
             if tt.ty == Type::String {
                 return self.analyze_string_method(tt, name, typed_args, args, span);
             }

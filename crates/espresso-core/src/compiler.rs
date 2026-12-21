@@ -335,6 +335,54 @@ impl Compiler {
                     self.patch_jump(bj);
                 }
             }
+            TypedStmtKind::TryCatch {
+                try_body,
+                catches,
+                finally_body,
+            } => {
+                // Push catch handlers in reverse order so the first catch clause has highest priority
+                let mut enter_jumps = vec![0usize; catches.len()];
+                for (i, c) in catches.iter().enumerate().rev() {
+                    let type_idx = self.add_const(Constant::String(c.exception_type.clone()));
+                    enter_jumps[i] = self.emit_jump(OpCode::EnterTry(type_idx, 0), line);
+                }
+
+                for s in try_body {
+                    self.compile_stmt(s);
+                }
+
+                if !catches.is_empty() {
+                    self.emit(OpCode::LeaveTry(catches.len() as u8), line);
+                }
+
+                // Jump over catch clauses after normal try completion
+                let mut end_jumps = Vec::new();
+                if !catches.is_empty() {
+                    end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
+                }
+
+                for (i, c) in catches.iter().enumerate() {
+                    self.patch_jump(enter_jumps[i]);
+                    // VM pushes the exception message string onto the stack
+                    self.emit(OpCode::StoreLocal(c.var_slot), line);
+                    for s in &c.body {
+                        self.compile_stmt(s);
+                    }
+                    if i + 1 < catches.len() {
+                        end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
+                    }
+                }
+
+                for ej in end_jumps {
+                    self.patch_jump(ej);
+                }
+
+                if let Some(fb) = finally_body {
+                    for s in fb {
+                        self.compile_stmt(s);
+                    }
+                }
+            }
             TypedStmtKind::Break => {
                 let j = self.emit_jump(OpCode::Jump(0), line);
                 if let Some(ctx) = self.loops.last_mut() {
@@ -703,7 +751,10 @@ impl Compiler {
         let offset = (target as isize) - ((jump_idx + 1) as isize);
         let offset = offset as i32;
         match &mut self.code[jump_idx] {
-            OpCode::Jump(o) | OpCode::JumpIfFalse(o) | OpCode::JumpIfTrue(o) => *o = offset,
+            OpCode::Jump(o)
+            | OpCode::JumpIfFalse(o)
+            | OpCode::JumpIfTrue(o)
+            | OpCode::EnterTry(_, o) => *o = offset,
             _ => unreachable!("attempted to patch non-jump instruction"),
         }
     }
