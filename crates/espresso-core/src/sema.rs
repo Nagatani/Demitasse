@@ -749,10 +749,12 @@ impl Analyzer {
                         })
                         .map(|(k, _)| k.clone())
                         .collect();
+                    let has_backing = flat_fields.iter().any(|f| f.name == "__backing");
                     if cid == i
                         && *is_override
                         && !vtable_by_key.contains_key(&key)
                         && generic_bridge_keys.is_empty()
+                        && !has_backing
                         && mname != "toString"
                         && mname != "equals"
                         && mname != "hashCode"
@@ -4038,6 +4040,30 @@ impl Analyzer {
             let pid = match self.classes[cid as usize].parent {
                 Some(p) => p,
                 None => {
+                    if let Some(bfinfo) = self.lookup_class_field(cid, "__backing") {
+                        let backing_expr = TypedExpr {
+                            kind: TypedExprKind::GetField {
+                                target: Box::new(TypedExpr {
+                                    kind: TypedExprKind::LocalGet(0),
+                                    ty: Type::Class(cid),
+                                    line,
+                                }),
+                                field_idx: bfinfo.idx,
+                            },
+                            ty: bfinfo.ty,
+                            line,
+                        };
+                        let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                        if let Type::List(elem) = backing_expr.ty {
+                            return self.analyze_list_method(backing_expr, elem, name, typed_args, args, span);
+                        }
+                        if let Type::Set(elem) = backing_expr.ty {
+                            return self.analyze_set_method(backing_expr, elem, name, typed_args, args, span);
+                        }
+                        if let Type::Map(k, v) = backing_expr.ty {
+                            return self.analyze_map_method(backing_expr, k, v, name, typed_args, args, span);
+                        }
+                    }
                     self.error("親クラスが存在しないため super を使用できません", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
@@ -4086,6 +4112,16 @@ impl Analyzer {
             }
             if let Type::Stream(elem) = tt.ty {
                 return self.analyze_stream_method(tt, elem, name, args, span);
+            }
+            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+                && name == "toString"
+                && args.is_empty()
+            {
+                return TypedExpr {
+                    kind: TypedExprKind::ToString(Box::new(tt)),
+                    ty: Type::String,
+                    line,
+                };
             }
             if let Type::List(elem) = tt.ty {
                 if matches!(name, "stream" | "forEach" | "removeIf" | "sort" | "replaceAll") {
@@ -4273,6 +4309,16 @@ impl Analyzer {
             }
             if tt.ty == Type::String {
                 return self.analyze_string_method(tt, name, typed_args, args, span);
+            }
+            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+                && name == "toString"
+                && args.is_empty()
+            {
+                return TypedExpr {
+                    kind: TypedExprKind::ToString(Box::new(tt)),
+                    ty: Type::String,
+                    line,
+                };
             }
             if let Type::List(elem) = tt.ty {
                 return self.analyze_list_method(tt, elem, name, typed_args, args, span);
@@ -8825,6 +8871,7 @@ fn is_builtin_exception_name(name: &str) -> bool {
             | "ArithmeticException"
             | "NumberFormatException"
             | "NoSuchElementException"
+            | "EmptyStackException"
             | "UnsupportedOperationException"
             | "ClassCastException"
     )

@@ -145,6 +145,191 @@ impl Parser {
         }
     }
 
+    fn inject_builtin_collection_super(
+        &self,
+        coll_super: &str,
+        type_args: &[TypeRef],
+        fields: &mut Vec<FieldDecl>,
+        methods: &mut Vec<MethodDecl>,
+        span: Span,
+    ) {
+        let is_list = matches!(coll_super, "ArrayList" | "LinkedList");
+        let is_set = matches!(coll_super, "HashSet" | "LinkedHashSet" | "TreeSet");
+        let is_map = matches!(coll_super, "HashMap" | "LinkedHashMap" | "TreeMap");
+
+        let has_method = |methods: &[MethodDecl], name: &str, arity: usize| -> bool {
+            methods.iter().any(|m| !m.is_static && m.name == name && m.params.len() == arity)
+        };
+        let make_delegate = |name: &str, params: Vec<(&str, TypeRef)>, ret: TypeRef, is_void: bool| -> MethodDecl {
+            let call_args: Vec<Expr> = params
+                .iter()
+                .map(|(pname, _)| Expr {
+                    kind: ExprKind::Ident((*pname).to_string()),
+                    span,
+                })
+                .collect();
+            let call_expr = Expr {
+                kind: ExprKind::MethodCall {
+                    target: Some(Box::new(Expr {
+                        kind: ExprKind::FieldAccess {
+                            target: Box::new(Expr { kind: ExprKind::This, span }),
+                            name: "__backing".to_string(),
+                        },
+                        span,
+                    })),
+                    name: name.to_string(),
+                    args: call_args,
+                },
+                span,
+            };
+            let stmt = if is_void {
+                Stmt { kind: StmtKind::ExprStmt(call_expr), span }
+            } else {
+                Stmt { kind: StmtKind::Return(Some(call_expr)), span }
+            };
+            MethodDecl {
+                name: name.to_string(),
+                type_params: Vec::new(),
+                params: params
+                    .into_iter()
+                    .map(|(pname, ty)| Param {
+                        name: pname.to_string(),
+                        ty,
+                        is_varargs: false,
+                        span,
+                    })
+                    .collect(),
+                return_type: ret,
+                body: vec![stmt],
+                is_static: false,
+                is_override: false,
+                is_abstract: false,
+                span,
+            }
+        };
+
+        let obj_ty = TypeRef::scalar(TypeAnn::Named("Object".to_string()));
+        let int_ty = TypeRef::scalar(TypeAnn::Int);
+        let bool_ty = TypeRef::scalar(TypeAnn::Boolean);
+        let str_ty = TypeRef::scalar(TypeAnn::String);
+        let void_ty = TypeRef::scalar(TypeAnn::Void);
+
+        if is_list {
+            let elem_ty = type_args.first().cloned().unwrap_or_else(|| obj_ty.clone());
+            fields.push(FieldDecl {
+                is_static: false,
+                is_final: true,
+                ty: TypeRef {
+                    base: TypeAnn::List,
+                    dims: 0,
+                    type_args: vec![elem_ty.base.clone()],
+                },
+                name: "__backing".to_string(),
+                init: Some(Expr {
+                    kind: ExprKind::NewList {
+                        elem_ty: Some(elem_ty.base.clone()),
+                        init: None,
+                    },
+                    span,
+                }),
+                span,
+            });
+            let specs: Vec<(&str, Vec<(&str, TypeRef)>, TypeRef, bool)> = vec![
+                ("add", vec![("e", elem_ty.clone())], bool_ty.clone(), false),
+                ("add", vec![("index", int_ty.clone()), ("e", elem_ty.clone())], void_ty.clone(), true),
+                ("get", vec![("index", int_ty.clone())], elem_ty.clone(), false),
+                ("set", vec![("index", int_ty.clone()), ("e", elem_ty.clone())], elem_ty.clone(), false),
+                ("remove", vec![("index", int_ty.clone())], elem_ty.clone(), false),
+                ("size", vec![], int_ty.clone(), false),
+                ("isEmpty", vec![], bool_ty.clone(), false),
+                ("contains", vec![("o", elem_ty.clone())], bool_ty.clone(), false),
+                ("indexOf", vec![("o", elem_ty.clone())], int_ty.clone(), false),
+                ("clear", vec![], void_ty.clone(), true),
+                ("toString", vec![], str_ty.clone(), false),
+            ];
+            for (name, params, ret, is_void) in specs {
+                if !has_method(methods, name, params.len()) {
+                    methods.push(make_delegate(name, params, ret, is_void));
+                }
+            }
+        } else if is_set {
+            let elem_ty = type_args.first().cloned().unwrap_or_else(|| obj_ty.clone());
+            fields.push(FieldDecl {
+                is_static: false,
+                is_final: true,
+                ty: TypeRef {
+                    base: TypeAnn::Set,
+                    dims: 0,
+                    type_args: vec![elem_ty.base.clone()],
+                },
+                name: "__backing".to_string(),
+                init: Some(Expr {
+                    kind: ExprKind::NewSet {
+                        elem_ty: Some(elem_ty.base.clone()),
+                        init: None,
+                    },
+                    span,
+                }),
+                span,
+            });
+            let specs: Vec<(&str, Vec<(&str, TypeRef)>, TypeRef, bool)> = vec![
+                ("add", vec![("e", elem_ty.clone())], bool_ty.clone(), false),
+                ("remove", vec![("o", elem_ty.clone())], bool_ty.clone(), false),
+                ("contains", vec![("o", elem_ty.clone())], bool_ty.clone(), false),
+                ("size", vec![], int_ty.clone(), false),
+                ("isEmpty", vec![], bool_ty.clone(), false),
+                ("clear", vec![], void_ty.clone(), true),
+                ("toString", vec![], str_ty.clone(), false),
+            ];
+            for (name, params, ret, is_void) in specs {
+                if !has_method(methods, name, params.len()) {
+                    methods.push(make_delegate(name, params, ret, is_void));
+                }
+            }
+        } else if is_map {
+            let k_ty = type_args.first().cloned().unwrap_or_else(|| obj_ty.clone());
+            let v_ty = type_args.get(1).cloned().unwrap_or_else(|| obj_ty.clone());
+            fields.push(FieldDecl {
+                is_static: false,
+                is_final: true,
+                ty: TypeRef {
+                    base: TypeAnn::Map,
+                    dims: 0,
+                    type_args: vec![k_ty.base.clone(), v_ty.base.clone()],
+                },
+                name: "__backing".to_string(),
+                init: Some(Expr {
+                    kind: ExprKind::NewMap {
+                        key_ty: Some(k_ty.base.clone()),
+                        val_ty: Some(v_ty.base.clone()),
+                        init: None,
+                    },
+                    span,
+                }),
+                span,
+            });
+            let specs: Vec<(&str, Vec<(&str, TypeRef)>, TypeRef, bool)> = vec![
+                ("put", vec![("k", k_ty.clone()), ("v", v_ty.clone())], v_ty.clone(), false),
+                ("get", vec![("k", k_ty.clone())], v_ty.clone(), false),
+                ("getOrDefault", vec![("k", k_ty.clone()), ("def", v_ty.clone())], v_ty.clone(), false),
+                ("remove", vec![("k", k_ty.clone())], v_ty.clone(), false),
+                ("containsKey", vec![("k", k_ty.clone())], bool_ty.clone(), false),
+                ("containsValue", vec![("v", v_ty.clone())], bool_ty.clone(), false),
+                ("size", vec![], int_ty.clone(), false),
+                ("isEmpty", vec![], bool_ty.clone(), false),
+                ("clear", vec![], void_ty.clone(), true),
+                ("keySet", vec![], TypeRef { base: TypeAnn::Set, dims: 0, type_args: vec![k_ty.base.clone()] }, false),
+                ("values", vec![], TypeRef { base: TypeAnn::List, dims: 0, type_args: vec![v_ty.base.clone()] }, false),
+                ("toString", vec![], str_ty.clone(), false),
+            ];
+            for (name, params, ret, is_void) in specs {
+                if !has_method(methods, name, params.len()) {
+                    methods.push(make_delegate(name, params, ret, is_void));
+                }
+            }
+        }
+    }
+
     fn parse_record(&mut self) -> Option<ClassDecl> {
         let start = self.current_span();
         self.advance(); // 'record'
@@ -970,11 +1155,50 @@ impl Parser {
         } else {
             Vec::new()
         };
+        let mut super_type_args: Vec<TypeRef> = Vec::new();
+        let mut builtin_collection_super: Option<String> = None;
         let super_class = if self.peek_kind() == &TokenKind::KwExtends {
             self.advance();
             let sup = self.expect_ident("親クラス名").map(|(n, _)| n);
-            self.skip_type_args();
-            sup
+            let is_builtin_coll = matches!(
+                sup.as_deref(),
+                Some(
+                    "ArrayList"
+                        | "LinkedList"
+                        | "HashSet"
+                        | "LinkedHashSet"
+                        | "TreeSet"
+                        | "HashMap"
+                        | "LinkedHashMap"
+                        | "TreeMap"
+                )
+            );
+            if is_builtin_coll && self.peek_kind() == &TokenKind::Lt {
+                self.advance(); // '<'
+                while !self.is_eof() && self.peek_kind() != &TokenKind::Gt {
+                    if let Some(tr) = self.parse_type_ref() {
+                        super_type_args.push(tr);
+                    } else {
+                        break;
+                    }
+                    if self.peek_kind() == &TokenKind::Comma {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                if self.peek_kind() == &TokenKind::Gt {
+                    self.advance();
+                }
+            } else {
+                self.skip_type_args();
+            }
+            if is_builtin_coll {
+                builtin_collection_super = sup;
+                None
+            } else {
+                sup
+            }
         } else {
             None
         };
@@ -1209,12 +1433,23 @@ impl Parser {
 
         self.expect(&TokenKind::RBrace, "'}'");
 
+        if let Some(ref coll_super) = builtin_collection_super {
+            self.inject_builtin_collection_super(
+                coll_super,
+                &super_type_args,
+                &mut fields,
+                &mut class_methods,
+                start,
+            );
+        }
+
         // Register user-defined class unless it's purely a static Main wrapper with no fields/ctors/instance methods
         if !has_main
             || !fields.is_empty()
             || !constructors.is_empty()
             || !class_methods.is_empty()
             || super_class.is_some()
+            || builtin_collection_super.is_some()
             || !interfaces.is_empty()
         {
             classes.push(ClassDecl {

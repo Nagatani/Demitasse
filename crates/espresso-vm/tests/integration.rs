@@ -2118,6 +2118,70 @@ fn enum_bodies_inner_classes_comparators_and_covariant_arrays() {
     );
 }
 
+#[test]
+fn extending_builtin_collections_list_set_and_map() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        class MyStack extends ArrayList<String> {
+            public void push(String item) { add(item); }
+            public String pop() {
+                if (isEmpty()) throw new EmptyStackException();
+                return remove(size() - 1);
+            }
+            public String peek() {
+                if (isEmpty()) throw new EmptyStackException();
+                return get(size() - 1);
+            }
+        }
+
+        class CountingList extends ArrayList<String> {
+            private int addCount = 0;
+            @Override
+            public boolean add(String e) {
+                addCount++;
+                return super.add(e);
+            }
+            public int getAddCount() { return addCount; }
+        }
+
+        class MySet extends HashSet<String> {
+            public boolean addUpper(String s) { return add(s.toUpperCase()); }
+        }
+
+        class MyMap extends HashMap<String, Integer> {
+            public void increment(String k) { put(k, getOrDefault(k, 0) + 1); }
+        }
+
+        public class Main {
+            public static void main(String[] args) {
+                MyStack st = new MyStack();
+                st.push("a");
+                st.push("b");
+                st.add(1, "x");
+                IO.println(st.peek() + " " + st.pop() + " " + st.size() + " " + st);
+
+                CountingList cl = new CountingList();
+                cl.add("one");
+                cl.add("two");
+                IO.println(cl.getAddCount() + " " + cl.size() + " " + cl.get(0));
+
+                MySet ms = new MySet();
+                ms.addUpper("hi");
+                IO.println(ms.contains("HI") + " " + ms.size());
+
+                MyMap mm = new MyMap();
+                mm.increment("k");
+                mm.increment("k");
+                IO.println(mm.get("k") + " " + mm.containsKey("k"));
+            }
+        }
+        "#,
+    );
+    assert_eq!(out, "b b 2 [a, x]\n2 2 one\ntrue 1\n2 true\n");
+}
+
 
 
 
