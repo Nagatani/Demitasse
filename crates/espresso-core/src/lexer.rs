@@ -5,6 +5,8 @@ use crate::span::Span;
 pub enum TokenKind {
     // Literals
     IntLit(i32),
+    LongLit(i64),
+    FloatLit(f32),
     DoubleLit(f64),
     CharLit(char),
     StringLit(String),
@@ -644,13 +646,20 @@ impl<'a> Lexer<'a> {
                 }
             }
             let raw = self.src[digits_start..self.pos].replace('_', "");
-            if matches!(self.peek_byte(), Some(b'l' | b'L')) {
+            let is_long = if matches!(self.peek_byte(), Some(b'l' | b'L')) {
                 self.advance_char();
-            }
+                true
+            } else {
+                false
+            };
             let span = Span::new(start, self.pos, line, col);
-            let val = u64::from_str_radix(&raw, radix).unwrap_or(0) as i32;
+            let parsed = u64::from_str_radix(&raw, radix).unwrap_or(0);
             return Some(Token {
-                kind: TokenKind::IntLit(val),
+                kind: if is_long {
+                    TokenKind::LongLit(parsed as i64)
+                } else {
+                    TokenKind::IntLit(parsed as i32)
+                },
                 span,
             });
         }
@@ -706,7 +715,21 @@ impl<'a> Lexer<'a> {
         let cleaned: String = raw.chars().filter(|&c| c != '_').collect();
         let span = Span::new(start, self.pos, line, col);
 
-        if is_float {
+        if matches!(suffix, Some('f' | 'F')) {
+            match cleaned.parse::<f32>() {
+                Ok(v) => Some(Token {
+                    kind: TokenKind::FloatLit(v),
+                    span,
+                }),
+                Err(_) => {
+                    self.diagnostics.push(Diagnostic::lex(
+                        format!("不正な float リテラル '{}' です", raw),
+                        span,
+                    ));
+                    None
+                }
+            }
+        } else if is_float {
             match cleaned.parse::<f64>() {
                 Ok(v) => Some(Token {
                     kind: TokenKind::DoubleLit(v),
@@ -721,9 +744,9 @@ impl<'a> Lexer<'a> {
                 }
             }
         } else if matches!(suffix, Some('l' | 'L')) {
-            match cleaned.parse::<i64>() {
+            match cleaned.parse::<i64>().or_else(|_| cleaned.parse::<u64>().map(|u| u as i64)) {
                 Ok(v) => Some(Token {
-                    kind: TokenKind::IntLit(v as i32),
+                    kind: TokenKind::LongLit(v),
                     span,
                 }),
                 Err(_) => {

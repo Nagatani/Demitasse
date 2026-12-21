@@ -151,6 +151,8 @@ impl BuiltinClass {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ElemType {
     Int,
+    Long,
+    Float,
     Double,
     Char,
     Boolean,
@@ -164,6 +166,8 @@ impl ElemType {
     pub fn to_type(self) -> Type {
         match self {
             ElemType::Int => Type::Int,
+            ElemType::Long => Type::Long,
+            ElemType::Float => Type::Float,
             ElemType::Double => Type::Double,
             ElemType::Char => Type::Char,
             ElemType::Boolean => Type::Boolean,
@@ -177,6 +181,8 @@ impl ElemType {
     pub fn display_name(self) -> String {
         match self {
             ElemType::Int => "int".to_string(),
+            ElemType::Long => "long".to_string(),
+            ElemType::Float => "float".to_string(),
             ElemType::Double => "double".to_string(),
             ElemType::Char => "char".to_string(),
             ElemType::Boolean => "boolean".to_string(),
@@ -192,6 +198,8 @@ impl ElemType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Type {
     Int,
+    Long,
+    Float,
     Double,
     Char,
     Boolean,
@@ -238,7 +246,11 @@ pub enum Type {
 
 impl Type {
     pub fn is_numeric(self) -> bool {
-        matches!(self, Type::Int | Type::Double | Type::Char)
+        matches!(self, Type::Int | Type::Long | Type::Float | Type::Double | Type::Char)
+    }
+
+    pub fn is_integral(self) -> bool {
+        matches!(self, Type::Int | Type::Long | Type::Char)
     }
 
     pub fn is_array(self) -> bool {
@@ -305,9 +317,10 @@ impl Type {
         }
         matches!(
             (self, target),
-            (Type::Int, Type::Double)
-                | (Type::Char, Type::Int)
-                | (Type::Char, Type::Double)
+            (Type::Int, Type::Long | Type::Float | Type::Double)
+                | (Type::Long, Type::Float | Type::Double)
+                | (Type::Float, Type::Double)
+                | (Type::Char, Type::Int | Type::Long | Type::Float | Type::Double)
                 | (Type::Null, Type::String)
                 | (Type::Null, Type::Class(_))
                 | (Type::Null, Type::Builtin(_))
@@ -331,6 +344,8 @@ impl Type {
     pub fn display_name(self) -> String {
         match self {
             Type::Int => "int".to_string(),
+            Type::Long => "long".to_string(),
+            Type::Float => "float".to_string(),
             Type::Double => "double".to_string(),
             Type::Char => "char".to_string(),
             Type::Boolean => "boolean".to_string(),

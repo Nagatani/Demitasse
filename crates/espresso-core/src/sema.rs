@@ -141,6 +141,8 @@ pub struct TypedExpr {
 #[derive(Debug, Clone)]
 pub enum TypedExprKind {
     IntLit(i32),
+    LongLit(i64),
+    FloatLit(f32),
     DoubleLit(f64),
     CharLit(char),
     BoolLit(bool),
@@ -160,6 +162,11 @@ pub enum TypedExprKind {
     },
     IntToDouble(Box<TypedExpr>),
     DoubleToInt(Box<TypedExpr>),
+    ConvertNum {
+        expr: Box<TypedExpr>,
+        from: Type,
+        to: Type,
+    },
     IntToByte(Box<TypedExpr>),
     IntToShort(Box<TypedExpr>),
     CharToInt(Box<TypedExpr>),
@@ -1649,6 +1656,16 @@ impl Analyzer {
                 ty: Type::Int,
                 line,
             },
+            ExprKind::LongLit(v) => TypedExpr {
+                kind: TypedExprKind::LongLit(*v),
+                ty: Type::Long,
+                line,
+            },
+            ExprKind::FloatLit(v) => TypedExpr {
+                kind: TypedExprKind::FloatLit(*v),
+                ty: Type::Float,
+                line,
+            },
             ExprKind::DoubleLit(v) => TypedExpr {
                 kind: TypedExprKind::DoubleLit(*v),
                 ty: Type::Double,
@@ -1793,31 +1810,7 @@ impl Analyzer {
                     ti
                 } else {
                     match (ti.ty, target) {
-                        (Type::Int, Type::Double) => promote_to_double(ti),
-                        (Type::Double, Type::Int) => TypedExpr {
-                            kind: TypedExprKind::DoubleToInt(Box::new(ti)),
-                            ty: Type::Int,
-                            line,
-                        },
-                        (Type::Char, Type::Int) => promote_char_to_int(ti),
-                        (Type::Char, Type::Double) => promote_to_double(promote_char_to_int(ti)),
-                        (Type::Int, Type::Char) => TypedExpr {
-                            kind: TypedExprKind::IntToChar(Box::new(ti)),
-                            ty: Type::Char,
-                            line,
-                        },
-                        (Type::Double, Type::Char) => {
-                            let as_int = TypedExpr {
-                                kind: TypedExprKind::DoubleToInt(Box::new(ti)),
-                                ty: Type::Int,
-                                line,
-                            };
-                            TypedExpr {
-                                kind: TypedExprKind::IntToChar(Box::new(as_int)),
-                                ty: Type::Char,
-                                line,
-                            }
-                        }
+                        (a, b) if a.is_numeric() && b.is_numeric() => convert_numeric(ti, b),
                         (Type::Object, Type::String) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
@@ -2245,9 +2238,8 @@ impl Analyzer {
                 } else if tt.ty == te.ty {
                     (tt.ty, tt, te)
                 } else if tt.ty.is_numeric() && te.ty.is_numeric() {
-                    let tt = promote_to_double(tt);
-                    let te = promote_to_double(te);
-                    (Type::Double, tt, te)
+                    let (ty, tt, te) = unify_numeric(tt, te);
+                    (ty, tt, te)
                 } else if (tt.ty == Type::String && te.ty == Type::Null)
                     || (tt.ty == Type::Null && te.ty == Type::String)
                 {
@@ -2315,10 +2307,25 @@ impl Analyzer {
                         };
                     }
                     if q == "Long" && name == "MAX_VALUE" {
-                        return TypedExpr { kind: TypedExprKind::IntLit(i32::MAX), ty: Type::Int, line };
+                        return TypedExpr { kind: TypedExprKind::LongLit(i64::MAX), ty: Type::Long, line };
                     }
                     if q == "Long" && name == "MIN_VALUE" {
-                        return TypedExpr { kind: TypedExprKind::IntLit(i32::MIN), ty: Type::Int, line };
+                        return TypedExpr { kind: TypedExprKind::LongLit(i64::MIN), ty: Type::Long, line };
+                    }
+                    if q == "Float" && name == "MAX_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::MAX), ty: Type::Float, line };
+                    }
+                    if q == "Float" && name == "MIN_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::from_bits(1)), ty: Type::Float, line };
+                    }
+                    if q == "Float" && name == "NaN" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::NAN), ty: Type::Float, line };
+                    }
+                    if q == "Float" && name == "POSITIVE_INFINITY" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::INFINITY), ty: Type::Float, line };
+                    }
+                    if q == "Float" && name == "NEGATIVE_INFINITY" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::NEG_INFINITY), ty: Type::Float, line };
                     }
                     if q == "Locale" || q == "ResolverStyle" {
                         return TypedExpr {
@@ -3472,16 +3479,32 @@ impl Analyzer {
                 } else {
                     let tl = if tl.ty == Type::Char { promote_char_to_int(tl) } else { tl };
                     let tr = if tr.ty == Type::Char { promote_char_to_int(tr) } else { tr };
-                    if tl.ty != Type::Int || tr.ty != Type::Int {
+                    if !tl.ty.is_integral() || !tr.ty.is_integral() {
                         self.error("ビット演算子には整数型または boolean 型が必要です", span);
+                        return TypedExpr {
+                            kind: TypedExprKind::Binary {
+                                op,
+                                left: Box::new(tl),
+                                right: Box::new(tr),
+                            },
+                            ty: Type::Int,
+                            line,
+                        };
                     }
+                    let res_ty = if tl.ty == Type::Long || tr.ty == Type::Long {
+                        Type::Long
+                    } else {
+                        Type::Int
+                    };
+                    let tl = convert_numeric(tl, res_ty);
+                    let tr = convert_numeric(tr, res_ty);
                     TypedExpr {
                         kind: TypedExprKind::Binary {
                             op,
                             left: Box::new(tl),
                             right: Box::new(tr),
                         },
-                        ty: Type::Int,
+                        ty: res_ty,
                         line,
                     }
                 }
@@ -3489,16 +3512,18 @@ impl Analyzer {
             BinaryOp::Shl | BinaryOp::Shr | BinaryOp::Ushr => {
                 let tl = if tl.ty == Type::Char { promote_char_to_int(tl) } else { tl };
                 let tr = if tr.ty == Type::Char { promote_char_to_int(tr) } else { tr };
-                if tl.ty != Type::Int || tr.ty != Type::Int {
+                if !tl.ty.is_integral() || !tr.ty.is_integral() {
                     self.error("シフト演算子には整数型が必要です", span);
                 }
+                let res_ty = if tl.ty == Type::Long { Type::Long } else { Type::Int };
+                let tr = convert_numeric(tr, Type::Int);
                 TypedExpr {
                     kind: TypedExprKind::Binary {
                         op,
                         left: Box::new(tl),
                         right: Box::new(tr),
                     },
-                    ty: Type::Int,
+                    ty: res_ty,
                     line,
                 }
             }
@@ -3911,7 +3936,20 @@ impl Analyzer {
             if q == "Boolean" && name == "hashCode" {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
-            if q == "Long" && name == "hashCode" {
+            if q == "Long"
+                && matches!(
+                    name,
+                    "parseLong" | "valueOf" | "toString" | "compare" | "max" | "min" | "sum" | "hashCode" | "signum"
+                )
+            {
+                return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if q == "Float"
+                && matches!(
+                    name,
+                    "parseFloat" | "valueOf" | "toString" | "isNaN" | "isInfinite" | "isFinite" | "compare" | "hashCode"
+                )
+            {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
             if q == "Double"
@@ -7609,14 +7647,14 @@ impl Analyzer {
                 return expr;
             }
         }
-        if expr.ty == Type::Int && target == Type::Double {
-            return promote_to_double(expr);
-        }
-        if expr.ty == Type::Char && target == Type::Int {
-            return promote_char_to_int(expr);
-        }
-        if expr.ty == Type::Char && target == Type::Double {
-            return promote_to_double(promote_char_to_int(expr));
+        if matches!(
+            (expr.ty, target),
+            (Type::Int, Type::Long | Type::Float | Type::Double)
+                | (Type::Long, Type::Float | Type::Double)
+                | (Type::Float, Type::Double)
+                | (Type::Char, Type::Int | Type::Long | Type::Float | Type::Double)
+        ) {
+            return convert_numeric(expr, target);
         }
         if expr.ty == Type::Null && target.is_reference() {
             return expr;
@@ -7635,8 +7673,10 @@ impl Analyzer {
 
     fn resolve_elem_type(&mut self, ann: &TypeAnn, span: Span) -> Option<ElemType> {
         match ann {
-            TypeAnn::Int | TypeAnn::Long | TypeAnn::Short | TypeAnn::Byte => Some(ElemType::Int),
-            TypeAnn::Double | TypeAnn::Float => Some(ElemType::Double),
+            TypeAnn::Int | TypeAnn::Short | TypeAnn::Byte => Some(ElemType::Int),
+            TypeAnn::Long => Some(ElemType::Long),
+            TypeAnn::Float => Some(ElemType::Float),
+            TypeAnn::Double => Some(ElemType::Double),
             TypeAnn::Char => Some(ElemType::Char),
             TypeAnn::Boolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
@@ -7804,8 +7844,10 @@ impl Analyzer {
         allow_var: bool,
     ) -> Type {
         match ann {
-            TypeAnn::Int | TypeAnn::Long | TypeAnn::Short | TypeAnn::Byte => Type::Int,
-            TypeAnn::Double | TypeAnn::Float => Type::Double,
+            TypeAnn::Int | TypeAnn::Short | TypeAnn::Byte => Type::Int,
+            TypeAnn::Long => Type::Long,
+            TypeAnn::Float => Type::Float,
+            TypeAnn::Double => Type::Double,
             TypeAnn::Char => {
                 if let Some(&cid) = self.class_name_to_id.get("Character") {
                     Type::Class(cid)
@@ -8684,7 +8726,13 @@ impl Analyzer {
             ("Integer", "valueOf" | "compare" | "max" | "min" | "sum" | "signum" | "hashCode" | "bitCount") => Type::Int,
             ("Integer", "toString" | "toBinaryString" | "toHexString" | "toOctalString") => Type::String,
 
-            ("Long", "hashCode") => Type::Int,
+            ("Long", "parseLong" | "valueOf" | "max" | "min" | "sum") => Type::Long,
+            ("Long", "compare" | "hashCode" | "signum") => Type::Int,
+            ("Long", "toString") => Type::String,
+            ("Float", "parseFloat" | "valueOf") => Type::Float,
+            ("Float", "toString") => Type::String,
+            ("Float", "isNaN" | "isInfinite" | "isFinite") => Type::Boolean,
+            ("Float", "compare" | "hashCode") => Type::Int,
             ("Boolean", "hashCode") => Type::Int,
 
             ("Double", "valueOf" | "max" | "min" | "sum") => Type::Double,
@@ -9104,6 +9152,8 @@ impl Analyzer {
         match target {
             Type::String => TypeTag::String,
             Type::Int => TypeTag::Int,
+            Type::Long => TypeTag::Long,
+            Type::Float => TypeTag::Float,
             Type::Double => TypeTag::Double,
             Type::Char => TypeTag::Char,
             Type::Boolean => TypeTag::Boolean,
@@ -9173,6 +9223,8 @@ fn mangle_method_key(name: &str, params: &[Type]) -> String {
 fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
     match ty {
         Type::Int => Some(ElemType::Int),
+        Type::Long => Some(ElemType::Long),
+        Type::Float => Some(ElemType::Float),
         Type::Double => Some(ElemType::Double),
         Type::Char => Some(ElemType::Char),
         Type::Boolean => Some(ElemType::Boolean),
@@ -9187,6 +9239,8 @@ fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
 fn default_typed_expr(ty: Type, line: u32) -> TypedExpr {
     let kind = match ty {
         Type::Int => TypedExprKind::IntLit(0),
+        Type::Long => TypedExprKind::LongLit(0),
+        Type::Float => TypedExprKind::FloatLit(0.0),
         Type::Double => TypedExprKind::DoubleLit(0.0),
         Type::Char => TypedExprKind::CharLit('\0'),
         Type::Boolean => TypedExprKind::BoolLit(false),
@@ -9218,6 +9272,7 @@ fn promote_char_to_int(expr: TypedExpr) -> TypedExpr {
     }
 }
 
+#[allow(dead_code)]
 fn promote_to_double(expr: TypedExpr) -> TypedExpr {
     if expr.ty == Type::Double {
         return expr;
@@ -9235,16 +9290,34 @@ fn promote_to_double(expr: TypedExpr) -> TypedExpr {
     }
 }
 
-fn unify_numeric(left: TypedExpr, right: TypedExpr) -> (Type, TypedExpr, TypedExpr) {
-    if left.ty == Type::Double || right.ty == Type::Double {
-        (Type::Double, promote_to_double(left), promote_to_double(right))
-    } else {
-        (
-            Type::Int,
-            promote_char_to_int(left),
-            promote_char_to_int(right),
-        )
+fn convert_numeric(expr: TypedExpr, target: Type) -> TypedExpr {
+    if expr.ty == target {
+        return expr;
     }
+    let from = expr.ty;
+    let line = expr.line;
+    TypedExpr {
+        kind: TypedExprKind::ConvertNum {
+            expr: Box::new(expr),
+            from,
+            to: target,
+        },
+        ty: target,
+        line,
+    }
+}
+
+fn unify_numeric(left: TypedExpr, right: TypedExpr) -> (Type, TypedExpr, TypedExpr) {
+    let target = if left.ty == Type::Double || right.ty == Type::Double {
+        Type::Double
+    } else if left.ty == Type::Float || right.ty == Type::Float {
+        Type::Float
+    } else if left.ty == Type::Long || right.ty == Type::Long {
+        Type::Long
+    } else {
+        Type::Int
+    };
+    (target, convert_numeric(left, target), convert_numeric(right, target))
 }
 
 fn to_string_if_needed(expr: TypedExpr) -> TypedExpr {
