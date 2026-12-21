@@ -375,3 +375,40 @@ fn do_while_continue_and_double_ops() {
     assert_eq!(out, "8\n5.0\n");
 }
 
+#[test]
+fn char_type_casts_system_out_and_math() {
+    let out = run_ok(
+        r#"
+        public class Main {
+            public static void main(String[] args) {
+                char c = 'A';
+                int code = c;
+                c++;
+                char next = (char) (code + 2);
+                System.out.print(c);
+                System.out.println(next);
+                System.out.println("code=" + code);
+
+                System.out.println(Math.abs(-42));
+                System.out.println(Math.max(3, 9));
+                System.out.println(Math.min(2.5, 1.5));
+                System.out.println((int) Math.sqrt(81));
+                System.out.println((int) Math.pow(2, 10));
+                System.out.println(Math.floor(3.9));
+                System.out.println(Math.ceil(3.1));
+                System.out.println(Math.round(3.5));
+                System.out.println(Math.PI > 3.14 && Math.PI < 3.15);
+
+                double r = Math.random();
+                System.out.println(r >= 0.0 && r < 1.0);
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "BC\ncode=65\n42\n9\n1.5\n9\n1024\n3.0\n4.0\n4\ntrue\ntrue\n"
+    );
+}
+
+

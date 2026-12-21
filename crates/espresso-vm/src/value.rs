@@ -3,6 +3,7 @@
 pub enum Value {
     Int(i32),
     Double(f64),
+    Char(char),
     Bool(bool),
     Str(String),
     Null,
@@ -14,6 +15,7 @@ impl Value {
         match self {
             Value::Int(n) => n.to_string(),
             Value::Double(d) => format_java_double(*d),
+            Value::Char(c) => c.to_string(),
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Value::Str(s) => s.clone(),
             Value::Null => "null".to_string(),
@@ -34,6 +36,13 @@ impl Value {
         }
     }
 
+    pub fn as_char(&self) -> Option<char> {
+        match self {
+            Value::Char(c) => Some(*c),
+            _ => None,
+        }
+    }
+
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Value::Bool(b) => Some(*b),
@@ -45,6 +54,7 @@ impl Value {
         match (self, other) {
             (Value::Int(a), Value::Int(b)) => a == b,
             (Value::Double(a), Value::Double(b)) => a == b,
+            (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Null, Value::Null) => true,

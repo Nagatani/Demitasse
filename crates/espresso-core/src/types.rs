@@ -5,10 +5,11 @@ use std::fmt;
 pub enum Type {
     Int,
     Double,
+    Char,
     Boolean,
     String,
     Void,
-    /// `null` リテラルの型（参照型である String に代入可能）
+    /// `null` リテラルの型（参照型に代入可能）
     Null,
     /// エラー回復用のプレースホルダ型
     Error,
@@ -16,7 +17,7 @@ pub enum Type {
 
 impl Type {
     pub fn is_numeric(self) -> bool {
-        matches!(self, Type::Int | Type::Double)
+        matches!(self, Type::Int | Type::Double | Type::Char)
     }
 
     pub fn is_assignable_to(self, target: Type) -> bool {
@@ -28,7 +29,10 @@ impl Type {
         }
         matches!(
             (self, target),
-            (Type::Int, Type::Double) | (Type::Null, Type::String)
+            (Type::Int, Type::Double)
+                | (Type::Char, Type::Int)
+                | (Type::Char, Type::Double)
+                | (Type::Null, Type::String)
         )
     }
 
@@ -36,6 +40,7 @@ impl Type {
         match self {
             Type::Int => "int",
             Type::Double => "double",
+            Type::Char => "char",
             Type::Boolean => "boolean",
             Type::String => "String",
             Type::Void => "void",

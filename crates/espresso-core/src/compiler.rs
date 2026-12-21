@@ -84,6 +84,7 @@ impl Compiler {
                             let idx = self.add_const(Constant::Double(0.0));
                             self.emit(OpCode::PushConst(idx), line);
                         }
+                        Type::Char => self.emit(OpCode::PushChar('\0'), line),
                         Type::Boolean => self.emit(OpCode::PushFalse, line),
                         _ => self.emit(OpCode::PushNull, line),
                     }
@@ -238,6 +239,7 @@ impl Compiler {
                 let idx = self.add_const(Constant::Double(*v));
                 self.emit(OpCode::PushConst(idx), line);
             }
+            TypedExprKind::CharLit(c) => self.emit(OpCode::PushChar(*c), line),
             TypedExprKind::BoolLit(true) => self.emit(OpCode::PushTrue, line),
             TypedExprKind::BoolLit(false) => self.emit(OpCode::PushFalse, line),
             TypedExprKind::StringLit(s) => {
@@ -249,6 +251,18 @@ impl Compiler {
             TypedExprKind::IntToDouble(inner) => {
                 self.compile_expr(inner);
                 self.emit(OpCode::IntToDouble, line);
+            }
+            TypedExprKind::DoubleToInt(inner) => {
+                self.compile_expr(inner);
+                self.emit(OpCode::DoubleToInt, line);
+            }
+            TypedExprKind::CharToInt(inner) => {
+                self.compile_expr(inner);
+                self.emit(OpCode::CharToInt, line);
+            }
+            TypedExprKind::IntToChar(inner) => {
+                self.compile_expr(inner);
+                self.emit(OpCode::IntToChar, line);
             }
             TypedExprKind::ToString(inner) => {
                 self.compile_expr(inner);
@@ -285,6 +299,14 @@ impl Compiler {
                         UpdateOp::Inc => self.emit(OpCode::AddDouble, line),
                         UpdateOp::Dec => self.emit(OpCode::SubDouble, line),
                     }
+                } else if expr.ty == Type::Char {
+                    self.emit(OpCode::CharToInt, line);
+                    self.emit(OpCode::PushInt(1), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddInt, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubInt, line),
+                    }
+                    self.emit(OpCode::IntToChar, line);
                 } else {
                     self.emit(OpCode::PushInt(1), line);
                     match op {

@@ -27,6 +27,7 @@ pub struct Param {
 pub enum TypeAnn {
     Int,
     Double,
+    Char,
     Boolean,
     String,
     Void,
@@ -84,10 +85,15 @@ pub struct Expr {
 pub enum ExprKind {
     IntLit(i32),
     DoubleLit(f64),
+    CharLit(char),
     BoolLit(bool),
     StringLit(String),
     NullLit,
     Ident(String),
+    Cast {
+        target_ty: TypeAnn,
+        expr: Box<Expr>,
+    },
     Unary {
         op: UnaryOp,
         operand: Box<Expr>,
@@ -114,8 +120,12 @@ pub enum ExprKind {
         then_expr: Box<Expr>,
         else_expr: Box<Expr>,
     },
-    Call {
-        qualifier: Option<String>,
+    FieldAccess {
+        target: Box<Expr>,
+        name: String,
+    },
+    MethodCall {
+        target: Option<Box<Expr>>,
         name: String,
         args: Vec<Expr>,
     },

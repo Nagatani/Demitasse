@@ -6,12 +6,14 @@ pub enum TokenKind {
     // Literals
     IntLit(i32),
     DoubleLit(f64),
+    CharLit(char),
     StringLit(String),
     Ident(String),
 
     // Keywords
     KwInt,
     KwDouble,
+    KwChar,
     KwBoolean,
     KwVoid,
     KwVar,
@@ -209,6 +211,9 @@ impl<'a> Lexer<'a> {
         if ch == '"' {
             return self.lex_string();
         }
+        if ch == '\'' {
+            return self.lex_char();
+        }
         if ch.is_ascii_digit() {
             return self.lex_number();
         }
@@ -402,6 +407,77 @@ impl<'a> Lexer<'a> {
         None
     }
 
+    fn lex_char(&mut self) -> Option<Token> {
+        let start = self.pos;
+        let line = self.line;
+        let col = self.column;
+        self.advance_char(); // opening '\''
+        let ch = match self.advance_char() {
+            None | Some('\n') => {
+                self.diagnostics.push(Diagnostic::lex(
+                    "文字リテラルが閉じられていません",
+                    Span::new(start, self.pos, line, col),
+                ));
+                return None;
+            }
+            Some('\'') => {
+                self.diagnostics.push(Diagnostic::lex(
+                    "空の文字リテラル '' は指定できません",
+                    Span::new(start, self.pos, line, col),
+                ));
+                return None;
+            }
+            Some('\\') => match self.advance_char() {
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                Some('\\') => '\\',
+                Some('\'') => '\'',
+                Some('"') => '"',
+                Some('0') => '\0',
+                Some(other) => {
+                    self.diagnostics.push(Diagnostic::lex(
+                        format!("不明なエスケープシーケンス '\\{}' です", other),
+                        Span::new(start, self.pos, line, col),
+                    ));
+                    other
+                }
+                None => {
+                    self.diagnostics.push(Diagnostic::lex(
+                        "文字リテラルが閉じられていません",
+                        Span::new(start, self.pos, line, col),
+                    ));
+                    return None;
+                }
+            },
+            Some(c) => c,
+        };
+
+        if self.peek_char() == Some('\'') {
+            self.advance_char();
+            Some(Token {
+                kind: TokenKind::CharLit(ch),
+                span: Span::new(start, self.pos, line, col),
+            })
+        } else {
+            self.diagnostics.push(Diagnostic::lex(
+                "文字リテラルには1文字のみ指定できます（末尾に '\'' が必要です）",
+                Span::new(start, self.pos, line, col),
+            ));
+            while let Some(c) = self.peek_char() {
+                if c == '\'' {
+                    self.advance_char();
+                    break;
+                }
+                if c == '\n' {
+                    break;
+                }
+                self.advance_char();
+            }
+            None
+        }
+    }
+
     fn lex_number(&mut self) -> Option<Token> {
         let start = self.pos;
         let line = self.line;
@@ -502,6 +578,7 @@ impl<'a> Lexer<'a> {
         let kind = match text {
             "int" => TokenKind::KwInt,
             "double" => TokenKind::KwDouble,
+            "char" => TokenKind::KwChar,
             "boolean" => TokenKind::KwBoolean,
             "void" => TokenKind::KwVoid,
             "var" => TokenKind::KwVar,

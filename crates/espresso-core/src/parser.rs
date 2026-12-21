@@ -635,6 +635,20 @@ impl Parser {
                     span: start.merge(name_span),
                 })
             }
+            TokenKind::LParen if self.is_primitive_cast() => {
+                self.advance(); // '('
+                let target_ty = self.parse_type_ann()?;
+                self.expect(&TokenKind::RParen, "')'");
+                let operand = self.parse_unary()?;
+                let span = start.merge(operand.span);
+                Some(Expr {
+                    kind: ExprKind::Cast {
+                        target_ty,
+                        expr: Box::new(operand),
+                    },
+                    span,
+                })
+            }
             _ => self.parse_postfix(),
         }
     }
@@ -676,8 +690,8 @@ impl Parser {
                     match expr.kind {
                         ExprKind::Ident(name) => {
                             expr = Expr {
-                                kind: ExprKind::Call {
-                                    qualifier: None,
+                                kind: ExprKind::MethodCall {
+                                    target: None,
                                     name,
                                     args,
                                 },
@@ -692,34 +706,28 @@ impl Parser {
                 }
                 TokenKind::Dot => {
                     self.advance(); // '.'
-                    let (member, member_span) = self.expect_ident("メソッド名")?;
+                    let (member, member_span) = self.expect_ident("メンバー名")?;
                     if self.peek_kind() == &TokenKind::LParen {
                         let args = self.parse_arg_list()?;
                         let end_span = self.prev_span();
-                        let qualifier = match expr.kind {
-                            ExprKind::Ident(q) => q,
-                            _ => {
-                                self.error(
-                                    "メソッド呼び出しの対象が不正です（Phase 1 では IO / Integer / Double 等に対応しています）",
-                                    expr.span,
-                                );
-                                return None;
-                            }
-                        };
+                        let span = expr.span.merge(end_span);
                         expr = Expr {
-                            kind: ExprKind::Call {
-                                qualifier: Some(qualifier),
+                            kind: ExprKind::MethodCall {
+                                target: Some(Box::new(expr)),
                                 name: member,
                                 args,
                             },
-                            span: expr.span.merge(end_span),
+                            span,
                         };
                     } else {
-                        self.error(
-                            format!("メソッド呼び出し '{}(...)' が必要です", member),
-                            member_span,
-                        );
-                        return None;
+                        let span = expr.span.merge(member_span);
+                        expr = Expr {
+                            kind: ExprKind::FieldAccess {
+                                target: Box::new(expr),
+                                name: member,
+                            },
+                            span,
+                        };
                     }
                 }
                 _ => break,
@@ -755,6 +763,10 @@ impl Parser {
             }),
             TokenKind::DoubleLit(v) => Some(Expr {
                 kind: ExprKind::DoubleLit(v),
+                span: tok.span,
+            }),
+            TokenKind::CharLit(c) => Some(Expr {
+                kind: ExprKind::CharLit(c),
                 span: tok.span,
             }),
             TokenKind::KwTrue => Some(Expr {
@@ -794,10 +806,18 @@ impl Parser {
 
     // --- Helpers ---
 
+    fn is_primitive_cast(&self) -> bool {
+        matches!(
+            self.peek_kind_at(1),
+            TokenKind::KwInt | TokenKind::KwDouble | TokenKind::KwChar | TokenKind::KwBoolean
+        ) && self.peek_kind_at(2) == &TokenKind::RParen
+    }
+
     fn is_type_start(&self) -> bool {
         match self.peek_kind() {
             TokenKind::KwInt
             | TokenKind::KwDouble
+            | TokenKind::KwChar
             | TokenKind::KwBoolean
             | TokenKind::KwVoid
             | TokenKind::KwVar => true,
@@ -811,6 +831,7 @@ impl Parser {
             TokenKind::KwFinal
             | TokenKind::KwInt
             | TokenKind::KwDouble
+            | TokenKind::KwChar
             | TokenKind::KwBoolean
             | TokenKind::KwVar => true,
             TokenKind::Ident(s) if s == "String" => {
@@ -826,13 +847,14 @@ impl Parser {
         match tok.kind {
             TokenKind::KwInt => Some(TypeAnn::Int),
             TokenKind::KwDouble => Some(TypeAnn::Double),
+            TokenKind::KwChar => Some(TypeAnn::Char),
             TokenKind::KwBoolean => Some(TypeAnn::Boolean),
             TokenKind::KwVoid => Some(TypeAnn::Void),
             TokenKind::KwVar => Some(TypeAnn::Var),
             TokenKind::Ident(ref s) if s == "String" => Some(TypeAnn::String),
             _ => {
                 self.error(
-                    "型名（int, double, boolean, String, void, var）が必要です",
+                    "型名（int, double, char, boolean, String, void, var）が必要です",
                     tok.span,
                 );
                 None

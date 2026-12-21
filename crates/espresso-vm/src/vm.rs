@@ -11,6 +11,8 @@ pub struct VmConfig {
     pub max_call_depth: usize,
     /// 最大オペランドスタック深さ
     pub max_stack_size: usize,
+    /// Math.random() 用の初期シード値（0 の場合はデフォルトシード）
+    pub rng_seed: u64,
 }
 
 impl Default for VmConfig {
@@ -19,6 +21,7 @@ impl Default for VmConfig {
             max_steps: 1_000_000,
             max_call_depth: 256,
             max_stack_size: 4096,
+            rng_seed: 0x9E37_79B9_7F4A_7C15,
         }
     }
 }
@@ -46,6 +49,7 @@ pub struct Vm {
     output: String,
     waiting_for_input: bool,
     finished: bool,
+    rng_state: u64,
 }
 
 impl Vm {
@@ -57,6 +61,11 @@ impl Vm {
             ip: 0,
             locals: vec![Value::Null; local_count],
         };
+        let seed = if config.rng_seed == 0 {
+            0x9E37_79B9_7F4A_7C15
+        } else {
+            config.rng_seed
+        };
         Self {
             program,
             config,
@@ -66,6 +75,7 @@ impl Vm {
             output: String::new(),
             waiting_for_input: false,
             finished: false,
+            rng_state: seed,
         }
     }
 
@@ -186,6 +196,7 @@ impl Vm {
                 self.stack.push(val);
             }
             OpCode::PushInt(n) => self.stack.push(Value::Int(n)),
+            OpCode::PushChar(c) => self.stack.push(Value::Char(c)),
             OpCode::PushTrue => self.stack.push(Value::Bool(true)),
             OpCode::PushFalse => self.stack.push(Value::Bool(false)),
             OpCode::PushNull => self.stack.push(Value::Null),
@@ -280,6 +291,19 @@ impl Vm {
             OpCode::IntToDouble => {
                 let a = self.pop_int();
                 self.stack.push(Value::Double(a as f64));
+            }
+            OpCode::DoubleToInt => {
+                let a = self.pop_double();
+                self.stack.push(Value::Int(a as i32));
+            }
+            OpCode::CharToInt => {
+                let c = self.stack.pop().and_then(|v| v.as_char()).unwrap_or('\0');
+                self.stack.push(Value::Int(c as i32));
+            }
+            OpCode::IntToChar => {
+                let a = self.pop_int();
+                let c = char::from_u32((a as u32) & 0xFFFF).unwrap_or('\u{FFFD}');
+                self.stack.push(Value::Char(c));
             }
             OpCode::ToString => {
                 let v = self.stack.pop().unwrap_or(Value::Null);
@@ -488,7 +512,82 @@ impl Vm {
                     }
                 }
             }
+            BuiltinId::MathAbsInt => {
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.wrapping_abs()));
+                None
+            }
+            BuiltinId::MathAbsDouble => {
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a.abs()));
+                None
+            }
+            BuiltinId::MathMaxInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.max(b)));
+                None
+            }
+            BuiltinId::MathMaxDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a.max(b)));
+                None
+            }
+            BuiltinId::MathMinInt => {
+                let b = self.pop_int();
+                let a = self.pop_int();
+                self.stack.push(Value::Int(a.min(b)));
+                None
+            }
+            BuiltinId::MathMinDouble => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a.min(b)));
+                None
+            }
+            BuiltinId::MathSqrt => {
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a.sqrt()));
+                None
+            }
+            BuiltinId::MathPow => {
+                let b = self.pop_double();
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a.powf(b)));
+                None
+            }
+            BuiltinId::MathFloor => {
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a.floor()));
+                None
+            }
+            BuiltinId::MathCeil => {
+                let a = self.pop_double();
+                self.stack.push(Value::Double(a.ceil()));
+                None
+            }
+            BuiltinId::MathRound => {
+                let a = self.pop_double();
+                let rounded = (a + 0.5).floor() as i32;
+                self.stack.push(Value::Int(rounded));
+                None
+            }
+            BuiltinId::MathRandom => {
+                let r = self.next_random_f64();
+                self.stack.push(Value::Double(r));
+                None
+            }
         }
+    }
+
+    fn next_random_f64(&mut self) -> f64 {
+        let mut x = self.rng_state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng_state = x;
+        ((x >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
     }
 
     fn pop_int(&mut self) -> i32 {

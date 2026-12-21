@@ -72,11 +72,15 @@ pub struct TypedExpr {
 pub enum TypedExprKind {
     IntLit(i32),
     DoubleLit(f64),
+    CharLit(char),
     BoolLit(bool),
     StringLit(String),
     NullLit,
     LocalGet(u16),
     IntToDouble(Box<TypedExpr>),
+    DoubleToInt(Box<TypedExpr>),
+    CharToInt(Box<TypedExpr>),
+    IntToChar(Box<TypedExpr>),
     ToString(Box<TypedExpr>),
     Unary {
         op: UnaryOp,
@@ -476,6 +480,11 @@ impl Analyzer {
                 ty: Type::Double,
                 line,
             },
+            ExprKind::CharLit(c) => TypedExpr {
+                kind: TypedExprKind::CharLit(*c),
+                ty: Type::Char,
+                line,
+            },
             ExprKind::BoolLit(b) => TypedExpr {
                 kind: TypedExprKind::BoolLit(*b),
                 ty: Type::Boolean,
@@ -514,16 +523,66 @@ impl Analyzer {
                     }
                 }
             },
+            ExprKind::Cast { target_ty, expr: inner } => {
+                let target = self.resolve_type_ann(*target_ty, expr.span, false, false);
+                let ti = self.analyze_expr(inner);
+                if ti.ty == Type::Error || target == Type::Error || ti.ty == target {
+                    return ti;
+                }
+                match (ti.ty, target) {
+                    (Type::Int, Type::Double) => promote_to_double(ti),
+                    (Type::Double, Type::Int) => TypedExpr {
+                        kind: TypedExprKind::DoubleToInt(Box::new(ti)),
+                        ty: Type::Int,
+                        line,
+                    },
+                    (Type::Char, Type::Int) => promote_char_to_int(ti),
+                    (Type::Char, Type::Double) => promote_to_double(promote_char_to_int(ti)),
+                    (Type::Int, Type::Char) => TypedExpr {
+                        kind: TypedExprKind::IntToChar(Box::new(ti)),
+                        ty: Type::Char,
+                        line,
+                    },
+                    (Type::Double, Type::Char) => {
+                        let as_int = TypedExpr {
+                            kind: TypedExprKind::DoubleToInt(Box::new(ti)),
+                            ty: Type::Int,
+                            line,
+                        };
+                        TypedExpr {
+                            kind: TypedExprKind::IntToChar(Box::new(as_int)),
+                            ty: Type::Char,
+                            line,
+                        }
+                    }
+                    _ => {
+                        self.error(
+                            format!("{} 型を {} 型にキャストできません", ti.ty, target),
+                            expr.span,
+                        );
+                        TypedExpr {
+                            kind: TypedExprKind::NullLit,
+                            ty: Type::Error,
+                            line,
+                        }
+                    }
+                }
+            }
             ExprKind::Unary { op, operand } => {
                 let to = self.analyze_expr(operand);
                 match op {
                     UnaryOp::Neg | UnaryOp::Pos => {
                         if !to.ty.is_numeric() && to.ty != Type::Error {
                             self.error(
-                                format!("単項演算子は数値型（int / double）にのみ使用できます（実際は {} 型です）", to.ty),
+                                format!("単項演算子は数値型（int / double / char）にのみ使用できます（実際は {} 型です）", to.ty),
                                 expr.span,
                             );
                         }
+                        let to = if to.ty == Type::Char {
+                            promote_char_to_int(to)
+                        } else {
+                            to
+                        };
                         let ty = to.ty;
                         TypedExpr {
                             kind: TypedExprKind::Unary {
@@ -719,11 +778,36 @@ impl Analyzer {
                     line,
                 }
             }
-            ExprKind::Call {
-                qualifier,
-                name,
-                args,
-            } => self.analyze_call(qualifier.as_deref(), name, args, expr.span),
+            ExprKind::FieldAccess { target, name } => {
+                if let ExprKind::Ident(ref q) = target.kind {
+                    if q == "Math" && name == "PI" {
+                        return TypedExpr {
+                            kind: TypedExprKind::DoubleLit(std::f64::consts::PI),
+                            ty: Type::Double,
+                            line,
+                        };
+                    }
+                    if q == "Math" && name == "E" {
+                        return TypedExpr {
+                            kind: TypedExprKind::DoubleLit(std::f64::consts::E),
+                            ty: Type::Double,
+                            line,
+                        };
+                    }
+                }
+                self.error(
+                    format!("未対応のフィールドアクセス '.{}' です", name),
+                    expr.span,
+                );
+                TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Error,
+                    line,
+                }
+            }
+            ExprKind::MethodCall { target, name, args } => {
+                self.analyze_method_call(target.as_deref(), name, args, expr.span)
+            }
         }
     }
 
@@ -917,243 +1001,465 @@ impl Analyzer {
         }
     }
 
-    fn analyze_call(
+    fn analyze_method_call(
         &mut self,
-        qualifier: Option<&str>,
+        target: Option<&Expr>,
         name: &str,
         args: &[Expr],
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
-        let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
 
-        if let Some(q) = qualifier {
-            match (q, name) {
-                ("IO", "println") => match typed_args.len() {
-                    0 => TypedExpr {
-                        kind: TypedExprKind::CallBuiltin {
-                            builtin: BuiltinId::IoPrintlnEmpty,
-                            args: vec![],
-                        },
-                        ty: Type::Void,
-                        line,
-                    },
-                    1 => {
-                        let arg = typed_args.into_iter().next().unwrap();
-                        if arg.ty == Type::Void {
-                            self.error("IO.println の引数に void 型の式は渡せません", args[0].span);
-                        }
-                        TypedExpr {
-                            kind: TypedExprKind::CallBuiltin {
-                                builtin: BuiltinId::IoPrintln,
-                                args: vec![arg],
-                            },
-                            ty: Type::Void,
-                            line,
-                        }
-                    }
-                    _ => {
-                        self.error(
-                            format!("IO.println の引数は 0個または 1個である必要があります（{}個渡されました）", typed_args.len()),
-                            span,
-                        );
-                        TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::Void,
-                            line,
-                        }
-                    }
+        // Check `System.out.println` / `System.out.print`
+        if let Some(Expr {
+            kind:
+                ExprKind::FieldAccess {
+                    target: inner,
+                    name: field,
                 },
-                ("IO", "print") => {
-                    if typed_args.len() != 1 {
-                        self.error(
-                            format!("IO.print の引数は 1個である必要があります（{}個渡されました）", typed_args.len()),
-                            span,
-                        );
-                        return TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::Void,
-                            line,
-                        };
-                    }
+            ..
+        }) = target
+        {
+            if let ExprKind::Ident(ref root) = inner.kind {
+                if root == "System" && field == "out" {
+                    let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                    return self.analyze_io_print_like("System.out", name, typed_args, args, span);
+                }
+            }
+        }
+
+        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*
+        if let Some(Expr {
+            kind: ExprKind::Ident(q),
+            ..
+        }) = target
+        {
+            if matches!(q.as_str(), "IO" | "Integer" | "Double" | "Math") {
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                return self.analyze_static_builtin(q, name, typed_args, args, span);
+            }
+        }
+
+        if target.is_some() {
+            self.error(
+                format!("未対応のメソッド呼び出し '.{}' です", name),
+                span,
+            );
+            return TypedExpr {
+                kind: TypedExprKind::NullLit,
+                ty: Type::Error,
+                line,
+            };
+        }
+
+        // User-defined method call
+        let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+        self.analyze_user_call(name, typed_args, args, span)
+    }
+
+    fn analyze_io_print_like(
+        &mut self,
+        prefix: &str,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        match name {
+            "println" => match typed_args.len() {
+                0 => TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::IoPrintlnEmpty,
+                        args: vec![],
+                    },
+                    ty: Type::Void,
+                    line,
+                },
+                1 => {
                     let arg = typed_args.into_iter().next().unwrap();
                     if arg.ty == Type::Void {
-                        self.error("IO.print の引数に void 型の式は渡せません", args[0].span);
+                        self.error(
+                            format!("{}.println の引数に void 型の式は渡せません", prefix),
+                            raw_args[0].span,
+                        );
                     }
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
-                            builtin: BuiltinId::IoPrint,
+                            builtin: BuiltinId::IoPrintln,
                             args: vec![arg],
                         },
                         ty: Type::Void,
                         line,
                     }
                 }
-                ("IO", "readln") => match typed_args.len() {
-                    0 => TypedExpr {
-                        kind: TypedExprKind::CallBuiltin {
-                            builtin: BuiltinId::IoReadln,
-                            args: vec![],
-                        },
-                        ty: Type::String,
-                        line,
-                    },
-                    1 => {
-                        let arg = typed_args.into_iter().next().unwrap();
-                        let coerced = self.coerce_for_assignment(
-                            arg,
-                            Type::String,
-                            args[0].span,
-                            "IO.readln のプロンプト引数",
-                        );
-                        TypedExpr {
-                            kind: TypedExprKind::CallBuiltin {
-                                builtin: BuiltinId::IoReadlnPrompt,
-                                args: vec![coerced],
-                            },
-                            ty: Type::String,
-                            line,
-                        }
-                    }
-                    _ => {
-                        self.error(
-                            format!("IO.readln の引数は 0個または 1個である必要があります（{}個渡されました）", typed_args.len()),
-                            span,
-                        );
-                        TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::String,
-                            line,
-                        }
-                    }
-                },
-                ("Integer", "parseInt") => {
-                    if typed_args.len() != 1 {
-                        self.error(
-                            format!("Integer.parseInt の引数は 1個である必要があります（{}個渡されました）", typed_args.len()),
-                            span,
-                        );
-                        return TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::Int,
-                            line,
-                        };
-                    }
-                    let arg = typed_args.into_iter().next().unwrap();
-                    let coerced = self.coerce_for_assignment(
-                        arg,
-                        Type::String,
-                        args[0].span,
-                        "Integer.parseInt の引数",
+                _ => {
+                    self.error(
+                        format!(
+                            "{}.println の引数は 0個または 1個である必要があります（{}個渡されました）",
+                            prefix,
+                            typed_args.len()
+                        ),
+                        span,
                     );
                     TypedExpr {
-                        kind: TypedExprKind::CallBuiltin {
-                            builtin: BuiltinId::IntegerParseInt,
-                            args: vec![coerced],
-                        },
-                        ty: Type::Int,
+                        kind: TypedExprKind::NullLit,
+                        ty: Type::Void,
                         line,
                     }
                 }
-                ("Double", "parseDouble") => {
-                    if typed_args.len() != 1 {
-                        self.error(
-                            format!("Double.parseDouble の引数は 1個である必要があります（{}個渡されました）", typed_args.len()),
-                            span,
-                        );
-                        return TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::Double,
-                            line,
-                        };
-                    }
+            },
+            "print" => {
+                if typed_args.len() != 1 {
+                    self.error(
+                        format!(
+                            "{}.print の引数は 1個である必要があります（{}個渡されました）",
+                            prefix,
+                            typed_args.len()
+                        ),
+                        span,
+                    );
+                    return TypedExpr {
+                        kind: TypedExprKind::NullLit,
+                        ty: Type::Void,
+                        line,
+                    };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                if arg.ty == Type::Void {
+                    self.error(
+                        format!("{}.print の引数に void 型の式は渡せません", prefix),
+                        raw_args[0].span,
+                    );
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::IoPrint,
+                        args: vec![arg],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            _ => {
+                self.error(
+                    format!("未対応のメソッド呼び出し '{}.{}' です", prefix, name),
+                    span,
+                );
+                TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Error,
+                    line,
+                }
+            }
+        }
+    }
+
+    fn analyze_static_builtin(
+        &mut self,
+        q: &str,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        match (q, name) {
+            ("IO", "println") | ("IO", "print") => {
+                self.analyze_io_print_like("IO", name, typed_args, args, span)
+            }
+            ("IO", "readln") => match typed_args.len() {
+                0 => TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::IoReadln,
+                        args: vec![],
+                    },
+                    ty: Type::String,
+                    line,
+                },
+                1 => {
                     let arg = typed_args.into_iter().next().unwrap();
                     let coerced = self.coerce_for_assignment(
                         arg,
                         Type::String,
                         args[0].span,
-                        "Double.parseDouble の引数",
+                        "IO.readln のプロンプト引数",
                     );
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
-                            builtin: BuiltinId::DoubleParseDouble,
+                            builtin: BuiltinId::IoReadlnPrompt,
                             args: vec![coerced],
                         },
-                        ty: Type::Double,
+                        ty: Type::String,
                         line,
                     }
                 }
                 _ => {
                     self.error(
-                        format!("未対応のメソッド呼び出し '{}.{}' です", q, name),
+                        format!(
+                            "IO.readln の引数は 0個または 1個である必要があります（{}個渡されました）",
+                            typed_args.len()
+                        ),
                         span,
                     );
                     TypedExpr {
                         kind: TypedExprKind::NullLit,
-                        ty: Type::Error,
+                        ty: Type::String,
+                        line,
+                    }
+                }
+            },
+            ("Integer", "parseInt") => {
+                if typed_args.len() != 1 {
+                    self.error(
+                        format!(
+                            "Integer.parseInt の引数は 1個である必要があります（{}個渡されました）",
+                            typed_args.len()
+                        ),
+                        span,
+                    );
+                    return TypedExpr {
+                        kind: TypedExprKind::NullLit,
+                        ty: Type::Int,
+                        line,
+                    };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                let coerced = self.coerce_for_assignment(
+                    arg,
+                    Type::String,
+                    args[0].span,
+                    "Integer.parseInt の引数",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::IntegerParseInt,
+                        args: vec![coerced],
+                    },
+                    ty: Type::Int,
+                    line,
+                }
+            }
+            ("Double", "parseDouble") => {
+                if typed_args.len() != 1 {
+                    self.error(
+                        format!(
+                            "Double.parseDouble の引数は 1個である必要があります（{}個渡されました）",
+                            typed_args.len()
+                        ),
+                        span,
+                    );
+                    return TypedExpr {
+                        kind: TypedExprKind::NullLit,
+                        ty: Type::Double,
+                        line,
+                    };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                let coerced = self.coerce_for_assignment(
+                    arg,
+                    Type::String,
+                    args[0].span,
+                    "Double.parseDouble の引数",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::DoubleParseDouble,
+                        args: vec![coerced],
+                    },
+                    ty: Type::Double,
+                    line,
+                }
+            }
+            ("Math", "abs") => {
+                if typed_args.len() != 1 {
+                    self.error("Math.abs の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                if arg.ty == Type::Double {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::MathAbsDouble,
+                            args: vec![arg],
+                        },
+                        ty: Type::Double,
+                        line,
+                    }
+                } else {
+                    let arg = self.coerce_for_assignment(arg, Type::Int, args[0].span, "Math.abs の引数");
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::MathAbsInt,
+                            args: vec![arg],
+                        },
+                        ty: Type::Int,
                         line,
                     }
                 }
             }
-        } else {
-            let sig = match self.functions.get(name).cloned() {
-                Some(s) => s,
-                None => {
-                    self.error(format!("未定義のメソッド '{}' です", name), span);
-                    return TypedExpr {
-                        kind: TypedExprKind::NullLit,
-                        ty: Type::Error,
-                        line,
-                    };
+            ("Math", "max" | "min") => {
+                if typed_args.len() != 2 {
+                    self.error(format!("Math.{} の引数は 2個である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
-            };
-
-            let expected_count = if sig.is_main_with_args {
-                0
-            } else {
-                sig.params.len()
-            };
-
-            if typed_args.len() != expected_count {
+                let mut it = typed_args.into_iter();
+                let a = it.next().unwrap();
+                let b = it.next().unwrap();
+                if !a.ty.is_numeric() || !b.ty.is_numeric() {
+                    if a.ty != Type::Error && b.ty != Type::Error {
+                        self.error(format!("Math.{} の引数は数値型である必要があります", name), span);
+                    }
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+                let (ty, a, b) = unify_numeric(a, b);
+                let builtin = match (name, ty) {
+                    ("max", Type::Double) => BuiltinId::MathMaxDouble,
+                    ("max", _) => BuiltinId::MathMaxInt,
+                    ("min", Type::Double) => BuiltinId::MathMinDouble,
+                    _ => BuiltinId::MathMinInt,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![a, b],
+                    },
+                    ty,
+                    line,
+                }
+            }
+            ("Math", "sqrt" | "floor" | "ceil" | "round") => {
+                if typed_args.len() != 1 {
+                    self.error(format!("Math.{} の引数は 1個である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+                let arg = typed_args.into_iter().next().unwrap();
+                let coerced = self.coerce_for_assignment(arg, Type::Double, args[0].span, &format!("Math.{} の引数", name));
+                let (builtin, ret_ty) = match name {
+                    "sqrt" => (BuiltinId::MathSqrt, Type::Double),
+                    "floor" => (BuiltinId::MathFloor, Type::Double),
+                    "ceil" => (BuiltinId::MathCeil, Type::Double),
+                    "round" => (BuiltinId::MathRound, Type::Int),
+                    _ => unreachable!(),
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![coerced],
+                    },
+                    ty: ret_ty,
+                    line,
+                }
+            }
+            ("Math", "pow") => {
+                if typed_args.len() != 2 {
+                    self.error("Math.pow の引数は 2個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+                let mut it = typed_args.into_iter();
+                let a = self.coerce_for_assignment(it.next().unwrap(), Type::Double, args[0].span, "Math.pow の第1引数");
+                let b = self.coerce_for_assignment(it.next().unwrap(), Type::Double, args[1].span, "Math.pow の第2引数");
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::MathPow,
+                        args: vec![a, b],
+                    },
+                    ty: Type::Double,
+                    line,
+                }
+            }
+            ("Math", "random") => {
+                if !typed_args.is_empty() {
+                    self.error("Math.random は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::MathRandom,
+                        args: vec![],
+                    },
+                    ty: Type::Double,
+                    line,
+                }
+            }
+            _ => {
                 self.error(
-                    format!(
-                        "メソッド '{}' は {}個の引数を必要としますが、{}個渡されました",
-                        name,
-                        expected_count,
-                        typed_args.len()
-                    ),
+                    format!("未対応のメソッド呼び出し '{}.{}' です", q, name),
                     span,
                 );
+                TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Error,
+                    line,
+                }
+            }
+        }
+    }
+
+    fn analyze_user_call(
+        &mut self,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let sig = match self.functions.get(name).cloned() {
+            Some(s) => s,
+            None => {
+                self.error(format!("未定義のメソッド '{}' です", name), span);
                 return TypedExpr {
                     kind: TypedExprKind::NullLit,
-                    ty: sig.return_type,
+                    ty: Type::Error,
                     line,
                 };
             }
+        };
 
-            let mut checked_args = Vec::with_capacity(typed_args.len());
-            for ((arg, &expected_ty), raw_arg) in typed_args
-                .into_iter()
-                .zip(sig.params.iter())
-                .zip(args.iter())
-            {
-                let coerced = self.coerce_for_assignment(
-                    arg,
-                    expected_ty,
-                    raw_arg.span,
-                    &format!("メソッド '{}' の引数", name),
-                );
-                checked_args.push(coerced);
-            }
+        let expected_count = if sig.is_main_with_args {
+            0
+        } else {
+            sig.params.len()
+        };
 
-            TypedExpr {
-                kind: TypedExprKind::CallUser {
-                    func_id: sig.id,
-                    args: checked_args,
-                },
+        if typed_args.len() != expected_count {
+            self.error(
+                format!(
+                    "メソッド '{}' は {}個の引数を必要としますが、{}個渡されました",
+                    name,
+                    expected_count,
+                    typed_args.len()
+                ),
+                span,
+            );
+            return TypedExpr {
+                kind: TypedExprKind::NullLit,
                 ty: sig.return_type,
                 line,
-            }
+            };
+        }
+
+        let mut checked_args = Vec::with_capacity(typed_args.len());
+        for ((arg, &expected_ty), raw_arg) in typed_args
+            .into_iter()
+            .zip(sig.params.iter())
+            .zip(args.iter())
+        {
+            let coerced = self.coerce_for_assignment(
+                arg,
+                expected_ty,
+                raw_arg.span,
+                &format!("メソッド '{}' の引数", name),
+            );
+            checked_args.push(coerced);
+        }
+
+        TypedExpr {
+            kind: TypedExprKind::CallUser {
+                func_id: sig.id,
+                args: checked_args,
+            },
+            ty: sig.return_type,
+            line,
         }
     }
 
@@ -1172,6 +1478,12 @@ impl Analyzer {
         }
         if expr.ty == Type::Int && target == Type::Double {
             return promote_to_double(expr);
+        }
+        if expr.ty == Type::Char && target == Type::Int {
+            return promote_char_to_int(expr);
+        }
+        if expr.ty == Type::Char && target == Type::Double {
+            return promote_to_double(promote_char_to_int(expr));
         }
         if expr.ty == Type::Null && target == Type::String {
             return expr;
@@ -1196,6 +1508,7 @@ impl Analyzer {
         match ann {
             TypeAnn::Int => Type::Int,
             TypeAnn::Double => Type::Double,
+            TypeAnn::Char => Type::Char,
             TypeAnn::Boolean => Type::Boolean,
             TypeAnn::String => Type::String,
             TypeAnn::Void => {
@@ -1286,10 +1599,27 @@ impl Analyzer {
     }
 }
 
+fn promote_char_to_int(expr: TypedExpr) -> TypedExpr {
+    if expr.ty != Type::Char {
+        return expr;
+    }
+    let line = expr.line;
+    TypedExpr {
+        kind: TypedExprKind::CharToInt(Box::new(expr)),
+        ty: Type::Int,
+        line,
+    }
+}
+
 fn promote_to_double(expr: TypedExpr) -> TypedExpr {
     if expr.ty == Type::Double {
         return expr;
     }
+    let expr = if expr.ty == Type::Char {
+        promote_char_to_int(expr)
+    } else {
+        expr
+    };
     let line = expr.line;
     TypedExpr {
         kind: TypedExprKind::IntToDouble(Box::new(expr)),
@@ -1302,7 +1632,11 @@ fn unify_numeric(left: TypedExpr, right: TypedExpr) -> (Type, TypedExpr, TypedEx
     if left.ty == Type::Double || right.ty == Type::Double {
         (Type::Double, promote_to_double(left), promote_to_double(right))
     } else {
-        (Type::Int, left, right)
+        (
+            Type::Int,
+            promote_char_to_int(left),
+            promote_char_to_int(right),
+        )
     }
 }
 

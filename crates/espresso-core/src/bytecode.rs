@@ -8,6 +8,18 @@ pub enum BuiltinId {
     IoReadlnPrompt,
     IntegerParseInt,
     DoubleParseDouble,
+    MathAbsInt,
+    MathAbsDouble,
+    MathMaxInt,
+    MathMaxDouble,
+    MathMinInt,
+    MathMinDouble,
+    MathSqrt,
+    MathPow,
+    MathFloor,
+    MathCeil,
+    MathRound,
+    MathRandom,
 }
 
 /// 定数プールに格納される値
@@ -23,6 +35,7 @@ pub enum Constant {
 pub enum OpCode {
     PushConst(u16),
     PushInt(i32),
+    PushChar(char),
     PushTrue,
     PushFalse,
     PushNull,
@@ -47,6 +60,9 @@ pub enum OpCode {
     NegDouble,
 
     IntToDouble,
+    DoubleToInt,
+    CharToInt,
+    IntToChar,
     ToString,
     ConcatStr,
 
