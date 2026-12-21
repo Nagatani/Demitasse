@@ -1864,6 +1864,19 @@ impl Parser {
                     span: start,
                 })
             }
+            TokenKind::Ident(_) if self.peek_kind_at(1) == &TokenKind::Colon => {
+                let (label, _) = self.expect_ident("ラベル名")?;
+                self.advance(); // ':'
+                let inner = self.parse_stmt()?;
+                let end = inner.span;
+                Some(Stmt {
+                    kind: StmtKind::Labeled {
+                        label,
+                        stmt: Box::new(inner),
+                    },
+                    span: start.merge(end),
+                })
+            }
             TokenKind::KwIf => self.parse_if(),
             TokenKind::KwSwitch => self.parse_switch(),
             TokenKind::KwTry => self.parse_try_catch(),
@@ -1881,17 +1894,29 @@ impl Parser {
             TokenKind::KwFor => self.parse_for(),
             TokenKind::KwBreak => {
                 self.advance();
+                let label = if let TokenKind::Ident(lbl) = self.peek_kind().clone() {
+                    self.advance();
+                    Some(lbl)
+                } else {
+                    None
+                };
                 self.expect(&TokenKind::Semicolon, "';'");
                 Some(Stmt {
-                    kind: StmtKind::Break,
+                    kind: StmtKind::Break(label),
                     span: start,
                 })
             }
             TokenKind::KwContinue => {
                 self.advance();
+                let label = if let TokenKind::Ident(lbl) = self.peek_kind().clone() {
+                    self.advance();
+                    Some(lbl)
+                } else {
+                    None
+                };
                 self.expect(&TokenKind::Semicolon, "';'");
                 Some(Stmt {
-                    kind: StmtKind::Continue,
+                    kind: StmtKind::Continue(label),
                     span: start,
                 })
             }

@@ -494,6 +494,88 @@ pub(crate) fn dispatch_lang_stream(
             let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
             Some(Ok(Value::Str(format!("{}{}", a, b))))
         }
+        "String::chars" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let codes: Vec<Value> = s.chars().map(|c| Value::Int(c as i32)).collect();
+            Some(Ok(Value::Stream(codes)))
+        }
+        "StringBuilder::setLength" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let new_len = arg_i32(args.get(1)).max(0) as usize;
+                let mut s = rc.borrow_mut();
+                let cur_chars: Vec<char> = s.chars().collect();
+                if new_len < cur_chars.len() {
+                    *s = cur_chars[..new_len].iter().collect();
+                } else if new_len > cur_chars.len() {
+                    for _ in 0..(new_len - cur_chars.len()) {
+                        s.push('\0');
+                    }
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringBuilder::insert" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let offset = arg_i32(args.get(1)).max(0) as usize;
+                let ins = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
+                let mut s = rc.borrow_mut();
+                let mut chars: Vec<char> = s.chars().collect();
+                let idx = offset.min(chars.len());
+                let ins_chars: Vec<char> = ins.chars().collect();
+                chars.splice(idx..idx, ins_chars);
+                *s = chars.into_iter().collect();
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringBuilder::delete" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let start = arg_i32(args.get(1)).max(0) as usize;
+                let end = arg_i32(args.get(2)).max(0) as usize;
+                let mut s = rc.borrow_mut();
+                let mut chars: Vec<char> = s.chars().collect();
+                let a = start.min(chars.len());
+                let b = end.min(chars.len()).max(a);
+                chars.drain(a..b);
+                *s = chars.into_iter().collect();
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringBuilder::deleteCharAt" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let idx = arg_i32(args.get(1)).max(0) as usize;
+                let mut s = rc.borrow_mut();
+                let mut chars: Vec<char> = s.chars().collect();
+                if idx < chars.len() {
+                    chars.remove(idx);
+                    *s = chars.into_iter().collect();
+                }
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringBuilder::charAt" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let idx = arg_i32(args.get(1)).max(0) as usize;
+                let ch = rc.borrow().chars().nth(idx).unwrap_or('\0');
+                return Some(Ok(Value::Char(ch)));
+            }
+            Some(Ok(Value::Char('\0')))
+        }
+        "StringBuilder::substring" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let chars: Vec<char> = rc.borrow().chars().collect();
+                let start = (arg_i32(args.get(1)).max(0) as usize).min(chars.len());
+                let end = if args.len() >= 3 {
+                    (arg_i32(args.get(2)).max(0) as usize).min(chars.len()).max(start)
+                } else {
+                    chars.len()
+                };
+                return Some(Ok(Value::Str(chars[start..end].iter().collect())));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
         "String::lines" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let lines: Vec<Value> = s.lines().map(|l| Value::Str(l.to_string())).collect();

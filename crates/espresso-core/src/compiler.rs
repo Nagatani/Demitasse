@@ -7,6 +7,7 @@ use crate::sema::{
 use crate::types::Type;
 
 struct LoopContext {
+    label: Option<String>,
     break_jumps: Vec<usize>,
     continue_jumps: Vec<usize>,
     /// If Some(target), `continue` jumps directly backwards to `target`.
@@ -21,6 +22,7 @@ pub struct Compiler {
     code: Vec<OpCode>,
     lines: Vec<u32>,
     loops: Vec<LoopContext>,
+    pending_label: Option<String>,
 }
 
 impl Compiler {
@@ -30,6 +32,7 @@ impl Compiler {
             code: Vec::new(),
             lines: Vec::new(),
             loops: Vec::new(),
+            pending_label: None,
         }
     }
 
@@ -128,6 +131,7 @@ impl Compiler {
                 let exit_jump = self.emit_jump(OpCode::JumpIfFalse(0), cond.line);
 
                 self.loops.push(LoopContext {
+                    label: self.pending_label.take(),
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: Some(loop_start),
@@ -146,6 +150,7 @@ impl Compiler {
             TypedStmtKind::DoWhile { body, cond } => {
                 let loop_start = self.code.len();
                 self.loops.push(LoopContext {
+                    label: self.pending_label.take(),
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: None,
@@ -184,6 +189,7 @@ impl Compiler {
                 });
 
                 self.loops.push(LoopContext {
+                    label: self.pending_label.take(),
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: None,
@@ -250,6 +256,7 @@ impl Compiler {
                 self.emit(OpCode::StoreLocal(*item_slot), line);
 
                 self.loops.push(LoopContext {
+                    label: self.pending_label.take(),
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: None,
@@ -303,6 +310,7 @@ impl Compiler {
 
                 // 3. Emit arm bodies
                 self.loops.push(LoopContext {
+                    label: self.pending_label.take(),
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: None,
@@ -392,14 +400,31 @@ impl Compiler {
                 let type_idx = self.add_const(Constant::String(exception_type.clone()));
                 self.emit(OpCode::Throw(type_idx), line);
             }
-            TypedStmtKind::Break => {
+            TypedStmtKind::Labeled { label, stmt } => {
+                self.pending_label = Some(label.clone());
+                self.compile_stmt(stmt);
+                self.pending_label = None;
+            }
+            TypedStmtKind::Break(label) => {
                 let j = self.emit_jump(OpCode::Jump(0), line);
-                if let Some(ctx) = self.loops.last_mut() {
+                let target_ctx = if let Some(lbl) = label {
+                    self.loops.iter_mut().rev().find(|c| c.label.as_deref() == Some(lbl.as_str()))
+                } else {
+                    self.loops.last_mut()
+                };
+                if let Some(ctx) = target_ctx {
                     ctx.break_jumps.push(j);
                 }
             }
-            TypedStmtKind::Continue => {
-                if let Some(loop_idx) = self.loops.iter().rposition(|c| !c.is_switch) {
+            TypedStmtKind::Continue(label) => {
+                let loop_idx = if let Some(lbl) = label {
+                    self.loops
+                        .iter()
+                        .rposition(|c| !c.is_switch && c.label.as_deref() == Some(lbl.as_str()))
+                } else {
+                    self.loops.iter().rposition(|c| !c.is_switch)
+                };
+                if let Some(loop_idx) = loop_idx {
                     if let Some(target) = self.loops[loop_idx].continue_target {
                         self.emit_loop(target, line);
                     } else {
@@ -910,6 +935,7 @@ impl Compiler {
                 let default_or_end = self.emit_jump(OpCode::Jump(0), line);
 
                 self.loops.push(LoopContext {
+                    label: self.pending_label.take(),
                     break_jumps: Vec::new(),
                     continue_jumps: Vec::new(),
                     continue_target: None,
