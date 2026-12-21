@@ -129,6 +129,7 @@ pub enum StmtKind {
         init: Option<Expr>,
     },
     Block(Vec<Stmt>),
+    Multi(Vec<Stmt>),
     ExprStmt(Expr),
     If {
         cond: Expr,
@@ -306,6 +307,7 @@ pub enum ExprKind {
     NewArray {
         elem_ty: TypeAnn,
         sizes: Vec<Expr>,
+        empty_dims: u8,
     },
     NewList {
         elem_ty: Option<TypeAnn>,

@@ -1181,6 +1181,13 @@ impl Analyzer {
                 self.pop_scope();
                 TypedStmtKind::Block(typed)
             }
+            StmtKind::Multi(stmts) => {
+                let mut typed = Vec::with_capacity(stmts.len());
+                for s in stmts {
+                    typed.push(self.analyze_stmt(s));
+                }
+                TypedStmtKind::Block(typed)
+            }
             StmtKind::VarDecl {
                 is_final,
                 ty,
@@ -3094,7 +3101,7 @@ impl Analyzer {
             ExprKind::MethodRef { target, method } => {
                 self.analyze_method_ref(target, method, expected, expr.span)
             }
-            ExprKind::NewArray { elem_ty, sizes } => {
+            ExprKind::NewArray { elem_ty, sizes, empty_dims } => {
                 let elem = match self.resolve_elem_type(elem_ty, expr.span) {
                     Some(e) => e,
                     None => {
@@ -3105,8 +3112,8 @@ impl Analyzer {
                         }
                     }
                 };
-                match sizes.len() {
-                    1 => {
+                match (sizes.len(), *empty_dims) {
+                    (1, 0) => {
                         let s0 = self.analyze_expr(&sizes[0]);
                         let s0 = self.coerce_for_assignment(s0, Type::Int, sizes[0].span, "配列サイズ");
                         TypedExpr {
@@ -3118,7 +3125,19 @@ impl Analyzer {
                             line,
                         }
                     }
-                    2 => {
+                    (1, 1) => {
+                        let s0 = self.analyze_expr(&sizes[0]);
+                        let s0 = self.coerce_for_assignment(s0, Type::Int, sizes[0].span, "配列の行数");
+                        TypedExpr {
+                            kind: TypedExprKind::NewArray {
+                                elem: ElemType::Object,
+                                size: Box::new(s0),
+                            },
+                            ty: Type::Array(elem, 2),
+                            line,
+                        }
+                    }
+                    (2, 0) => {
                         let s0 = self.analyze_expr(&sizes[0]);
                         let s0 = self.coerce_for_assignment(s0, Type::Int, sizes[0].span, "配列の行数");
                         let s1 = self.analyze_expr(&sizes[1]);
@@ -3133,9 +3152,9 @@ impl Analyzer {
                             line,
                         }
                     }
-                    n => {
+                    (n, e) => {
                         self.error(
-                            format!("Phase 2 では 1次元・2次元配列のみ対応しています（{}次元が指定されました）", n),
+                            format!("Phase 2 では 1次元・2次元配列のみ対応しています（{}次元が指定されました）", n + e as usize),
                             expr.span,
                         );
                         TypedExpr {
@@ -4113,6 +4132,31 @@ impl Analyzer {
             if let Type::Stream(elem) = tt.ty {
                 return self.analyze_stream_method(tt, elem, name, args, span);
             }
+            if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
+                let ty = tt.ty;
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Array::clone".to_string(),
+                        args: vec![tt],
+                    },
+                    ty,
+                    line,
+                };
+            }
+            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+                && name == "equals"
+                && args.len() == 1
+            {
+                let other = self.analyze_expr(&args[0]);
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Objects::equals".to_string(),
+                        args: vec![tt, other],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                };
+            }
             if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
                 && name == "toString"
                 && args.is_empty()
@@ -4309,6 +4353,31 @@ impl Analyzer {
             }
             if tt.ty == Type::String {
                 return self.analyze_string_method(tt, name, typed_args, args, span);
+            }
+            if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
+                let ty = tt.ty;
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Array::clone".to_string(),
+                        args: vec![tt],
+                    },
+                    ty,
+                    line,
+                };
+            }
+            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+                && name == "equals"
+                && args.len() == 1
+            {
+                let other = self.analyze_expr(&args[0]);
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Objects::equals".to_string(),
+                        args: vec![tt, other],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                };
             }
             if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
                 && name == "toString"
@@ -9006,6 +9075,10 @@ fn stmt_definitely_return(stmt: &TypedStmt) -> bool {
             });
             has_default && arms.iter().all(|a| stmts_definitely_return(&a.body))
         }
+        TypedStmtKind::While { cond, body } => {
+            matches!(cond.kind, TypedExprKind::BoolLit(true)) && !stmt_contains_break(body)
+        }
+        TypedStmtKind::For { cond: None, body, .. } => !stmt_contains_break(body),
         TypedStmtKind::TryCatch {
             try_body,
             catches,
@@ -9019,6 +9092,38 @@ fn stmt_definitely_return(stmt: &TypedStmt) -> bool {
             stmts_definitely_return(try_body)
                 && catches.iter().all(|c| stmts_definitely_return(&c.body))
         }
+        _ => false,
+    }
+}
+
+fn stmt_contains_break(stmt: &TypedStmt) -> bool {
+    match &stmt.kind {
+        TypedStmtKind::Break => true,
+        TypedStmtKind::Block(stmts) => stmts.iter().any(stmt_contains_break),
+        TypedStmtKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            stmt_contains_break(then_branch)
+                || else_branch.as_deref().map_or(false, stmt_contains_break)
+        }
+        TypedStmtKind::TryCatch {
+            try_body,
+            catches,
+            finally_body,
+        } => {
+            try_body.iter().any(stmt_contains_break)
+                || catches.iter().any(|c| c.body.iter().any(stmt_contains_break))
+                || finally_body
+                    .as_ref()
+                    .map_or(false, |f| f.iter().any(stmt_contains_break))
+        }
+        // Nested loops/switches catch their own break
+        TypedStmtKind::While { .. }
+        | TypedStmtKind::DoWhile { .. }
+        | TypedStmtKind::For { .. }
+        | TypedStmtKind::Switch { .. } => false,
         _ => false,
     }
 }

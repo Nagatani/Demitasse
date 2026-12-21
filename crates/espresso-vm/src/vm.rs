@@ -2452,6 +2452,13 @@ impl Vm {
             };
             return Ok(Value::Str(cname));
         }
+        if name == "Array::clone" {
+            return match args.first() {
+                Some(Value::Array(rc)) => Ok(Value::new_array(rc.borrow().clone())),
+                Some(v) => Ok(v.clone()),
+                None => Ok(Value::Null),
+            };
+        }
         if name == "Arrays::sortBy" {
             let arr = args.first().cloned().unwrap_or(Value::Null);
             let comp = args.get(1).cloned().unwrap_or(Value::Null);

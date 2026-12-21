@@ -1796,7 +1796,8 @@ impl Parser {
         } else {
             false
         };
-        let mut ty = self.parse_type_ref()?;
+        let base_ty = self.parse_type_ref()?;
+        let mut ty = base_ty.clone();
         let (name, name_span) = self.expect_ident("変数名")?;
         while self.peek_kind() == &TokenKind::LBracket {
             self.advance();
@@ -1809,11 +1810,8 @@ impl Parser {
         } else {
             None
         };
-        let end_span = init.as_ref().map(|e| e.span).unwrap_or(name_span);
-        if expect_semi {
-            self.expect(&TokenKind::Semicolon, "';'");
-        }
-        Some(Stmt {
+        let mut end_span = init.as_ref().map(|e| e.span).unwrap_or(name_span);
+        let first_stmt = Stmt {
             kind: StmtKind::VarDecl {
                 is_final,
                 ty,
@@ -1821,7 +1819,47 @@ impl Parser {
                 init,
             },
             span: start.merge(end_span),
-        })
+        };
+        if self.peek_kind() == &TokenKind::Comma {
+            let mut decls = vec![first_stmt];
+            while self.peek_kind() == &TokenKind::Comma {
+                self.advance();
+                let mut next_ty = base_ty.clone();
+                let (next_name, next_span) = self.expect_ident("変数名")?;
+                while self.peek_kind() == &TokenKind::LBracket {
+                    self.advance();
+                    self.expect(&TokenKind::RBracket, "']'");
+                    next_ty.dims += 1;
+                }
+                let next_init = if self.peek_kind() == &TokenKind::Eq {
+                    self.advance();
+                    Some(self.parse_expr_or_array_lit()?)
+                } else {
+                    None
+                };
+                end_span = next_init.as_ref().map(|e| e.span).unwrap_or(next_span);
+                decls.push(Stmt {
+                    kind: StmtKind::VarDecl {
+                        is_final,
+                        ty: next_ty,
+                        name: next_name,
+                        init: next_init,
+                    },
+                    span: next_span.merge(end_span),
+                });
+            }
+            if expect_semi {
+                self.expect(&TokenKind::Semicolon, "';'");
+            }
+            return Some(Stmt {
+                kind: StmtKind::Multi(decls),
+                span: start.merge(end_span),
+            });
+        }
+        if expect_semi {
+            self.expect(&TokenKind::Semicolon, "';'");
+        }
+        Some(first_stmt)
     }
 
     fn parse_expr_or_array_lit(&mut self) -> Option<Expr> {
@@ -2639,6 +2677,44 @@ impl Parser {
                                 span: expr.span.merge(op_span),
                             };
                         }
+                        ExprKind::Index { target, index } => {
+                            let assign_op = if op == UpdateOp::Inc {
+                                AssignOp::AddAssign
+                            } else {
+                                AssignOp::SubAssign
+                            };
+                            expr = Expr {
+                                kind: ExprKind::IndexAssign {
+                                    target,
+                                    index,
+                                    op: assign_op,
+                                    value: Box::new(Expr {
+                                        kind: ExprKind::IntLit(1),
+                                        span: op_span,
+                                    }),
+                                },
+                                span: expr.span.merge(op_span),
+                            };
+                        }
+                        ExprKind::FieldAccess { target, name } => {
+                            let assign_op = if op == UpdateOp::Inc {
+                                AssignOp::AddAssign
+                            } else {
+                                AssignOp::SubAssign
+                            };
+                            expr = Expr {
+                                kind: ExprKind::FieldAssign {
+                                    target,
+                                    name,
+                                    op: assign_op,
+                                    value: Box::new(Expr {
+                                        kind: ExprKind::IntLit(1),
+                                        span: op_span,
+                                    }),
+                                },
+                                span: expr.span.merge(op_span),
+                            };
+                        }
                         _ => {
                             self.error("'++' / '--' は変数に対してのみ使用できます", expr.span);
                             return None;
@@ -3151,6 +3227,7 @@ impl Parser {
             kind: ExprKind::NewArray {
                 elem_ty: base,
                 sizes,
+                empty_dims,
             },
             span: start.merge(end),
         })
