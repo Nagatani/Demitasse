@@ -444,14 +444,44 @@ impl Parser {
             return None;
         }
         let mut compact_ctor_prefix: Vec<Stmt> = Vec::new();
+        let mut extra_ctors: Vec<ConstructorDecl> = Vec::new();
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
             let mods = self.consume_modifiers_and_annotations();
             let is_static = mods.is_static;
+            let is_final = mods.is_final;
             let is_abstract = mods.is_abstract;
             let is_override = mods.is_override;
+            // Nested class / record / enum / interface inside record
+            if self.peek_kind() == &TokenKind::KwClass {
+                let mut dummy_top = Vec::new();
+                let mut nested = Vec::new();
+                self.parse_class(is_abstract, is_final, mods.is_sealed, mods.is_non_sealed, &mut dummy_top, &mut nested);
+                self.anon_classes.extend(nested);
+            } else if self.peek_kind() == &TokenKind::KwRecord {
+                if let Some(cls) = self.parse_record() {
+                    self.anon_classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else if self.peek_kind() == &TokenKind::KwEnum {
+                if let Some(cls) = self.parse_enum() {
+                    self.anon_classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else if self.peek_kind() == &TokenKind::KwInterface {
+                let mut dummy_top = Vec::new();
+                let mut nested = Vec::new();
+                if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, &mut dummy_top, &mut nested) {
+                    self.anon_classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
+                self.anon_classes.extend(nested);
+            }
             // Compact constructor: `public RecordName { ... }`
-            if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
+            else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
                 && self.peek_kind_at(1) == &TokenKind::LBrace
             {
                 self.advance(); // record name
@@ -460,9 +490,58 @@ impl Parser {
                 } else {
                     self.synchronize_top_level();
                 }
+            } else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
+                && self.peek_kind_at(1) == &TokenKind::LParen
+            {
+                // Auxiliary or explicit canonical constructor: `public RecordName(args...) { ... }`
+                if let Some(ctor) = self.parse_constructor() {
+                    extra_ctors.push(ctor);
+                } else {
+                    self.synchronize_top_level();
+                }
             } else if self.is_type_start() {
-                if let Some(m) = self.parse_method(is_static, is_override, is_abstract) {
-                    methods.push(m);
+                let mstart = self.current_span();
+                if let Some(mut ty) = self.parse_type_ref() {
+                    if let Some((mname, mspan)) = self.expect_ident("メンバー名") {
+                        if self.peek_kind() == &TokenKind::LParen {
+                            if let Some(m) = self.parse_method_rest(
+                                ty,
+                                mname,
+                                mstart.merge(mspan),
+                                is_static,
+                                is_override,
+                                is_abstract,
+                            ) {
+                                methods.push(m);
+                            } else {
+                                self.synchronize_top_level();
+                            }
+                        } else {
+                            // Static constant / field in record
+                            while self.peek_kind() == &TokenKind::LBracket {
+                                self.advance();
+                                self.expect(&TokenKind::RBracket, "']'");
+                                ty.dims += 1;
+                            }
+                            let init = if self.peek_kind() == &TokenKind::Eq {
+                                self.advance();
+                                self.parse_expr_or_array_lit()
+                            } else {
+                                None
+                            };
+                            self.expect(&TokenKind::Semicolon, "';'");
+                            fields.push(FieldDecl {
+                                is_static,
+                                is_final,
+                                ty,
+                                name: mname,
+                                init,
+                                span: mstart.merge(mspan),
+                            });
+                        }
+                    } else {
+                        self.synchronize_top_level();
+                    }
                 } else {
                     self.synchronize_top_level();
                 }
@@ -479,6 +558,16 @@ impl Parser {
 
         let mut full_ctor_body = compact_ctor_prefix;
         full_ctor_body.extend(ctor_body);
+        let has_explicit_canonical = extra_ctors.iter().any(|c| c.params.len() == ctor_params.len());
+        let mut constructors = Vec::new();
+        if !has_explicit_canonical {
+            constructors.push(ConstructorDecl {
+                params: ctor_params,
+                body: full_ctor_body,
+                span: start.merge(name_span),
+            });
+        }
+        constructors.extend(extra_ctors);
 
         Some(ClassDecl {
             name,
@@ -494,11 +583,7 @@ impl Parser {
             is_non_sealed: false,
             permits: Vec::new(),
             fields,
-            constructors: vec![ConstructorDecl {
-                params: ctor_params,
-                body: full_ctor_body,
-                span: start.merge(name_span),
-            }],
+            constructors,
             methods,
             span: start.merge(name_span),
         })
@@ -1573,6 +1658,7 @@ impl Parser {
         mods
     }
 
+    #[allow(dead_code)]
     fn parse_method(
         &mut self,
         is_static: bool,
@@ -1714,6 +1800,29 @@ impl Parser {
                 let stmts = self.parse_block_stmts()?;
                 Some(Stmt {
                     kind: StmtKind::Block(stmts),
+                    span: start,
+                })
+            }
+            TokenKind::KwRecord
+                if matches!(self.peek_kind_at(1), TokenKind::Ident(_))
+                    && (self.peek_kind_at(2) == &TokenKind::LParen
+                        || self.peek_kind_at(2) == &TokenKind::Lt) =>
+            {
+                if let Some(cls) = self.parse_record() {
+                    self.anon_classes.push(cls);
+                }
+                Some(Stmt {
+                    kind: StmtKind::Empty,
+                    span: start,
+                })
+            }
+            TokenKind::KwClass => {
+                let mut dummy_top = Vec::new();
+                let mut nested = Vec::new();
+                self.parse_class(false, false, false, false, &mut dummy_top, &mut nested);
+                self.anon_classes.extend(nested);
+                Some(Stmt {
+                    kind: StmtKind::Empty,
                     span: start,
                 })
             }
@@ -2818,6 +2927,19 @@ impl Parser {
                 }
                 TokenKind::Dot => {
                     self.advance(); // '.'
+                    if self.peek_kind() == &TokenKind::KwSuper {
+                        let end_span = self.current_span();
+                        self.advance(); // 'super'
+                        let span = expr.span.merge(end_span);
+                        expr = Expr {
+                            kind: ExprKind::FieldAccess {
+                                target: Box::new(expr),
+                                name: "super".to_string(),
+                            },
+                            span,
+                        };
+                        continue;
+                    }
                     if self.peek_kind() == &TokenKind::KwClass {
                         let end_span = self.current_span();
                         self.advance();
@@ -2961,6 +3083,10 @@ impl Parser {
             }),
             TokenKind::Ident(name) => Some(Expr {
                 kind: ExprKind::Ident(name),
+                span: tok.span,
+            }),
+            TokenKind::KwRecord => Some(Expr {
+                kind: ExprKind::Ident("record".to_string()),
                 span: tok.span,
             }),
             TokenKind::KwNew => self.parse_new_expr(tok.span),
@@ -3514,6 +3640,16 @@ impl Parser {
             let body = if self.peek_kind() == &TokenKind::LBrace {
                 let stmts = self.parse_block_stmts()?;
                 SwitchExprBody::Block(stmts)
+            } else if self.peek_kind() == &TokenKind::KwThrow {
+                let tstart = self.current_span();
+                self.advance();
+                let expr = self.parse_expr()?;
+                let tend = expr.span;
+                self.expect(&TokenKind::Semicolon, "';'");
+                SwitchExprBody::Block(vec![Stmt {
+                    kind: StmtKind::Throw(expr),
+                    span: tstart.merge(tend),
+                }])
             } else {
                 let expr = self.parse_expr()?;
                 self.expect(&TokenKind::Semicolon, "';'");
@@ -3856,6 +3992,10 @@ impl Parser {
             TokenKind::Ident(name) => {
                 self.advance();
                 Some((name, tok.span))
+            }
+            TokenKind::KwRecord => {
+                self.advance();
+                Some(("record".to_string(), tok.span))
             }
             _ => {
                 self.error(format!("{}が必要です", expected_label), tok.span);

@@ -3536,6 +3536,40 @@ impl Analyzer {
         }) = target
         {
             if let ExprKind::Ident(ref root) = inner.kind {
+                if field == "super" {
+                    if let (Some(cur_cid), Some(&iface_cid)) = (self.current_class, self.class_name_to_id.get(root)) {
+                        if let Some(candidates) = self.classes[iface_cid as usize].methods.get(name).cloned() {
+                            let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                            let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+                            if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types) {
+                                let mut final_args = Vec::with_capacity(1 + typed_args.len());
+                                final_args.push(TypedExpr {
+                                    kind: TypedExprKind::LocalGet(0),
+                                    ty: Type::Class(cur_cid),
+                                    line,
+                                });
+                                for (i, a) in typed_args.into_iter().enumerate() {
+                                    let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
+                                    let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
+                                    final_args.push(self.coerce_for_assignment(
+                                        a,
+                                        target_ty,
+                                        arg_span,
+                                        &format!("{}.super.{} の引数", root, name),
+                                    ));
+                                }
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallUser {
+                                        func_id: minfo.func_id,
+                                        args: final_args,
+                                    },
+                                    ty: minfo.return_type,
+                                    line,
+                                };
+                            }
+                        }
+                    }
+                }
                 if root == "System" && (field == "out" || field == "err") {
                     let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                     let prefix = if field == "err" { "System.err" } else { "System.out" };
