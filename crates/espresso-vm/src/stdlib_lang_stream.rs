@@ -1,0 +1,510 @@
+use crate::value::Value;
+use crate::vm::{Vm, VmOutcome};
+
+pub(crate) fn dispatch_lang_stream(
+    vm: &mut Vm,
+    name: &str,
+    args: &[Value],
+    line: u32,
+) -> Option<Result<Value, VmOutcome>> {
+    match name {
+        // ===== Stream extras =====
+        "Stream::empty" => Some(Ok(Value::Stream(Vec::new()))),
+        "Stream::concat" => {
+            let mut out = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            if let Some(Value::Stream(v)) = args.get(1) {
+                out.extend(v.iter().cloned());
+            }
+            Some(Ok(Value::Stream(out)))
+        }
+        "Stream::iterate3" => {
+            let mut cur = args.first().cloned().unwrap_or(Value::Null);
+            let Some(Value::Closure(has_next)) = args.get(1).cloned() else {
+                return Some(Ok(Value::Stream(Vec::new())));
+            };
+            let Some(Value::Closure(next_fn)) = args.get(2).cloned() else {
+                return Some(Ok(Value::Stream(Vec::new())));
+            };
+            let mut out = Vec::new();
+            for _ in 0..100_000 {
+                match vm.call_closure_sync(&has_next, vec![cur.clone()], line) {
+                    Ok(Value::Bool(true)) => {
+                        out.push(cur.clone());
+                        match vm.call_closure_sync(&next_fn, vec![cur], line) {
+                            Ok(n) => cur = n,
+                            Err(o) => return Some(Err(o)),
+                        }
+                    }
+                    Ok(_) => break,
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::Stream(out)))
+        }
+        "Stream::takeWhile" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let Some(Value::Closure(pred)) = args.get(1).cloned() else {
+                return Some(Ok(Value::Stream(items)));
+            };
+            let mut out = Vec::new();
+            for item in items {
+                match vm.call_closure_sync(&pred, vec![item.clone()], line) {
+                    Ok(Value::Bool(true)) => out.push(item),
+                    Ok(_) => break,
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::Stream(out)))
+        }
+        "Stream::dropWhile" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let Some(Value::Closure(pred)) = args.get(1).cloned() else {
+                return Some(Ok(Value::Stream(items)));
+            };
+            let mut out = Vec::new();
+            let mut dropping = true;
+            for item in items {
+                if dropping {
+                    match vm.call_closure_sync(&pred, vec![item.clone()], line) {
+                        Ok(Value::Bool(true)) => continue,
+                        Ok(_) => {
+                            dropping = false;
+                            out.push(item);
+                        }
+                        Err(o) => return Some(Err(o)),
+                    }
+                } else {
+                    out.push(item);
+                }
+            }
+            Some(Ok(Value::Stream(out)))
+        }
+
+        // ===== Collectors extras =====
+        "Collectors::joining3" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let delim = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let prefix = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
+            let suffix = args.get(3).map(|v| vm.format_value(v)).unwrap_or_default();
+            let parts: Vec<String> = items.iter().map(|v| vm.format_value(v)).collect();
+            Some(Ok(Value::Str(format!("{}{}{}", prefix, parts.join(&delim), suffix))))
+        }
+        "Collectors::summingInt" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let Some(Value::Closure(func)) = args.get(1).cloned() else {
+                return Some(Ok(Value::Int(0)));
+            };
+            let mut sum = 0i32;
+            for item in items {
+                match vm.call_closure_sync(&func, vec![item], line) {
+                    Ok(Value::Int(n)) => sum = sum.wrapping_add(n),
+                    Ok(Value::Double(d)) => sum = sum.wrapping_add(d as i32),
+                    Ok(_) => {}
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::Int(sum)))
+        }
+        "Collectors::summingDouble" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let Some(Value::Closure(func)) = args.get(1).cloned() else {
+                return Some(Ok(Value::Double(0.0)));
+            };
+            let mut sum = 0.0f64;
+            for item in items {
+                match vm.call_closure_sync(&func, vec![item], line) {
+                    Ok(Value::Double(d)) => sum += d,
+                    Ok(Value::Int(n)) => sum += n as f64,
+                    Ok(_) => {}
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::Double(sum)))
+        }
+        "Collectors::averaging" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let Some(Value::Closure(func)) = args.get(1).cloned() else {
+                return Some(Ok(Value::Double(0.0)));
+            };
+            if items.is_empty() {
+                return Some(Ok(Value::Double(0.0)));
+            }
+            let n = items.len() as f64;
+            let mut sum = 0.0f64;
+            for item in items {
+                match vm.call_closure_sync(&func, vec![item], line) {
+                    Ok(Value::Double(d)) => sum += d,
+                    Ok(Value::Int(k)) => sum += k as f64,
+                    Ok(_) => {}
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::Double(sum / n)))
+        }
+        "Collectors::groupingBy" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let Some(Value::Closure(classifier)) = args.get(1).cloned() else {
+                return Some(Ok(Value::new_map(Vec::new())));
+            };
+            let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
+            for item in items {
+                let key = match vm.call_closure_sync(&classifier, vec![item.clone()], line) {
+                    Ok(k) => k,
+                    Err(o) => return Some(Err(o)),
+                };
+                if let Some((_, bucket)) = groups.iter_mut().find(|(k, _)| vm.values_equal(k, &key)) {
+                    bucket.push(item);
+                } else {
+                    groups.push((key, vec![item]));
+                }
+            }
+            let entries: Vec<(Value, Value)> = groups
+                .into_iter()
+                .map(|(k, bucket)| (k, Value::new_list(bucket)))
+                .collect();
+            Some(Ok(Value::new_map(entries)))
+        }
+        "Collectors::groupingByCounting" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let Some(Value::Closure(classifier)) = args.get(1).cloned() else {
+                return Some(Ok(Value::new_map(Vec::new())));
+            };
+            let mut counts: Vec<(Value, i32)> = Vec::new();
+            for item in items {
+                let key = match vm.call_closure_sync(&classifier, vec![item], line) {
+                    Ok(k) => k,
+                    Err(o) => return Some(Err(o)),
+                };
+                if let Some((_, c)) = counts.iter_mut().find(|(k, _)| vm.values_equal(k, &key)) {
+                    *c += 1;
+                } else {
+                    counts.push((key, 1));
+                }
+            }
+            let entries = counts.into_iter().map(|(k, c)| (k, Value::Int(c))).collect();
+            Some(Ok(Value::new_map(entries)))
+        }
+        "Collectors::groupingBySummingInt" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let (Some(Value::Closure(classifier)), Some(Value::Closure(mapper))) =
+                (args.get(1).cloned(), args.get(2).cloned())
+            else {
+                return Some(Ok(Value::new_map(Vec::new())));
+            };
+            let mut sums: Vec<(Value, i32)> = Vec::new();
+            for item in items {
+                let key = match vm.call_closure_sync(&classifier, vec![item.clone()], line) {
+                    Ok(k) => k,
+                    Err(o) => return Some(Err(o)),
+                };
+                let val = match vm.call_closure_sync(&mapper, vec![item], line) {
+                    Ok(Value::Int(n)) => n,
+                    Ok(Value::Double(d)) => d as i32,
+                    Ok(_) => 0,
+                    Err(o) => return Some(Err(o)),
+                };
+                if let Some((_, s)) = sums.iter_mut().find(|(k, _)| vm.values_equal(k, &key)) {
+                    *s = s.wrapping_add(val);
+                } else {
+                    sums.push((key, val));
+                }
+            }
+            let entries = sums.into_iter().map(|(k, s)| (k, Value::Int(s))).collect();
+            Some(Ok(Value::new_map(entries)))
+        }
+        "Collectors::partitioningBy" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let Some(Value::Closure(pred)) = args.get(1).cloned() else {
+                return Some(Ok(Value::new_map(Vec::new())));
+            };
+            let mut trues = Vec::new();
+            let mut falses = Vec::new();
+            for item in items {
+                match vm.call_closure_sync(&pred, vec![item.clone()], line) {
+                    Ok(Value::Bool(true)) => trues.push(item),
+                    Ok(_) => falses.push(item),
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::new_map(vec![
+                (Value::Bool(false), Value::new_list(falses)),
+                (Value::Bool(true), Value::new_list(trues)),
+            ])))
+        }
+        "Collectors::toMap" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let (Some(Value::Closure(key_fn)), Some(Value::Closure(val_fn))) =
+                (args.get(1).cloned(), args.get(2).cloned())
+            else {
+                return Some(Ok(Value::new_map(Vec::new())));
+            };
+            let merge_fn = match args.get(3).cloned() {
+                Some(Value::Closure(c)) => Some(c),
+                _ => None,
+            };
+            let mut entries: Vec<(Value, Value)> = Vec::new();
+            for item in items {
+                let k = match vm.call_closure_sync(&key_fn, vec![item.clone()], line) {
+                    Ok(v) => v,
+                    Err(o) => return Some(Err(o)),
+                };
+                let v = match vm.call_closure_sync(&val_fn, vec![item], line) {
+                    Ok(v) => v,
+                    Err(o) => return Some(Err(o)),
+                };
+                if let Some((_, existing)) = entries.iter_mut().find(|(ek, _)| vm.values_equal(ek, &k)) {
+                    if let Some(ref mf) = merge_fn {
+                        let merged = match vm.call_closure_sync(mf, vec![existing.clone(), v], line) {
+                            Ok(m) => m,
+                            Err(o) => return Some(Err(o)),
+                        };
+                        *existing = merged;
+                    } else {
+                        *existing = v;
+                    }
+                } else {
+                    entries.push((k, v));
+                }
+            }
+            Some(Ok(Value::new_map(entries)))
+        }
+
+        // ===== java.lang.Character =====
+        "Character::isDigit" => Some(Ok(Value::Bool(arg_char(args.first()).is_ascii_digit()))),
+        "Character::isLetter" => Some(Ok(Value::Bool(arg_char(args.first()).is_alphabetic()))),
+        "Character::isLetterOrDigit" => Some(Ok(Value::Bool(arg_char(args.first()).is_alphanumeric()))),
+        "Character::isWhitespace" => Some(Ok(Value::Bool(arg_char(args.first()).is_whitespace()))),
+        "Character::isUpperCase" => Some(Ok(Value::Bool(arg_char(args.first()).is_uppercase()))),
+        "Character::isLowerCase" => Some(Ok(Value::Bool(arg_char(args.first()).is_lowercase()))),
+        "Character::toUpperCase" => {
+            let c = arg_char(args.first());
+            Some(Ok(Value::Char(c.to_uppercase().next().unwrap_or(c))))
+        }
+        "Character::toLowerCase" => {
+            let c = arg_char(args.first());
+            Some(Ok(Value::Char(c.to_lowercase().next().unwrap_or(c))))
+        }
+        "Character::getNumericValue" => {
+            let c = arg_char(args.first());
+            let v = c.to_digit(10).map(|d| d as i32).unwrap_or(-1);
+            Some(Ok(Value::Int(v)))
+        }
+        "Character::toString" => Some(Ok(Value::Str(arg_char(args.first()).to_string()))),
+
+        // ===== java.lang.Integer / Double extras =====
+        "Integer::valueOf" => match args.first() {
+            Some(Value::Int(n)) => Some(Ok(Value::Int(*n))),
+            Some(Value::Str(s)) => match s.trim().parse::<i32>() {
+                Ok(n) => Some(Ok(Value::Int(n))),
+                Err(_) => {
+                    if let Some(o) = vm.raise_exception("NumberFormatException", format!("整数に変換できません: '{}'", s), line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Int(0)))
+                }
+            },
+            _ => Some(Ok(Value::Int(0))),
+        },
+        "Integer::toString" => Some(Ok(Value::Str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
+        "Integer::compare" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            Some(Ok(Value::Int(a.cmp(&b) as i32)))
+        }
+        "Integer::max" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            Some(Ok(Value::Int(a.max(b))))
+        }
+        "Integer::min" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            Some(Ok(Value::Int(a.min(b))))
+        }
+        "Integer::sum" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            Some(Ok(Value::Int(a.wrapping_add(b))))
+        }
+        "Integer::signum" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            Some(Ok(Value::Int(a.signum())))
+        }
+        "Integer::toBinaryString" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0) as u32;
+            Some(Ok(Value::Str(format!("{:b}", a))))
+        }
+        "Integer::toHexString" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0) as u32;
+            Some(Ok(Value::Str(format!("{:x}", a))))
+        }
+        "Integer::toOctalString" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0) as u32;
+            Some(Ok(Value::Str(format!("{:o}", a))))
+        }
+
+        "Double::valueOf" => match args.first() {
+            Some(Value::Double(d)) => Some(Ok(Value::Double(*d))),
+            Some(Value::Int(n)) => Some(Ok(Value::Double(*n as f64))),
+            Some(Value::Str(s)) => match s.trim().parse::<f64>() {
+                Ok(d) => Some(Ok(Value::Double(d))),
+                Err(_) => {
+                    if let Some(o) = vm.raise_exception("NumberFormatException", format!("実数に変換できません: '{}'", s), line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Double(0.0)))
+                }
+            },
+            _ => Some(Ok(Value::Double(0.0))),
+        },
+        "Double::toString" => Some(Ok(Value::Str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
+        "Double::isNaN" => Some(Ok(Value::Bool(arg_f64(args.first()).is_nan()))),
+        "Double::isInfinite" => Some(Ok(Value::Bool(arg_f64(args.first()).is_infinite()))),
+        "Double::isFinite" => Some(Ok(Value::Bool(arg_f64(args.first()).is_finite()))),
+        "Double::compare" => {
+            let a = arg_f64(args.first());
+            let b = arg_f64(args.get(1));
+            Some(Ok(Value::Int(a.total_cmp(&b) as i32)))
+        }
+        "Double::max" => Some(Ok(Value::Double(arg_f64(args.first()).max(arg_f64(args.get(1)))))),
+        "Double::min" => Some(Ok(Value::Double(arg_f64(args.first()).min(arg_f64(args.get(1)))))),
+        "Double::sum" => Some(Ok(Value::Double(arg_f64(args.first()) + arg_f64(args.get(1))))),
+
+        // ===== java.lang.Math extras =====
+        "Math::sin" => Some(Ok(Value::Double(arg_f64(args.first()).sin()))),
+        "Math::cos" => Some(Ok(Value::Double(arg_f64(args.first()).cos()))),
+        "Math::tan" => Some(Ok(Value::Double(arg_f64(args.first()).tan()))),
+        "Math::asin" => Some(Ok(Value::Double(arg_f64(args.first()).asin()))),
+        "Math::acos" => Some(Ok(Value::Double(arg_f64(args.first()).acos()))),
+        "Math::atan" => Some(Ok(Value::Double(arg_f64(args.first()).atan()))),
+        "Math::atan2" => Some(Ok(Value::Double(arg_f64(args.first()).atan2(arg_f64(args.get(1)))))),
+        "Math::log" => Some(Ok(Value::Double(arg_f64(args.first()).ln()))),
+        "Math::log10" => Some(Ok(Value::Double(arg_f64(args.first()).log10()))),
+        "Math::exp" => Some(Ok(Value::Double(arg_f64(args.first()).exp()))),
+        "Math::cbrt" => Some(Ok(Value::Double(arg_f64(args.first()).cbrt()))),
+        "Math::hypot" => Some(Ok(Value::Double(arg_f64(args.first()).hypot(arg_f64(args.get(1)))))),
+        "Math::signum" => {
+            let d = arg_f64(args.first());
+            let r = if d == 0.0 || d.is_nan() { d } else { d.signum() };
+            Some(Ok(Value::Double(r)))
+        }
+        "Math::toRadians" => Some(Ok(Value::Double(arg_f64(args.first()).to_radians()))),
+        "Math::toDegrees" => Some(Ok(Value::Double(arg_f64(args.first()).to_degrees()))),
+        "Math::clampInt" => {
+            let v = args.first().and_then(|x| x.as_int()).unwrap_or(0);
+            let lo = args.get(1).and_then(|x| x.as_int()).unwrap_or(0);
+            let hi = args.get(2).and_then(|x| x.as_int()).unwrap_or(0);
+            Some(Ok(Value::Int(v.clamp(lo, hi))))
+        }
+        "Math::clampDouble" => {
+            let v = arg_f64(args.first());
+            let lo = arg_f64(args.get(1));
+            let hi = arg_f64(args.get(2));
+            Some(Ok(Value::Double(v.clamp(lo, hi))))
+        }
+
+        // ===== java.lang.String extras =====
+        "String::join" => {
+            let delim = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let parts: Vec<String> = if args.len() == 2 {
+                match &args[1] {
+                    Value::List(rc) | Value::Set(rc) | Value::Array(rc) => {
+                        rc.borrow().iter().map(|v| vm.format_value(v)).collect()
+                    }
+                    other => vec![vm.format_value(other)],
+                }
+            } else {
+                args[1..].iter().map(|v| vm.format_value(v)).collect()
+            };
+            Some(Ok(Value::Str(parts.join(&delim))))
+        }
+        "String::lastIndexOf" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let needle = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let idx = s
+                .rfind(&needle)
+                .map(|byte_idx| s[..byte_idx].chars().count() as i32)
+                .unwrap_or(-1);
+            Some(Ok(Value::Int(idx)))
+        }
+        "String::toCharArray" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let chars: Vec<Value> = s.chars().map(Value::Char).collect();
+            Some(Ok(Value::new_array(chars)))
+        }
+        "String::compareTo" => {
+            let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Int(a.cmp(&b) as i32)))
+        }
+        "String::compareToIgnoreCase" => {
+            let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default().to_lowercase();
+            let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default().to_lowercase();
+            Some(Ok(Value::Int(a.cmp(&b) as i32)))
+        }
+        "String::concat" => {
+            let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Str(format!("{}{}", a, b))))
+        }
+        "String::lines" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let lines: Vec<Value> = s.lines().map(|l| Value::Str(l.to_string())).collect();
+            Some(Ok(Value::Stream(lines)))
+        }
+
+        _ => None,
+    }
+}
+
+fn arg_char(v: Option<&Value>) -> char {
+    match v {
+        Some(Value::Char(c)) => *c,
+        Some(Value::Int(n)) => char::from_u32(*n as u32).unwrap_or('\0'),
+        _ => '\0',
+    }
+}
+
+fn arg_f64(v: Option<&Value>) -> f64 {
+    match v {
+        Some(Value::Double(d)) => *d,
+        Some(Value::Int(n)) => *n as f64,
+        _ => 0.0,
+    }
+}

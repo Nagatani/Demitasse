@@ -1430,6 +1430,52 @@ fn java_time_comprehensive() {
     );
 }
 
+#[test]
+fn stream_collectors_and_java_lang_extras() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+        import java.util.stream.*;
+
+        record Item(String cat, String name, int price) {}
+
+        void main() {
+            var items = List.of(
+                new Item("fruit", "apple", 120),
+                new Item("fruit", "banana", 80),
+                new Item("drink", "tea", 150)
+            );
+            var counts = items.stream().collect(Collectors.groupingBy(Item::cat, Collectors.counting()));
+            IO.println(counts.get("fruit") + ":" + counts.get("drink"));
+
+            var totals = items.stream().collect(Collectors.groupingBy(Item::cat, Collectors.summingInt(Item::price)));
+            IO.println(totals.get("fruit") + ":" + totals.get("drink"));
+
+            var priceMap = items.stream().collect(Collectors.toMap(Item::name, Item::price));
+            IO.println(priceMap.get("apple") + ":" + priceMap.get("tea"));
+
+            String joined = items.stream().map(Item::name).collect(Collectors.joining(", ", "[", "]"));
+            IO.println(joined);
+
+            var seq = Stream.iterate(1, n -> n <= 5, n -> n + 1)
+                .takeWhile(n -> n < 4)
+                .toList();
+            IO.println(seq);
+
+            IO.println(String.join("-", "a", "b", "c"));
+            IO.println(Character.isDigit('7') + ":" + Character.toUpperCase('a'));
+            IO.println(Integer.toHexString(255) + ":" + Integer.toBinaryString(10));
+            IO.println(Math.clamp(15, 0, 10));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "2:1\n200:150\n120:150\n[apple, banana, tea]\n[1, 2, 3]\na-b-c\ntrue:A\nff:1010\n10\n"
+    );
+}
+
+
 
 
 
