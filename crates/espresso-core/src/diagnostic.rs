@@ -35,6 +35,7 @@ pub struct Diagnostic {
     pub kind: DiagnosticKind,
     pub message: String,
     pub span: Span,
+    pub file: Option<String>,
 }
 
 impl Diagnostic {
@@ -43,7 +44,15 @@ impl Diagnostic {
             kind,
             message: message.into(),
             span,
+            file: None,
         }
+    }
+
+    pub fn with_file(mut self, file: impl Into<String>) -> Self {
+        if self.file.is_none() {
+            self.file = Some(file.into());
+        }
+        self
     }
 
     pub fn lex(message: impl Into<String>, span: Span) -> Self {
@@ -63,10 +72,15 @@ impl Diagnostic {
     }
 
     pub fn to_json(&self) -> String {
+        let file_json = match &self.file {
+            Some(f) => format!(r#""{}""#, escape_json(f)),
+            None => "null".to_string(),
+        };
         format!(
-            r#"{{"kind":"{}","label":"{}","line":{},"column":{},"message":"{}"}}"#,
+            r#"{{"kind":"{}","label":"{}","file":{},"line":{},"column":{},"message":"{}"}}"#,
             self.kind.code(),
             escape_json(self.kind.label()),
+            file_json,
             self.span.line,
             self.span.column,
             escape_json(&self.message),
@@ -76,17 +90,22 @@ impl Diagnostic {
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let file_prefix = match &self.file {
+            Some(name) => format!("{}: ", name),
+            None => String::new(),
+        };
         if self.span.line > 0 {
             write!(
                 f,
-                "[{}] {}行目 {}列目: {}",
+                "[{}] {}{}行目 {}列目: {}",
                 self.kind.label(),
+                file_prefix,
                 self.span.line,
                 self.span.column,
                 self.message
             )
         } else {
-            write!(f, "[{}] {}", self.kind.label(), self.message)
+            write!(f, "[{}] {}{}", self.kind.label(), file_prefix, self.message)
         }
     }
 }

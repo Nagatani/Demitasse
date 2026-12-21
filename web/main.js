@@ -210,6 +210,44 @@ void main() {
 `,
   },
   {
+    name: "複数ファイル構成 (Main.java + Student.java)",
+    files: [
+      {
+        name: "Main.java",
+        code: `public class Main {
+    public static void main(String[] args) {
+        var list = List.of(
+            new Student("田中", 88),
+            new Student("佐藤", 95),
+            new Student("鈴木", 74)
+        );
+        for (var s : list) {
+            IO.println(s.summary());
+        }
+    }
+}
+`,
+      },
+      {
+        name: "Student.java",
+        code: `public class Student {
+    String name;
+    int score;
+
+    public Student(String name, int score) {
+        this.name = name;
+        this.score = score;
+    }
+
+    public String summary() {
+        return "%sさん: %d点".formatted(name, score);
+    }
+}
+`,
+      },
+    ],
+  },
+  {
     name: "従来クラス形式 (public class Main)",
     code: `public class Main {
     public static void main(String[] args) {
@@ -246,9 +284,66 @@ const consoleOutput = document.getElementById("console-output");
 const stdinForm = document.getElementById("stdin-form");
 const stdinPrompt = document.getElementById("stdin-prompt");
 const stdinInput = document.getElementById("stdin-input");
+const fileTabsEl = document.getElementById("file-tabs");
+const addFileBtn = document.getElementById("add-file-btn");
 
+let files = [{ name: "Main.java", code: SAMPLES[0].code }];
+let activeFileIndex = 0;
 let activeSession = null;
 let startTime = 0;
+
+function renderFileTabs() {
+  fileTabsEl.innerHTML = "";
+  files.forEach((f, idx) => {
+    const tab = document.createElement("div");
+    tab.className = "file-tab" + (idx === activeFileIndex ? " active" : "");
+    const label = document.createElement("span");
+    label.textContent = f.name;
+    tab.appendChild(label);
+    tab.addEventListener("click", () => {
+      files[activeFileIndex].code = editor.value;
+      activeFileIndex = idx;
+      editor.value = files[activeFileIndex].code;
+      updateLineNumbers();
+      renderFileTabs();
+    });
+    if (files.length > 1) {
+      const closeBtn = document.createElement("button");
+      closeBtn.className = "file-tab-close";
+      closeBtn.textContent = "×";
+      closeBtn.title = "ファイルを閉じる";
+      closeBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        files[activeFileIndex].code = editor.value;
+        files.splice(idx, 1);
+        if (activeFileIndex >= files.length) {
+          activeFileIndex = files.length - 1;
+        }
+        editor.value = files[activeFileIndex].code;
+        updateLineNumbers();
+        renderFileTabs();
+      });
+      tab.appendChild(closeBtn);
+    }
+    fileTabsEl.appendChild(tab);
+  });
+}
+
+addFileBtn.addEventListener("click", () => {
+  const name = prompt("新しいファイル名（例: Helper.java）:", `Class${files.length + 1}.java`);
+  if (!name || !name.trim()) return;
+  const trimmed = name.trim();
+  const className = trimmed.replace(/\.java$/, "");
+  files[activeFileIndex].code = editor.value;
+  files.push({
+    name: trimmed.endsWith(".java") ? trimmed : trimmed + ".java",
+    code: `public class ${className} {\n    \n}\n`,
+  });
+  activeFileIndex = files.length - 1;
+  editor.value = files[activeFileIndex].code;
+  updateLineNumbers();
+  renderFileTabs();
+});
 
 function updateLineNumbers() {
   const count = editor.value.split("\n").length;
@@ -289,12 +384,21 @@ for (let i = 0; i < SAMPLES.length; i++) {
 
 sampleSelect.addEventListener("change", () => {
   const idx = Number(sampleSelect.value);
-  editor.value = SAMPLES[idx].code;
+  const sample = SAMPLES[idx];
+  if (sample.files) {
+    files = sample.files.map((f) => ({ name: f.name, code: f.code }));
+  } else {
+    files = [{ name: "Main.java", code: sample.code }];
+  }
+  activeFileIndex = 0;
+  editor.value = files[0].code;
   updateLineNumbers();
+  renderFileTabs();
 });
 
-editor.value = SAMPLES[0].code;
+editor.value = files[0].code;
 updateLineNumbers();
+renderFileTabs();
 
 function clearConsole() {
   consoleOutput.textContent = "";
@@ -318,8 +422,9 @@ function appendText(text, className = "") {
 function appendError(diag) {
   const div = document.createElement("div");
   div.className = "console-line-error";
+  const filePart = diag.file ? `${diag.file}: ` : "";
   const loc = diag.line > 0 ? `${diag.line}行目 ${diag.column}列目: ` : "";
-  div.textContent = `[${diag.label}] ${loc}${diag.message}`;
+  div.textContent = `[${diag.label}] ${filePart}${loc}${diag.message}`;
   consoleOutput.appendChild(div);
   consoleOutput.scrollTop = consoleOutput.scrollHeight;
 }
@@ -362,10 +467,17 @@ function runProgram() {
     activeSession = null;
   }
   clearConsole();
+  files[activeFileIndex].code = editor.value;
   const maxSteps = Number(maxStepsInput.value) || 1_000_000;
   startTime = performance.now();
   const seed = Math.floor(Math.random() * 0xffffffff) >>> 0;
-  activeSession = new EspressoSession(editor.value, maxSteps, seed);
+  if (files.length === 1) {
+    activeSession = new EspressoSession(files[0].code, maxSteps, seed);
+  } else {
+    const names = files.map((f) => f.name);
+    const sources = files.map((f) => f.code);
+    activeSession = EspressoSession.from_files(names, sources, maxSteps, seed);
+  }
   handleResult(activeSession.run());
 }
 

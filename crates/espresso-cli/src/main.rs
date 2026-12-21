@@ -1,28 +1,59 @@
 use std::env;
 use std::fs;
 use std::io::{self, Write};
+use std::path::Path;
 use std::process;
 
-use espresso_core::compile;
+use espresso_core::compile_files;
 use espresso_vm::{Vm, VmConfig, VmOutcome};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!("使い方: espresso-cli <ソースファイル.java>");
+        eprintln!("使い方: espresso-cli <ソースファイル.java ... またはディレクトリ>");
         process::exit(1);
     }
 
-    let path = &args[1];
-    let source = match fs::read_to_string(path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("ファイル '{}' を読み込めませんでした: {}", path, e);
-            process::exit(1);
+    let mut file_paths = Vec::new();
+    for arg in &args[1..] {
+        let p = Path::new(arg);
+        if p.is_dir() {
+            collect_java_files(p, &mut file_paths);
+        } else {
+            file_paths.push(arg.clone());
         }
-    };
+    }
+    file_paths.sort();
 
-    let program = match compile(&source) {
+    if file_paths.is_empty() {
+        eprintln!("指定されたパスに .java ファイルが見つかりませんでした");
+        process::exit(1);
+    }
+
+    let mut owned_files: Vec<(String, String)> = Vec::with_capacity(file_paths.len());
+    for path in &file_paths {
+        match fs::read_to_string(path) {
+            Ok(src) => {
+                let display_name = Path::new(path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(path)
+                    .to_string();
+                owned_files.push((display_name, src));
+            }
+            Err(e) => {
+                eprintln!("ファイル '{}' を読み込めませんでした: {}", path, e);
+                process::exit(1);
+            }
+        }
+    }
+
+    let file_refs: Vec<(&str, &str)> = owned_files
+        .iter()
+        .map(|(n, s)| (n.as_str(), s.as_str()))
+        .collect();
+
+    let program = match compile_files(&file_refs) {
         Ok(p) => p,
         Err(diags) => {
             for d in diags {
@@ -66,6 +97,21 @@ fn main() {
             VmOutcome::RuntimeError(diag) => {
                 eprintln!("{}", diag);
                 process::exit(1);
+            }
+        }
+    }
+}
+
+fn collect_java_files(dir: &Path, out: &mut Vec<String>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_java_files(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("java") {
+                if let Some(s) = path.to_str() {
+                    out.push(s.to_string());
+                }
             }
         }
     }

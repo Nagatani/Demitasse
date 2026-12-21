@@ -1,5 +1,5 @@
-use espresso_core::compile;
 use espresso_core::diagnostic::escape_json;
+use espresso_core::{compile, compile_files};
 use espresso_vm::{Vm, VmConfig, VmOutcome};
 use wasm_bindgen::prelude::*;
 
@@ -12,10 +12,34 @@ pub struct EspressoSession {
 
 #[wasm_bindgen]
 impl EspressoSession {
-    /// ソースコードをコンパイルしてセッションを作成する
+    /// 単一ソースコードをコンパイルしてセッションを作成する
     #[wasm_bindgen(constructor)]
     pub fn new(source: &str, max_steps: u32, rng_seed: Option<u32>) -> EspressoSession {
-        match compile(source) {
+        Self::from_compile_result(compile(source), max_steps, rng_seed)
+    }
+
+    /// 複数ファイル（`names` と `sources` の並列配列）をコンパイルしてセッションを作成する
+    #[wasm_bindgen]
+    pub fn from_files(
+        names: Vec<String>,
+        sources: Vec<String>,
+        max_steps: u32,
+        rng_seed: Option<u32>,
+    ) -> EspressoSession {
+        let pairs: Vec<(&str, &str)> = names
+            .iter()
+            .zip(sources.iter())
+            .map(|(n, s)| (n.as_str(), s.as_str()))
+            .collect();
+        Self::from_compile_result(compile_files(&pairs), max_steps, rng_seed)
+    }
+
+    fn from_compile_result(
+        result: Result<espresso_core::bytecode::BytecodeProgram, Vec<espresso_core::diagnostic::Diagnostic>>,
+        max_steps: u32,
+        rng_seed: Option<u32>,
+    ) -> EspressoSession {
+        match result {
             Ok(program) => {
                 let config = VmConfig {
                     max_steps: if max_steps == 0 {

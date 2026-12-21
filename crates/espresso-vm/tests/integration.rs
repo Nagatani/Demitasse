@@ -1,4 +1,4 @@
-use espresso_core::compile;
+use espresso_core::{compile, compile_files};
 use espresso_core::diagnostic::DiagnosticKind;
 use espresso_vm::{Vm, VmConfig, VmOutcome};
 
@@ -1003,6 +1003,46 @@ fn switch_expression_text_blocks_and_string_builder() {
     );
     assert_eq!(out, "A\nC\nD\nline1\nline2\nabc-123\n7\n321-cba\n");
 }
+
+#[test]
+fn multi_file_compilation_across_classes() {
+    let prog = compile_files(&[
+        (
+            "Student.java",
+            r#"
+            public class Student {
+                String name;
+                int score;
+                Student(String name, int score) {
+                    this.name = name;
+                    this.score = score;
+                }
+                String summary() {
+                    return name + ":" + score;
+                }
+            }
+            "#,
+        ),
+        (
+            "Main.java",
+            r#"
+            public class Main {
+                public static void main(String[] args) {
+                    var s = new Student("Taro", 92);
+                    IO.println(s.summary());
+                }
+            }
+            "#,
+        ),
+    ])
+    .unwrap();
+    let mut vm = Vm::new(prog, VmConfig::default());
+    match vm.run() {
+        VmOutcome::Finished { .. } => assert_eq!(vm.take_output(), "Taro:92\n"),
+        other => panic!("unexpected outcome: {:?}", other),
+    }
+}
+
 
 
 

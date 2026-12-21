@@ -32,7 +32,10 @@
   <main class="workspace">
     <section class="pane editor-pane">
       <div class="pane-header">
-        <span>ソースコード (Main.java)</span>
+        <div class="file-tabs-bar">
+          <div id="file-tabs" class="file-tabs"></div>
+          <button id="add-file-btn" class="tab-add-btn" title="ファイルを追加">＋</button>
+        </div>
         <span id="wasm-status" class="badge">Wasm 読み込み中...</span>
       </div>
       <div class="editor-wrapper">

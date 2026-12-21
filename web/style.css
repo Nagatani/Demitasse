@@ -265,3 +265,62 @@ button:disabled {
   font-family: var(--font-mono);
   font-size: 12px;
 }
+
+.file-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.file-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.file-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #222733;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.file-tab.active {
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.file-tab-close {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.file-tab-close:hover {
+  color: var(--error);
+}
+
+.tab-add-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+  background: #262c3a;
+  color: var(--text);
+  border-radius: 6px;
+}
+
+.tab-add-btn:hover {
+  background: #323a4d;
+}
+
