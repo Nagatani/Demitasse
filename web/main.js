@@ -177,6 +177,39 @@ void main() {
 `,
   },
   {
+    name: "interface / enum / switch 式",
+    code: `enum Rank {
+    S("最高評価"), A("優秀"), B("良好");
+    private final String label;
+    Rank(String label) { this.label = label; }
+    String label() { return label; }
+}
+
+interface Scorable {
+    int score();
+    default Rank rank() {
+        return switch (score() / 10) {
+            case 10, 9 -> Rank.S;
+            case 8 -> Rank.A;
+            default -> Rank.B;
+        };
+    }
+}
+
+record Exam(String student, int score) implements Scorable {}
+
+void main() {
+    var exams = List.of(new Exam("Alice", 95), new Exam("Bob", 82), new Exam("Carol", 70));
+    Map<String, Integer> map = new HashMap<>();
+    for (var e : exams) {
+        map.put(e.student(), e.score());
+        IO.println("%s: %d点 -> %s (%s)".formatted(e.student(), e.score(), e.rank(), e.rank().label()));
+    }
+    IO.println("Map: " + map);
+}
+`,
+  },
+  {
     name: "従来クラス形式 (public class Main)",
     code: `public class Main {
     public static void main(String[] args) {
