@@ -324,6 +324,7 @@ struct ClassInfo {
     is_enum: bool,
     is_interface: bool,
     is_abstract: bool,
+    is_exception: bool,
     fields: Vec<FieldInfo>,
     static_fields: HashMap<String, GlobalVar>,
     constructors: Vec<CtorInfo>,
@@ -412,6 +413,7 @@ impl Analyzer {
                 is_enum: cls.is_enum,
                 is_interface: cls.is_interface,
                 is_abstract: cls.is_abstract,
+                is_exception: false,
                 fields: Vec::new(),
                 static_fields: HashMap::new(),
                 constructors: Vec::new(),
@@ -462,10 +464,14 @@ impl Analyzer {
                         }
                     }
                     None => {
-                        self.error(
-                            format!("親クラス '{}' が見つかりません", sup_name),
-                            cls.span,
-                        );
+                        if is_builtin_exception_name(sup_name) {
+                            self.classes[i].is_exception = true;
+                        } else {
+                            self.error(
+                                format!("親クラス '{}' が見つかりません", sup_name),
+                                cls.span,
+                            );
+                        }
                     }
                 }
             }
@@ -2515,6 +2521,12 @@ impl Analyzer {
                 let pid = match self.classes[cid as usize].parent {
                     Some(p) => p,
                     None => {
+                        if self.classes[cid as usize].is_exception {
+                            for a in args {
+                                let _ = self.analyze_expr(a);
+                            }
+                            return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                        }
                         self.error("親クラスが存在しないため super(...) を呼び出せません", expr.span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                     }
@@ -2601,6 +2613,23 @@ impl Analyzer {
                 }
                 if let Some(bc) = BuiltinClass::from_name(class_name) {
                     return self.analyze_builtin_new(bc, args, expr.span);
+                }
+                if is_builtin_exception_name(class_name) {
+                    let msg = if let Some(first) = args.first() {
+                        let te = self.analyze_expr(first);
+                        to_string_if_needed(te)
+                    } else {
+                        TypedExpr {
+                            kind: TypedExprKind::StringLit(class_name.clone()),
+                            ty: Type::String,
+                            line,
+                        }
+                    };
+                    return TypedExpr {
+                        kind: msg.kind,
+                        ty: Type::Exception,
+                        line,
+                    };
                 }
                 let cid = match self.class_name_to_id.get(class_name).copied() {
                     Some(id) => id,
@@ -3957,6 +3986,20 @@ impl Analyzer {
                 return TypedExpr {
                     kind: TypedExprKind::ToString(Box::new(tt)),
                     ty: Type::String,
+                    line,
+                };
+            }
+            if tt.ty == Type::Exception && name == "printStackTrace" && typed_args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::IoPrintln,
+                        args: vec![TypedExpr {
+                            kind: TypedExprKind::ToString(Box::new(tt)),
+                            ty: Type::String,
+                            line,
+                        }],
+                    },
+                    ty: Type::Void,
                     line,
                 };
             }
@@ -8385,6 +8428,27 @@ impl Analyzer {
     fn error(&mut self, message: impl Into<String>, span: Span) {
         self.diagnostics.push(Diagnostic::type_err(message, span));
     }
+}
+
+fn is_builtin_exception_name(name: &str) -> bool {
+    matches!(
+        name,
+        "Exception"
+            | "RuntimeException"
+            | "Throwable"
+            | "Error"
+            | "IllegalArgumentException"
+            | "IllegalStateException"
+            | "IOException"
+            | "NullPointerException"
+            | "IndexOutOfBoundsException"
+            | "ArrayIndexOutOfBoundsException"
+            | "ArithmeticException"
+            | "NumberFormatException"
+            | "NoSuchElementException"
+            | "UnsupportedOperationException"
+            | "ClassCastException"
+    )
 }
 
 fn mangle_method_key(name: &str, params: &[Type]) -> String {

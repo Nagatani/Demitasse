@@ -1880,6 +1880,47 @@ fn nested_generics_toarray_optional_stream_and_null_checks() {
     );
 }
 
+#[test]
+fn custom_exceptions_and_print_stack_trace() {
+    let out = run_ok(
+        r#"
+        import java.util.Optional;
+
+        class InsufficientFundsException extends Exception {
+            InsufficientFundsException(String message) {
+                super(message);
+            }
+        }
+
+        void withdraw(int balance, int amount) throws InsufficientFundsException {
+            if (amount > balance) {
+                throw new InsufficientFundsException("残高不足: " + amount);
+            }
+        }
+
+        void main() {
+            try {
+                withdraw(100, 500);
+            } catch (InsufficientFundsException e) {
+                IO.println("caught:" + e.getMessage());
+                e.printStackTrace();
+            }
+
+            try {
+                Optional.empty().orElseThrow(() -> new IllegalStateException("missing value"));
+            } catch (Exception e) {
+                IO.println("opt:" + e.getMessage());
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "caught:残高不足: 500\n残高不足: 500\nopt:missing value\n"
+    );
+}
+
+
 
 
 

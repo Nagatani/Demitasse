@@ -700,9 +700,12 @@ impl Vm {
                 let argc_usize = argc as usize;
                 let start = self.stack.len().saturating_sub(argc_usize);
                 let args: Vec<Value> = self.stack.drain(start..).collect();
+                let prev_handlers_len = self.handlers.len();
                 match self.exec_native(&name, &args, line) {
                     Ok(val) => {
-                        self.stack.push(val);
+                        if self.handlers.len() == prev_handlers_len {
+                            self.stack.push(val);
+                        }
                     }
                     Err(outcome) => return Some(outcome),
                 }
