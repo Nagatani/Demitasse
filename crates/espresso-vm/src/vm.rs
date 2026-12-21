@@ -2376,10 +2376,8 @@ impl Vm {
                     Err(e) => return Some(e),
                 };
                 let mut elems = list.borrow().clone();
-                if let Value::Closure(c) = comp {
-                    if let Err(e) = self.sort_values_with_comparator(&mut elems, &c, line) {
-                        return Some(e);
-                    }
+                if let Err(e) = self.sort_values_with_comparator_value(&mut elems, &comp, line) {
+                    return Some(e);
                 }
                 *list.borrow_mut() = elems;
                 None
@@ -2433,6 +2431,37 @@ impl Vm {
     }
 
     fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if name == "Object::getClass" {
+            let cname = match args.first() {
+                Some(Value::Object { class_id, .. }) => self
+                    .program
+                    .classes
+                    .get(*class_id as usize)
+                    .map(|c| c.name.clone())
+                    .unwrap_or_else(|| "Object".to_string()),
+                Some(Value::Str(_)) => "String".to_string(),
+                Some(Value::Int(_)) => "Integer".to_string(),
+                Some(Value::Double(_)) => "Double".to_string(),
+                Some(Value::Bool(_)) => "Boolean".to_string(),
+                Some(Value::Char(_)) => "Character".to_string(),
+                Some(Value::List(_)) => "ArrayList".to_string(),
+                Some(Value::Set(_)) => "HashSet".to_string(),
+                Some(Value::Map(_)) => "HashMap".to_string(),
+                Some(Value::Array(_)) => "Array".to_string(),
+                _ => "Object".to_string(),
+            };
+            return Ok(Value::Str(cname));
+        }
+        if name == "Arrays::sortBy" {
+            let arr = args.first().cloned().unwrap_or(Value::Null);
+            let comp = args.get(1).cloned().unwrap_or(Value::Null);
+            if let Value::Array(rc) = arr {
+                let mut elems = rc.borrow().clone();
+                self.sort_values_with_comparator_value(&mut elems, &comp, line)?;
+                *rc.borrow_mut() = elems;
+            }
+            return Ok(Value::Null);
+        }
         if let Some(res) = crate::stdlib_util::dispatch_util(self, name, args, line) {
             return res;
         }
@@ -2482,6 +2511,40 @@ impl Vm {
             Value::Stream(v) => v,
             Value::List(rc) | Value::Set(rc) | Value::Array(rc) => rc.borrow().clone(),
             _ => Vec::new(),
+        }
+    }
+
+    fn sort_values_with_comparator_value(
+        &mut self,
+        items: &mut [Value],
+        comp: &Value,
+        line: u32,
+    ) -> Result<(), VmOutcome> {
+        match comp {
+            Value::Closure(c) => self.sort_values_with_comparator(items, c, line),
+            Value::Object { class_id, .. } => {
+                let cid = *class_id as usize;
+                let func_id = self
+                    .program
+                    .classes
+                    .get(cid)
+                    .and_then(|c| {
+                        c.vtable
+                            .iter()
+                            .find(|(k, _)| k.starts_with("compare#") || k == "compare")
+                            .map(|(_, fid)| *fid)
+                    });
+                if let Some(fid) = func_id {
+                    let wrapper = ClosureValue::Function {
+                        func_id: fid,
+                        captures: vec![comp.clone()],
+                    };
+                    self.sort_values_with_comparator(items, &wrapper, line)
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Ok(()),
         }
     }
 

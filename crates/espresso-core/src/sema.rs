@@ -756,6 +756,10 @@ impl Analyzer {
                         && mname != "toString"
                         && mname != "equals"
                         && mname != "hashCode"
+                        && mname != "close"
+                        && mname != "run"
+                        && mname != "call"
+                        && mname != "compareTo"
                     {
                         self.error(
                             format!(
@@ -1715,6 +1719,45 @@ impl Analyzer {
                         },
                         ty: finfo.ty,
                         line,
+                    }
+                } else if let Some((cid, outer_finfo)) = self.lookup_current_class_field("__outer") {
+                    if let Type::Class(outer_cid) = outer_finfo.ty {
+                        if let Some(ofinfo) = self.lookup_class_field(outer_cid, name) {
+                            let outer_expr = TypedExpr {
+                                kind: TypedExprKind::GetField {
+                                    target: Box::new(TypedExpr {
+                                        kind: TypedExprKind::LocalGet(0),
+                                        ty: Type::Class(cid),
+                                        line,
+                                    }),
+                                    field_idx: outer_finfo.idx,
+                                },
+                                ty: Type::Class(outer_cid),
+                                line,
+                            };
+                            return TypedExpr {
+                                kind: TypedExprKind::GetField {
+                                    target: Box::new(outer_expr),
+                                    field_idx: ofinfo.idx,
+                                },
+                                ty: ofinfo.ty,
+                                line,
+                            };
+                        }
+                    }
+                    if let Some(gvar) = self.lookup_global_or_static_field(name) {
+                        TypedExpr {
+                            kind: TypedExprKind::GlobalGet(gvar.slot),
+                            ty: gvar.ty,
+                            line,
+                        }
+                    } else {
+                        self.error(format!("未定義の変数 '{}' です", name), expr.span);
+                        TypedExpr {
+                            kind: TypedExprKind::NullLit,
+                            ty: Type::Error,
+                            line,
+                        }
                     }
                 } else if let Some(gvar) = self.lookup_global_or_static_field(name) {
                     TypedExpr {
@@ -3477,6 +3520,48 @@ impl Analyzer {
                     let prefix = if field == "err" { "System.err" } else { "System.out" };
                     return self.analyze_io_print_like(prefix, name, typed_args, args, span);
                 }
+                if self.lookup_var(root).is_none()
+                    && self.lookup_current_class_field(root).is_none()
+                {
+                    let nested_cid = self
+                        .class_name_to_id
+                        .get(&format!("{}.{}", root, field))
+                        .or_else(|| {
+                            if self.class_name_to_id.contains_key(root) {
+                                self.class_name_to_id.get(field)
+                            } else {
+                                None
+                            }
+                        })
+                        .copied();
+                    if let Some(cid) = nested_cid {
+                        let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                        if let Some(candidates) = self.classes[cid as usize].static_methods.get(name).cloned() {
+                            let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+                            if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types) {
+                                let mut final_args = Vec::with_capacity(typed_args.len());
+                                for (i, a) in typed_args.into_iter().enumerate() {
+                                    let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
+                                    let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
+                                    final_args.push(self.coerce_for_assignment(
+                                        a,
+                                        target_ty,
+                                        arg_span,
+                                        &format!("{}.{} の引数", self.classes[cid as usize].name, name),
+                                    ));
+                                }
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallUser {
+                                        func_id: minfo.func_id,
+                                        args: final_args,
+                                    },
+                                    ty: minfo.return_type,
+                                    line,
+                                };
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -3647,12 +3732,16 @@ impl Analyzer {
                     &args[0],
                     Some(Type::Function(elem, ElemType::Object)),
                 );
+                let actual_elem = match key_fn.ty {
+                    Type::Function(a, _) if a != ElemType::Object => a,
+                    _ => elem,
+                };
                 return TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::CompComparing,
                         args: vec![key_fn],
                     },
-                    ty: Type::Comparator(elem),
+                    ty: Type::Comparator(actual_elem),
                     line,
                 };
             }
@@ -4003,6 +4092,16 @@ impl Analyzer {
                     return self.analyze_list_functional_method(tt, elem, name, args, span);
                 }
             }
+            if matches!(tt.ty, Type::Object | Type::Any) && name == "getClass" && args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Object::getClass".to_string(),
+                        args: vec![tt],
+                    },
+                    ty: Type::String,
+                    line,
+                };
+            }
             if matches!(tt.ty, Type::Object | Type::Any)
                 && matches!(
                     name,
@@ -4122,7 +4221,24 @@ impl Analyzer {
                     };
                 }
                 if name == "thenComparing" && args.len() == 1 {
-                    let other = self.analyze_expr_with_expected(&args[0], Some(Type::Comparator(elem)));
+                    let is_key_extractor = matches!(&args[0].kind, ExprKind::MethodRef { .. })
+                        || matches!(&args[0].kind, ExprKind::Lambda { params, .. } if params.len() == 1);
+                    let other = if is_key_extractor {
+                        let key_fn = self.analyze_expr_with_expected(
+                            &args[0],
+                            Some(Type::Function(elem, ElemType::Object)),
+                        );
+                        TypedExpr {
+                            kind: TypedExprKind::CallBuiltin {
+                                builtin: BuiltinId::CompComparing,
+                                args: vec![key_fn],
+                            },
+                            ty: Type::Comparator(elem),
+                            line,
+                        }
+                    } else {
+                        self.analyze_expr_with_expected(&args[0], Some(Type::Comparator(elem)))
+                    };
                     return TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin: BuiltinId::CompThenComparing,
@@ -4193,7 +4309,14 @@ impl Analyzer {
         if let Some(cid) = self.current_class {
             if name == "getClass" && args.is_empty() {
                 return TypedExpr {
-                    kind: TypedExprKind::StringLit(self.classes[cid as usize].name.clone()),
+                    kind: TypedExprKind::CallNative {
+                        name: "Object::getClass".to_string(),
+                        args: vec![TypedExpr {
+                            kind: TypedExprKind::LocalGet(0),
+                            ty: Type::Class(cid),
+                            line,
+                        }],
+                    },
                     ty: Type::String,
                     line,
                 };
@@ -4290,9 +4413,11 @@ impl Analyzer {
             };
         }
         if name == "getClass" && typed_args.is_empty() {
-            let cname = self.classes[cid as usize].name.clone();
             return TypedExpr {
-                kind: TypedExprKind::StringLit(cname),
+                kind: TypedExprKind::CallNative {
+                    name: "Object::getClass".to_string(),
+                    args: vec![receiver],
+                },
                 ty: Type::String,
                 line,
             };
@@ -6760,8 +6885,18 @@ impl Analyzer {
                 }
             }
             ("Arrays", "sort") => {
+                if typed_args.len() == 2 {
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Arrays::sortBy".to_string(),
+                            args: typed_args,
+                        },
+                        ty: Type::Void,
+                        line,
+                    };
+                }
                 if typed_args.len() != 1 {
-                    self.error("Arrays.sort の引数は 1個である必要があります", span);
+                    self.error("Arrays.sort の引数は 1個または 2個である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                 }
                 let arg = typed_args.into_iter().next().unwrap();
@@ -7041,9 +7176,13 @@ impl Analyzer {
             (from, to),
             (Type::List(ElemType::Object), Type::List(_))
                 | (Type::List(_), Type::List(ElemType::Object))
+                | (Type::List(ElemType::Int), Type::List(ElemType::Double))
                 | (Type::Array(_, 1), Type::Array(ElemType::Object, 1))
         ) {
             return true;
+        }
+        if let (Type::Array(ElemType::Class(sub), d1), Type::Array(ElemType::Class(sup), d2)) = (from, to) {
+            return d1 == d2 && self.is_subclass(sub, sup);
         }
         if let (Type::List(ElemType::Class(sub)), Type::List(ElemType::Class(sup))) = (from, to) {
             return self.is_subclass(sub, sup);
@@ -7136,9 +7275,15 @@ impl Analyzer {
                 | (Type::Map(_, _), Type::Map(ElemType::Object, ElemType::Object))
                 | (Type::Optional(ElemType::Object), Type::Optional(_))
                 | (Type::Optional(_), Type::Optional(ElemType::Object))
+                | (Type::List(ElemType::Int), Type::List(ElemType::Double))
                 | (Type::Array(_, 1), Type::Array(ElemType::Object, 1))
         ) {
             return expr;
+        }
+        if let (Type::Array(ElemType::Class(sub), d1), Type::Array(ElemType::Class(sup), d2)) = (expr.ty, target) {
+            if d1 == d2 && self.is_subclass(sub, sup) {
+                return expr;
+            }
         }
         if let (Type::List(ElemType::Class(sub)), Type::List(ElemType::Class(sup))) = (expr.ty, target) {
             if self.is_subclass(sub, sup) {

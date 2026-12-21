@@ -2011,6 +2011,114 @@ fn map_entry_arraylist_ref_and_nested_collections() {
     assert_eq!(out, "Alice=95\nBob=80\n[ok]\n[a, b, c]\n");
 }
 
+#[test]
+fn enum_bodies_inner_classes_comparators_and_covariant_arrays() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        interface Printable {
+            String label();
+        }
+
+        enum Operation implements Printable {
+            PLUS("+") {
+                @Override
+                public double apply(double x, double y) { return x + y; }
+            },
+            TIMES("*") {
+                @Override
+                public double apply(double x, double y) { return x * y; }
+            };
+            private final String sym;
+            Operation(String sym) { this.sym = sym; }
+            public abstract double apply(double x, double y);
+            @Override
+            public String label() { return sym; }
+        }
+
+        class Outer {
+            private String msg = "hello-outer";
+            public enum Color { RED, GREEN }
+            public class Inner {
+                public String read() { return msg; }
+            }
+        }
+
+        class Student implements Printable {
+            String name;
+            int grade;
+            Student(String name, int grade) { this.name = name; this.grade = grade; }
+            String getName() { return name; }
+            int getGrade() { return grade; }
+            @Override
+            public String label() { return name + ":" + grade; }
+        }
+
+        class Pool implements AutoCloseable {
+            @Override
+            public void close() { IO.println("closed"); }
+        }
+
+        public class Main {
+            static String joinLabels(Printable[] items) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < items.length; i++) {
+                    if (i > 0) sb.append(",");
+                    sb.append(items[i].label());
+                }
+                return sb.toString();
+            }
+
+            static double sumNums(List<? extends Number> nums) {
+                double t = 0.0;
+                for (Number n : nums) t += n.doubleValue();
+                return t;
+            }
+
+            public static void main(String[] args) {
+                IO.println(Operation.PLUS.apply(6.0, 2.0) + " " + Operation.TIMES.apply(6.0, 2.0));
+                Outer o = new Outer();
+                Outer.Inner inner = o.new Inner();
+                IO.println(inner.read() + " " + Outer.Color.values().length);
+
+                Object obj = o;
+                IO.println(obj.getClass());
+
+                Student[] students = { new Student("Bob", 1), new Student("Alice", 2), new Student("Amy", 1) };
+                IO.println(joinLabels(students));
+
+                String[] names = {"Alice", "Bob", "Charlie"};
+                Arrays.sort(names, new Comparator<String>() {
+                    @Override
+                    public int compare(String a, String b) { return b.compareTo(a); }
+                });
+                IO.println(Arrays.toString(names));
+
+                List<Integer> ints = List.of(1, 2, 3);
+                IO.println(sumNums(ints));
+
+                List<Student> slist = new ArrayList<>(Arrays.asList(students));
+                slist.sort(Comparator.comparing(Student::getGrade).thenComparing(Student::getName));
+                IO.println(slist.get(0).getName() + "," + slist.get(1).getName() + "," + slist.get(2).getName());
+
+                Optional<String> opt = Optional.<String>empty();
+                IO.println(opt.orElse("empty"));
+
+                try (Pool p = new Pool()) {
+                    IO.println("in-try");
+                }
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "8.0 12.0\nhello-outer 2\nOuter\nBob:1,Alice:2,Amy:1\n[Charlie, Bob, Alice]\n6.0\nAmy,Bob,Alice\nempty\nin-try\nclosed\n"
+    );
+}
+
+
 
 
 

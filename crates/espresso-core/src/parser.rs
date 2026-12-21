@@ -468,12 +468,29 @@ impl Parser {
         let start = self.current_span();
         self.advance(); // 'enum'
         let (enum_name, name_span) = self.expect_ident("enum 名")?;
+        let mut interfaces = Vec::new();
+        if self.peek_kind() == &TokenKind::KwImplements {
+            self.advance();
+            loop {
+                if let Some((iname, _)) = self.expect_ident("インターフェース名") {
+                    self.skip_type_args();
+                    interfaces.push(iname);
+                } else {
+                    break;
+                }
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
         if !self.expect(&TokenKind::LBrace, "'{'") {
             return None;
         }
 
-        // Parse enum constants: `RED, GREEN("g"), BLUE;`
-        let mut consts: Vec<(String, Vec<Expr>, Span)> = Vec::new();
+        // Parse enum constants: `RED, GREEN("g") { ... }, BLUE;`
+        let mut consts: Vec<(String, Vec<Expr>, Option<(Vec<FieldDecl>, Vec<MethodDecl>)>, Span)> = Vec::new();
         while !self.is_eof()
             && self.peek_kind() != &TokenKind::RBrace
             && self.peek_kind() != &TokenKind::Semicolon
@@ -484,7 +501,12 @@ impl Parser {
             } else {
                 Vec::new()
             };
-            consts.push((cname, args, cspan));
+            let body = if self.peek_kind() == &TokenKind::LBrace {
+                self.parse_anon_body()
+            } else {
+                None
+            };
+            consts.push((cname, args, body, cspan));
             if self.peek_kind() == &TokenKind::Comma {
                 self.advance();
             } else {
@@ -516,7 +538,8 @@ impl Parser {
         ];
 
         // Static final fields for each enum constant
-        for (ord, (cname, cargs, cspan)) in consts.iter().enumerate() {
+        let has_const_bodies = consts.iter().any(|(_, _, body, _)| body.is_some());
+        for (ord, (cname, cargs, body, cspan)) in consts.iter().enumerate() {
             let mut full_args = Vec::with_capacity(2 + cargs.len());
             full_args.push(Expr {
                 kind: ExprKind::StringLit(cname.clone()),
@@ -527,6 +550,11 @@ impl Parser {
                 span: *cspan,
             });
             full_args.extend(cargs.clone());
+            let target_class = if body.is_some() {
+                format!("{}${}", enum_name, cname)
+            } else {
+                enum_name.clone()
+            };
             fields.push(FieldDecl {
                 is_static: true,
                 is_final: true,
@@ -534,7 +562,7 @@ impl Parser {
                 name: cname.clone(),
                 init: Some(Expr {
                     kind: ExprKind::NewObject {
-                        class_name: enum_name.clone(),
+                        class_name: target_class,
                         args: full_args,
                     },
                     span: *cspan,
@@ -661,6 +689,48 @@ impl Parser {
             ctor_body.extend(uc.body);
         }
 
+        // Synthesize subclasses for enum constants that define class bodies
+        for (cname, _cargs, body, cspan) in &consts {
+            if let Some((cfields, cmethods)) = body {
+                let sub_name = format!("{}${}", enum_name, cname);
+                let super_args: Vec<Expr> = ctor_params
+                    .iter()
+                    .map(|p| Expr {
+                        kind: ExprKind::Ident(p.name.clone()),
+                        span: *cspan,
+                    })
+                    .collect();
+                self.anon_classes.push(ClassDecl {
+                    name: sub_name,
+                    type_params: Vec::new(),
+                    super_class: Some(enum_name.clone()),
+                    interfaces: Vec::new(),
+                    is_record: false,
+                    is_enum: false,
+                    is_interface: false,
+                    is_abstract: false,
+                    is_final: true,
+                    is_sealed: false,
+                    is_non_sealed: false,
+                    permits: Vec::new(),
+                    fields: cfields.clone(),
+                    constructors: vec![ConstructorDecl {
+                        params: ctor_params.clone(),
+                        body: vec![Stmt {
+                            kind: StmtKind::ExprStmt(Expr {
+                                kind: ExprKind::SuperCtorCall { args: super_args },
+                                span: *cspan,
+                            }),
+                            span: *cspan,
+                        }],
+                        span: *cspan,
+                    }],
+                    methods: cmethods.clone(),
+                    span: *cspan,
+                });
+            }
+        }
+
         // Built-in enum methods: name(), ordinal(), toString() (if not overridden), static values()
         let has_to_string = methods.iter().any(|m| m.name == "toString");
         methods.push(MethodDecl {
@@ -728,7 +798,7 @@ impl Parser {
         // `public static EnumName[] values()`
         let const_refs: Vec<Expr> = consts
             .iter()
-            .map(|(cname, _, cspan)| Expr {
+            .map(|(cname, _, _, cspan)| Expr {
                 kind: ExprKind::FieldAccess {
                     target: Box::new(Expr {
                         kind: ExprKind::Ident(enum_name.clone()),
@@ -852,16 +922,17 @@ impl Parser {
             span: start,
         });
 
+        let has_abstract = methods.iter().any(|m| m.is_abstract);
         Some(ClassDecl {
             name: enum_name,
             type_params: Vec::new(),
             super_class: None,
-            interfaces: Vec::new(),
+            interfaces,
             is_record: false,
             is_enum: true,
             is_interface: false,
-            is_abstract: false,
-            is_final: true,
+            is_abstract: has_abstract,
+            is_final: !has_const_bodies,
             is_sealed: false,
             is_non_sealed: false,
             permits: Vec::new(),
@@ -946,7 +1017,67 @@ impl Parser {
 
             // Nested class / interface / record / enum
             if self.peek_kind() == &TokenKind::KwClass {
+                let before_len = classes.len();
                 self.parse_class(m_abstract, m_final, mods.is_sealed, mods.is_non_sealed, top_methods, classes);
+                if !is_static && classes.len() > before_len {
+                    let inner_cls = &mut classes[before_len];
+                    let span = inner_cls.span;
+                    inner_cls.fields.push(FieldDecl {
+                        is_static: false,
+                        is_final: true,
+                        ty: TypeRef::scalar(TypeAnn::Named(class_name.clone())),
+                        name: "__outer".to_string(),
+                        init: None,
+                        span,
+                    });
+                    let outer_param = Param {
+                        name: "__outer".to_string(),
+                        ty: TypeRef::scalar(TypeAnn::Named(class_name.clone())),
+                        is_varargs: false,
+                        span,
+                    };
+                    let set_outer = Stmt {
+                        kind: StmtKind::ExprStmt(Expr {
+                            kind: ExprKind::FieldAssign {
+                                target: Box::new(Expr { kind: ExprKind::This, span }),
+                                name: "__outer".to_string(),
+                                op: AssignOp::Assign,
+                                value: Box::new(Expr { kind: ExprKind::Ident("__outer".to_string()), span }),
+                            },
+                            span,
+                        }),
+                        span,
+                    };
+                    if inner_cls.constructors.is_empty() {
+                        inner_cls.constructors.push(ConstructorDecl {
+                            params: Vec::new(),
+                            body: Vec::new(),
+                            span,
+                        });
+                        inner_cls.constructors.push(ConstructorDecl {
+                            params: vec![outer_param],
+                            body: vec![set_outer],
+                            span,
+                        });
+                    } else {
+                        let extra: Vec<ConstructorDecl> = inner_cls
+                            .constructors
+                            .iter()
+                            .map(|c| {
+                                let mut params = vec![outer_param.clone()];
+                                params.extend(c.params.clone());
+                                let mut body = vec![set_outer.clone()];
+                                body.extend(c.body.clone());
+                                ConstructorDecl {
+                                    params,
+                                    body,
+                                    span: c.span,
+                                }
+                            })
+                            .collect();
+                        inner_cls.constructors.extend(extra);
+                    }
+                }
             } else if self.peek_kind() == &TokenKind::KwInterface {
                 if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, top_methods, classes) {
                     classes.push(cls);
@@ -2388,6 +2519,47 @@ impl Parser {
                             span: expr.span.merge(end_span),
                         };
                         continue;
+                    }
+                    if self.peek_kind() == &TokenKind::KwNew {
+                        self.advance(); // 'new'
+                        let (inner_name, _) = self.expect_ident("内部クラス名")?;
+                        self.skip_type_args();
+                        let inner_args = self.parse_arg_list()?;
+                        let end_span = self.prev_span();
+                        let span = expr.span.merge(end_span);
+                        let mut full_args = Vec::with_capacity(1 + inner_args.len());
+                        full_args.push(expr);
+                        full_args.extend(inner_args);
+                        expr = Expr {
+                            kind: ExprKind::NewObject {
+                                class_name: inner_name,
+                                args: full_args,
+                            },
+                            span,
+                        };
+                        continue;
+                    }
+                    // Explicit type arguments on method calls, e.g. Optional.<String>empty()
+                    if self.peek_kind() == &TokenKind::Lt {
+                        let mut depth = 0usize;
+                        while !self.is_eof() {
+                            match self.peek_kind() {
+                                TokenKind::Lt => {
+                                    depth += 1;
+                                    self.advance();
+                                }
+                                TokenKind::Gt => {
+                                    depth = depth.saturating_sub(1);
+                                    self.advance();
+                                    if depth == 0 {
+                                        break;
+                                    }
+                                }
+                                _ => {
+                                    self.advance();
+                                }
+                            }
+                        }
                     }
                     let (member, member_span) = self.expect_ident("メンバー名")?;
                     if self.peek_kind() == &TokenKind::LParen {
