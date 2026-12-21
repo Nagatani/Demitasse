@@ -350,7 +350,7 @@ impl Vm {
             OpCode::ToString => {
                 let v = self.stack.pop().unwrap_or(Value::Null);
                 if let Value::Object { class_id, .. } = &v {
-                    if let Some(to_str_fid) = self.find_vtable_method(*class_id, "toString") {
+                    if let Some(to_str_fid) = self.find_vtable_method(*class_id, "toString()") {
                         self.stack.push(v);
                         if let Some(err) = self.invoke_function(to_str_fid, 1, line) {
                             return Some(err);

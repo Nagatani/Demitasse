@@ -1082,6 +1082,51 @@ fn constructor_overloading_and_this_chaining() {
     assert_eq!(out, "Java:2500\nRust:1000\nUntitled:1000\n");
 }
 
+#[test]
+fn method_overloading_and_polymorphic_override() {
+    let out = run_ok(
+        r#"
+        class Printer {
+            String format(int x) {
+                return "int:" + x;
+            }
+            String format(double x) {
+                return "double:" + x;
+            }
+            String format(String s, int n) {
+                return s.repeat(n);
+            }
+        }
+
+        class FancyPrinter extends Printer {
+            @Override
+            String format(int x) {
+                return "[" + x + "]";
+            }
+        }
+
+        int add(int a, int b) {
+            return a + b;
+        }
+        double add(double a, double b) {
+            return a + b;
+        }
+
+        void main() {
+            IO.println(add(2, 3));
+            IO.println(add(1.5, 2.5));
+
+            Printer p = new FancyPrinter();
+            IO.println(p.format(42));
+            IO.println(p.format(3.5));
+            IO.println(p.format("ha", 3));
+        }
+        "#,
+    );
+    assert_eq!(out, "5\n4.0\n[42]\ndouble:3.5\nhahaha\n");
+}
+
+
 
 
 

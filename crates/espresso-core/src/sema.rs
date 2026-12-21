@@ -277,8 +277,8 @@ struct ClassInfo {
     fields: Vec<FieldInfo>,
     static_fields: HashMap<String, GlobalVar>,
     constructors: Vec<CtorInfo>,
-    methods: HashMap<String, ClassMethodInfo>,
-    static_methods: HashMap<String, ClassMethodInfo>,
+    methods: HashMap<String, Vec<ClassMethodInfo>>,
+    static_methods: HashMap<String, Vec<ClassMethodInfo>>,
 }
 
 #[derive(Debug, Clone)]
@@ -298,7 +298,7 @@ struct LocalVar {
 }
 
 pub struct Analyzer {
-    functions: HashMap<String, FuncSig>,
+    functions: HashMap<String, Vec<FuncSig>>,
     globals: HashMap<String, GlobalVar>,
     next_global_slot: u16,
     classes: Vec<ClassInfo>,
@@ -399,6 +399,7 @@ impl Analyzer {
         let mut entry_function: Option<u16> = None;
         let mut next_func_id: u16 = 0;
 
+        let mut top_func_sigs: Vec<FuncSig> = Vec::with_capacity(program.methods.len());
         for method in &program.methods {
             let func_id = next_func_id;
             next_func_id += 1;
@@ -423,24 +424,25 @@ impl Analyzer {
                 }
             }
 
-            if self.functions.contains_key(&method.name) {
+            let sig = FuncSig {
+                id: func_id,
+                params: param_types,
+                return_type,
+                is_main_with_args,
+            };
+            top_func_sigs.push(sig.clone());
+
+            let entry = self.functions.entry(method.name.clone()).or_default();
+            if entry.iter().any(|existing| existing.params == sig.params) {
                 self.error(
                     format!(
-                        "メソッド '{}' が重複定義されています（オーバーロード未対応です）",
+                        "同じ引数型のメソッド '{}' が重複定義されています",
                         method.name
                     ),
                     method.span,
                 );
             } else {
-                self.functions.insert(
-                    method.name.clone(),
-                    FuncSig {
-                        id: func_id,
-                        params: param_types,
-                        return_type,
-                        is_main_with_args,
-                    },
-                );
+                entry.push(sig);
             }
 
             if method.name == "main"
@@ -536,7 +538,9 @@ impl Analyzer {
                 if m.is_static {
                     self.classes[i]
                         .static_methods
-                        .insert(m.name.clone(), minfo.clone());
+                        .entry(m.name.clone())
+                        .or_default()
+                        .push(minfo.clone());
                 }
                 own_methods_all[i].push((m.name.clone(), minfo, m.is_static, m.is_override, m.span));
             }
@@ -559,7 +563,8 @@ impl Analyzer {
             chain.reverse(); // root parent first
 
             let mut flat_fields = Vec::new();
-            let mut vtable: HashMap<String, ClassMethodInfo> = HashMap::new();
+            // Keyed by mangled signature `name(t1,t2)` so overloads coexist while exact overrides replace
+            let mut vtable_by_key: HashMap<String, (String, ClassMethodInfo)> = HashMap::new();
             // First collect interface methods (including default methods) for the entire hierarchy
             let mut all_ifaces: Vec<usize> = Vec::new();
             for &cid in &chain {
@@ -580,7 +585,8 @@ impl Analyzer {
             for &iid in all_ifaces.iter().rev() {
                 for (mname, minfo, is_static, _, _) in &own_methods_all[iid] {
                     if !*is_static {
-                        vtable.insert(mname.clone(), minfo.clone());
+                        let key = mangle_method_key(mname, &minfo.params);
+                        vtable_by_key.insert(key, (mname.clone(), minfo.clone()));
                     }
                 }
             }
@@ -598,7 +604,13 @@ impl Analyzer {
                     if *is_static {
                         continue;
                     }
-                    if cid == i && *is_override && !vtable.contains_key(mname) && mname != "toString" && mname != "equals" {
+                    let key = mangle_method_key(mname, &minfo.params);
+                    if cid == i
+                        && *is_override
+                        && !vtable_by_key.contains_key(&key)
+                        && mname != "toString"
+                        && mname != "equals"
+                    {
                         self.error(
                             format!(
                                 "@Override が指定されたメソッド '{}' は親クラスまたはインターフェースに存在しません",
@@ -607,11 +619,15 @@ impl Analyzer {
                             *span,
                         );
                     }
-                    vtable.insert(mname.clone(), minfo.clone());
+                    vtable_by_key.insert(key, (mname.clone(), minfo.clone()));
                 }
             }
+            let mut grouped_methods: HashMap<String, Vec<ClassMethodInfo>> = HashMap::new();
+            for (_key, (mname, minfo)) in vtable_by_key {
+                grouped_methods.entry(mname).or_default().push(minfo);
+            }
             self.classes[i].fields = flat_fields;
-            self.classes[i].methods = vtable;
+            self.classes[i].methods = grouped_methods;
         }
 
         let entry_id = match entry_function {
@@ -628,9 +644,8 @@ impl Analyzer {
         // 3. Analyze top-level methods
         let mut typed_functions = Vec::with_capacity(next_func_id as usize + 1);
         self.current_class = None;
-        for method in &program.methods {
-            let sig = self.functions.get(&method.name).cloned().unwrap();
-            let tf = self.analyze_method(method, &sig);
+        for (method, sig) in program.methods.iter().zip(top_func_sigs.iter()) {
+            let tf = self.analyze_method(method, sig);
             typed_functions.push(tf);
         }
 
@@ -721,11 +736,12 @@ impl Analyzer {
                     .iter()
                     .map(|f| type_to_default_elem(f.ty))
                     .collect();
-                let vtable = c
-                    .methods
-                    .iter()
-                    .map(|(name, info)| (name.clone(), info.func_id))
-                    .collect();
+                let mut vtable = Vec::new();
+                for (name, overloads) in &c.methods {
+                    for info in overloads {
+                        vtable.push((mangle_method_key(name, &info.params), info.func_id));
+                    }
+                }
                 ClassMeta {
                     name: c.name.clone(),
                     parent: c.parent,
@@ -2801,21 +2817,22 @@ impl Analyzer {
                 return self.analyze_static_builtin(q, name, typed_args, args, span);
             }
             if let Some(&cid) = self.class_name_to_id.get(q) {
-                if let Some(minfo) = self.classes[cid as usize].static_methods.get(name).cloned() {
+                if let Some(candidates) = self.classes[cid as usize].static_methods.get(name).cloned() {
                     let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
-                    if typed_args.len() != minfo.params.len() {
-                        self.error(
-                            format!(
-                                "static メソッド '{}.{}' は {}個の引数を必要としますが、{}個渡されました",
-                                q,
-                                name,
-                                minfo.params.len(),
-                                typed_args.len()
-                            ),
-                            span,
-                        );
-                        return TypedExpr { kind: TypedExprKind::NullLit, ty: minfo.return_type, line };
-                    }
+                    let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+                    let minfo = match self.resolve_class_method_overload(&candidates, &arg_types) {
+                        Some(m) => m,
+                        None => {
+                            self.error(
+                                format!(
+                                    "引数に一致する static メソッド '{}.{}' が見つかりません",
+                                    q, name
+                                ),
+                                span,
+                            );
+                            return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                        }
+                    };
                     let mut checked = Vec::with_capacity(typed_args.len());
                     for ((arg, &pty), raw) in typed_args.into_iter().zip(minfo.params.iter()).zip(args.iter()) {
                         checked.push(self.coerce_for_assignment(
@@ -2857,28 +2874,32 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
             };
-            let minfo = match self.classes[pid as usize].methods.get(name).cloned() {
-                Some(m) => m,
+            let candidates = match self.classes[pid as usize].methods.get(name).cloned() {
+                Some(c) => c,
                 None => {
                     self.error(format!("親クラスにメソッド '{}' が見つかりません", name), span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
             };
-            if args.len() != minfo.params.len() {
-                self.error(
-                    format!("super.{} は {}個の引数を必要とします", name, minfo.params.len()),
-                    span,
-                );
-                return TypedExpr { kind: TypedExprKind::NullLit, ty: minfo.return_type, line };
-            }
+            let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+            let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+            let minfo = match self.resolve_class_method_overload(&candidates, &arg_types) {
+                Some(m) => m,
+                None => {
+                    self.error(
+                        format!("引数に一致する親クラスのメソッド 'super.{}' が見つかりません", name),
+                        span,
+                    );
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+            };
             let mut call_args = vec![TypedExpr {
                 kind: TypedExprKind::LocalGet(0),
                 ty: Type::Class(cid),
                 line,
             }];
-            for (a, &pty) in args.iter().zip(minfo.params.iter()) {
-                let ta = self.analyze_expr_with_expected(a, Some(pty));
-                call_args.push(self.coerce_for_assignment(ta, pty, a.span, &format!("super.{} の引数", name)));
+            for ((ta, &pty), raw) in typed_args.into_iter().zip(minfo.params.iter()).zip(args.iter()) {
+                call_args.push(self.coerce_for_assignment(ta, pty, raw.span, &format!("super.{} の引数", name)));
             }
             return TypedExpr {
                 kind: TypedExprKind::CallUser {
@@ -2959,20 +2980,21 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
-        if let Some(minfo) = self.classes[cid as usize].methods.get(name).cloned() {
-            if typed_args.len() != minfo.params.len() {
-                self.error(
-                    format!(
-                        "メソッド '{}.{}' は {}個の引数を必要としますが、{}個渡されました",
-                        self.classes[cid as usize].name,
-                        name,
-                        minfo.params.len(),
-                        typed_args.len()
-                    ),
-                    span,
-                );
-                return TypedExpr { kind: TypedExprKind::NullLit, ty: minfo.return_type, line };
-            }
+        if let Some(candidates) = self.classes[cid as usize].methods.get(name).cloned() {
+            let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+            let minfo = match self.resolve_class_method_overload(&candidates, &arg_types) {
+                Some(m) => m,
+                None => {
+                    self.error(
+                        format!(
+                            "引数に一致するメソッド '{}.{}' が見つかりません",
+                            self.classes[cid as usize].name, name
+                        ),
+                        span,
+                    );
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+                }
+            };
             let mut checked = Vec::with_capacity(typed_args.len());
             for ((arg, &pty), raw) in typed_args.into_iter().zip(minfo.params.iter()).zip(raw_args.iter()) {
                 checked.push(self.coerce_for_assignment(
@@ -2982,10 +3004,11 @@ impl Analyzer {
                     &format!("メソッド '{}' の引数", name),
                 ));
             }
+            let vtable_key = mangle_method_key(name, &minfo.params);
             return TypedExpr {
                 kind: TypedExprKind::CallVirtual {
                     receiver: Box::new(receiver),
-                    method_name: name.to_string(),
+                    method_name: vtable_key,
                     args: checked,
                 },
                 ty: minfo.return_type,
@@ -4424,8 +4447,8 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
-        let sig = match self.functions.get(name).cloned() {
-            Some(s) => s,
+        let candidates = match self.functions.get(name).cloned() {
+            Some(c) => c,
             None => {
                 self.error(format!("未定義のメソッド '{}' です", name), span);
                 return TypedExpr {
@@ -4436,28 +4459,21 @@ impl Analyzer {
             }
         };
 
-        let expected_count = if sig.is_main_with_args {
-            0
-        } else {
-            sig.params.len()
+        let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+        let sig = match self.resolve_func_overload(&candidates, &arg_types) {
+            Some(s) => s,
+            None => {
+                self.error(
+                    format!("引数に一致するメソッド '{}' が見つかりません", name),
+                    span,
+                );
+                return TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Error,
+                    line,
+                };
+            }
         };
-
-        if typed_args.len() != expected_count {
-            self.error(
-                format!(
-                    "メソッド '{}' は {}個の引数を必要としますが、{}個渡されました",
-                    name,
-                    expected_count,
-                    typed_args.len()
-                ),
-                span,
-            );
-            return TypedExpr {
-                kind: TypedExprKind::NullLit,
-                ty: sig.return_type,
-                line,
-            };
-        }
 
         let mut checked_args = Vec::with_capacity(typed_args.len());
         for ((arg, &expected_ty), raw_arg) in typed_args
@@ -4482,6 +4498,61 @@ impl Analyzer {
             ty: sig.return_type,
             line,
         }
+    }
+
+    fn resolve_func_overload(&self, candidates: &[FuncSig], arg_types: &[Type]) -> Option<FuncSig> {
+        let same_arity: Vec<&FuncSig> = candidates
+            .iter()
+            .filter(|c| {
+                let expected = if c.is_main_with_args { 0 } else { c.params.len() };
+                expected == arg_types.len()
+            })
+            .collect();
+        if let Some(exact) = same_arity.iter().find(|c| {
+            c.params
+                .iter()
+                .zip(arg_types.iter())
+                .all(|(&p, &a)| p == a || a == Type::Error)
+        }) {
+            return Some((*exact).clone());
+        }
+        same_arity
+            .into_iter()
+            .find(|c| {
+                c.params
+                    .iter()
+                    .zip(arg_types.iter())
+                    .all(|(&p, &a)| self.is_assignable(a, p))
+            })
+            .cloned()
+    }
+
+    fn resolve_class_method_overload(
+        &self,
+        candidates: &[ClassMethodInfo],
+        arg_types: &[Type],
+    ) -> Option<ClassMethodInfo> {
+        let same_arity: Vec<&ClassMethodInfo> = candidates
+            .iter()
+            .filter(|c| c.params.len() == arg_types.len())
+            .collect();
+        if let Some(exact) = same_arity.iter().find(|c| {
+            c.params
+                .iter()
+                .zip(arg_types.iter())
+                .all(|(&p, &a)| p == a || a == Type::Error)
+        }) {
+            return Some((*exact).clone());
+        }
+        same_arity
+            .into_iter()
+            .find(|c| {
+                c.params
+                    .iter()
+                    .zip(arg_types.iter())
+                    .all(|(&p, &a)| self.is_assignable(a, p))
+            })
+            .cloned()
     }
 
     fn resolve_ctor_overload(&self, ctors: &[CtorInfo], arg_types: &[Type]) -> Option<CtorInfo> {
@@ -4852,6 +4923,19 @@ impl Analyzer {
     fn error(&mut self, message: impl Into<String>, span: Span) {
         self.diagnostics.push(Diagnostic::type_err(message, span));
     }
+}
+
+fn mangle_method_key(name: &str, params: &[Type]) -> String {
+    let mut s = String::from(name);
+    s.push('(');
+    for (i, p) in params.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&p.display_name());
+    }
+    s.push(')');
+    s
 }
 
 fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
