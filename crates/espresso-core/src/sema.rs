@@ -3902,14 +3902,22 @@ impl Analyzer {
                         | "toBinaryString"
                         | "toHexString"
                         | "toOctalString"
+                        | "hashCode"
+                        | "bitCount"
                 )
             {
+                return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if q == "Boolean" && name == "hashCode" {
+                return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if q == "Long" && name == "hashCode" {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
             if q == "Double"
                 && matches!(
                     name,
-                    "valueOf" | "toString" | "isNaN" | "isInfinite" | "isFinite" | "compare" | "max" | "min" | "sum"
+                    "valueOf" | "toString" | "isNaN" | "isInfinite" | "isFinite" | "compare" | "max" | "min" | "sum" | "hashCode"
                 )
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
@@ -3931,6 +3939,8 @@ impl Analyzer {
                         | "hypot"
                         | "signum"
                         | "clamp"
+                        | "floorDiv"
+                        | "floorMod"
                         | "toRadians"
                         | "toDegrees"
                 )
@@ -4275,7 +4285,18 @@ impl Analyzer {
             if matches!(tt.ty, Type::Object | Type::Any)
                 && matches!(
                     name,
-                    "stream" | "size" | "length" | "compareTo" | "toUpperCase" | "toLowerCase" | "test" | "apply"
+                    "stream"
+                        | "size"
+                        | "length"
+                        | "compareTo"
+                        | "toUpperCase"
+                        | "toLowerCase"
+                        | "trim"
+                        | "name"
+                        | "isEmpty"
+                        | "isBlank"
+                        | "test"
+                        | "apply"
                 )
             {
                 let mut call_args = vec![tt];
@@ -4285,8 +4306,8 @@ impl Analyzer {
                 let ret_ty = match name {
                     "stream" => Type::Stream(ElemType::Object),
                     "size" | "length" | "compareTo" => Type::Int,
-                    "toUpperCase" | "toLowerCase" => Type::String,
-                    "test" => Type::Boolean,
+                    "toUpperCase" | "toLowerCase" | "trim" | "name" => Type::String,
+                    "test" | "isEmpty" | "isBlank" => Type::Boolean,
                     _ => Type::Any,
                 };
                 return TypedExpr {
@@ -4427,6 +4448,38 @@ impl Analyzer {
                     line,
                 };
             }
+            if tt.ty == Type::Exception && name == "getClass" && typed_args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Object::getClass".to_string(),
+                        args: vec![tt],
+                    },
+                    ty: Type::String,
+                    line,
+                };
+            }
+            if tt.ty == Type::Exception && name == "getCause" && typed_args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Exception,
+                    line,
+                };
+            }
+            if matches!(
+                tt.ty,
+                Type::String | Type::List(_) | Type::Set(_) | Type::Map(_, _) | Type::Object | Type::Any
+            ) && name == "hashCode"
+                && typed_args.is_empty()
+            {
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Objects::hashCode".to_string(),
+                        args: vec![tt],
+                    },
+                    ty: Type::Int,
+                    line,
+                };
+            }
             if tt.ty == Type::Exception && name == "printStackTrace" && typed_args.is_empty() {
                 return TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
@@ -4534,6 +4587,31 @@ impl Analyzer {
                 };
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 return self.analyze_class_method_call(receiver, cid, name, typed_args, args, span);
+            }
+            if let Some(candidates) = self.classes[cid as usize].static_methods.get(name).cloned() {
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+                if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types) {
+                    let mut final_args = Vec::with_capacity(typed_args.len());
+                    for (i, a) in typed_args.into_iter().enumerate() {
+                        let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
+                        let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
+                        final_args.push(self.coerce_for_assignment(
+                            a,
+                            target_ty,
+                            arg_span,
+                            &format!("{}.{} の引数", self.classes[cid as usize].name, name),
+                        ));
+                    }
+                    return TypedExpr {
+                        kind: TypedExprKind::CallUser {
+                            func_id: minfo.func_id,
+                            args: final_args,
+                        },
+                        ty: minfo.return_type,
+                        line,
+                    };
+                }
             }
         }
 
@@ -7589,6 +7667,8 @@ impl Analyzer {
                         None => {
                             if let Some(bc) = BuiltinClass::from_name(name) {
                                 Some(ElemType::Builtin(bc))
+                            } else if is_builtin_exception_name(name) {
+                                Some(ElemType::Object)
                             } else {
                                 self.error(format!("未定義の型 '{}' です", name), span);
                                 None
@@ -7748,6 +7828,8 @@ impl Analyzer {
                         None => {
                             if let Some(bc) = BuiltinClass::from_name(name) {
                                 Type::Builtin(bc)
+                            } else if is_builtin_exception_name(name) {
+                                Type::Exception
                             } else {
                                 self.error(format!("未定義の型 '{}' です", name), span);
                                 Type::Error
@@ -8596,16 +8678,21 @@ impl Analyzer {
 
             ("Character", "isDigit" | "isLetter" | "isLetterOrDigit" | "isWhitespace" | "isUpperCase" | "isLowerCase") => Type::Boolean,
             ("Character", "toUpperCase" | "toLowerCase") => Type::Char,
-            ("Character", "getNumericValue") => Type::Int,
+            ("Character", "getNumericValue" | "hashCode") => Type::Int,
             ("Character", "toString") => Type::String,
 
-            ("Integer", "valueOf" | "compare" | "max" | "min" | "sum" | "signum") => Type::Int,
+            ("Integer", "valueOf" | "compare" | "max" | "min" | "sum" | "signum" | "hashCode" | "bitCount") => Type::Int,
             ("Integer", "toString" | "toBinaryString" | "toHexString" | "toOctalString") => Type::String,
+
+            ("Long", "hashCode") => Type::Int,
+            ("Boolean", "hashCode") => Type::Int,
 
             ("Double", "valueOf" | "max" | "min" | "sum") => Type::Double,
             ("Double", "toString") => Type::String,
             ("Double", "isNaN" | "isInfinite" | "isFinite") => Type::Boolean,
-            ("Double", "compare") => Type::Int,
+            ("Double", "compare" | "hashCode") => Type::Int,
+
+            ("Math", "floorDiv" | "floorMod") => Type::Int,
 
             (
                 "Math",

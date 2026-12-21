@@ -529,8 +529,50 @@ pub(crate) fn dispatch_lang_stream(
             };
             Some(Ok(Value::Int(n)))
         }
+        "Integer::hashCode" | "Long::hashCode" => Some(Ok(Value::Int(arg_i32(args.first())))),
+        "Integer::bitCount" => Some(Ok(Value::Int(arg_i32(args.first()).count_ones() as i32))),
+        "Character::hashCode" => Some(Ok(Value::Int(arg_char(args.first()) as i32))),
+        "Boolean::hashCode" => {
+            let b = matches!(args.first(), Some(Value::Bool(true)));
+            Some(Ok(Value::Int(if b { 1231 } else { 1237 })))
+        }
+        "Double::hashCode" => {
+            let bits = arg_f64(args.first()).to_bits();
+            Some(Ok(Value::Int((bits ^ (bits >> 32)) as i32)))
+        }
+        "Math::floorDiv" => {
+            let a = arg_i32(args.first());
+            let b = arg_i32(args.get(1));
+            if b == 0 {
+                return Some(match vm.raise_exception("ArithmeticException", "0 で除算しました".to_string(), line) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Int(0)),
+                });
+            }
+            Some(Ok(Value::Int(a.div_euclid(b))))
+        }
+        "Math::floorMod" => {
+            let a = arg_i32(args.first());
+            let b = arg_i32(args.get(1));
+            if b == 0 {
+                return Some(match vm.raise_exception("ArithmeticException", "0 で除算しました".to_string(), line) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Int(0)),
+                });
+            }
+            Some(Ok(Value::Int(a.rem_euclid(b))))
+        }
 
         _ => None,
+    }
+}
+
+fn arg_i32(v: Option<&Value>) -> i32 {
+    match v {
+        Some(Value::Int(n)) => *n,
+        Some(Value::Char(c)) => *c as i32,
+        Some(Value::Double(d)) => *d as i32,
+        _ => 0,
     }
 }
 

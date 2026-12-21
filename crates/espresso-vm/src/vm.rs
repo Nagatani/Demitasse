@@ -3188,6 +3188,20 @@ pub(crate) fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Orderin
         (Value::Double(x), Value::Double(y)) => x.total_cmp(y),
         (Value::Char(x), Value::Char(y)) => x.cmp(y),
         (Value::Str(x), Value::Str(y)) => x.cmp(y),
+        (
+            Value::Object { class_id: c1, fields: f1 },
+            Value::Object { class_id: c2, fields: f2 },
+        ) if c1 == c2 => {
+            let b1 = f1.borrow();
+            let b2 = f2.borrow();
+            if let (Some(Value::Str(_)), Some(Value::Int(o1)), Some(Value::Str(_)), Some(Value::Int(o2))) =
+                (b1.first(), b1.get(1), b2.first(), b2.get(1))
+            {
+                o1.cmp(o2)
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        }
         _ => std::cmp::Ordering::Equal,
     }
 }

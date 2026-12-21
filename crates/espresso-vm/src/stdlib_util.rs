@@ -952,6 +952,31 @@ pub(crate) fn dispatch_util(
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             Some(Ok(Value::Str(s.to_lowercase())))
         }
+        "Dynamic::trim" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Str(s.trim().to_string())))
+        }
+        "Dynamic::name" => {
+            if let Some(Value::Object { fields, .. }) = args.first() {
+                if let Some(Value::Str(s)) = fields.borrow().first() {
+                    return Some(Ok(Value::Str(s.clone())));
+                }
+            }
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Str(s)))
+        }
+        "Dynamic::isEmpty" => match args.first() {
+            Some(Value::Str(s)) => Some(Ok(Value::Bool(s.is_empty()))),
+            Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
+                Some(Ok(Value::Bool(rc.borrow().is_empty())))
+            }
+            Some(Value::Map(rc)) => Some(Ok(Value::Bool(rc.borrow().is_empty()))),
+            _ => Some(Ok(Value::Bool(true))),
+        },
+        "Dynamic::isBlank" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Bool(s.trim().is_empty())))
+        }
         "Dynamic::test" => {
             if let Some(Value::Closure(func)) = args.first().cloned() {
                 let arg = args.get(1).cloned().unwrap_or(Value::Null);

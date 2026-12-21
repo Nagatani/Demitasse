@@ -1043,6 +1043,44 @@ impl Parser {
             is_abstract: false,
             span: start,
         });
+        methods.push(MethodDecl {
+            name: "compareTo".to_string(),
+            type_params: Vec::new(),
+            params: vec![Param {
+                name: "__other".to_string(),
+                ty: TypeRef::scalar(TypeAnn::Named(enum_name.clone())),
+                is_varargs: false,
+                span: start,
+            }],
+            return_type: TypeRef::scalar(TypeAnn::Int),
+            body: vec![Stmt {
+                kind: StmtKind::Return(Some(Expr {
+                    kind: ExprKind::Binary {
+                        op: BinaryOp::Sub,
+                        left: Box::new(Expr {
+                            kind: ExprKind::FieldAccess {
+                                target: Box::new(Expr { kind: ExprKind::This, span: start }),
+                                name: "__ordinal".to_string(),
+                            },
+                            span: start,
+                        }),
+                        right: Box::new(Expr {
+                            kind: ExprKind::FieldAccess {
+                                target: Box::new(Expr { kind: ExprKind::Ident("__other".to_string()), span: start }),
+                                name: "__ordinal".to_string(),
+                            },
+                            span: start,
+                        }),
+                    },
+                    span: start,
+                })),
+                span: start,
+            }],
+            is_static: false,
+            is_override: false,
+            is_abstract: false,
+            span: start,
+        });
         if !has_to_string {
             methods.push(MethodDecl {
                 name: "toString".to_string(),
