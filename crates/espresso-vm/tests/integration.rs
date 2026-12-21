@@ -1043,6 +1043,46 @@ fn multi_file_compilation_across_classes() {
     }
 }
 
+#[test]
+fn constructor_overloading_and_this_chaining() {
+    let out = run_ok(
+        r#"
+        class Book {
+            String title;
+            int price;
+
+            Book(String title, int price) {
+                this.title = title;
+                this.price = price;
+            }
+
+            Book(String title) {
+                this(title, 1000);
+            }
+
+            Book() {
+                this("Untitled");
+            }
+
+            String info() {
+                return title + ":" + price;
+            }
+        }
+
+        void main() {
+            var b1 = new Book("Java", 2500);
+            var b2 = new Book("Rust");
+            var b3 = new Book();
+            IO.println(b1.info());
+            IO.println(b2.info());
+            IO.println(b3.info());
+        }
+        "#,
+    );
+    assert_eq!(out, "Java:2500\nRust:1000\nUntitled:1000\n");
+}
+
+
 
 
 

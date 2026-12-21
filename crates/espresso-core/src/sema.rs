@@ -260,6 +260,12 @@ struct GlobalVar {
 }
 
 #[derive(Debug, Clone)]
+struct CtorInfo {
+    func_id: u16,
+    params: Vec<Type>,
+}
+
+#[derive(Debug, Clone)]
 struct ClassInfo {
     name: String,
     parent: Option<u16>,
@@ -270,8 +276,7 @@ struct ClassInfo {
     is_abstract: bool,
     fields: Vec<FieldInfo>,
     static_fields: HashMap<String, GlobalVar>,
-    ctor_func_id: u16,
-    ctor_params: Vec<Type>,
+    constructors: Vec<CtorInfo>,
     methods: HashMap<String, ClassMethodInfo>,
     static_methods: HashMap<String, ClassMethodInfo>,
 }
@@ -349,8 +354,7 @@ impl Analyzer {
                 is_abstract: cls.is_abstract,
                 fields: Vec::new(),
                 static_fields: HashMap::new(),
-                ctor_func_id: 0,
-                ctor_params: Vec::new(),
+                constructors: Vec::new(),
                 methods: HashMap::new(),
                 static_methods: HashMap::new(),
             });
@@ -474,16 +478,26 @@ impl Analyzer {
             vec![Vec::new(); program.classes.len()];
 
         for (i, cls) in program.classes.iter().enumerate() {
-            let ctor_id = next_func_id;
-            next_func_id += 1;
-            self.classes[i].ctor_func_id = ctor_id;
-
-            if let Some(ctor) = cls.constructors.first() {
-                let mut cparams = Vec::new();
-                for p in &ctor.params {
-                    cparams.push(self.resolve_type_ref(&p.ty, p.span, false, false));
+            if cls.constructors.is_empty() {
+                let ctor_id = next_func_id;
+                next_func_id += 1;
+                self.classes[i].constructors.push(CtorInfo {
+                    func_id: ctor_id,
+                    params: Vec::new(),
+                });
+            } else {
+                for ctor in &cls.constructors {
+                    let ctor_id = next_func_id;
+                    next_func_id += 1;
+                    let mut cparams = Vec::new();
+                    for p in &ctor.params {
+                        cparams.push(self.resolve_type_ref(&p.ty, p.span, false, false));
+                    }
+                    self.classes[i].constructors.push(CtorInfo {
+                        func_id: ctor_id,
+                        params: cparams,
+                    });
                 }
-                self.classes[i].ctor_params = cparams;
             }
 
             for f in &cls.fields {
@@ -624,8 +638,15 @@ impl Analyzer {
         for (i, cls) in program.classes.iter().enumerate() {
             let cid = i as u16;
             self.current_class = Some(cid);
-            let ctor_tf = self.analyze_constructor(cls, cid);
-            typed_functions.push(ctor_tf);
+            if cls.constructors.is_empty() {
+                let ctor_tf = self.analyze_constructor(cls, cid, None, 0);
+                typed_functions.push(ctor_tf);
+            } else {
+                for (c_idx, ctor) in cls.constructors.iter().enumerate() {
+                    let ctor_tf = self.analyze_constructor(cls, cid, Some(ctor), c_idx);
+                    typed_functions.push(ctor_tf);
+                }
+            }
 
             for (m_idx, m) in cls.methods.iter().enumerate() {
                 let mid = class_method_func_ids[i][m_idx];
@@ -730,7 +751,13 @@ impl Analyzer {
         }
     }
 
-    fn analyze_constructor(&mut self, cls: &ClassDecl, cid: u16) -> TypedFunction {
+    fn analyze_constructor(
+        &mut self,
+        cls: &ClassDecl,
+        cid: u16,
+        ctor_opt: Option<&ConstructorDecl>,
+        ctor_idx: usize,
+    ) -> TypedFunction {
         self.scopes.clear();
         self.next_slot = 0;
         self.max_slot = 0;
@@ -742,11 +769,11 @@ impl Analyzer {
         // Slot 0 = `this`
         let _this_slot = self.declare_var("this", Type::Class(cid), true, true, cls.span);
 
-        let ctor_params = self.classes[cid as usize].ctor_params.clone();
+        let ctor_params = self.classes[cid as usize].constructors[ctor_idx].params.clone();
         let mut body = Vec::new();
 
         // Bind constructor parameters if explicit constructor exists
-        if let Some(ctor) = cls.constructors.first() {
+        if let Some(ctor) = ctor_opt {
             for (p, &ty) in ctor.params.iter().zip(ctor_params.iter()) {
                 self.declare_var(&p.name, ty, false, true, p.span);
             }
@@ -783,35 +810,49 @@ impl Analyzer {
             }
         }
 
-        if let Some(ctor) = cls.constructors.first() {
-            // If first stmt is `super(...)`, emit it before field initializers
+        if let Some(ctor) = ctor_opt {
             let mut stmts_iter = ctor.body.iter().peekable();
-            if let Some(first) = stmts_iter.peek() {
-                if matches!(
+            let starts_with_this_ctor = stmts_iter.peek().is_some_and(|first| {
+                matches!(
+                    first.kind,
+                    StmtKind::ExprStmt(Expr {
+                        kind: ExprKind::ThisCtorCall { .. },
+                        ..
+                    })
+                )
+            });
+            let starts_with_super_ctor = stmts_iter.peek().is_some_and(|first| {
+                matches!(
                     first.kind,
                     StmtKind::ExprStmt(Expr {
                         kind: ExprKind::SuperCtorCall { .. },
                         ..
                     })
-                ) {
-                    let s = stmts_iter.next().unwrap();
-                    body.push(self.analyze_stmt(s));
-                }
+                )
+            });
+            if starts_with_this_ctor || starts_with_super_ctor {
+                let s = stmts_iter.next().unwrap();
+                body.push(self.analyze_stmt(s));
             }
-            body.extend(field_init_stmts);
+            if !starts_with_this_ctor {
+                body.extend(field_init_stmts);
+            }
             for s in stmts_iter {
                 body.push(self.analyze_stmt(s));
             }
         } else {
             // Default constructor: call parent's 0-arg constructor if parent exists
             if let Some(pid) = self.classes[cid as usize].parent {
-                let p_ctor_id = self.classes[pid as usize].ctor_func_id;
-                let p_params_len = self.classes[pid as usize].ctor_params.len();
-                if p_params_len == 0 {
+                if let Some(p_ctor) = self.classes[pid as usize]
+                    .constructors
+                    .iter()
+                    .find(|c| c.params.is_empty())
+                    .cloned()
+                {
                     body.push(TypedStmt {
                         kind: TypedStmtKind::ExprStmt(TypedExpr {
                             kind: TypedExprKind::CallUser {
-                                func_id: p_ctor_id,
+                                func_id: p_ctor.func_id,
                                 args: vec![TypedExpr {
                                     kind: TypedExprKind::LocalGet(0),
                                     ty: Type::Class(cid),
@@ -831,7 +872,7 @@ impl Analyzer {
         self.pop_scope();
 
         TypedFunction {
-            name: format!("{}::<init>", cls.name),
+            name: format!("{}::<init>#{}", cls.name, ctor_idx),
             param_count: (ctor_params.len() + 1) as u8,
             local_count: self.max_slot,
             return_type: Type::Void,
@@ -1995,31 +2036,68 @@ impl Analyzer {
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                     }
                 };
-                let p_ctor_id = self.classes[pid as usize].ctor_func_id;
-                let p_params = self.classes[pid as usize].ctor_params.clone();
-                if args.len() != p_params.len() {
-                    self.error(
-                        format!(
-                            "super(...) は {}個の引数を必要としますが、{}個渡されました",
-                            p_params.len(),
-                            args.len()
-                        ),
-                        expr.span,
-                    );
-                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
-                }
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+                let ctors = self.classes[pid as usize].constructors.clone();
+                let matched = match self.resolve_ctor_overload(&ctors, &arg_types) {
+                    Some(c) => c,
+                    None => {
+                        self.error(
+                            format!("引数に一致する親クラスのコンストラクタ super(...) が見つかりません"),
+                            expr.span,
+                        );
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                    }
+                };
                 let mut call_args = vec![TypedExpr {
                     kind: TypedExprKind::LocalGet(0),
                     ty: Type::Class(cid),
                     line,
                 }];
-                for (a, &pty) in args.iter().zip(p_params.iter()) {
-                    let ta = self.analyze_expr_with_expected(a, Some(pty));
-                    call_args.push(self.coerce_for_assignment(ta, pty, a.span, "super(...) の引数"));
+                for ((ta, &pty), raw) in typed_args.into_iter().zip(matched.params.iter()).zip(args.iter()) {
+                    call_args.push(self.coerce_for_assignment(ta, pty, raw.span, "super(...) の引数"));
                 }
                 TypedExpr {
                     kind: TypedExprKind::CallUser {
-                        func_id: p_ctor_id,
+                        func_id: matched.func_id,
+                        args: call_args,
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            ExprKind::ThisCtorCall { args } => {
+                let cid = match self.current_class {
+                    Some(c) => c,
+                    None => {
+                        self.error("this(...) はコンストラクタ内でのみ使用できます", expr.span);
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                    }
+                };
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+                let ctors = self.classes[cid as usize].constructors.clone();
+                let matched = match self.resolve_ctor_overload(&ctors, &arg_types) {
+                    Some(c) => c,
+                    None => {
+                        self.error(
+                            format!("引数に一致するコンストラクタ this(...) が見つかりません"),
+                            expr.span,
+                        );
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                    }
+                };
+                let mut call_args = vec![TypedExpr {
+                    kind: TypedExprKind::LocalGet(0),
+                    ty: Type::Class(cid),
+                    line,
+                }];
+                for ((ta, &pty), raw) in typed_args.into_iter().zip(matched.params.iter()).zip(args.iter()) {
+                    call_args.push(self.coerce_for_assignment(ta, pty, raw.span, "this(...) の引数"));
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallUser {
+                        func_id: matched.func_id,
                         args: call_args,
                     },
                     ty: Type::Void,
@@ -2040,38 +2118,36 @@ impl Analyzer {
                         expr.span,
                     );
                 }
-                let ctor_id = self.classes[cid as usize].ctor_func_id;
-                let ctor_params = self.classes[cid as usize].ctor_params.clone();
-                if args.len() != ctor_params.len() {
-                    self.error(
-                        format!(
-                            "コンストラクタ '{}' は {}個の引数を必要としますが、{}個渡されました",
-                            class_name,
-                            ctor_params.len(),
-                            args.len()
-                        ),
-                        expr.span,
-                    );
-                    return TypedExpr {
-                        kind: TypedExprKind::NullLit,
-                        ty: Type::Class(cid),
-                        line,
-                    };
-                }
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+                let ctors = self.classes[cid as usize].constructors.clone();
+                let matched = match self.resolve_ctor_overload(&ctors, &arg_types) {
+                    Some(c) => c,
+                    None => {
+                        self.error(
+                            format!("引数に一致するコンストラクタ '{}' が見つかりません", class_name),
+                            expr.span,
+                        );
+                        return TypedExpr {
+                            kind: TypedExprKind::NullLit,
+                            ty: Type::Class(cid),
+                            line,
+                        };
+                    }
+                };
                 let mut checked_args = Vec::with_capacity(args.len());
-                for (a, &pty) in args.iter().zip(ctor_params.iter()) {
-                    let ta = self.analyze_expr_with_expected(a, Some(pty));
+                for ((ta, &pty), raw) in typed_args.into_iter().zip(matched.params.iter()).zip(args.iter()) {
                     checked_args.push(self.coerce_for_assignment(
                         ta,
                         pty,
-                        a.span,
+                        raw.span,
                         &format!("new {} の引数", class_name),
                     ));
                 }
                 TypedExpr {
                     kind: TypedExprKind::NewObject {
                         class_id: cid,
-                        ctor_func_id: ctor_id,
+                        ctor_func_id: matched.func_id,
                         args: checked_args,
                     },
                     ty: Type::Class(cid),
@@ -4406,6 +4482,32 @@ impl Analyzer {
             ty: sig.return_type,
             line,
         }
+    }
+
+    fn resolve_ctor_overload(&self, ctors: &[CtorInfo], arg_types: &[Type]) -> Option<CtorInfo> {
+        let same_arity: Vec<&CtorInfo> = ctors
+            .iter()
+            .filter(|c| c.params.len() == arg_types.len())
+            .collect();
+        // 1. Exact type match
+        if let Some(exact) = same_arity.iter().find(|c| {
+            c.params
+                .iter()
+                .zip(arg_types.iter())
+                .all(|(&p, &a)| p == a || a == Type::Error)
+        }) {
+            return Some((*exact).clone());
+        }
+        // 2. Assignable match (widening / subclass / null)
+        same_arity
+            .into_iter()
+            .find(|c| {
+                c.params
+                    .iter()
+                    .zip(arg_types.iter())
+                    .all(|(&p, &a)| self.is_assignable(a, p))
+            })
+            .cloned()
     }
 
     fn is_subclass(&self, sub: u16, sup: u16) -> bool {

@@ -1854,6 +1854,12 @@ impl Parser {
                                 span: expr.span.merge(end_span),
                             };
                         }
+                        ExprKind::This => {
+                            expr = Expr {
+                                kind: ExprKind::ThisCtorCall { args },
+                                span: expr.span.merge(end_span),
+                            };
+                        }
                         _ => {
                             self.error("関数呼び出しの対象が不正です", expr.span);
                             return None;

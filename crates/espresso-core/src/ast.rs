@@ -254,6 +254,9 @@ pub enum ExprKind {
     SuperCtorCall {
         args: Vec<Expr>,
     },
+    ThisCtorCall {
+        args: Vec<Expr>,
+    },
     NewArray {
         elem_ty: TypeAnn,
         sizes: Vec<Expr>,
