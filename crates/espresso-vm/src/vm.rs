@@ -1762,6 +1762,193 @@ impl Vm {
                     _ => self.raise_exception("NullPointerException", "null に対して関数合成を呼び出しました".to_string(), line),
                 }
             }
+            BuiltinId::OptEmpty => {
+                self.stack.push(Value::Optional(None));
+                None
+            }
+            BuiltinId::OptOf => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                if matches!(val, Value::Null) {
+                    return self.raise_exception(
+                        "NullPointerException",
+                        "Optional.of に null は渡せません（Optional.ofNullable を使用してください）".to_string(),
+                        line,
+                    );
+                }
+                self.stack.push(Value::Optional(Some(Box::new(val))));
+                None
+            }
+            BuiltinId::OptOfNullable => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                if matches!(val, Value::Null) {
+                    self.stack.push(Value::Optional(None));
+                } else {
+                    self.stack.push(Value::Optional(Some(Box::new(val))));
+                }
+                None
+            }
+            BuiltinId::OptIsPresent => {
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                let present = matches!(opt, Value::Optional(Some(_)));
+                self.stack.push(Value::Bool(present));
+                None
+            }
+            BuiltinId::OptIsEmpty => {
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                let empty = matches!(opt, Value::Optional(None));
+                self.stack.push(Value::Bool(empty));
+                None
+            }
+            BuiltinId::OptGet => {
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                match opt {
+                    Value::Optional(Some(v)) => {
+                        self.stack.push(*v);
+                        None
+                    }
+                    Value::Optional(None) => self.raise_exception(
+                        "NoSuchElementException",
+                        "空の Optional に対して get() が呼び出されました".to_string(),
+                        line,
+                    ),
+                    _ => self.raise_exception("NullPointerException", "null の Optional に get() を呼び出しました".to_string(), line),
+                }
+            }
+            BuiltinId::OptOrElse => {
+                let def = self.stack.pop().unwrap_or(Value::Null);
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                match opt {
+                    Value::Optional(Some(v)) => self.stack.push(*v),
+                    _ => self.stack.push(def),
+                }
+                None
+            }
+            BuiltinId::OptOrElseGet => {
+                let sup = self.stack.pop().unwrap_or(Value::Null);
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                match opt {
+                    Value::Optional(Some(v)) => {
+                        self.stack.push(*v);
+                        None
+                    }
+                    Value::Optional(None) => {
+                        if let Value::Closure(c) = sup {
+                            match self.call_closure_sync(&c, vec![], line) {
+                                Ok(v) => {
+                                    self.stack.push(v);
+                                    None
+                                }
+                                Err(e) => Some(e),
+                            }
+                        } else {
+                            self.raise_exception("NullPointerException", "orElseGet に null の Supplier が渡されました".to_string(), line)
+                        }
+                    }
+                    _ => self.raise_exception("NullPointerException", "null の Optional に orElseGet を呼び出しました".to_string(), line),
+                }
+            }
+            BuiltinId::OptIfPresent => {
+                let cons = self.stack.pop().unwrap_or(Value::Null);
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                if let (Value::Optional(Some(v)), Value::Closure(c)) = (opt, cons) {
+                    if let Err(e) = self.call_closure_sync(&c, vec![*v], line) {
+                        return Some(e);
+                    }
+                }
+                None
+            }
+            BuiltinId::OptIfPresentOrElse => {
+                let run = self.stack.pop().unwrap_or(Value::Null);
+                let cons = self.stack.pop().unwrap_or(Value::Null);
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                match opt {
+                    Value::Optional(Some(v)) => {
+                        if let Value::Closure(c) = cons {
+                            if let Err(e) = self.call_closure_sync(&c, vec![*v], line) {
+                                return Some(e);
+                            }
+                        }
+                    }
+                    Value::Optional(None) => {
+                        if let Value::Closure(r) = run {
+                            if let Err(e) = self.call_closure_sync(&r, vec![], line) {
+                                return Some(e);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                None
+            }
+            BuiltinId::OptMap => {
+                let mapper = self.stack.pop().unwrap_or(Value::Null);
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                match (opt, mapper) {
+                    (Value::Optional(Some(v)), Value::Closure(c)) => {
+                        match self.call_closure_sync(&c, vec![*v], line) {
+                            Ok(Value::Null) => {
+                                self.stack.push(Value::Optional(None));
+                                None
+                            }
+                            Ok(mapped) => {
+                                self.stack.push(Value::Optional(Some(Box::new(mapped))));
+                                None
+                            }
+                            Err(e) => Some(e),
+                        }
+                    }
+                    _ => {
+                        self.stack.push(Value::Optional(None));
+                        None
+                    }
+                }
+            }
+            BuiltinId::OptFlatMap => {
+                let mapper = self.stack.pop().unwrap_or(Value::Null);
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                match (opt, mapper) {
+                    (Value::Optional(Some(v)), Value::Closure(c)) => {
+                        match self.call_closure_sync(&c, vec![*v], line) {
+                            Ok(mapped @ Value::Optional(_)) => {
+                                self.stack.push(mapped);
+                                None
+                            }
+                            Ok(_) => {
+                                self.stack.push(Value::Optional(None));
+                                None
+                            }
+                            Err(e) => Some(e),
+                        }
+                    }
+                    _ => {
+                        self.stack.push(Value::Optional(None));
+                        None
+                    }
+                }
+            }
+            BuiltinId::OptFilter => {
+                let pred = self.stack.pop().unwrap_or(Value::Null);
+                let opt = self.stack.pop().unwrap_or(Value::Null);
+                match (opt, pred) {
+                    (Value::Optional(Some(v)), Value::Closure(c)) => {
+                        match self.call_closure_sync(&c, vec![(*v).clone()], line) {
+                            Ok(Value::Bool(true)) => {
+                                self.stack.push(Value::Optional(Some(v)));
+                                None
+                            }
+                            Ok(_) => {
+                                self.stack.push(Value::Optional(None));
+                                None
+                            }
+                            Err(e) => Some(e),
+                        }
+                    }
+                    _ => {
+                        self.stack.push(Value::Optional(None));
+                        None
+                    }
+                }
+            }
         }
     }
 
@@ -2143,6 +2330,10 @@ impl Vm {
                 out.push('}');
                 out
             }
+            Value::Optional(opt) => match opt {
+                Some(v) => format!("Optional[{}]", self.format_value(v)),
+                None => "Optional.empty".to_string(),
+            },
             other => other.to_java_string(),
         }
     }

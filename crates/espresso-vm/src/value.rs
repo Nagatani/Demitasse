@@ -13,6 +13,7 @@ pub enum Value {
     List(Rc<RefCell<Vec<Value>>>),
     Set(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
+    Optional(Option<Box<Value>>),
     StringBuilder(Rc<RefCell<String>>),
     Closure(Rc<ClosureValue>),
     Object {
@@ -98,6 +99,10 @@ impl Value {
                 out.push('}');
                 out
             }
+            Value::Optional(opt) => match opt {
+                Some(v) => format!("Optional[{}]", v.to_java_string()),
+                None => "Optional.empty".to_string(),
+            },
             Value::StringBuilder(rc) => rc.borrow().clone(),
             Value::Closure(_) => "<lambda>".to_string(),
             Value::Object { class_id, .. } => format!("Object#{}", class_id),
@@ -168,6 +173,11 @@ impl Value {
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
             (Value::Set(a), Value::Set(b)) => Rc::ptr_eq(a, b),
             (Value::Map(a), Value::Map(b)) => Rc::ptr_eq(a, b),
+            (Value::Optional(a), Value::Optional(b)) => match (a, b) {
+                (None, None) => true,
+                (Some(x), Some(y)) => x.equals(y),
+                _ => false,
+            },
             (Value::StringBuilder(a), Value::StringBuilder(b)) => Rc::ptr_eq(a, b),
             (Value::Closure(a), Value::Closure(b)) => Rc::ptr_eq(a, b),
             (

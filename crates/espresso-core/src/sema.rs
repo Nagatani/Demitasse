@@ -1401,7 +1401,7 @@ impl Analyzer {
                     TypedStmtKind::Return(None)
                 }
                 (expected, Some(expr)) => {
-                    let te = self.analyze_expr(expr);
+                    let te = self.analyze_expr_with_expected(expr, Some(expected));
                     let coerced = self.coerce_for_assignment(te, expected, expr.span, "return 文");
                     TypedStmtKind::Return(Some(coerced))
                 }
@@ -2820,6 +2820,9 @@ impl Analyzer {
             if q == "Map" && name == "of" {
                 return self.analyze_map_of(args, expected, span);
             }
+            if q == "Optional" {
+                return self.analyze_optional_static(name, args, expected, span);
+            }
             if q == "String" && (name == "valueOf" || name == "format") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 if name == "valueOf" {
@@ -2945,6 +2948,9 @@ impl Analyzer {
 
         if let Some(target_expr) = target {
             let tt = self.analyze_expr(target_expr);
+            if let Type::Optional(elem) = tt.ty {
+                return self.analyze_optional_method(tt, elem, name, args, span);
+            }
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
             if tt.ty == Type::Exception && (name == "getMessage" || name == "toString") && typed_args.is_empty() {
                 return TypedExpr {
@@ -3648,6 +3654,217 @@ impl Analyzer {
             }
             _ => {
                 self.error(format!("List 型にメソッド '.{}' は存在しません", name), span);
+                TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+            }
+        }
+    }
+
+    fn analyze_optional_static(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        expected: Option<Type>,
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let exp_elem = match expected {
+            Some(Type::Optional(e)) => Some(e),
+            _ => None,
+        };
+        match name {
+            "empty" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::OptEmpty,
+                    args: vec![],
+                },
+                ty: Type::Optional(exp_elem.unwrap_or(ElemType::Object)),
+                line,
+            },
+            "of" | "ofNullable" => {
+                if args.len() != 1 {
+                    self.error(format!("Optional.{} の引数は 1個である必要があります", name), span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Optional(ElemType::Object), line };
+                }
+                let te = self.analyze_expr_with_expected(&args[0], exp_elem.map(|e| e.to_type()));
+                let elem = exp_elem
+                    .or_else(|| type_to_elem_opt(te.ty))
+                    .unwrap_or(ElemType::Object);
+                let builtin = if name == "of" { BuiltinId::OptOf } else { BuiltinId::OptOfNullable };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![te],
+                    },
+                    ty: Type::Optional(elem),
+                    line,
+                }
+            }
+            _ => {
+                self.error(format!("Optional にメソッド '.{}' は存在しません", name), span);
+                TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+            }
+        }
+    }
+
+    fn analyze_optional_method(
+        &mut self,
+        receiver: TypedExpr,
+        elem: ElemType,
+        name: &str,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let elem_ty = elem.to_type();
+        match name {
+            "isPresent" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::OptIsPresent,
+                    args: vec![receiver],
+                },
+                ty: Type::Boolean,
+                line,
+            },
+            "isEmpty" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::OptIsEmpty,
+                    args: vec![receiver],
+                },
+                ty: Type::Boolean,
+                line,
+            },
+            "get" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::OptGet,
+                    args: vec![receiver],
+                },
+                ty: elem_ty,
+                line,
+            },
+            "orElse" => {
+                if raw_args.len() != 1 {
+                    self.error("Optional.orElse の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
+                }
+                let def = self.analyze_expr_with_expected(&raw_args[0], Some(elem_ty));
+                let def = self.coerce_for_assignment(def, elem_ty, raw_args[0].span, "Optional.orElse の引数");
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::OptOrElse,
+                        args: vec![receiver, def],
+                    },
+                    ty: elem_ty,
+                    line,
+                }
+            }
+            "orElseGet" => {
+                if raw_args.len() != 1 {
+                    self.error("Optional.orElseGet の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
+                }
+                let sup = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Supplier(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::OptOrElseGet,
+                        args: vec![receiver, sup],
+                    },
+                    ty: elem_ty,
+                    line,
+                }
+            }
+            "ifPresent" => {
+                if raw_args.len() != 1 {
+                    self.error("Optional.ifPresent の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let cons = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Consumer(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::OptIfPresent,
+                        args: vec![receiver, cons],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            "ifPresentOrElse" => {
+                if raw_args.len() != 2 {
+                    self.error("Optional.ifPresentOrElse の引数は 2個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let cons = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Consumer(elem)));
+                let run = self.analyze_expr_with_expected(&raw_args[1], Some(Type::Runnable));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::OptIfPresentOrElse,
+                        args: vec![receiver, cons, run],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            "map" => {
+                if raw_args.len() != 1 {
+                    self.error("Optional.map の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Optional(ElemType::Object), line };
+                }
+                let mapper = self.analyze_expr_with_expected(
+                    &raw_args[0],
+                    Some(Type::Function(elem, ElemType::Object)),
+                );
+                let out_elem = match mapper.ty {
+                    Type::Function(_, r) => r,
+                    _ => ElemType::Object,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::OptMap,
+                        args: vec![receiver, mapper],
+                    },
+                    ty: Type::Optional(out_elem),
+                    line,
+                }
+            }
+            "flatMap" => {
+                if raw_args.len() != 1 {
+                    self.error("Optional.flatMap の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Optional(ElemType::Object), line };
+                }
+                let mapper = self.analyze_expr_with_expected(
+                    &raw_args[0],
+                    Some(Type::Function(elem, ElemType::Object)),
+                );
+                // Infer inner element from lambda's return type if Optional<R>
+                let out_elem = match self.lambda_functions.last().map(|f| f.return_type) {
+                    Some(Type::Optional(r)) => r,
+                    _ => ElemType::Object,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::OptFlatMap,
+                        args: vec![receiver, mapper],
+                    },
+                    ty: Type::Optional(out_elem),
+                    line,
+                }
+            }
+            "filter" => {
+                if raw_args.len() != 1 {
+                    self.error("Optional.filter の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Optional(elem), line };
+                }
+                let pred = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Predicate(elem)));
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::OptFilter,
+                        args: vec![receiver, pred],
+                    },
+                    ty: Type::Optional(elem),
+                    line,
+                }
+            }
+            _ => {
+                self.error(format!("Optional 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
             }
         }
@@ -4821,6 +5038,13 @@ impl Analyzer {
                 (Some(k), Some(v)) => Type::Map(k, v),
                 _ => Type::Error,
             }
+        } else if tr.base == TypeAnn::Optional {
+            let elem = tr
+                .type_args
+                .first()
+                .and_then(|a| self.resolve_elem_type(a, span))
+                .unwrap_or(ElemType::Object);
+            Type::Optional(elem)
         } else if tr.base == TypeAnn::Predicate {
             match tr.type_args.first().and_then(|a| self.resolve_elem_type(a, span)) {
                 Some(t) => Type::Predicate(t),
@@ -4903,6 +5127,7 @@ impl Analyzer {
                 self.error("Map にはキー型と値型（例: Map<String, Integer>）を指定してください", span);
                 Type::Error
             }
+            TypeAnn::Optional => Type::Optional(ElemType::Object),
             TypeAnn::Predicate
             | TypeAnn::Function
             | TypeAnn::BiFunction

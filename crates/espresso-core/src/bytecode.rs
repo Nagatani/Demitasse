@@ -92,6 +92,19 @@ pub enum BuiltinId {
     FuncOr,
     FuncAndThen,
     FuncCompose,
+    OptOf,
+    OptEmpty,
+    OptOfNullable,
+    OptIsPresent,
+    OptIsEmpty,
+    OptGet,
+    OptOrElse,
+    OptOrElseGet,
+    OptIfPresent,
+    OptIfPresentOrElse,
+    OptMap,
+    OptFlatMap,
+    OptFilter,
 }
 
 /// 定数プールに格納される値

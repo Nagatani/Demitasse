@@ -90,6 +90,7 @@ pub enum TypeAnn {
     List,
     Set,
     Map,
+    Optional,
     StringBuilder,
     Predicate,
     Function,

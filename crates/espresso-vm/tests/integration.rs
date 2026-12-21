@@ -1161,6 +1161,50 @@ fn lambdas_closures_method_refs_and_functional_interfaces() {
     assert_eq!(out, "22\ntrue\ntrue\n42\nvia method ref\nsupplied\n");
 }
 
+#[test]
+fn optional_creation_retrieval_and_transformations() {
+    let out = run_ok(
+        r#"
+        Optional<String> findUser(int id) {
+            if (id == 1) {
+                return Optional.of("Alice");
+            }
+            return Optional.empty();
+        }
+
+        void main() {
+            var u1 = findUser(1);
+            var u2 = findUser(99);
+            IO.println(u1.isPresent());
+            IO.println(u2.isEmpty());
+            IO.println(u1.orElse("Guest"));
+            IO.println(u2.orElseGet(() -> "Generated"));
+
+            u1.ifPresent(name -> IO.println("Hello " + name));
+            u2.ifPresentOrElse(
+                name -> IO.println("Found " + name),
+                () -> IO.println("Not found")
+            );
+
+            var upperLen = u1
+                .filter(s -> s.length() > 3)
+                .map(String::toUpperCase)
+                .map(s -> s + "!")
+                .orElse("NONE");
+            IO.println(upperLen);
+
+            var optNull = Optional.ofNullable(null);
+            IO.println(optNull);
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\ntrue\nAlice\nGenerated\nHello Alice\nNot found\nALICE!\nOptional.empty\n"
+    );
+}
+
+
 
 
 
