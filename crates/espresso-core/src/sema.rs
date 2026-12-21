@@ -5429,6 +5429,14 @@ impl Analyzer {
                 ty: Type::Builtin(BuiltinClass::IntSummaryStatistics),
                 line,
             },
+            "toArray" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Stream::toArray".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Array(elem, 1),
+                line,
+            },
             _ => {
                 self.error(format!("Stream 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
@@ -5563,6 +5571,14 @@ impl Analyzer {
                     line,
                 }
             }
+            "stream" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Optional::stream".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Stream(elem),
+                line,
+            },
             "ifPresent" => {
                 if raw_args.len() != 1 {
                     self.error("Optional.ifPresent の引数は 1個である必要があります", span);

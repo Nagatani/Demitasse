@@ -10,6 +10,17 @@ pub(crate) fn dispatch_lang_stream(
     match name {
         // ===== Stream extras =====
         "Stream::empty" => Some(Ok(Value::Stream(Vec::new()))),
+        "Stream::toArray" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            Some(Ok(Value::new_array(items)))
+        }
+        "Optional::stream" => match args.first() {
+            Some(Value::Optional(Some(v))) => Some(Ok(Value::Stream(vec![(**v).clone()]))),
+            _ => Some(Ok(Value::Stream(Vec::new()))),
+        },
         "Stream::concat" => {
             let mut out = match args.first() {
                 Some(Value::Stream(v)) => v.clone(),

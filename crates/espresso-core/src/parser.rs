@@ -2166,6 +2166,35 @@ impl Parser {
                     }
                 }
                 TokenKind::LBracket => {
+                    // Array constructor reference: `String[]::new`
+                    if self.peek_kind_at(1) == &TokenKind::RBracket
+                        && self.peek_kind_at(2) == &TokenKind::ColonColon
+                    {
+                        self.advance(); // '['
+                        self.advance(); // ']'
+                        self.advance(); // '::'
+                        let (method, method_span) = if self.peek_kind() == &TokenKind::KwNew {
+                            let sp = self.current_span();
+                            self.advance();
+                            ("new".to_string(), sp)
+                        } else {
+                            self.expect_ident("メソッド名")?
+                        };
+                        let mut target_parts = Vec::new();
+                        collect_method_ref_target(&expr, &mut target_parts);
+                        if let Some(last) = target_parts.last_mut() {
+                            last.push_str("[]");
+                        }
+                        let span = expr.span.merge(method_span);
+                        expr = Expr {
+                            kind: ExprKind::MethodRef {
+                                target: target_parts,
+                                method,
+                            },
+                            span,
+                        };
+                        continue;
+                    }
                     self.advance(); // '['
                     let index = self.parse_expr()?;
                     let end_span = self.current_span();
@@ -2353,6 +2382,11 @@ impl Parser {
                     None
                 } else {
                     let inner = self.parse_type_ann()?;
+                    self.skip_type_args();
+                    while self.peek_kind() == &TokenKind::LBracket {
+                        self.advance();
+                        self.expect(&TokenKind::RBracket, "']'");
+                    }
                     self.expect(&TokenKind::Gt, "'>'");
                     Some(inner)
                 }
@@ -2413,8 +2447,18 @@ impl Parser {
                     (None, None)
                 } else {
                     let k = self.parse_type_ann()?;
+                    self.skip_type_args();
+                    while self.peek_kind() == &TokenKind::LBracket {
+                        self.advance();
+                        self.expect(&TokenKind::RBracket, "']'");
+                    }
                     self.expect(&TokenKind::Comma, "','");
                     let v = self.parse_type_ann()?;
+                    self.skip_type_args();
+                    while self.peek_kind() == &TokenKind::LBracket {
+                        self.advance();
+                        self.expect(&TokenKind::RBracket, "']'");
+                    }
                     self.expect(&TokenKind::Gt, "'>'");
                     (Some(k), Some(v))
                 }

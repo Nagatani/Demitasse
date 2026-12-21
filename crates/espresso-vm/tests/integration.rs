@@ -1841,6 +1841,46 @@ fn bitwise_and_shift_operators() {
     assert_eq!(out, "0:255:6\n-1\n16:8:255\ntrue:false\n");
 }
 
+#[test]
+fn nested_generics_toarray_optional_stream_and_null_checks() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        record User(String name) {}
+
+        void main() {
+            User u = null;
+            IO.println(u == null);
+            List<String> list = new ArrayList<>();
+            IO.println(list != null);
+            list.add("a");
+            list.add("b");
+            list.replaceAll(s -> s.toUpperCase());
+            IO.println(list);
+
+            var nested = new HashMap<String, List<Integer>>();
+            nested.put("nums", List.of(1, 2, 3));
+            IO.println(nested);
+
+            String[] arr = list.stream().toArray(String[]::new);
+            IO.println(Arrays.toString(arr));
+
+            var opt = Optional.of("hello");
+            IO.println(opt.orElseThrow());
+            IO.println(opt.stream().toList());
+            IO.println(Optional.empty().stream().toList());
+            IO.println(new User("Alice").hashCode() == new User("Alice").hashCode());
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\ntrue\n[A, B]\n{nums=[1, 2, 3]}\n[A, B]\nhello\n[hello]\n[]\ntrue\n"
+    );
+}
+
+
 
 
 
