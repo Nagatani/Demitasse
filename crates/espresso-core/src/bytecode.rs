@@ -206,6 +206,7 @@ pub struct FunctionChunk {
 pub struct ClassMeta {
     pub name: String,
     pub parent: Option<u16>,
+    pub interfaces: Vec<u16>,
     pub is_record: bool,
     pub field_names: Vec<String>,
     pub field_defaults: Vec<ElemType>,

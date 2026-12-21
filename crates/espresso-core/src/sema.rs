@@ -245,8 +245,11 @@ struct GlobalVar {
 struct ClassInfo {
     name: String,
     parent: Option<u16>,
+    interfaces: Vec<u16>,
     is_record: bool,
     is_enum: bool,
+    is_interface: bool,
+    is_abstract: bool,
     fields: Vec<FieldInfo>,
     static_fields: HashMap<String, GlobalVar>,
     ctor_func_id: u16,
@@ -321,8 +324,11 @@ impl Analyzer {
             self.classes.push(ClassInfo {
                 name: cls.name.clone(),
                 parent: None,
+                interfaces: Vec::new(),
                 is_record: cls.is_record,
                 is_enum: cls.is_enum,
+                is_interface: cls.is_interface,
+                is_abstract: cls.is_abstract,
                 fields: Vec::new(),
                 static_fields: HashMap::new(),
                 ctor_func_id: 0,
@@ -332,7 +338,7 @@ impl Analyzer {
             });
         }
 
-        // Resolve parent classes
+        // Resolve parent classes and implemented interfaces
         for (i, cls) in program.classes.iter().enumerate() {
             if let Some(ref sup_name) = cls.super_class {
                 match self.class_name_to_id.get(sup_name).copied() {
@@ -351,6 +357,18 @@ impl Analyzer {
                             cls.span,
                         );
                     }
+                }
+            }
+            for iname in &cls.interfaces {
+                if let Some(&iid) = self.class_name_to_id.get(iname) {
+                    if iid != i as u16 {
+                        self.classes[i].interfaces.push(iid);
+                    }
+                } else {
+                    self.error(
+                        format!("インターフェース '{}' が見つかりません", iname),
+                        cls.span,
+                    );
                 }
             }
         }
@@ -510,6 +528,31 @@ impl Analyzer {
 
             let mut flat_fields = Vec::new();
             let mut vtable: HashMap<String, ClassMethodInfo> = HashMap::new();
+            // First collect interface methods (including default methods) for the entire hierarchy
+            let mut all_ifaces: Vec<usize> = Vec::new();
+            for &cid in &chain {
+                for &iid in &self.classes[cid].interfaces {
+                    all_ifaces.push(iid as usize);
+                }
+            }
+            let mut idx_q = 0;
+            while idx_q < all_ifaces.len() {
+                let iid = all_ifaces[idx_q];
+                idx_q += 1;
+                for &parent_iid in &self.classes[iid].interfaces {
+                    if !all_ifaces.contains(&(parent_iid as usize)) {
+                        all_ifaces.push(parent_iid as usize);
+                    }
+                }
+            }
+            for &iid in all_ifaces.iter().rev() {
+                for (mname, minfo, is_static, _, _) in &own_methods_all[iid] {
+                    if !*is_static {
+                        vtable.insert(mname.clone(), minfo.clone());
+                    }
+                }
+            }
+
             for &cid in &chain {
                 for (fname, fty, _is_final, _) in &own_fields_all[cid] {
                     let idx = flat_fields.len() as u16;
@@ -526,7 +569,7 @@ impl Analyzer {
                     if cid == i && *is_override && !vtable.contains_key(mname) && mname != "toString" && mname != "equals" {
                         self.error(
                             format!(
-                                "@Override が指定されたメソッド '{}' は親クラスに存在しません",
+                                "@Override が指定されたメソッド '{}' は親クラスまたはインターフェースに存在しません",
                                 mname
                             ),
                             *span,
@@ -647,6 +690,7 @@ impl Analyzer {
                 ClassMeta {
                     name: c.name.clone(),
                     parent: c.parent,
+                    interfaces: c.interfaces.clone(),
                     is_record: c.is_record,
                     field_names,
                     field_defaults,
@@ -806,7 +850,8 @@ impl Analyzer {
 
         self.pop_scope();
 
-        if minfo.return_type != Type::Void
+        if !method.is_abstract
+            && minfo.return_type != Type::Void
             && minfo.return_type != Type::Error
             && !stmts_definitely_return(&body)
         {
@@ -1967,6 +2012,12 @@ impl Analyzer {
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                     }
                 };
+                if self.classes[cid as usize].is_interface || self.classes[cid as usize].is_abstract {
+                    self.error(
+                        format!("抽象クラス / インターフェース '{}' は直接 new できません", class_name),
+                        expr.span,
+                    );
+                }
                 let ctor_id = self.classes[cid as usize].ctor_func_id;
                 let ctor_params = self.classes[cid as usize].ctor_params.clone();
                 if args.len() != ctor_params.len() {
@@ -4183,17 +4234,24 @@ impl Analyzer {
     }
 
     fn is_subclass(&self, sub: u16, sup: u16) -> bool {
-        let mut cur = Some(sub);
-        let mut guard = 0;
-        while let Some(c) = cur {
+        let mut stack = vec![sub];
+        let mut visited = Vec::new();
+        while let Some(c) = stack.pop() {
             if c == sup {
                 return true;
             }
-            if guard > 32 {
-                break;
+            if visited.contains(&c) || visited.len() > 64 {
+                continue;
             }
-            cur = self.classes.get(c as usize).and_then(|ci| ci.parent);
-            guard += 1;
+            visited.push(c);
+            if let Some(ci) = self.classes.get(c as usize) {
+                if let Some(p) = ci.parent {
+                    stack.push(p);
+                }
+                for &iid in &ci.interfaces {
+                    stack.push(iid);
+                }
+            }
         }
         false
     }

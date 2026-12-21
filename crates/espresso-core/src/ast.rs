@@ -11,8 +11,11 @@ pub struct Program {
 pub struct ClassDecl {
     pub name: String,
     pub super_class: Option<String>,
+    pub interfaces: Vec<String>,
     pub is_record: bool,
     pub is_enum: bool,
+    pub is_interface: bool,
+    pub is_abstract: bool,
     pub fields: Vec<FieldDecl>,
     pub constructors: Vec<ConstructorDecl>,
     pub methods: Vec<MethodDecl>,
@@ -44,6 +47,7 @@ pub struct MethodDecl {
     pub body: Vec<Stmt>,
     pub is_static: bool,
     pub is_override: bool,
+    pub is_abstract: bool,
     pub span: Span,
 }
 

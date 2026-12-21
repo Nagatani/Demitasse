@@ -1717,17 +1717,24 @@ impl Vm {
             TypeTag::List => matches!(val, Value::List(_)),
             TypeTag::Class(target_cid) => match val {
                 Value::Object { class_id, .. } => {
-                    let mut cur = Some(*class_id);
-                    let mut guard = 0;
-                    while let Some(c) = cur {
+                    let mut stack = vec![*class_id];
+                    let mut visited = Vec::new();
+                    while let Some(c) = stack.pop() {
                         if c == target_cid {
                             return true;
                         }
-                        if guard > 32 {
-                            break;
+                        if visited.contains(&c) || visited.len() > 64 {
+                            continue;
                         }
-                        cur = self.program.classes.get(c as usize).and_then(|m| m.parent);
-                        guard += 1;
+                        visited.push(c);
+                        if let Some(meta) = self.program.classes.get(c as usize) {
+                            if let Some(p) = meta.parent {
+                                stack.push(p);
+                            }
+                            for &iid in &meta.interfaces {
+                                stack.push(iid);
+                            }
+                        }
                     }
                     false
                 }

@@ -30,11 +30,17 @@ impl Parser {
 
         while !self.is_eof() {
             let start_pos = self.pos;
-            let (is_static, is_final, is_override, _has_modifier) =
+            let (is_static, is_final, is_abstract, is_override, _has_modifier) =
                 self.consume_modifiers_and_annotations();
 
             if self.peek_kind() == &TokenKind::KwClass {
-                self.parse_class(&mut methods, &mut classes);
+                self.parse_class(is_abstract, &mut methods, &mut classes);
+            } else if self.peek_kind() == &TokenKind::KwInterface {
+                if let Some(cls) = self.parse_interface() {
+                    classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
             } else if self.peek_kind() == &TokenKind::KwRecord {
                 if let Some(cls) = self.parse_record() {
                     classes.push(cls);
@@ -58,6 +64,7 @@ impl Parser {
                                 decl_start.merge(name_span),
                                 is_static,
                                 is_override,
+                                is_abstract,
                             ) {
                                 methods.push(m);
                             } else {
@@ -189,6 +196,7 @@ impl Parser {
                     }],
                     is_static: false,
                     is_override: false,
+                    is_abstract: false,
                     span,
                 });
 
@@ -201,13 +209,31 @@ impl Parser {
         }
         self.expect(&TokenKind::RParen, "')'");
 
+        let mut interfaces = Vec::new();
+        if self.peek_kind() == &TokenKind::KwImplements {
+            self.advance();
+            loop {
+                if let Some((iname, _)) = self.expect_ident("インターフェース名") {
+                    interfaces.push(iname);
+                } else {
+                    break;
+                }
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+
         if !self.expect(&TokenKind::LBrace, "'{'") {
             return None;
         }
         let mut compact_ctor_prefix: Vec<Stmt> = Vec::new();
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
-            let (is_static, _is_final, is_override, _) = self.consume_modifiers_and_annotations();
+            let (is_static, _is_final, is_abstract, is_override, _) =
+                self.consume_modifiers_and_annotations();
             // Compact constructor: `public RecordName { ... }`
             if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
                 && self.peek_kind_at(1) == &TokenKind::LBrace
@@ -219,7 +245,7 @@ impl Parser {
                     self.synchronize_top_level();
                 }
             } else if self.is_type_start() {
-                if let Some(m) = self.parse_method(is_static, is_override) {
+                if let Some(m) = self.parse_method(is_static, is_override, is_abstract) {
                     methods.push(m);
                 } else {
                     self.synchronize_top_level();
@@ -241,14 +267,118 @@ impl Parser {
         Some(ClassDecl {
             name,
             super_class: None,
+            interfaces,
             is_record: true,
             is_enum: false,
+            is_interface: false,
+            is_abstract: false,
             fields,
             constructors: vec![ConstructorDecl {
                 params: ctor_params,
                 body: full_ctor_body,
                 span: start.merge(name_span),
             }],
+            methods,
+            span: start.merge(name_span),
+        })
+    }
+
+    fn parse_interface(&mut self) -> Option<ClassDecl> {
+        let start = self.current_span();
+        self.advance(); // 'interface'
+        let (iface_name, name_span) = self.expect_ident("インターフェース名")?;
+        let mut interfaces = Vec::new();
+        if self.peek_kind() == &TokenKind::KwExtends {
+            self.advance();
+            loop {
+                if let Some((parent, _)) = self.expect_ident("親インターフェース名") {
+                    interfaces.push(parent);
+                } else {
+                    break;
+                }
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.skip_permits_clause();
+        if !self.expect(&TokenKind::LBrace, "'{'") {
+            return None;
+        }
+
+        let mut fields = Vec::new();
+        let mut methods = Vec::new();
+        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+            let start_pos = self.pos;
+            let (is_static, _is_final, _is_abstract, is_override, _) =
+                self.consume_modifiers_and_annotations();
+            if self.is_type_start() {
+                let mstart = self.current_span();
+                if let Some(mut ty) = self.parse_type_ref() {
+                    if let Some((mname, mspan)) = self.expect_ident("メンバー名") {
+                        if self.peek_kind() == &TokenKind::LParen {
+                            if let Some(m) = self.parse_method_rest(
+                                ty,
+                                mname,
+                                mstart.merge(mspan),
+                                is_static,
+                                is_override,
+                                true,
+                            ) {
+                                methods.push(m);
+                            } else {
+                                self.synchronize_top_level();
+                            }
+                        } else {
+                            // Interface constant field (implicitly public static final)
+                            while self.peek_kind() == &TokenKind::LBracket {
+                                self.advance();
+                                self.expect(&TokenKind::RBracket, "']'");
+                                ty.dims += 1;
+                            }
+                            let init = if self.peek_kind() == &TokenKind::Eq {
+                                self.advance();
+                                self.parse_expr_or_array_lit()
+                            } else {
+                                None
+                            };
+                            self.expect(&TokenKind::Semicolon, "';'");
+                            fields.push(FieldDecl {
+                                is_static: true,
+                                is_final: true,
+                                ty,
+                                name: mname,
+                                init,
+                                span: mstart.merge(mspan),
+                            });
+                        }
+                    } else {
+                        self.synchronize_top_level();
+                    }
+                } else {
+                    self.synchronize_top_level();
+                }
+            } else {
+                self.advance();
+            }
+            if self.pos == start_pos && !self.is_eof() {
+                self.advance();
+            }
+        }
+        self.expect(&TokenKind::RBrace, "'}'");
+
+        Some(ClassDecl {
+            name: iface_name,
+            super_class: None,
+            interfaces,
+            is_record: false,
+            is_enum: false,
+            is_interface: true,
+            is_abstract: true,
+            fields,
+            constructors: Vec::new(),
             methods,
             span: start.merge(name_span),
         })
@@ -338,7 +468,8 @@ impl Parser {
         let mut methods = Vec::new();
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
-            let (is_static, is_final, is_override, _) = self.consume_modifiers_and_annotations();
+            let (is_static, is_final, is_abstract, is_override, _) =
+                self.consume_modifiers_and_annotations();
             if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &enum_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
@@ -358,6 +489,7 @@ impl Parser {
                                 mstart.merge(mspan),
                                 is_static,
                                 is_override,
+                                is_abstract,
                             ) {
                                 methods.push(m);
                             } else {
@@ -462,6 +594,7 @@ impl Parser {
             }],
             is_static: false,
             is_override: false,
+            is_abstract: false,
             span: start,
         });
         methods.push(MethodDecl {
@@ -480,6 +613,7 @@ impl Parser {
             }],
             is_static: false,
             is_override: false,
+            is_abstract: false,
             span: start,
         });
         if !has_to_string {
@@ -499,6 +633,7 @@ impl Parser {
                 }],
                 is_static: false,
                 is_override: false,
+                is_abstract: false,
                 span: start,
             });
         }
@@ -540,14 +675,18 @@ impl Parser {
             }],
             is_static: true,
             is_override: false,
+            is_abstract: false,
             span: start,
         });
 
         Some(ClassDecl {
             name: enum_name,
             super_class: None,
+            interfaces: Vec::new(),
             is_record: false,
             is_enum: true,
+            is_interface: false,
+            is_abstract: false,
             fields,
             constructors: vec![ConstructorDecl {
                 params: ctor_params,
@@ -559,7 +698,12 @@ impl Parser {
         })
     }
 
-    fn parse_class(&mut self, top_methods: &mut Vec<MethodDecl>, classes: &mut Vec<ClassDecl>) {
+    fn parse_class(
+        &mut self,
+        is_abstract: bool,
+        top_methods: &mut Vec<MethodDecl>,
+        classes: &mut Vec<ClassDecl>,
+    ) {
         let start = self.current_span();
         self.advance(); // 'class'
         let (class_name, name_span) = match self.expect_ident("クラス名") {
@@ -575,6 +719,23 @@ impl Parser {
         } else {
             None
         };
+        let mut interfaces = Vec::new();
+        if self.peek_kind() == &TokenKind::KwImplements {
+            self.advance();
+            loop {
+                if let Some((iname, _)) = self.expect_ident("インターフェース名") {
+                    interfaces.push(iname);
+                } else {
+                    break;
+                }
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.skip_permits_clause();
         if !self.expect(&TokenKind::LBrace, "'{'") {
             self.synchronize_top_level();
             return;
@@ -587,11 +748,18 @@ impl Parser {
 
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
-            let (is_static, is_final, is_override, _) = self.consume_modifiers_and_annotations();
+            let (is_static, is_final, m_abstract, is_override, _) =
+                self.consume_modifiers_and_annotations();
 
-            // Nested class / record / enum
+            // Nested class / interface / record / enum
             if self.peek_kind() == &TokenKind::KwClass {
-                self.parse_class(top_methods, classes);
+                self.parse_class(m_abstract, top_methods, classes);
+            } else if self.peek_kind() == &TokenKind::KwInterface {
+                if let Some(cls) = self.parse_interface() {
+                    classes.push(cls);
+                } else {
+                    self.synchronize_top_level();
+                }
             } else if self.peek_kind() == &TokenKind::KwRecord {
                 if let Some(cls) = self.parse_record() {
                     classes.push(cls);
@@ -626,6 +794,7 @@ impl Parser {
                                 member_start.merge(member_name_span),
                                 is_static,
                                 is_override,
+                                m_abstract,
                             ) {
                                 if m.name == "main" {
                                     has_main = true;
@@ -684,17 +853,44 @@ impl Parser {
         self.expect(&TokenKind::RBrace, "'}'");
 
         // Register user-defined class unless it's purely a static Main wrapper with no fields/ctors/instance methods
-        if !has_main || !fields.is_empty() || !constructors.is_empty() || !class_methods.is_empty() || super_class.is_some() {
+        if !has_main
+            || !fields.is_empty()
+            || !constructors.is_empty()
+            || !class_methods.is_empty()
+            || super_class.is_some()
+            || !interfaces.is_empty()
+        {
             classes.push(ClassDecl {
                 name: class_name,
                 super_class,
+                interfaces,
                 is_record: false,
                 is_enum: false,
+                is_interface: false,
+                is_abstract,
                 fields,
                 constructors,
                 methods: class_methods,
                 span: start.merge(name_span),
             });
+        }
+    }
+
+    fn skip_permits_clause(&mut self) {
+        if self.peek_kind() == &TokenKind::KwPermits {
+            self.advance();
+            loop {
+                if matches!(self.peek_kind(), TokenKind::Ident(_)) {
+                    self.advance();
+                } else {
+                    break;
+                }
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
         }
     }
 
@@ -717,9 +913,10 @@ impl Parser {
         })
     }
 
-    fn consume_modifiers_and_annotations(&mut self) -> (bool, bool, bool, bool) {
+    fn consume_modifiers_and_annotations(&mut self) -> (bool, bool, bool, bool, bool) {
         let mut is_static = false;
         let mut is_final = false;
+        let mut is_abstract = false;
         let mut is_override = false;
         let mut any = false;
         loop {
@@ -734,7 +931,11 @@ impl Parser {
                         self.advance();
                     }
                 }
-                TokenKind::KwPublic | TokenKind::KwPrivate | TokenKind::KwProtected => {
+                TokenKind::KwPublic
+                | TokenKind::KwPrivate
+                | TokenKind::KwProtected
+                | TokenKind::KwDefault
+                | TokenKind::KwSealed => {
                     any = true;
                     self.advance();
                 }
@@ -748,17 +949,34 @@ impl Parser {
                     is_final = true;
                     self.advance();
                 }
+                TokenKind::KwAbstract => {
+                    any = true;
+                    is_abstract = true;
+                    self.advance();
+                }
                 _ => break,
             }
         }
-        (is_static, is_final, is_override, any)
+        (is_static, is_final, is_abstract, is_override, any)
     }
 
-    fn parse_method(&mut self, is_static: bool, is_override: bool) -> Option<MethodDecl> {
+    fn parse_method(
+        &mut self,
+        is_static: bool,
+        is_override: bool,
+        is_abstract: bool,
+    ) -> Option<MethodDecl> {
         let start_span = self.current_span();
         let return_type = self.parse_type_ref()?;
         let (name, name_span) = self.expect_ident("メソッド名")?;
-        self.parse_method_rest(return_type, name, start_span.merge(name_span), is_static, is_override)
+        self.parse_method_rest(
+            return_type,
+            name,
+            start_span.merge(name_span),
+            is_static,
+            is_override,
+            is_abstract,
+        )
     }
 
     fn parse_method_rest(
@@ -768,6 +986,7 @@ impl Parser {
         span: Span,
         is_static: bool,
         is_override: bool,
+        allow_abstract: bool,
     ) -> Option<MethodDecl> {
         if !self.expect(&TokenKind::LParen, "'('") {
             return None;
@@ -777,6 +996,19 @@ impl Parser {
             return None;
         }
         self.skip_throws_clause();
+        if allow_abstract && self.peek_kind() == &TokenKind::Semicolon {
+            self.advance();
+            return Some(MethodDecl {
+                name,
+                params,
+                return_type,
+                body: Vec::new(),
+                is_static,
+                is_override,
+                is_abstract: true,
+                span,
+            });
+        }
         let body = self.parse_block_stmts()?;
         Some(MethodDecl {
             name,
@@ -785,6 +1017,7 @@ impl Parser {
             body,
             is_static,
             is_override,
+            is_abstract: false,
             span,
         })
     }

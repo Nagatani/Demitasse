@@ -903,6 +903,70 @@ fn enum_constants_fields_methods_values_and_switch() {
     );
 }
 
+#[test]
+fn interfaces_default_methods_and_abstract_classes() {
+    let out = run_ok(
+        r#"
+        interface Shape {
+            double area();
+            default String describe() {
+                return "area=" + area();
+            }
+        }
+
+        abstract class NamedShape implements Shape {
+            String name;
+            NamedShape(String name) {
+                this.name = name;
+            }
+            abstract String kind();
+        }
+
+        class Rect extends NamedShape {
+            double w;
+            double h;
+            Rect(String name, double w, double h) {
+                super(name);
+                this.w = w;
+                this.h = h;
+            }
+            @Override
+            public double area() {
+                return w * h;
+            }
+            @Override
+            String kind() {
+                return "Rect";
+            }
+        }
+
+        record Circle(double r) implements Shape {
+            @Override
+            public double area() {
+                return 3.0 * r * r;
+            }
+        }
+
+        void main() {
+            List<Shape> shapes = new ArrayList<>();
+            shapes.add(new Rect("box", 3.0, 4.0));
+            shapes.add(new Circle(2.0));
+            for (var s : shapes) {
+                IO.println(s.describe());
+                IO.println(s instanceof Shape);
+            }
+            NamedShape ns = new Rect("r", 2.0, 5.0);
+            IO.println(ns.kind() + ":" + ns.name + ":" + ns.area());
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "area=12.0\ntrue\narea=12.0\ntrue\nRect:r:10.0\n"
+    );
+}
+
+
 
 
 
