@@ -2066,10 +2066,15 @@ impl Parser {
                 (None, None)
             };
             self.expect(&TokenKind::LParen, "'('");
+            let init = if self.peek_kind() != &TokenKind::RParen {
+                Some(Box::new(self.parse_expr()?))
+            } else {
+                None
+            };
             self.expect(&TokenKind::RParen, "')'");
             let end = self.prev_span();
             return Some(Expr {
-                kind: ExprKind::NewMap { key_ty, val_ty },
+                kind: ExprKind::NewMap { key_ty, val_ty, init },
                 span: start.merge(end),
             });
         }
@@ -2474,7 +2479,14 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "Float" => Some(TypeAnn::Float),
             TokenKind::Ident(ref s) if s == "Character" => Some(TypeAnn::Char),
             TokenKind::Ident(ref s) if s == "Boolean" => Some(TypeAnn::Boolean),
-            TokenKind::Ident(ref s) if s == "List" || s == "ArrayList" || s == "LinkedList" => Some(TypeAnn::List),
+            TokenKind::Ident(ref s)
+                if matches!(
+                    s.as_str(),
+                    "List" | "ArrayList" | "LinkedList" | "Queue" | "Deque" | "ArrayDeque" | "Stack" | "Collection" | "Iterable"
+                ) =>
+            {
+                Some(TypeAnn::List)
+            }
             TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" => Some(TypeAnn::Set),
             TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),

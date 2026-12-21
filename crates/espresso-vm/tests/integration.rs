@@ -1293,6 +1293,65 @@ fn pattern_matching_instanceof_and_switch() {
     );
 }
 
+#[test]
+fn java_util_objects_collections_arrays_deque_random_uuid_joiner() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            IO.println(Objects.equals("a", "a"));
+            IO.println(Objects.equals(null, "a"));
+            IO.println(Objects.isNull(null));
+            IO.println(Objects.nonNull("x"));
+            IO.println(Objects.requireNonNullElse(null, "fallback"));
+            IO.println(Objects.toString(null, "N/A"));
+
+            var list = new ArrayList<Integer>(Arrays.asList(5, 2, 8, 1, 2));
+            Collections.sort(list);
+            IO.println(list);
+            Collections.reverse(list);
+            IO.println(list);
+            IO.println(Collections.min(list) + ":" + Collections.max(list) + ":" + Collections.frequency(list, 2));
+
+            int[] arr = {10, 20, 30};
+            int[] copy = Arrays.copyOf(arr, 5);
+            IO.println(Arrays.toString(copy));
+            IO.println(Arrays.equals(arr, Arrays.copyOfRange(copy, 0, 3)));
+
+            Deque<String> dq = new ArrayDeque<>();
+            dq.offer("first");
+            dq.offer("second");
+            dq.addFirst("zero");
+            IO.println(dq.pollFirst() + "," + dq.pollLast() + "," + dq.peek());
+
+            Map<String, Integer> map = new LinkedHashMap<>();
+            map.put("a", 1);
+            map.putIfAbsent("a", 99);
+            map.computeIfAbsent("b", k -> k.length() * 10);
+            map.merge("a", 5, (x, y) -> x + y);
+            IO.println(map.get("a") + ":" + map.get("b"));
+
+            Random r1 = new Random(12345);
+            Random r2 = new Random(12345);
+            IO.println(r1.nextInt(100) == r2.nextInt(100));
+
+            UUID id = UUID.randomUUID();
+            IO.println(id.toString().length() == 36);
+
+            StringJoiner sj = new StringJoiner(", ", "[", "]");
+            sj.add("Java").add("25").add("Espresso");
+            IO.println(sj.toString());
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\nfalse\ntrue\ntrue\nfallback\nN/A\n[1, 2, 2, 5, 8]\n[8, 5, 2, 2, 1]\n1:8:2\n[10, 20, 30, 0, 0]\ntrue\nzero,second,first\n6:10\ntrue\ntrue\n[Java, 25, Espresso]\n"
+    );
+}
+
+
 
 
 

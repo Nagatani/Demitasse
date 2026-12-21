@@ -649,6 +649,21 @@ impl Vm {
                     return Some(outcome);
                 }
             }
+            OpCode::CallNative(name_idx, argc) => {
+                let name = match self.program.constants.get(name_idx as usize) {
+                    Some(Constant::String(s)) => s.clone(),
+                    _ => String::new(),
+                };
+                let argc_usize = argc as usize;
+                let start = self.stack.len().saturating_sub(argc_usize);
+                let args: Vec<Value> = self.stack.drain(start..).collect();
+                match self.exec_native(&name, &args, line) {
+                    Ok(val) => {
+                        self.stack.push(val);
+                    }
+                    Err(outcome) => return Some(outcome),
+                }
+            }
             OpCode::NewArray(elem) => {
                 let len = self.pop_int();
                 if len < 0 {
@@ -2357,13 +2372,28 @@ impl Vm {
         }
     }
 
-    fn next_random_f64(&mut self) -> f64 {
+    pub(crate) fn next_random_u64(&mut self) -> u64 {
         let mut x = self.rng_state;
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;
         self.rng_state = x;
+        x
+    }
+
+    fn next_random_f64(&mut self) -> f64 {
+        let x = self.next_random_u64();
         ((x >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
+    }
+
+    fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if let Some(res) = crate::stdlib_util::dispatch_util(self, name, args, line) {
+            return res;
+        }
+        Err(VmOutcome::RuntimeError(Diagnostic::runtime(
+            format!("未実装の標準ライブラリ呼び出し: {}", name),
+            line,
+        )))
     }
 
     fn pop_int(&mut self) -> i32 {
@@ -2519,10 +2549,11 @@ impl Vm {
                 }
                 _ => false,
             },
+            TypeTag::Builtin(bc) => matches!(val, Value::Native(n) if n.builtin_class() == bc),
         }
     }
 
-    fn raise_exception(
+    pub(crate) fn raise_exception(
         &mut self,
         ex_type: &str,
         message: String,
@@ -2749,7 +2780,7 @@ impl Vm {
             .map(|(_, id)| *id)
     }
 
-    fn format_value(&self, val: &Value) -> String {
+    pub(crate) fn format_value(&self, val: &Value) -> String {
         match val {
             Value::Object { class_id, fields } => {
                 if let Some(meta) = self.program.classes.get(*class_id as usize) {
@@ -2809,7 +2840,7 @@ impl Vm {
         }
     }
 
-    fn values_equal(&self, a: &Value, b: &Value) -> bool {
+    pub(crate) fn values_equal(&self, a: &Value, b: &Value) -> bool {
         match (a, b) {
             (
                 Value::Object {
@@ -3010,11 +3041,11 @@ fn default_value_for(elem: ElemType) -> Value {
         ElemType::Double => Value::Double(0.0),
         ElemType::Char => Value::Char('\0'),
         ElemType::Boolean => Value::Bool(false),
-        ElemType::String | ElemType::Class(_) | ElemType::Object => Value::Null,
+        ElemType::String | ElemType::Class(_) | ElemType::Builtin(_) | ElemType::Object => Value::Null,
     }
 }
 
-fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Ordering {
+pub(crate) fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Ordering {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => x.cmp(y),
         (Value::Double(x), Value::Double(y)) => x.total_cmp(y),

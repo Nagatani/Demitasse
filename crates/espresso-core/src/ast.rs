@@ -294,6 +294,7 @@ pub enum ExprKind {
     NewMap {
         key_ty: Option<TypeAnn>,
         val_ty: Option<TypeAnn>,
+        init: Option<Box<Expr>>,
     },
     NewStringBuilder {
         init: Option<Box<Expr>>,

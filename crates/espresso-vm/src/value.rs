@@ -1,3 +1,4 @@
+use espresso_core::types::BuiltinClass;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -17,11 +18,340 @@ pub enum Value {
     Stream(Vec<Value>),
     StringBuilder(Rc<RefCell<String>>),
     Closure(Rc<ClosureValue>),
+    Native(NativeValue),
     Object {
         class_id: u16,
         fields: Rc<RefCell<Vec<Value>>>,
     },
     Null,
+}
+
+#[derive(Debug, Clone)]
+pub struct StringJoinerState {
+    pub delimiter: String,
+    pub prefix: String,
+    pub suffix: String,
+    pub empty_value: Option<String>,
+    pub items: Vec<String>,
+}
+
+impl StringJoinerState {
+    pub fn render(&self) -> String {
+        if self.items.is_empty() {
+            if let Some(ref ev) = self.empty_value {
+                return ev.clone();
+            }
+        }
+        let mut s = String::new();
+        s.push_str(&self.prefix);
+        s.push_str(&self.items.join(&self.delimiter));
+        s.push_str(&self.suffix);
+        s
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum NativeValue {
+    Random(Rc<RefCell<u64>>),
+    Uuid(String),
+    StringJoiner(Rc<RefCell<StringJoinerState>>),
+    BigDecimal {
+        /// 正規化されていない絶対値の10進数字列（例: "12345"）
+        digits: String,
+        scale: i32,
+        negative: bool,
+    },
+    BigInteger {
+        /// 絶対値の10進数字列（先頭0なし、"0" は負でない）
+        digits: String,
+        negative: bool,
+    },
+    RoundingMode(String),
+    LocalDate {
+        year: i32,
+        month: u8,
+        day: u8,
+    },
+    LocalTime {
+        hour: u8,
+        minute: u8,
+        second: u8,
+        nano: u32,
+    },
+    LocalDateTime {
+        year: i32,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        second: u8,
+        nano: u32,
+    },
+    Instant {
+        epoch_sec: i64,
+        nano: u32,
+    },
+    Duration {
+        seconds: i64,
+        nanos: i32,
+    },
+    Period {
+        years: i32,
+        months: i32,
+        days: i32,
+    },
+    DateTimeFormatter(String),
+    DayOfWeek(u8),
+    Month(u8),
+    ChronoUnit(String),
+}
+
+impl NativeValue {
+    pub fn builtin_class(&self) -> BuiltinClass {
+        match self {
+            NativeValue::Random(_) => BuiltinClass::Random,
+            NativeValue::Uuid(_) => BuiltinClass::Uuid,
+            NativeValue::StringJoiner(_) => BuiltinClass::StringJoiner,
+            NativeValue::BigDecimal { .. } => BuiltinClass::BigDecimal,
+            NativeValue::BigInteger { .. } => BuiltinClass::BigInteger,
+            NativeValue::RoundingMode(_) => BuiltinClass::RoundingMode,
+            NativeValue::LocalDate { .. } => BuiltinClass::LocalDate,
+            NativeValue::LocalTime { .. } => BuiltinClass::LocalTime,
+            NativeValue::LocalDateTime { .. } => BuiltinClass::LocalDateTime,
+            NativeValue::Instant { .. } => BuiltinClass::Instant,
+            NativeValue::Duration { .. } => BuiltinClass::Duration,
+            NativeValue::Period { .. } => BuiltinClass::Period,
+            NativeValue::DateTimeFormatter(_) => BuiltinClass::DateTimeFormatter,
+            NativeValue::DayOfWeek(_) => BuiltinClass::DayOfWeek,
+            NativeValue::Month(_) => BuiltinClass::Month,
+            NativeValue::ChronoUnit(_) => BuiltinClass::ChronoUnit,
+        }
+    }
+
+    pub fn to_java_string(&self) -> String {
+        match self {
+            NativeValue::Random(_) => "java.util.Random".to_string(),
+            NativeValue::Uuid(s) => s.clone(),
+            NativeValue::StringJoiner(rc) => rc.borrow().render(),
+            NativeValue::BigDecimal { digits, scale, negative } => {
+                format_big_decimal(digits, *scale, *negative)
+            }
+            NativeValue::BigInteger { digits, negative } => {
+                if *negative && digits != "0" {
+                    format!("-{}", digits)
+                } else {
+                    digits.clone()
+                }
+            }
+            NativeValue::RoundingMode(name) => name.clone(),
+            NativeValue::LocalDate { year, month, day } => {
+                format!("{:04}-{:02}-{:02}", year, month, day)
+            }
+            NativeValue::LocalTime { hour, minute, second, nano } => {
+                format_local_time(*hour, *minute, *second, *nano)
+            }
+            NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano } => {
+                format!(
+                    "{:04}-{:02}-{:02}T{}",
+                    year,
+                    month,
+                    day,
+                    format_local_time(*hour, *minute, *second, *nano)
+                )
+            }
+            NativeValue::Instant { epoch_sec, nano } => {
+                format_instant(*epoch_sec, *nano)
+            }
+            NativeValue::Duration { seconds, nanos } => format_duration(*seconds, *nanos),
+            NativeValue::Period { years, months, days } => format_period(*years, *months, *days),
+            NativeValue::DateTimeFormatter(pat) => format!("DateTimeFormatter({})", pat),
+            NativeValue::DayOfWeek(d) => day_of_week_name(*d).to_string(),
+            NativeValue::Month(m) => month_name(*m).to_string(),
+            NativeValue::ChronoUnit(u) => u.clone(),
+        }
+    }
+
+    pub fn equals(&self, other: &NativeValue) -> bool {
+        match (self, other) {
+            (NativeValue::Random(a), NativeValue::Random(b)) => Rc::ptr_eq(a, b),
+            (NativeValue::Uuid(a), NativeValue::Uuid(b)) => a == b,
+            (NativeValue::StringJoiner(a), NativeValue::StringJoiner(b)) => Rc::ptr_eq(a, b),
+            (
+                NativeValue::BigDecimal { digits: d1, scale: s1, negative: n1 },
+                NativeValue::BigDecimal { digits: d2, scale: s2, negative: n2 },
+            ) => d1 == d2 && s1 == s2 && n1 == n2,
+            (
+                NativeValue::BigInteger { digits: d1, negative: n1 },
+                NativeValue::BigInteger { digits: d2, negative: n2 },
+            ) => d1 == d2 && n1 == n2,
+            (NativeValue::RoundingMode(a), NativeValue::RoundingMode(b)) => a == b,
+            (
+                NativeValue::LocalDate { year: y1, month: m1, day: d1 },
+                NativeValue::LocalDate { year: y2, month: m2, day: d2 },
+            ) => y1 == y2 && m1 == m2 && d1 == d2,
+            (
+                NativeValue::LocalTime { hour: h1, minute: m1, second: s1, nano: n1 },
+                NativeValue::LocalTime { hour: h2, minute: m2, second: s2, nano: n2 },
+            ) => h1 == h2 && m1 == m2 && s1 == s2 && n1 == n2,
+            (
+                NativeValue::LocalDateTime { year: y1, month: mo1, day: d1, hour: h1, minute: mi1, second: s1, nano: n1 },
+                NativeValue::LocalDateTime { year: y2, month: mo2, day: d2, hour: h2, minute: mi2, second: s2, nano: n2 },
+            ) => y1 == y2 && mo1 == mo2 && d1 == d2 && h1 == h2 && mi1 == mi2 && s1 == s2 && n1 == n2,
+            (
+                NativeValue::Instant { epoch_sec: s1, nano: n1 },
+                NativeValue::Instant { epoch_sec: s2, nano: n2 },
+            ) => s1 == s2 && n1 == n2,
+            (
+                NativeValue::Duration { seconds: s1, nanos: n1 },
+                NativeValue::Duration { seconds: s2, nanos: n2 },
+            ) => s1 == s2 && n1 == n2,
+            (
+                NativeValue::Period { years: y1, months: m1, days: d1 },
+                NativeValue::Period { years: y2, months: m2, days: d2 },
+            ) => y1 == y2 && m1 == m2 && d1 == d2,
+            (NativeValue::DateTimeFormatter(a), NativeValue::DateTimeFormatter(b)) => a == b,
+            (NativeValue::DayOfWeek(a), NativeValue::DayOfWeek(b)) => a == b,
+            (NativeValue::Month(a), NativeValue::Month(b)) => a == b,
+            (NativeValue::ChronoUnit(a), NativeValue::ChronoUnit(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+pub fn day_of_week_name(d: u8) -> &'static str {
+    match d {
+        1 => "MONDAY",
+        2 => "TUESDAY",
+        3 => "WEDNESDAY",
+        4 => "THURSDAY",
+        5 => "FRIDAY",
+        6 => "SATURDAY",
+        7 => "SUNDAY",
+        _ => "MONDAY",
+    }
+}
+
+pub fn month_name(m: u8) -> &'static str {
+    match m {
+        1 => "JANUARY",
+        2 => "FEBRUARY",
+        3 => "MARCH",
+        4 => "APRIL",
+        5 => "MAY",
+        6 => "JUNE",
+        7 => "JULY",
+        8 => "AUGUST",
+        9 => "SEPTEMBER",
+        10 => "OCTOBER",
+        11 => "NOVEMBER",
+        12 => "DECEMBER",
+        _ => "JANUARY",
+    }
+}
+
+pub fn format_big_decimal(digits: &str, scale: i32, negative: bool) -> String {
+    let sign = if negative && digits != "0" { "-" } else { "" };
+    if scale == 0 {
+        return format!("{}{}", sign, digits);
+    }
+    if scale > 0 {
+        let sc = scale as usize;
+        if digits.len() <= sc {
+            let zeros = "0".repeat(sc - digits.len());
+            format!("{}0.{}{}", sign, zeros, digits)
+        } else {
+            let split = digits.len() - sc;
+            format!("{}{}.{}", sign, &digits[..split], &digits[split..])
+        }
+    } else {
+        let zeros = "0".repeat((-scale) as usize);
+        format!("{}{}{}", sign, digits, zeros)
+    }
+}
+
+fn format_local_time(hour: u8, minute: u8, second: u8, nano: u32) -> String {
+    if nano > 0 {
+        let frac = format!("{:09}", nano);
+        let trimmed = frac.trim_end_matches('0');
+        format!("{:02}:{:02}:{:02}.{}", hour, minute, second, trimmed)
+    } else if second > 0 {
+        format!("{:02}:{:02}:{:02}", hour, minute, second)
+    } else {
+        format!("{:02}:{:02}", hour, minute)
+    }
+}
+
+fn format_instant(epoch_sec: i64, nano: u32) -> String {
+    let days = epoch_sec.div_euclid(86400);
+    let secs_of_day = epoch_sec.rem_euclid(86400);
+    let (y, m, d) = civil_from_days(days);
+    let hour = (secs_of_day / 3600) as u8;
+    let minute = ((secs_of_day % 3600) / 60) as u8;
+    let second = (secs_of_day % 60) as u8;
+    if nano > 0 {
+        let frac = format!("{:09}", nano);
+        let trimmed = frac.trim_end_matches('0');
+        format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{}Z", y, m, d, hour, minute, second, trimmed)
+    } else {
+        format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, m, d, hour, minute, second)
+    }
+}
+
+pub fn civil_from_days(z: i64) -> (i32, u8, u8) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    (y as i32, m as u8, d as u8)
+}
+
+fn format_duration(seconds: i64, nanos: i32) -> String {
+    if seconds == 0 && nanos == 0 {
+        return "PT0S".to_string();
+    }
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    let mut s = String::from("PT");
+    if hours != 0 {
+        s.push_str(&format!("{}H", hours));
+    }
+    if minutes != 0 {
+        s.push_str(&format!("{}M", minutes));
+    }
+    if secs != 0 || nanos != 0 || (hours == 0 && minutes == 0) {
+        if nanos == 0 {
+            s.push_str(&format!("{}S", secs));
+        } else {
+            let frac = format!("{:09}", nanos.abs());
+            let trimmed = frac.trim_end_matches('0');
+            s.push_str(&format!("{}.{}S", secs, trimmed));
+        }
+    }
+    s
+}
+
+fn format_period(years: i32, months: i32, days: i32) -> String {
+    if years == 0 && months == 0 && days == 0 {
+        return "P0D".to_string();
+    }
+    let mut s = String::from("P");
+    if years != 0 {
+        s.push_str(&format!("{}Y", years));
+    }
+    if months != 0 {
+        s.push_str(&format!("{}M", months));
+    }
+    if days != 0 {
+        s.push_str(&format!("{}D", days));
+    }
+    s
 }
 
 #[derive(Debug, Clone)]
@@ -110,6 +440,7 @@ impl Value {
             Value::Stream(_) => "<Stream>".to_string(),
             Value::StringBuilder(rc) => rc.borrow().clone(),
             Value::Closure(_) => "<lambda>".to_string(),
+            Value::Native(n) => n.to_java_string(),
             Value::Object { class_id, .. } => format!("Object#{}", class_id),
             Value::Null => "null".to_string(),
         }
@@ -185,6 +516,7 @@ impl Value {
             },
             (Value::StringBuilder(a), Value::StringBuilder(b)) => Rc::ptr_eq(a, b),
             (Value::Closure(a), Value::Closure(b)) => Rc::ptr_eq(a, b),
+            (Value::Native(a), Value::Native(b)) => a.equals(b),
             (
                 Value::Object {
                     class_id: ca,

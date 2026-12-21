@@ -1,3 +1,4 @@
+pub mod stdlib_util;
 pub mod value;
 pub mod vm;
 

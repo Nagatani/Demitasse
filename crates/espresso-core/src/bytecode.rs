@@ -1,4 +1,4 @@
-use crate::types::ElemType;
+use crate::types::{BuiltinClass, ElemType};
 
 /// 組み込み（ホスト）関数 ID
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +159,7 @@ pub enum TypeTag {
     Char,
     Boolean,
     Class(u16),
+    Builtin(BuiltinClass),
     Array,
     List,
     Set,
@@ -244,6 +245,8 @@ pub enum OpCode {
     /// クロージャ呼び出し（スタック上に [closure, arg0, ..., argN-1]）
     CallClosure(u8),
     CallBuiltin(BuiltinId, u8),
+    /// 汎用標準ライブラリ呼び出し（関数名の定数プールインデックス, 引数数）
+    CallNative(u16, u8),
     NewObject(u16),
     GetField(u16),
     SetField(u16),

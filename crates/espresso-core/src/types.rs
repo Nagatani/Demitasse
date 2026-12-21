@@ -1,5 +1,71 @@
 use std::fmt;
 
+/// 標準ライブラリの組み込み参照型クラス
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BuiltinClass {
+    Random,
+    Uuid,
+    StringJoiner,
+    BigDecimal,
+    BigInteger,
+    RoundingMode,
+    LocalDate,
+    LocalTime,
+    LocalDateTime,
+    Instant,
+    Duration,
+    Period,
+    DateTimeFormatter,
+    DayOfWeek,
+    Month,
+    ChronoUnit,
+}
+
+impl BuiltinClass {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "Random" => Some(Self::Random),
+            "UUID" => Some(Self::Uuid),
+            "StringJoiner" => Some(Self::StringJoiner),
+            "BigDecimal" => Some(Self::BigDecimal),
+            "BigInteger" => Some(Self::BigInteger),
+            "RoundingMode" => Some(Self::RoundingMode),
+            "LocalDate" => Some(Self::LocalDate),
+            "LocalTime" => Some(Self::LocalTime),
+            "LocalDateTime" => Some(Self::LocalDateTime),
+            "Instant" => Some(Self::Instant),
+            "Duration" => Some(Self::Duration),
+            "Period" => Some(Self::Period),
+            "DateTimeFormatter" => Some(Self::DateTimeFormatter),
+            "DayOfWeek" => Some(Self::DayOfWeek),
+            "Month" => Some(Self::Month),
+            "ChronoUnit" => Some(Self::ChronoUnit),
+            _ => None,
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Random => "Random",
+            Self::Uuid => "UUID",
+            Self::StringJoiner => "StringJoiner",
+            Self::BigDecimal => "BigDecimal",
+            Self::BigInteger => "BigInteger",
+            Self::RoundingMode => "RoundingMode",
+            Self::LocalDate => "LocalDate",
+            Self::LocalTime => "LocalTime",
+            Self::LocalDateTime => "LocalDateTime",
+            Self::Instant => "Instant",
+            Self::Duration => "Duration",
+            Self::Period => "Period",
+            Self::DateTimeFormatter => "DateTimeFormatter",
+            Self::DayOfWeek => "DayOfWeek",
+            Self::Month => "Month",
+            Self::ChronoUnit => "ChronoUnit",
+        }
+    }
+}
+
 /// 配列・リストの基本要素型
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ElemType {
@@ -9,6 +75,7 @@ pub enum ElemType {
     Boolean,
     String,
     Class(u16),
+    Builtin(BuiltinClass),
     Object,
 }
 
@@ -21,6 +88,7 @@ impl ElemType {
             ElemType::Boolean => Type::Boolean,
             ElemType::String => Type::String,
             ElemType::Class(id) => Type::Class(id),
+            ElemType::Builtin(b) => Type::Builtin(b),
             ElemType::Object => Type::Object,
         }
     }
@@ -33,6 +101,7 @@ impl ElemType {
             ElemType::Boolean => "boolean".to_string(),
             ElemType::String => "String".to_string(),
             ElemType::Class(id) => format!("Class#{}", id),
+            ElemType::Builtin(b) => b.display_name().to_string(),
             ElemType::Object => "Object".to_string(),
         }
     }
@@ -50,6 +119,8 @@ pub enum Type {
     Object,
     /// ユーザー定義クラス / record
     Class(u16),
+    /// 標準ライブラリの組み込み参照型クラス（LocalDate, BigDecimal, Random 等）
+    Builtin(BuiltinClass),
     /// 多次元配列（dims = 1 で T[], dims = 2 で T[][]）
     Array(ElemType, u8),
     /// List<T> / ArrayList<T>
@@ -105,6 +176,7 @@ impl Type {
             Type::String
                 | Type::Object
                 | Type::Class(_)
+                | Type::Builtin(_)
                 | Type::Array(_, _)
                 | Type::List(_)
                 | Type::Set(_)
@@ -151,6 +223,7 @@ impl Type {
                 | (Type::Char, Type::Double)
                 | (Type::Null, Type::String)
                 | (Type::Null, Type::Class(_))
+                | (Type::Null, Type::Builtin(_))
                 | (Type::Null, Type::Array(_, _))
                 | (Type::Null, Type::List(_))
                 | (Type::Null, Type::Set(_))
@@ -177,6 +250,7 @@ impl Type {
             Type::String => "String".to_string(),
             Type::Object => "Object".to_string(),
             Type::Class(id) => format!("Class#{}", id),
+            Type::Builtin(b) => b.display_name().to_string(),
             Type::Array(elem, dims) => {
                 let mut s = elem.display_name();
                 for _ in 0..dims {

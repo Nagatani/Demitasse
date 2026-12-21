@@ -1,0 +1,911 @@
+use crate::value::{NativeValue, StringJoinerState, Value};
+use crate::vm::{compare_sortable_values, Vm, VmOutcome};
+use std::cell::RefCell;
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+/// Returns `Some(Ok(val))` if handled, `Some(Err(outcome))` if runtime error/exception,
+/// or `None` if `name` does not belong to `stdlib_util`.
+pub(crate) fn dispatch_util(
+    vm: &mut Vm,
+    name: &str,
+    args: &[Value],
+    line: u32,
+) -> Option<Result<Value, VmOutcome>> {
+    match name {
+        // ===== java.util.Objects =====
+        "Objects::equals" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            let b = args.get(1).unwrap_or(&Value::Null);
+            Some(Ok(Value::Bool(vm.values_equal(a, b))))
+        }
+        "Objects::deepEquals" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            let b = args.get(1).unwrap_or(&Value::Null);
+            Some(Ok(Value::Bool(deep_equals(vm, a, b))))
+        }
+        "Objects::isNull" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            Some(Ok(Value::Bool(matches!(a, Value::Null))))
+        }
+        "Objects::nonNull" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            Some(Ok(Value::Bool(!matches!(a, Value::Null))))
+        }
+        "Objects::requireNonNull" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            if matches!(a, Value::Null) {
+                let msg = args
+                    .get(1)
+                    .map(|v| vm.format_value(v))
+                    .unwrap_or_else(|| "Objects.requireNonNull に null が渡されました".to_string());
+                if let Some(outcome) = vm.raise_exception("NullPointerException", msg, line) {
+                    return Some(Err(outcome));
+                }
+                return Some(Ok(Value::Null));
+            }
+            Some(Ok(a.clone()))
+        }
+        "Objects::requireNonNullElse" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            let def = args.get(1).unwrap_or(&Value::Null);
+            if !matches!(a, Value::Null) {
+                Some(Ok(a.clone()))
+            } else if !matches!(def, Value::Null) {
+                Some(Ok(def.clone()))
+            } else {
+                if let Some(outcome) = vm.raise_exception(
+                    "NullPointerException",
+                    "Objects.requireNonNullElse のデフォルト値が null です".to_string(),
+                    line,
+                ) {
+                    return Some(Err(outcome));
+                }
+                Some(Ok(Value::Null))
+            }
+        }
+        "Objects::toString" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            if matches!(a, Value::Null) {
+                let def = args
+                    .get(1)
+                    .map(|v| vm.format_value(v))
+                    .unwrap_or_else(|| "null".to_string());
+                Some(Ok(Value::Str(def)))
+            } else {
+                Some(Ok(Value::Str(vm.format_value(a))))
+            }
+        }
+        "Objects::hashCode" => {
+            let a = args.first().unwrap_or(&Value::Null);
+            Some(Ok(Value::Int(hash_value(vm, a))))
+        }
+        "Objects::hash" => {
+            let mut h: i32 = 1;
+            for a in args {
+                h = h.wrapping_mul(31).wrapping_add(hash_value(vm, a));
+            }
+            Some(Ok(Value::Int(h)))
+        }
+
+        // ===== java.util.Collections =====
+        "Collections::sort" => {
+            if let Some(Value::List(rc)) = args.first() {
+                if let Some(Value::Closure(comp)) = args.get(1).cloned() {
+                    let mut items = rc.borrow().clone();
+                    // Insertion sort using closure comparator
+                    for i in 1..items.len() {
+                        let key = items[i].clone();
+                        let mut j = i;
+                        while j > 0 {
+                            match vm.call_closure_sync(&comp, vec![items[j - 1].clone(), key.clone()], line) {
+                                Ok(Value::Int(c)) if c > 0 => {
+                                    items[j] = items[j - 1].clone();
+                                    j -= 1;
+                                }
+                                Ok(_) => break,
+                                Err(outcome) => return Some(Err(outcome)),
+                            }
+                        }
+                        items[j] = key;
+                    }
+                    *rc.borrow_mut() = items;
+                } else {
+                    rc.borrow_mut().sort_by(compare_sortable_values);
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Collections::reverse" => {
+            if let Some(Value::List(rc)) = args.first() {
+                rc.borrow_mut().reverse();
+            }
+            Some(Ok(Value::Null))
+        }
+        "Collections::shuffle" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let mut v = rc.borrow_mut();
+                let n = v.len();
+                for i in (1..n).rev() {
+                    let j = (vm.next_random_u64() as usize) % (i + 1);
+                    v.swap(i, j);
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Collections::min" => {
+            let items = extract_collection(args.first());
+            if items.is_empty() {
+                if let Some(o) = vm.raise_exception(
+                    "NoSuchElementException",
+                    "空のコレクションから min を取得できません".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let mut best = items[0].clone();
+            for item in &items[1..] {
+                if compare_sortable_values(item, &best) == Ordering::Less {
+                    best = item.clone();
+                }
+            }
+            Some(Ok(best))
+        }
+        "Collections::max" => {
+            let items = extract_collection(args.first());
+            if items.is_empty() {
+                if let Some(o) = vm.raise_exception(
+                    "NoSuchElementException",
+                    "空のコレクションから max を取得できません".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let mut best = items[0].clone();
+            for item in &items[1..] {
+                if compare_sortable_values(item, &best) == Ordering::Greater {
+                    best = item.clone();
+                }
+            }
+            Some(Ok(best))
+        }
+        "Collections::frequency" => {
+            let items = extract_collection(args.first());
+            let target = args.get(1).unwrap_or(&Value::Null);
+            let count = items.iter().filter(|x| vm.values_equal(x, target)).count() as i32;
+            Some(Ok(Value::Int(count)))
+        }
+        "Collections::swap" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let i = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as usize;
+                let j = args.get(2).and_then(|v| v.as_int()).unwrap_or(0) as usize;
+                let mut v = rc.borrow_mut();
+                if i < v.len() && j < v.len() {
+                    v.swap(i, j);
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Collections::fill" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let val = args.get(1).cloned().unwrap_or(Value::Null);
+                let mut v = rc.borrow_mut();
+                for slot in v.iter_mut() {
+                    *slot = val.clone();
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Collections::copy" => {
+            if let (Some(Value::List(dest)), Some(Value::List(src))) = (args.first(), args.get(1)) {
+                let s = src.borrow().clone();
+                let mut d = dest.borrow_mut();
+                for (i, item) in s.into_iter().enumerate() {
+                    if i < d.len() {
+                        d[i] = item;
+                    }
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Collections::emptyList" => Some(Ok(Value::new_list(Vec::new()))),
+        "Collections::emptySet" => Some(Ok(Value::new_set(Vec::new()))),
+        "Collections::emptyMap" => Some(Ok(Value::new_map(Vec::new()))),
+        "Collections::singletonList" => {
+            let v = args.first().cloned().unwrap_or(Value::Null);
+            Some(Ok(Value::new_list(vec![v])))
+        }
+        "Collections::singleton" => {
+            let v = args.first().cloned().unwrap_or(Value::Null);
+            Some(Ok(Value::new_set(vec![v])))
+        }
+        "Collections::unmodifiableList" => {
+            let items = extract_collection(args.first());
+            Some(Ok(Value::new_list(items)))
+        }
+        "Collections::unmodifiableSet" => {
+            let items = extract_collection(args.first());
+            Some(Ok(Value::new_set(items)))
+        }
+        "Collections::unmodifiableMap" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                Some(Ok(Value::new_map(rc.borrow().clone())))
+            } else {
+                Some(Ok(Value::new_map(Vec::new())))
+            }
+        }
+        "Collections::nCopies" => {
+            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+            let o = args.get(1).cloned().unwrap_or(Value::Null);
+            Some(Ok(Value::new_list(vec![o; n])))
+        }
+        "Collections::binarySearch" => {
+            let items = extract_collection(args.first());
+            let key = args.get(1).unwrap_or(&Value::Null);
+            let idx = match items.binary_search_by(|x| compare_sortable_values(x, key)) {
+                Ok(i) => i as i32,
+                Err(ins) => -(ins as i32) - 1,
+            };
+            Some(Ok(Value::Int(idx)))
+        }
+        "Collections::disjoint" => {
+            let a = extract_collection(args.first());
+            let b = extract_collection(args.get(1));
+            let any_common = a.iter().any(|x| b.iter().any(|y| vm.values_equal(x, y)));
+            Some(Ok(Value::Bool(!any_common)))
+        }
+        "Collections::addAll" => {
+            let mut changed = false;
+            match args.first() {
+                Some(Value::List(rc)) => {
+                    let mut v = rc.borrow_mut();
+                    for item in &args[1..] {
+                        v.push(item.clone());
+                        changed = true;
+                    }
+                }
+                Some(Value::Set(rc)) => {
+                    let mut v = rc.borrow_mut();
+                    for item in &args[1..] {
+                        if !v.iter().any(|x| vm.values_equal(x, item)) {
+                            v.push(item.clone());
+                            changed = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            Some(Ok(Value::Bool(changed)))
+        }
+
+        // ===== java.util.Arrays extras =====
+        "Arrays::copyOf" => {
+            let new_len = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+            if let Some(Value::Array(rc)) = args.first() {
+                let src = rc.borrow();
+                let mut out = Vec::with_capacity(new_len);
+                let fill = src.first().map(zero_like).unwrap_or(Value::Null);
+                for i in 0..new_len {
+                    if i < src.len() {
+                        out.push(src[i].clone());
+                    } else {
+                        out.push(fill.clone());
+                    }
+                }
+                return Some(Ok(Value::new_array(out)));
+            }
+            Some(Ok(Value::new_array(Vec::new())))
+        }
+        "Arrays::copyOfRange" => {
+            let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+            let to = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+            if let Some(Value::Array(rc)) = args.first() {
+                let src = rc.borrow();
+                let new_len = to.saturating_sub(from);
+                let fill = src.first().map(zero_like).unwrap_or(Value::Null);
+                let mut out = Vec::with_capacity(new_len);
+                for i in from..to {
+                    if i < src.len() {
+                        out.push(src[i].clone());
+                    } else {
+                        out.push(fill.clone());
+                    }
+                }
+                return Some(Ok(Value::new_array(out)));
+            }
+            Some(Ok(Value::new_array(Vec::new())))
+        }
+        "Arrays::fill" => {
+            if let Some(Value::Array(rc)) = args.first() {
+                let val = args.get(1).cloned().unwrap_or(Value::Null);
+                let mut v = rc.borrow_mut();
+                for slot in v.iter_mut() {
+                    *slot = val.clone();
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Arrays::equals" => {
+            let eq = match (args.first(), args.get(1)) {
+                (Some(Value::Null), Some(Value::Null)) => true,
+                (Some(Value::Array(a)), Some(Value::Array(b))) => {
+                    let av = a.borrow();
+                    let bv = b.borrow();
+                    av.len() == bv.len()
+                        && av.iter().zip(bv.iter()).all(|(x, y)| vm.values_equal(x, y))
+                }
+                _ => false,
+            };
+            Some(Ok(Value::Bool(eq)))
+        }
+        "Arrays::asList" => {
+            if args.len() == 1 {
+                if let Value::Array(rc) = &args[0] {
+                    return Some(Ok(Value::new_list(rc.borrow().clone())));
+                }
+            }
+            Some(Ok(Value::new_list(args.to_vec())))
+        }
+        "Arrays::binarySearch" => {
+            let key = args.get(1).unwrap_or(&Value::Null);
+            if let Some(Value::Array(rc)) = args.first() {
+                let arr = rc.borrow();
+                let idx = match arr.binary_search_by(|x| compare_sortable_values(x, key)) {
+                    Ok(i) => i as i32,
+                    Err(ins) => -(ins as i32) - 1,
+                };
+                return Some(Ok(Value::Int(idx)));
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+
+        // ===== List / Queue / Deque / Stack extras =====
+        "List::offer" | "List::addLast" => {
+            if let Some(Value::List(rc)) = args.first() {
+                rc.borrow_mut().push(args.get(1).cloned().unwrap_or(Value::Null));
+            }
+            Some(Ok(Value::Bool(true)))
+        }
+        "List::addFirst" | "List::push" => {
+            if let Some(Value::List(rc)) = args.first() {
+                rc.borrow_mut().insert(0, args.get(1).cloned().unwrap_or(Value::Null));
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::poll" | "List::pollFirst" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let mut v = rc.borrow_mut();
+                if v.is_empty() {
+                    return Some(Ok(Value::Null));
+                }
+                return Some(Ok(v.remove(0)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::pollLast" => {
+            if let Some(Value::List(rc)) = args.first() {
+                return Some(Ok(rc.borrow_mut().pop().unwrap_or(Value::Null)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::peek" | "List::peekFirst" => {
+            if let Some(Value::List(rc)) = args.first() {
+                return Some(Ok(rc.borrow().first().cloned().unwrap_or(Value::Null)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::peekLast" => {
+            if let Some(Value::List(rc)) = args.first() {
+                return Some(Ok(rc.borrow().last().cloned().unwrap_or(Value::Null)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::removeFirst" | "List::pop" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let mut v = rc.borrow_mut();
+                if v.is_empty() {
+                    if let Some(o) = vm.raise_exception(
+                        "NoSuchElementException",
+                        "空のコレクションから要素を取り出せません".to_string(),
+                        line,
+                    ) {
+                        return Some(Err(o));
+                    }
+                    return Some(Ok(Value::Null));
+                }
+                return Some(Ok(v.remove(0)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::removeLast" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let mut v = rc.borrow_mut();
+                if let Some(val) = v.pop() {
+                    return Some(Ok(val));
+                }
+                if let Some(o) = vm.raise_exception(
+                    "NoSuchElementException",
+                    "空のコレクションから末尾要素を取り出せません".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::getFirst" => {
+            if let Some(Value::List(rc)) = args.first() {
+                if let Some(val) = rc.borrow().first().cloned() {
+                    return Some(Ok(val));
+                }
+                if let Some(o) = vm.raise_exception(
+                    "NoSuchElementException",
+                    "空のリストから先頭要素を取得できません".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::getLast" => {
+            if let Some(Value::List(rc)) = args.first() {
+                if let Some(val) = rc.borrow().last().cloned() {
+                    return Some(Ok(val));
+                }
+                if let Some(o) = vm.raise_exception(
+                    "NoSuchElementException",
+                    "空のリストから末尾要素を取得できません".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::addAll" => {
+            let items = extract_collection(args.get(1));
+            let changed = !items.is_empty();
+            if let Some(Value::List(rc)) = args.first() {
+                rc.borrow_mut().extend(items);
+            }
+            Some(Ok(Value::Bool(changed)))
+        }
+        "List::indexOf" => {
+            let target = args.get(1).unwrap_or(&Value::Null);
+            if let Some(Value::List(rc)) = args.first() {
+                let v = rc.borrow();
+                for (i, el) in v.iter().enumerate() {
+                    if vm.values_equal(el, target) {
+                        return Some(Ok(Value::Int(i as i32)));
+                    }
+                }
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+        "List::lastIndexOf" => {
+            let target = args.get(1).unwrap_or(&Value::Null);
+            if let Some(Value::List(rc)) = args.first() {
+                let v = rc.borrow();
+                for (i, el) in v.iter().enumerate().rev() {
+                    if vm.values_equal(el, target) {
+                        return Some(Ok(Value::Int(i as i32)));
+                    }
+                }
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+        "List::subList" => {
+            let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+            let to = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+            if let Some(Value::List(rc)) = args.first() {
+                let v = rc.borrow();
+                let to = to.min(v.len());
+                let from = from.min(to);
+                return Some(Ok(Value::new_list(v[from..to].to_vec())));
+            }
+            Some(Ok(Value::new_list(Vec::new())))
+        }
+        "List::reversed" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let mut v = rc.borrow().clone();
+                v.reverse();
+                return Some(Ok(Value::new_list(v)));
+            }
+            Some(Ok(Value::new_list(Vec::new())))
+        }
+        "List::copyOf" => {
+            let items = extract_collection(args.first());
+            Some(Ok(Value::new_list(items)))
+        }
+
+        // ===== Set extras =====
+        "Set::addAll" => {
+            let items = extract_collection(args.get(1));
+            let mut changed = false;
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut v = rc.borrow_mut();
+                for item in items {
+                    if !v.iter().any(|x| vm.values_equal(x, &item)) {
+                        v.push(item);
+                        changed = true;
+                    }
+                }
+            }
+            Some(Ok(Value::Bool(changed)))
+        }
+        "Set::removeAll" => {
+            let items = extract_collection(args.get(1));
+            let mut changed = false;
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut v = rc.borrow_mut();
+                let before = v.len();
+                v.retain(|x| !items.iter().any(|y| vm.values_equal(x, y)));
+                changed = v.len() != before;
+            }
+            Some(Ok(Value::Bool(changed)))
+        }
+        "Set::retainAll" => {
+            let items = extract_collection(args.get(1));
+            let mut changed = false;
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut v = rc.borrow_mut();
+                let before = v.len();
+                v.retain(|x| items.iter().any(|y| vm.values_equal(x, y)));
+                changed = v.len() != before;
+            }
+            Some(Ok(Value::Bool(changed)))
+        }
+        "Set::copyOf" => {
+            let items = extract_collection(args.first());
+            let mut out = Vec::new();
+            for item in items {
+                if !out.iter().any(|x| vm.values_equal(x, &item)) {
+                    out.push(item);
+                }
+            }
+            Some(Ok(Value::new_set(out)))
+        }
+        "Set::forEach" => {
+            if let (Some(Value::Set(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
+                let items = rc.borrow().clone();
+                for item in items {
+                    if let Err(outcome) = vm.call_closure_sync(&func, vec![item], line) {
+                        return Some(Err(outcome));
+                    }
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+
+        // ===== Map extras =====
+        "Map::copy" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                Some(Ok(Value::new_map(rc.borrow().clone())))
+            } else {
+                Some(Ok(Value::new_map(Vec::new())))
+            }
+        }
+        "Map::putAll" => {
+            if let (Some(Value::Map(dest)), Some(Value::Map(src))) = (args.first(), args.get(1)) {
+                let entries = src.borrow().clone();
+                let mut d = dest.borrow_mut();
+                for (k, v) in entries {
+                    if let Some((_, existing)) = d.iter_mut().find(|(ek, _)| vm.values_equal(ek, &k)) {
+                        *existing = v;
+                    } else {
+                        d.push((k, v));
+                    }
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::putIfAbsent" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let key = args.get(1).cloned().unwrap_or(Value::Null);
+                let val = args.get(2).cloned().unwrap_or(Value::Null);
+                let mut entries = rc.borrow_mut();
+                if let Some((_, existing)) = entries.iter().find(|(ek, _)| vm.values_equal(ek, &key)) {
+                    return Some(Ok(existing.clone()));
+                }
+                entries.push((key, val));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::replace" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let key = args.get(1).cloned().unwrap_or(Value::Null);
+                let val = args.get(2).cloned().unwrap_or(Value::Null);
+                let mut entries = rc.borrow_mut();
+                if let Some((_, existing)) = entries.iter_mut().find(|(ek, _)| vm.values_equal(ek, &key)) {
+                    let old = existing.clone();
+                    *existing = val;
+                    return Some(Ok(old));
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::computeIfAbsent" => {
+            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
+                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
+            {
+                if let Some((_, existing)) = rc.borrow().iter().find(|(ek, _)| vm.values_equal(ek, &key)) {
+                    return Some(Ok(existing.clone()));
+                }
+                match vm.call_closure_sync(&func, vec![key.clone()], line) {
+                    Ok(computed) => {
+                        if !matches!(computed, Value::Null) {
+                            rc.borrow_mut().push((key, computed.clone()));
+                        }
+                        return Some(Ok(computed));
+                    }
+                    Err(outcome) => return Some(Err(outcome)),
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::merge" => {
+            if let (Some(Value::Map(rc)), Some(key), Some(val), Some(Value::Closure(func))) = (
+                args.first().cloned(),
+                args.get(1).cloned(),
+                args.get(2).cloned(),
+                args.get(3).cloned(),
+            ) {
+                let existing = rc
+                    .borrow()
+                    .iter()
+                    .find(|(ek, _)| vm.values_equal(ek, &key))
+                    .map(|(_, ev)| ev.clone());
+                let new_val = if let Some(old_v) = existing {
+                    match vm.call_closure_sync(&func, vec![old_v, val], line) {
+                        Ok(res) => res,
+                        Err(outcome) => return Some(Err(outcome)),
+                    }
+                } else {
+                    val
+                };
+                let mut entries = rc.borrow_mut();
+                if let Some((_, slot)) = entries.iter_mut().find(|(ek, _)| vm.values_equal(ek, &key)) {
+                    *slot = new_val.clone();
+                } else {
+                    entries.push((key, new_val.clone()));
+                }
+                return Some(Ok(new_val));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::forEach" => {
+            if let (Some(Value::Map(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
+                let entries = rc.borrow().clone();
+                for (k, v) in entries {
+                    if let Err(outcome) = vm.call_closure_sync(&func, vec![k, v], line) {
+                        return Some(Err(outcome));
+                    }
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+
+        // ===== java.util.Random =====
+        "Random::new" => {
+            let seed = if let Some(v) = args.first() {
+                let s = v.as_int().unwrap_or(0) as u64;
+                if s == 0 { 0x9E37_79B9_7F4A_7C15 } else { s ^ 0x5DEECE66D }
+            } else {
+                vm.next_random_u64()
+            };
+            Some(Ok(Value::Native(NativeValue::Random(Rc::new(RefCell::new(seed))))))
+        }
+        "Random::nextInt" => {
+            if let Some(Value::Native(NativeValue::Random(rc))) = args.first() {
+                let raw = xorshift_next(&mut rc.borrow_mut());
+                let res = if args.len() == 1 {
+                    raw as i32
+                } else if args.len() == 2 {
+                    let bound = args[1].as_int().unwrap_or(1);
+                    if bound <= 0 {
+                        if let Some(o) = vm.raise_exception(
+                            "IllegalArgumentException",
+                            "Random.nextInt(bound) の bound は正の整数である必要があります".to_string(),
+                            line,
+                        ) {
+                            return Some(Err(o));
+                        }
+                        return Some(Ok(Value::Int(0)));
+                    }
+                    (raw % (bound as u64)) as i32
+                } else {
+                    let origin = args[1].as_int().unwrap_or(0);
+                    let bound = args[2].as_int().unwrap_or(1);
+                    if bound <= origin {
+                        if let Some(o) = vm.raise_exception(
+                            "IllegalArgumentException",
+                            "Random.nextInt(origin, bound) は origin < bound である必要があります".to_string(),
+                            line,
+                        ) {
+                            return Some(Err(o));
+                        }
+                        return Some(Ok(Value::Int(origin)));
+                    }
+                    origin + ((raw % ((bound - origin) as u64)) as i32)
+                };
+                return Some(Ok(Value::Int(res)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "Random::nextDouble" => {
+            if let Some(Value::Native(NativeValue::Random(rc))) = args.first() {
+                let raw = xorshift_next(&mut rc.borrow_mut());
+                let d = ((raw >> 11) as f64) * (1.0 / ((1u64 << 53) as f64));
+                let res = if args.len() >= 2 {
+                    d * args[1].as_double().unwrap_or(1.0)
+                } else {
+                    d
+                };
+                return Some(Ok(Value::Double(res)));
+            }
+            Some(Ok(Value::Double(0.0)))
+        }
+        "Random::nextBoolean" => {
+            if let Some(Value::Native(NativeValue::Random(rc))) = args.first() {
+                let raw = xorshift_next(&mut rc.borrow_mut());
+                return Some(Ok(Value::Bool((raw & 1) != 0)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+
+        // ===== java.util.UUID =====
+        "UUID::randomUUID" => {
+            let a = vm.next_random_u64();
+            let b = vm.next_random_u64();
+            // UUID v4 format: xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx
+            let p1 = (a >> 32) as u32;
+            let p2 = ((a >> 16) & 0xFFFF) as u16;
+            let p3 = (((a & 0xFFFF) as u16) & 0x0FFF) | 0x4000;
+            let p4 = (((b >> 48) as u16) & 0x3FFF) | 0x8000;
+            let p5 = b & 0xFFFF_FFFF_FFFF;
+            let uuid = format!("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", p1, p2, p3, p4, p5);
+            Some(Ok(Value::Native(NativeValue::Uuid(uuid))))
+        }
+        "UUID::fromString" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Native(NativeValue::Uuid(s))))
+        }
+
+        // ===== java.util.StringJoiner =====
+        "StringJoiner::new" => {
+            let delim = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let prefix = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let suffix = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
+            let sj = StringJoinerState {
+                delimiter: delim,
+                prefix,
+                suffix,
+                empty_value: None,
+                items: Vec::new(),
+            };
+            Some(Ok(Value::Native(NativeValue::StringJoiner(Rc::new(RefCell::new(sj))))))
+        }
+        "StringJoiner::add" => {
+            if let Some(Value::Native(NativeValue::StringJoiner(rc))) = args.first() {
+                let s = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                rc.borrow_mut().items.push(s);
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringJoiner::merge" => {
+            if let (
+                Some(Value::Native(NativeValue::StringJoiner(a))),
+                Some(Value::Native(NativeValue::StringJoiner(b))),
+            ) = (args.first(), args.get(1))
+            {
+                let other = b.borrow();
+                if !other.items.is_empty() {
+                    let joined = other.items.join(&other.delimiter);
+                    drop(other);
+                    a.borrow_mut().items.push(joined);
+                }
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringJoiner::setEmptyValue" => {
+            if let Some(Value::Native(NativeValue::StringJoiner(rc))) = args.first() {
+                let s = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                rc.borrow_mut().empty_value = Some(s);
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringJoiner::length" => {
+            if let Some(Value::Native(NativeValue::StringJoiner(rc))) = args.first() {
+                let len = rc.borrow().render().chars().count() as i32;
+                return Some(Ok(Value::Int(len)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "StringJoiner::toString" => {
+            if let Some(Value::Native(NativeValue::StringJoiner(rc))) = args.first() {
+                return Some(Ok(Value::Str(rc.borrow().render())));
+            }
+            Some(Ok(Value::Str(String::new())))
+        }
+
+        _ => None,
+    }
+}
+
+fn xorshift_next(state: &mut u64) -> u64 {
+    let mut x = *state;
+    if x == 0 {
+        x = 0x9E37_79B9_7F4A_7C15;
+    }
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    x
+}
+
+fn extract_collection(v: Option<&Value>) -> Vec<Value> {
+    match v {
+        Some(Value::List(rc)) | Some(Value::Set(rc)) | Some(Value::Array(rc)) => {
+            rc.borrow().clone()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn zero_like(v: &Value) -> Value {
+    match v {
+        Value::Int(_) => Value::Int(0),
+        Value::Double(_) => Value::Double(0.0),
+        Value::Char(_) => Value::Char('\0'),
+        Value::Bool(_) => Value::Bool(false),
+        _ => Value::Null,
+    }
+}
+
+fn deep_equals(vm: &Vm, a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Array(x), Value::Array(y)) => {
+            let xv = x.borrow();
+            let yv = y.borrow();
+            xv.len() == yv.len() && xv.iter().zip(yv.iter()).all(|(e1, e2)| deep_equals(vm, e1, e2))
+        }
+        _ => vm.values_equal(a, b),
+    }
+}
+
+fn hash_value(vm: &Vm, v: &Value) -> i32 {
+    match v {
+        Value::Null => 0,
+        Value::Int(n) => *n,
+        Value::Bool(b) => if *b { 1231 } else { 1237 },
+        Value::Char(c) => *c as i32,
+        Value::Double(d) => {
+            let bits = d.to_bits();
+            (bits ^ (bits >> 32)) as i32
+        }
+        Value::Str(s) => {
+            let mut h: i32 = 0;
+            for ch in s.encode_utf16() {
+                h = h.wrapping_mul(31).wrapping_add(ch as i32);
+            }
+            h
+        }
+        other => {
+            let s = vm.format_value(other);
+            let mut h: i32 = 0;
+            for ch in s.encode_utf16() {
+                h = h.wrapping_mul(31).wrapping_add(ch as i32);
+            }
+            h
+        }
+    }
+}

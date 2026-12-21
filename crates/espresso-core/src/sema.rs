@@ -4,7 +4,7 @@ use crate::ast::*;
 use crate::bytecode::{BuiltinId, ClassMeta, TypeTag};
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
-use crate::types::{ElemType, Type};
+use crate::types::{BuiltinClass, ElemType, Type};
 
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
@@ -187,6 +187,10 @@ pub enum TypedExprKind {
     },
     CallBuiltin {
         builtin: BuiltinId,
+        args: Vec<TypedExpr>,
+    },
+    CallNative {
+        name: String,
         args: Vec<TypedExpr>,
     },
     NewArray {
@@ -2213,6 +2217,9 @@ impl Analyzer {
                 }
             }
             ExprKind::NewObject { class_name, args } => {
+                if let Some(bc) = BuiltinClass::from_name(class_name) {
+                    return self.analyze_builtin_new(bc, args, expr.span);
+                }
                 let cid = match self.class_name_to_id.get(class_name).copied() {
                     Some(id) => id,
                     None => {
@@ -2350,7 +2357,8 @@ impl Analyzer {
                     }
                 }
             }
-            ExprKind::NewMap { key_ty, val_ty } => {
+            ExprKind::NewMap { key_ty, val_ty, init } => {
+                let typed_init = init.as_ref().map(|e| self.analyze_expr(e));
                 let resolved = match (key_ty, val_ty) {
                     (Some(k), Some(v)) => {
                         match (
@@ -2363,26 +2371,40 @@ impl Analyzer {
                     }
                     _ => match expected {
                         Some(Type::Map(ke, ve)) => Some((ke, ve)),
-                        _ => {
-                            self.error(
-                                "HashMap のキー・値型を推論できません（例: new HashMap<String, Integer>() のように型を指定してください）",
-                                expr.span,
-                            );
-                            None
-                        }
+                        _ => match typed_init.as_ref().map(|t| t.ty) {
+                            Some(Type::Map(ke, ve)) => Some((ke, ve)),
+                            _ => {
+                                self.error(
+                                    "HashMap のキー・値型を推論できません（例: new HashMap<String, Integer>() のように型を指定してください）",
+                                    expr.span,
+                                );
+                                None
+                            }
+                        },
                     },
                 };
                 let ty = match resolved {
                     Some((ke, ve)) => Type::Map(ke, ve),
                     None => Type::Error,
                 };
-                TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::MapNew,
-                        args: vec![],
-                    },
-                    ty,
-                    line,
+                if let Some(ti) = typed_init {
+                    TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Map::copy".to_string(),
+                            args: vec![ti],
+                        },
+                        ty,
+                        line,
+                    }
+                } else {
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::MapNew,
+                            args: vec![],
+                        },
+                        ty,
+                        line,
+                    }
                 }
             }
             ExprKind::NewStringBuilder { init } => {
@@ -3034,6 +3056,59 @@ impl Analyzer {
                     };
                 }
             }
+            if q == "List" && name == "copyOf" && args.len() == 1 {
+                let a = self.analyze_expr(&args[0]);
+                let elem = match a.ty {
+                    Type::List(e) | Type::Set(e) => e,
+                    _ => ElemType::Object,
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "List::copyOf".to_string(),
+                        args: vec![a],
+                    },
+                    ty: Type::List(elem),
+                    line,
+                };
+            }
+            if q == "Set" && name == "copyOf" && args.len() == 1 {
+                let a = self.analyze_expr(&args[0]);
+                let elem = match a.ty {
+                    Type::List(e) | Type::Set(e) => e,
+                    _ => ElemType::Object,
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Set::copyOf".to_string(),
+                        args: vec![a],
+                    },
+                    ty: Type::Set(elem),
+                    line,
+                };
+            }
+            if q == "Map" && name == "copyOf" && args.len() == 1 {
+                let a = self.analyze_expr(&args[0]);
+                let ty = a.ty;
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Map::copy".to_string(),
+                        args: vec![a],
+                    },
+                    ty,
+                    line,
+                };
+            }
+            if matches!(q.as_str(), "Objects" | "Collections" | "UUID") {
+                return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if q == "Arrays"
+                && matches!(
+                    name,
+                    "copyOf" | "copyOfRange" | "fill" | "equals" | "asList" | "binarySearch"
+                )
+            {
+                return self.analyze_util_static_call(q, name, args, expected, span);
+            }
             if matches!(q.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 return self.analyze_static_builtin(q, name, typed_args, args, span);
@@ -3146,6 +3221,9 @@ impl Analyzer {
                     return self.analyze_list_functional_method(tt, elem, name, args, span);
                 }
             }
+            if let Type::Builtin(bc) = tt.ty {
+                return self.analyze_builtin_instance_method(tt, bc, name, args, span);
+            }
             if let Type::Set(elem) = tt.ty {
                 if name == "stream" && args.is_empty() {
                     return TypedExpr {
@@ -3154,6 +3232,55 @@ impl Analyzer {
                             args: vec![tt],
                         },
                         ty: Type::Stream(elem),
+                        line,
+                    };
+                }
+                if name == "forEach" && args.len() == 1 {
+                    let consumer = self.analyze_expr_with_expected(&args[0], Some(Type::Consumer(elem)));
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Set::forEach".to_string(),
+                            args: vec![tt, consumer],
+                        },
+                        ty: Type::Void,
+                        line,
+                    };
+                }
+            }
+            if let Type::Map(k, v) = tt.ty {
+                if name == "forEach" && args.len() == 1 {
+                    let consumer = self.analyze_expr_with_expected(&args[0], Some(Type::BiFunction(k, v, ElemType::Object)));
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Map::forEach".to_string(),
+                            args: vec![tt, consumer],
+                        },
+                        ty: Type::Void,
+                        line,
+                    };
+                }
+                if name == "computeIfAbsent" && args.len() == 2 {
+                    let key = self.analyze_expr(&args[0]);
+                    let func = self.analyze_expr_with_expected(&args[1], Some(Type::Function(k, v)));
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Map::computeIfAbsent".to_string(),
+                            args: vec![tt, key, func],
+                        },
+                        ty: v.to_type(),
+                        line,
+                    };
+                }
+                if name == "merge" && args.len() == 3 {
+                    let key = self.analyze_expr(&args[0]);
+                    let val = self.analyze_expr(&args[1]);
+                    let func = self.analyze_expr_with_expected(&args[2], Some(Type::BiFunction(v, v, v)));
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Map::merge".to_string(),
+                            args: vec![tt, key, val, func],
+                        },
+                        ty: v.to_type(),
                         line,
                     };
                 }
@@ -3356,6 +3483,7 @@ impl Analyzer {
             Type::Boolean => Some(ElemType::Boolean),
             Type::String => Some(ElemType::String),
             Type::Class(cid) => Some(ElemType::Class(cid)),
+        Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
             Type::Error => None,
             other => {
                 self.error(
@@ -3524,6 +3652,18 @@ impl Analyzer {
                 ty: Type::Void,
                 line,
             },
+            "addAll" | "removeAll" | "retainAll" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("Set::{}", name),
+                        args: call_args,
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
             _ => {
                 self.error(format!("Set 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
@@ -3680,6 +3820,30 @@ impl Analyzer {
                 ty: Type::List(v),
                 line,
             },
+            "putAll" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Map::putAll".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            "putIfAbsent" | "replace" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("Map::{}", name),
+                        args: call_args,
+                    },
+                    ty: v.to_type(),
+                    line,
+                }
+            }
             _ => {
                 self.error(format!("Map 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
@@ -3882,6 +4046,83 @@ impl Analyzer {
                     line,
                 }
             }
+            "offer" | "addLast" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("List::{}", name),
+                        args: call_args,
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "addFirst" | "push" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("List::{}", name),
+                        args: call_args,
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            "poll" | "pollFirst" | "pollLast" | "peek" | "peekFirst" | "peekLast"
+            | "removeFirst" | "removeLast" | "pop" | "getFirst" | "getLast" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: format!("List::{}", name),
+                    args: vec![receiver],
+                },
+                ty: elem_ty,
+                line,
+            },
+            "addAll" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "List::addAll".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "indexOf" | "lastIndexOf" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("List::{}", name),
+                        args: call_args,
+                    },
+                    ty: Type::Int,
+                    line,
+                }
+            }
+            "subList" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "List::subList".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::List(elem),
+                    line,
+                }
+            }
+            "reversed" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "List::reversed".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::List(elem),
+                line,
+            },
             _ => {
                 self.error(format!("List 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
@@ -5630,8 +5871,12 @@ impl Analyzer {
             TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
                 Some(id) => Some(ElemType::Class(id)),
                 None => {
-                    self.error(format!("未定義の型 '{}' です", name), span);
-                    None
+                    if let Some(bc) = BuiltinClass::from_name(name) {
+                        Some(ElemType::Builtin(bc))
+                    } else {
+                        self.error(format!("未定義の型 '{}' です", name), span);
+                        None
+                    }
                 }
             },
             _ => {
@@ -5774,8 +6019,12 @@ impl Analyzer {
             TypeAnn::Named(name) => match self.class_name_to_id.get(name).copied() {
                 Some(id) => Type::Class(id),
                 None => {
-                    self.error(format!("未定義の型 '{}' です", name), span);
-                    Type::Error
+                    if let Some(bc) = BuiltinClass::from_name(name) {
+                        Type::Builtin(bc)
+                    } else {
+                        self.error(format!("未定義の型 '{}' です", name), span);
+                        Type::Error
+                    }
                 }
             },
             TypeAnn::List => {
@@ -6076,7 +6325,7 @@ impl Analyzer {
         let param_names: Vec<String> = (0..param_types.len()).map(|i| format!("__mr{}", i)).collect();
 
         let is_static_target = match target {
-            [a] if matches!(a.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays") => true,
+            [a] if matches!(a.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays" | "Objects" | "Collections" | "UUID") => true,
             [a, b] if a == "System" && (b == "out" || b == "err") => true,
             [a] if self.class_name_to_id.get(a).is_some_and(|&cid| {
                 self.classes[cid as usize].static_methods.contains_key(method)
@@ -6318,6 +6567,242 @@ impl Analyzer {
         None
     }
 
+    fn analyze_builtin_new(
+        &mut self,
+        bc: BuiltinClass,
+        args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+        match bc {
+            BuiltinClass::Random => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Random::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::Random),
+                line,
+            },
+            BuiltinClass::StringJoiner => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "StringJoiner::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::StringJoiner),
+                line,
+            },
+            BuiltinClass::BigDecimal => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "BigDecimal::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::BigDecimal),
+                line,
+            },
+            BuiltinClass::BigInteger => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "BigInteger::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::BigInteger),
+                line,
+            },
+            _ => {
+                self.error(
+                    format!("{} は new で直接インスタンス化できません", bc.display_name()),
+                    span,
+                );
+                TypedExpr {
+                    kind: TypedExprKind::NullLit,
+                    ty: Type::Builtin(bc),
+                    line,
+                }
+            }
+        }
+    }
+
+    fn analyze_util_static_call(
+        &mut self,
+        class_name: &str,
+        method: &str,
+        args: &[Expr],
+        expected: Option<Type>,
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        if class_name == "Collections" && method == "sort" && args.len() == 2 {
+            let list = self.analyze_expr(&args[0]);
+            let elem = match list.ty {
+                Type::List(e) => e,
+                _ => ElemType::Object,
+            };
+            let comp = self.analyze_expr_with_expected(&args[1], Some(Type::Comparator(elem)));
+            return TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Collections::sort".to_string(),
+                    args: vec![list, comp],
+                },
+                ty: Type::Void,
+                line,
+            };
+        }
+        let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+        let ret_ty = match (class_name, method) {
+            ("Objects", "equals" | "deepEquals" | "isNull" | "nonNull") => Type::Boolean,
+            ("Objects", "requireNonNull" | "requireNonNullElse") => {
+                typed_args.first().map(|a| a.ty).unwrap_or(Type::Object)
+            }
+            ("Objects", "toString") => Type::String,
+            ("Objects", "hash" | "hashCode") => Type::Int,
+
+            ("Collections", "sort" | "reverse" | "shuffle" | "swap" | "fill" | "copy") => Type::Void,
+            ("Collections", "min" | "max") => match typed_args.first().map(|a| a.ty) {
+                Some(Type::List(e)) | Some(Type::Set(e)) => e.to_type(),
+                _ => Type::Object,
+            },
+            ("Collections", "frequency" | "binarySearch") => Type::Int,
+            ("Collections", "disjoint" | "addAll") => Type::Boolean,
+            ("Collections", "emptyList") => match expected {
+                Some(Type::List(e)) => Type::List(e),
+                _ => Type::List(ElemType::Object),
+            },
+            ("Collections", "emptySet") => match expected {
+                Some(Type::Set(e)) => Type::Set(e),
+                _ => Type::Set(ElemType::Object),
+            },
+            ("Collections", "emptyMap") => match expected {
+                Some(Type::Map(k, v)) => Type::Map(k, v),
+                _ => Type::Map(ElemType::Object, ElemType::Object),
+            },
+            ("Collections", "singletonList") => {
+                let e = typed_args
+                    .first()
+                    .and_then(|a| type_to_elem_opt(a.ty))
+                    .unwrap_or(ElemType::Object);
+                Type::List(e)
+            }
+            ("Collections", "singleton") => {
+                let e = typed_args
+                    .first()
+                    .and_then(|a| type_to_elem_opt(a.ty))
+                    .unwrap_or(ElemType::Object);
+                Type::Set(e)
+            }
+            ("Collections", "nCopies") => {
+                let e = typed_args
+                    .get(1)
+                    .and_then(|a| type_to_elem_opt(a.ty))
+                    .unwrap_or(ElemType::Object);
+                Type::List(e)
+            }
+            ("Collections", "unmodifiableList" | "unmodifiableSet" | "unmodifiableMap") => {
+                typed_args.first().map(|a| a.ty).unwrap_or(Type::Object)
+            }
+
+            ("Arrays", "copyOf" | "copyOfRange") => {
+                typed_args.first().map(|a| a.ty).unwrap_or(Type::Array(ElemType::Object, 1))
+            }
+            ("Arrays", "fill") => Type::Void,
+            ("Arrays", "equals") => Type::Boolean,
+            ("Arrays", "binarySearch") => Type::Int,
+            ("Arrays", "asList") => {
+                if typed_args.len() == 1 {
+                    if let Type::Array(e, 1) = typed_args[0].ty {
+                        Type::List(e)
+                    } else {
+                        let e = type_to_elem_opt(typed_args[0].ty).unwrap_or(ElemType::Object);
+                        Type::List(e)
+                    }
+                } else {
+                    let e = typed_args
+                        .first()
+                        .and_then(|a| type_to_elem_opt(a.ty))
+                        .unwrap_or(ElemType::Object);
+                    Type::List(e)
+                }
+            }
+
+            ("UUID", "randomUUID" | "fromString") => Type::Builtin(BuiltinClass::Uuid),
+            _ => {
+                self.error(
+                    format!("標準ライブラリに '{}.{}' は存在しません", class_name, method),
+                    span,
+                );
+                return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+            }
+        };
+        TypedExpr {
+            kind: TypedExprKind::CallNative {
+                name: format!("{}::{}", class_name, method),
+                args: typed_args,
+            },
+            ty: ret_ty,
+            line,
+        }
+    }
+
+    fn analyze_builtin_instance_method(
+        &mut self,
+        receiver: TypedExpr,
+        bc: BuiltinClass,
+        method: &str,
+        args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let mut call_args = vec![receiver];
+        for a in args {
+            call_args.push(self.analyze_expr(a));
+        }
+        if method == "toString" && args.is_empty() {
+            return TypedExpr {
+                kind: TypedExprKind::ToString(Box::new(call_args.into_iter().next().unwrap())),
+                ty: Type::String,
+                line,
+            };
+        }
+        if method == "equals" && args.len() == 1 {
+            return TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Objects::equals".to_string(),
+                    args: call_args,
+                },
+                ty: Type::Boolean,
+                line,
+            };
+        }
+        let ret_ty = match (bc, method) {
+            (BuiltinClass::Random, "nextInt" | "nextLong") => Type::Int,
+            (BuiltinClass::Random, "nextDouble") => Type::Double,
+            (BuiltinClass::Random, "nextBoolean") => Type::Boolean,
+            (BuiltinClass::StringJoiner, "add" | "merge" | "setEmptyValue") => {
+                Type::Builtin(BuiltinClass::StringJoiner)
+            }
+            (BuiltinClass::StringJoiner, "length") => Type::Int,
+            _ => {
+                self.error(
+                    format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),
+                    span,
+                );
+                return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
+            }
+        };
+        let native_method = if bc == BuiltinClass::Random && method == "nextLong" {
+            "nextInt"
+        } else {
+            method
+        };
+        TypedExpr {
+            kind: TypedExprKind::CallNative {
+                name: format!("{}::{}", bc.display_name(), native_method),
+                args: call_args,
+            },
+            ty: ret_ty,
+            line,
+        }
+    }
+
     fn type_to_tag(&mut self, target: Type, span: Span) -> TypeTag {
         match target {
             Type::String => TypeTag::String,
@@ -6326,6 +6811,7 @@ impl Analyzer {
             Type::Char => TypeTag::Char,
             Type::Boolean => TypeTag::Boolean,
             Type::Class(cid) => TypeTag::Class(cid),
+            Type::Builtin(bc) => TypeTag::Builtin(bc),
             Type::Array(_, _) => TypeTag::Array,
             Type::List(_) => TypeTag::List,
             Type::Set(_) => TypeTag::Set,
@@ -6373,6 +6859,7 @@ fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
         Type::Boolean => Some(ElemType::Boolean),
         Type::String => Some(ElemType::String),
         Type::Class(cid) => Some(ElemType::Class(cid)),
+        Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
         Type::Object => Some(ElemType::Object),
         _ => None,
     }

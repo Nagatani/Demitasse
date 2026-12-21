@@ -697,6 +697,16 @@ impl Compiler {
                 }
                 self.emit(OpCode::CallBuiltin(*builtin, args.len() as u8), line);
             }
+            TypedExprKind::CallNative { name, args } => {
+                for a in args {
+                    self.compile_expr(a);
+                }
+                let name_idx = self.add_const(Constant::String(name.clone()));
+                self.emit(OpCode::CallNative(name_idx, args.len() as u8), line);
+                if expr.ty == Type::Void {
+                    self.emit(OpCode::Pop, line);
+                }
+            }
             TypedExprKind::NewArray { elem, size } => {
                 self.compile_expr(size);
                 self.emit(OpCode::NewArray(*elem), line);
