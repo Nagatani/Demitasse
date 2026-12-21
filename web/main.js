@@ -54,6 +54,57 @@ int fib(int n) {
 `,
   },
   {
+    name: "配列・ソート & 2次元配列 (Arrays)",
+    code: `void main() {
+    int[] scores = { 78, 92, 65, 88, 100 };
+    IO.println("ソート前: " + Arrays.toString(scores));
+    Arrays.sort(scores);
+    IO.println("ソート後: " + Arrays.toString(scores));
+
+    int[][] table = new int[3][3];
+    for (int r = 0; r < table.length; r++) {
+        for (int c = 0; c < table[r].length; c++) {
+            table[r][c] = (r + 1) * (c + 1);
+        }
+    }
+    IO.println("3x3 九九: " + Arrays.deepToString(table));
+}
+`,
+  },
+  {
+    name: "String メソッド & switch アロー構文",
+    code: `void main() {
+    String csv = "  Java, Rust, Wasm  ";
+    String[] langs = csv.trim().split(", ");
+    for (int i = 0; i < langs.length; i++) {
+        String lang = langs[i];
+        switch (lang.toLowerCase()) {
+            case "java" -> System.out.println(lang + " -> Espresso のターゲット言語！");
+            case "rust", "wasm" -> System.out.println(lang + " -> Espresso の実装技術！");
+            default -> System.out.println(lang);
+        }
+    }
+}
+`,
+  },
+  {
+    name: "Math & char (おみくじ・文字コード)",
+    code: `void main() {
+    int n = (int) (Math.random() * 4);
+    switch (n) {
+        case 0 -> IO.println("おみくじ: 大吉");
+        case 1 -> IO.println("おみくじ: 中吉");
+        case 2 -> IO.println("おみくじ: 小吉");
+        default -> IO.println("おみくじ: 吉");
+    }
+
+    char ch = 'A';
+    IO.println("文字 '" + ch + "' のコード = " + (int) ch);
+    IO.println("半径 5 の円の面積 = " + Math.round(Math.PI * Math.pow(5, 2)));
+}
+`,
+  },
+  {
     name: "従来クラス形式 (public class Main)",
     code: `public class Main {
     public static void main(String[] args) {
@@ -208,7 +259,8 @@ function runProgram() {
   clearConsole();
   const maxSteps = Number(maxStepsInput.value) || 1_000_000;
   startTime = performance.now();
-  activeSession = new EspressoSession(editor.value, maxSteps);
+  const seed = Math.floor(Math.random() * 0xffffffff) >>> 0;
+  activeSession = new EspressoSession(editor.value, maxSteps, seed);
   handleResult(activeSession.run());
 }
 

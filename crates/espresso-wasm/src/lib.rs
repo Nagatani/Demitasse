@@ -14,7 +14,7 @@ pub struct EspressoSession {
 impl EspressoSession {
     /// ソースコードをコンパイルしてセッションを作成する
     #[wasm_bindgen(constructor)]
-    pub fn new(source: &str, max_steps: u32) -> EspressoSession {
+    pub fn new(source: &str, max_steps: u32, rng_seed: Option<u32>) -> EspressoSession {
         match compile(source) {
             Ok(program) => {
                 let config = VmConfig {
@@ -23,6 +23,7 @@ impl EspressoSession {
                     } else {
                         max_steps as u64
                     },
+                    rng_seed: rng_seed.map(|s| s as u64).unwrap_or(0),
                     ..VmConfig::default()
                 };
                 EspressoSession {
