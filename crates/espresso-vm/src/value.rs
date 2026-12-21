@@ -246,6 +246,22 @@ pub enum NativeValue {
     ByteArrayInputStream(Rc<RefCell<ByteInState>>),
     ByteArrayOutputStream(Rc<RefCell<Vec<u8>>>),
     Charset(String),
+    DecimalFormat(String),
+    NumberFormat(String),
+    Year(i32),
+    YearMonth { year: i32, month: u8 },
+    MonthDay { month: u8, day: u8 },
+    ZoneId(String),
+    ZonedDateTime {
+        year: i32,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        second: u8,
+        nano: u32,
+        zone: String,
+    },
 }
 
 impl NativeValue {
@@ -285,6 +301,13 @@ impl NativeValue {
             NativeValue::ByteArrayInputStream(_) => BuiltinClass::ByteArrayInputStream,
             NativeValue::ByteArrayOutputStream(_) => BuiltinClass::ByteArrayOutputStream,
             NativeValue::Charset(_) => BuiltinClass::Charset,
+            NativeValue::DecimalFormat(_) => BuiltinClass::DecimalFormat,
+            NativeValue::NumberFormat(_) => BuiltinClass::NumberFormat,
+            NativeValue::Year(_) => BuiltinClass::Year,
+            NativeValue::YearMonth { .. } => BuiltinClass::YearMonth,
+            NativeValue::MonthDay { .. } => BuiltinClass::MonthDay,
+            NativeValue::ZoneId(_) => BuiltinClass::ZoneId,
+            NativeValue::ZonedDateTime { .. } => BuiltinClass::ZonedDateTime,
         }
     }
 
@@ -376,6 +399,22 @@ impl NativeValue {
             NativeValue::ByteArrayInputStream(_) => "java.io.ByteArrayInputStream".to_string(),
             NativeValue::ByteArrayOutputStream(rc) => String::from_utf8_lossy(&rc.borrow()).into_owned(),
             NativeValue::Charset(s) => s.clone(),
+            NativeValue::DecimalFormat(p) => format!("DecimalFormat({})", p),
+            NativeValue::NumberFormat(k) => format!("NumberFormat({})", k),
+            NativeValue::Year(y) => format!("{:04}", y),
+            NativeValue::YearMonth { year, month } => format!("{:04}-{:02}", year, month),
+            NativeValue::MonthDay { month, day } => format!("--{:02}-{:02}", month, day),
+            NativeValue::ZoneId(z) => z.clone(),
+            NativeValue::ZonedDateTime { year, month, day, hour, minute, second, nano, zone } => {
+                format!(
+                    "{:04}-{:02}-{:02}T{}[{}]",
+                    year,
+                    month,
+                    day,
+                    format_local_time(*hour, *minute, *second, *nano),
+                    zone
+                )
+            }
         }
     }
 
@@ -431,6 +470,10 @@ impl NativeValue {
             (NativeValue::OptionalInt(a), NativeValue::OptionalInt(b)) => a == b,
             (NativeValue::OptionalDouble(a), NativeValue::OptionalDouble(b)) => a == b,
             (NativeValue::Charset(a), NativeValue::Charset(b)) => a == b,
+            (NativeValue::Year(a), NativeValue::Year(b)) => a == b,
+            (NativeValue::YearMonth { year: y1, month: m1 }, NativeValue::YearMonth { year: y2, month: m2 }) => y1 == y2 && m1 == m2,
+            (NativeValue::MonthDay { month: m1, day: d1 }, NativeValue::MonthDay { month: m2, day: d2 }) => m1 == m2 && d1 == d2,
+            (NativeValue::ZoneId(a), NativeValue::ZoneId(b)) => a == b,
             _ => false,
         }
     }

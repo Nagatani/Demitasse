@@ -3435,6 +3435,12 @@ impl Analyzer {
                     | "OptionalInt"
                     | "OptionalDouble"
                     | "Charset"
+                    | "NumberFormat"
+                    | "Year"
+                    | "YearMonth"
+                    | "MonthDay"
+                    | "ZoneId"
+                    | "ZonedDateTime"
             ) {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
@@ -7300,6 +7306,14 @@ impl Analyzer {
                 ty: Type::Builtin(BuiltinClass::ByteArrayOutputStream),
                 line,
             },
+            BuiltinClass::DecimalFormat => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "DecimalFormat::new".to_string(),
+                    args: typed_args,
+                },
+                ty: Type::Builtin(BuiltinClass::DecimalFormat),
+                line,
+            },
             _ => {
                 self.error(
                     format!("{} は new で直接インスタンス化できません", bc.display_name()),
@@ -7440,6 +7454,17 @@ impl Analyzer {
             ("OptionalInt", "of" | "empty") => Type::Builtin(BuiltinClass::OptionalInt),
             ("OptionalDouble", "of" | "empty") => Type::Builtin(BuiltinClass::OptionalDouble),
             ("Charset", "forName" | "defaultCharset") => Type::Builtin(BuiltinClass::Charset),
+            (
+                "NumberFormat",
+                "getInstance" | "getNumberInstance" | "getIntegerInstance" | "getPercentInstance"
+                | "getCurrencyInstance",
+            ) => Type::Builtin(BuiltinClass::NumberFormat),
+            ("Year", "of" | "now") => Type::Builtin(BuiltinClass::Year),
+            ("Year", "isLeap") => Type::Boolean,
+            ("YearMonth", "of" | "now" | "parse") => Type::Builtin(BuiltinClass::YearMonth),
+            ("MonthDay", "of" | "now") => Type::Builtin(BuiltinClass::MonthDay),
+            ("ZoneId", "of" | "systemDefault") => Type::Builtin(BuiltinClass::ZoneId),
+            ("ZonedDateTime", "of" | "now") => Type::Builtin(BuiltinClass::ZonedDateTime),
 
             ("Character", "isDigit" | "isLetter" | "isLetterOrDigit" | "isWhitespace" | "isUpperCase" | "isLowerCase") => Type::Boolean,
             ("Character", "toUpperCase" | "toLowerCase") => Type::Char,
@@ -7687,6 +7712,27 @@ impl Analyzer {
             (BuiltinClass::ByteArrayOutputStream, "size") => Type::Int,
             (BuiltinClass::ByteArrayOutputStream, "toByteArray") => Type::Array(ElemType::Int, 1),
             (BuiltinClass::ByteArrayOutputStream, "toString") => Type::String,
+
+            (BuiltinClass::DecimalFormat, "format") => Type::String,
+            (BuiltinClass::NumberFormat, "format") => Type::String,
+
+            (BuiltinClass::Year, "isLeap") => Type::Boolean,
+            (BuiltinClass::Year, "getValue" | "length") => Type::Int,
+            (BuiltinClass::Year, "plusYears" | "minusYears") => Type::Builtin(BuiltinClass::Year),
+
+            (BuiltinClass::YearMonth, "getYear" | "getMonthValue" | "lengthOfMonth") => Type::Int,
+            (BuiltinClass::YearMonth, "atDay" | "atEndOfMonth") => Type::Builtin(BuiltinClass::LocalDate),
+            (BuiltinClass::YearMonth, "plusMonths" | "minusMonths") => Type::Builtin(BuiltinClass::YearMonth),
+
+            (BuiltinClass::MonthDay, "getMonthValue" | "getDayOfMonth") => Type::Int,
+            (BuiltinClass::MonthDay, "atYear") => Type::Builtin(BuiltinClass::LocalDate),
+
+            (BuiltinClass::ZoneId, "getId") => Type::String,
+
+            (BuiltinClass::ZonedDateTime, "toLocalDateTime") => Type::Builtin(BuiltinClass::LocalDateTime),
+            (BuiltinClass::ZonedDateTime, "toLocalDate") => Type::Builtin(BuiltinClass::LocalDate),
+            (BuiltinClass::ZonedDateTime, "toLocalTime") => Type::Builtin(BuiltinClass::LocalTime),
+            (BuiltinClass::ZonedDateTime, "getZone") => Type::Builtin(BuiltinClass::ZoneId),
             _ => {
                 self.error(
                     format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),

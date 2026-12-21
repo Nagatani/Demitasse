@@ -1580,6 +1580,41 @@ fn java_io_in_memory_and_charsets() {
     );
 }
 
+#[test]
+fn java_text_and_time_complements() {
+    let out = run_ok(
+        r###"
+        import java.text.*;
+        import java.time.*;
+
+        void main() {
+            DecimalFormat df = new DecimalFormat("#,##0.00");
+            IO.println(df.format(1234567.8));
+            IO.println(NumberFormat.getPercentInstance().format(0.75));
+            IO.println(NumberFormat.getCurrencyInstance().format(1980));
+
+            Year y = Year.of(2024);
+            IO.println(y.isLeap() + ":" + y.length() + ":" + y.plusYears(1));
+
+            YearMonth ym = YearMonth.of(2024, 2);
+            IO.println(ym + ":" + ym.lengthOfMonth() + ":" + ym.atEndOfMonth());
+
+            MonthDay md = MonthDay.of(12, 25);
+            IO.println(md.atYear(2025));
+
+            ZonedDateTime zdt = ZonedDateTime.of(LocalDateTime.of(2025, 12, 21, 22, 30, 0), ZoneId.of("Asia/Tokyo"));
+            IO.println(zdt);
+            IO.println(zdt.toLocalDate() + " " + zdt.getZone().getId());
+        }
+        "###,
+    );
+    assert_eq!(
+        out,
+        "1,234,567.80\n75%\n¥1,980\ntrue:366:2025\n2024-02:29:2024-02-29\n2025-12-25\n2025-12-21T22:30[Asia/Tokyo]\n2025-12-21 Asia/Tokyo\n"
+    );
+}
+
+
 
 
 
