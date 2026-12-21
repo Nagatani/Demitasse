@@ -1,0 +1,796 @@
+use crate::value::{format_big_decimal, NativeValue, Value};
+use crate::vm::{Vm, VmOutcome};
+use std::cmp::Ordering;
+
+pub(crate) fn dispatch_math(
+    vm: &mut Vm,
+    name: &str,
+    args: &[Value],
+    line: u32,
+) -> Option<Result<Value, VmOutcome>> {
+    match name {
+        // ===== RoundingMode constants =====
+        "RoundingMode::const" => {
+            let mode = args.first().map(|v| vm.format_value(v)).unwrap_or_else(|| "HALF_UP".to_string());
+            Some(Ok(Value::Native(NativeValue::RoundingMode(mode))))
+        }
+
+        // ===== BigDecimal construction & constants =====
+        "BigDecimal::new" | "BigDecimal::valueOf" => {
+            let s = match args.first() {
+                Some(Value::Str(s)) => s.trim().to_string(),
+                Some(Value::Int(n)) => n.to_string(),
+                Some(Value::Double(d)) => format!("{}", d),
+                Some(other) => vm.format_value(other),
+                None => "0".to_string(),
+            };
+            match parse_big_decimal(&s) {
+                Ok((digits, scale, negative)) => Some(Ok(Value::Native(NativeValue::BigDecimal {
+                    digits,
+                    scale,
+                    negative,
+                }))),
+                Err(msg) => {
+                    if let Some(o) = vm.raise_exception("NumberFormatException", msg, line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Null))
+                }
+            }
+        }
+        "BigDecimal::add" => {
+            let (a, b) = extract_two_bd(args)?;
+            Some(Ok(bd_add(&a, &b)))
+        }
+        "BigDecimal::subtract" => {
+            let (a, mut b) = extract_two_bd(args)?;
+            b.2 = !b.2;
+            Some(Ok(bd_add(&a, &b)))
+        }
+        "BigDecimal::multiply" => {
+            let (a, b) = extract_two_bd(args)?;
+            let digits = uint_mul(&a.0, &b.0);
+            let scale = a.1 + b.1;
+            let negative = (a.2 ^ b.2) && digits != "0";
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits,
+                scale,
+                negative,
+            })))
+        }
+        "BigDecimal::divide" => {
+            let (a, b) = extract_two_bd(args)?;
+            if b.0 == "0" {
+                if let Some(o) = vm.raise_exception(
+                    "ArithmeticException",
+                    "BigDecimal のゼロ除算です".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let (target_scale, mode) = match (args.get(2), args.get(3)) {
+                (Some(Value::Int(sc)), Some(Value::Native(NativeValue::RoundingMode(m)))) => {
+                    (Some(*sc), m.as_str())
+                }
+                (Some(Value::Native(NativeValue::RoundingMode(m))), None) => (Some(a.1), m.as_str()),
+                (Some(Value::Int(sc)), None) => (Some(*sc), "HALF_UP"),
+                _ => (None, "HALF_UP"),
+            };
+            match bd_divide(&a, &b, target_scale, mode) {
+                Ok(v) => Some(Ok(v)),
+                Err(msg) => {
+                    if let Some(o) = vm.raise_exception("ArithmeticException", msg, line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Null))
+                }
+            }
+        }
+        "BigDecimal::remainder" => {
+            let (a, b) = extract_two_bd(args)?;
+            if b.0 == "0" {
+                if let Some(o) = vm.raise_exception(
+                    "ArithmeticException",
+                    "BigDecimal のゼロ除算です".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let max_scale = a.1.max(b.1);
+            let ad = pad_right(&a.0, (max_scale - a.1) as usize);
+            let bd = pad_right(&b.0, (max_scale - b.1) as usize);
+            let (_, rem) = uint_div_rem(&ad, &bd);
+            let neg = a.2 && rem != "0";
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits: rem,
+                scale: max_scale,
+                negative: neg,
+            })))
+        }
+        "BigDecimal::pow" => {
+            let a = extract_bd(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            if n < 0 {
+                if let Some(o) = vm.raise_exception(
+                    "ArithmeticException",
+                    "BigDecimal.pow に負の指数は指定できません".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let mut res = ("1".to_string(), 0i32, false);
+            let mut base = a;
+            let mut exp = n as u32;
+            while exp > 0 {
+                if exp & 1 == 1 {
+                    let d = uint_mul(&res.0, &base.0);
+                    res = (d.clone(), res.1 + base.1, (res.2 ^ base.2) && d != "0");
+                }
+                let d = uint_mul(&base.0, &base.0);
+                base = (d, base.1 * 2, false);
+                exp >>= 1;
+            }
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits: res.0,
+                scale: res.1,
+                negative: res.2,
+            })))
+        }
+        "BigDecimal::abs" => {
+            let a = extract_bd(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits: a.0,
+                scale: a.1,
+                negative: false,
+            })))
+        }
+        "BigDecimal::negate" => {
+            let a = extract_bd(args.first()?)?;
+            let neg = !a.2 && a.0 != "0";
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits: a.0,
+                scale: a.1,
+                negative: neg,
+            })))
+        }
+        "BigDecimal::compareTo" => {
+            let (a, b) = extract_two_bd(args)?;
+            let ord = bd_cmp(&a, &b);
+            let n = match ord {
+                Ordering::Less => -1,
+                Ordering::Equal => 0,
+                Ordering::Greater => 1,
+            };
+            Some(Ok(Value::Int(n)))
+        }
+        "BigDecimal::min" => {
+            let (a, b) = extract_two_bd(args)?;
+            let chosen = if bd_cmp(&a, &b) != Ordering::Greater { a } else { b };
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits: chosen.0,
+                scale: chosen.1,
+                negative: chosen.2,
+            })))
+        }
+        "BigDecimal::max" => {
+            let (a, b) = extract_two_bd(args)?;
+            let chosen = if bd_cmp(&a, &b) != Ordering::Less { a } else { b };
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits: chosen.0,
+                scale: chosen.1,
+                negative: chosen.2,
+            })))
+        }
+        "BigDecimal::scale" => {
+            let a = extract_bd(args.first()?)?;
+            Some(Ok(Value::Int(a.1)))
+        }
+        "BigDecimal::setScale" => {
+            let a = extract_bd(args.first()?)?;
+            let new_scale = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let mode = match args.get(2) {
+                Some(Value::Native(NativeValue::RoundingMode(m))) => m.as_str(),
+                _ => "HALF_UP",
+            };
+            let (d, neg) = bd_rescale(&a.0, a.1, a.2, new_scale, mode);
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits: d,
+                scale: new_scale,
+                negative: neg,
+            })))
+        }
+        "BigDecimal::stripTrailingZeros" => {
+            let mut a = extract_bd(args.first()?)?;
+            if a.0 == "0" {
+                a.1 = 0;
+                a.2 = false;
+            } else {
+                while a.0.len() > 1 && a.0.ends_with('0') && a.1 > 0 {
+                    a.0.pop();
+                    a.1 -= 1;
+                }
+            }
+            Some(Ok(Value::Native(NativeValue::BigDecimal {
+                digits: a.0,
+                scale: a.1,
+                negative: a.2,
+            })))
+        }
+        "BigDecimal::signum" => {
+            let a = extract_bd(args.first()?)?;
+            let s = if a.0 == "0" { 0 } else if a.2 { -1 } else { 1 };
+            Some(Ok(Value::Int(s)))
+        }
+        "BigDecimal::intValue" => {
+            let a = extract_bd(args.first()?)?;
+            let (d, neg) = bd_rescale(&a.0, a.1, a.2, 0, "DOWN");
+            let mut n = d.parse::<i64>().unwrap_or(0) as i32;
+            if neg {
+                n = -n;
+            }
+            Some(Ok(Value::Int(n)))
+        }
+        "BigDecimal::doubleValue" => {
+            let a = extract_bd(args.first()?)?;
+            let s = format_big_decimal(&a.0, a.1, a.2);
+            Some(Ok(Value::Double(s.parse::<f64>().unwrap_or(0.0))))
+        }
+        "BigDecimal::toPlainString" => {
+            let a = extract_bd(args.first()?)?;
+            Some(Ok(Value::Str(format_big_decimal(&a.0, a.1, a.2))))
+        }
+
+        // ===== BigInteger =====
+        "BigInteger::new" | "BigInteger::valueOf" => {
+            let s = match args.first() {
+                Some(Value::Str(s)) => s.trim().to_string(),
+                Some(Value::Int(n)) => n.to_string(),
+                Some(other) => vm.format_value(other),
+                None => "0".to_string(),
+            };
+            match parse_big_int(&s) {
+                Ok((digits, negative)) => Some(Ok(Value::Native(NativeValue::BigInteger {
+                    digits,
+                    negative,
+                }))),
+                Err(msg) => {
+                    if let Some(o) = vm.raise_exception("NumberFormatException", msg, line) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Null))
+                }
+            }
+        }
+        "BigInteger::add" => {
+            let (a, b) = extract_two_bi(args)?;
+            let (d, neg) = signed_add(&a.0, a.1, &b.0, b.1);
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: d, negative: neg })))
+        }
+        "BigInteger::subtract" => {
+            let (a, b) = extract_two_bi(args)?;
+            let (d, neg) = signed_add(&a.0, a.1, &b.0, !b.1);
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: d, negative: neg })))
+        }
+        "BigInteger::multiply" => {
+            let (a, b) = extract_two_bi(args)?;
+            let d = uint_mul(&a.0, &b.0);
+            let neg = (a.1 ^ b.1) && d != "0";
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: d, negative: neg })))
+        }
+        "BigInteger::divide" => {
+            let (a, b) = extract_two_bi(args)?;
+            if b.0 == "0" {
+                if let Some(o) = vm.raise_exception(
+                    "ArithmeticException",
+                    "BigInteger のゼロ除算です".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let (q, _) = uint_div_rem(&a.0, &b.0);
+            let neg = (a.1 ^ b.1) && q != "0";
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: q, negative: neg })))
+        }
+        "BigInteger::remainder" => {
+            let (a, b) = extract_two_bi(args)?;
+            if b.0 == "0" {
+                if let Some(o) = vm.raise_exception(
+                    "ArithmeticException",
+                    "BigInteger のゼロ除算です".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let (_, r) = uint_div_rem(&a.0, &b.0);
+            let neg = a.1 && r != "0";
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: r, negative: neg })))
+        }
+        "BigInteger::mod" => {
+            let (a, b) = extract_two_bi(args)?;
+            if b.0 == "0" || b.1 {
+                if let Some(o) = vm.raise_exception(
+                    "ArithmeticException",
+                    "BigInteger.mod の法は正である必要があります".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let (_, r) = uint_div_rem(&a.0, &b.0);
+            let res = if a.1 && r != "0" {
+                uint_sub(&b.0, &r)
+            } else {
+                r
+            };
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: res, negative: false })))
+        }
+        "BigInteger::pow" => {
+            let a = extract_bi(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            if n < 0 {
+                if let Some(o) = vm.raise_exception(
+                    "ArithmeticException",
+                    "BigInteger.pow に負の指数は指定できません".to_string(),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Null));
+            }
+            let mut res = ("1".to_string(), false);
+            let mut base = a;
+            let mut exp = n as u32;
+            while exp > 0 {
+                if exp & 1 == 1 {
+                    let d = uint_mul(&res.0, &base.0);
+                    res = (d.clone(), (res.1 ^ base.1) && d != "0");
+                }
+                let d = uint_mul(&base.0, &base.0);
+                base = (d, false);
+                exp >>= 1;
+            }
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: res.0, negative: res.1 })))
+        }
+        "BigInteger::gcd" => {
+            let (a, b) = extract_two_bi(args)?;
+            let mut x = a.0;
+            let mut y = b.0;
+            while y != "0" {
+                let (_, r) = uint_div_rem(&x, &y);
+                x = y;
+                y = r;
+            }
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: x, negative: false })))
+        }
+        "BigInteger::abs" => {
+            let a = extract_bi(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: a.0, negative: false })))
+        }
+        "BigInteger::negate" => {
+            let a = extract_bi(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::BigInteger {
+                digits: a.0.clone(),
+                negative: !a.1 && a.0 != "0",
+            })))
+        }
+        "BigInteger::compareTo" => {
+            let (a, b) = extract_two_bi(args)?;
+            let ord = bi_cmp(&a, &b);
+            let n = match ord {
+                Ordering::Less => -1,
+                Ordering::Equal => 0,
+                Ordering::Greater => 1,
+            };
+            Some(Ok(Value::Int(n)))
+        }
+        "BigInteger::min" => {
+            let (a, b) = extract_two_bi(args)?;
+            let c = if bi_cmp(&a, &b) != Ordering::Greater { a } else { b };
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: c.0, negative: c.1 })))
+        }
+        "BigInteger::max" => {
+            let (a, b) = extract_two_bi(args)?;
+            let c = if bi_cmp(&a, &b) != Ordering::Less { a } else { b };
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits: c.0, negative: c.1 })))
+        }
+        "BigInteger::signum" => {
+            let a = extract_bi(args.first()?)?;
+            let s = if a.0 == "0" { 0 } else if a.1 { -1 } else { 1 };
+            Some(Ok(Value::Int(s)))
+        }
+        "BigInteger::intValue" => {
+            let a = extract_bi(args.first()?)?;
+            let mut n = a.0.parse::<i64>().unwrap_or(0) as i32;
+            if a.1 {
+                n = -n;
+            }
+            Some(Ok(Value::Int(n)))
+        }
+        "BigInteger::doubleValue" => {
+            let a = extract_bi(args.first()?)?;
+            let mut d = a.0.parse::<f64>().unwrap_or(0.0);
+            if a.1 {
+                d = -d;
+            }
+            Some(Ok(Value::Double(d)))
+        }
+
+        _ => None,
+    }
+}
+
+fn extract_bd(v: &Value) -> Option<(String, i32, bool)> {
+    match v {
+        Value::Native(NativeValue::BigDecimal { digits, scale, negative }) => {
+            Some((digits.clone(), *scale, *negative))
+        }
+        _ => None,
+    }
+}
+
+fn extract_two_bd(args: &[Value]) -> Option<((String, i32, bool), (String, i32, bool))> {
+    Some((extract_bd(args.first()?)?, extract_bd(args.get(1)?)?))
+}
+
+fn extract_bi(v: &Value) -> Option<(String, bool)> {
+    match v {
+        Value::Native(NativeValue::BigInteger { digits, negative }) => Some((digits.clone(), *negative)),
+        _ => None,
+    }
+}
+
+fn extract_two_bi(args: &[Value]) -> Option<((String, bool), (String, bool))> {
+    Some((extract_bi(args.first()?)?, extract_bi(args.get(1)?)?))
+}
+
+fn parse_big_decimal(raw: &str) -> Result<(String, i32, bool), String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return Err("BigDecimal に空文字列は指定できません".to_string());
+    }
+    let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    let (mantissa, exp): (&str, i32) = if let Some(idx) = rest.find(|c| c == 'e' || c == 'E') {
+        let e = rest[idx + 1..]
+            .parse::<i32>()
+            .map_err(|_| format!("不正な BigDecimal 形式です: '{}'", raw))?;
+        (&rest[..idx], e)
+    } else {
+        (rest, 0)
+    };
+    let (int_part, frac_part) = if let Some(dot) = mantissa.find('.') {
+        (&mantissa[..dot], &mantissa[dot + 1..])
+    } else {
+        (mantissa, "")
+    };
+    if int_part.is_empty() && frac_part.is_empty() {
+        return Err(format!("不正な BigDecimal 形式です: '{}'", raw));
+    }
+    if !int_part.bytes().all(|b| b.is_ascii_digit()) || !frac_part.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("不正な BigDecimal 形式です: '{}'", raw));
+    }
+    let combined = format!("{}{}", int_part, frac_part);
+    let digits = trim_leading_zeros(&combined);
+    let scale = (frac_part.len() as i32) - exp;
+    let negative = neg && digits != "0";
+    Ok((digits, scale, negative))
+}
+
+fn parse_big_int(raw: &str) -> Result<(String, bool), String> {
+    let s = raw.trim();
+    let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("不正な BigInteger 形式です: '{}'", raw));
+    }
+    let digits = trim_leading_zeros(rest);
+    Ok((digits.clone(), neg && digits != "0"))
+}
+
+fn trim_leading_zeros(s: &str) -> String {
+    let t = s.trim_start_matches('0');
+    if t.is_empty() {
+        "0".to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+fn pad_right(s: &str, zeros: usize) -> String {
+    if s == "0" || zeros == 0 {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + zeros);
+    out.push_str(s);
+    for _ in 0..zeros {
+        out.push('0');
+    }
+    out
+}
+
+fn uint_cmp(a: &str, b: &str) -> Ordering {
+    let a = a.trim_start_matches('0');
+    let b = b.trim_start_matches('0');
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+fn uint_add(a: &str, b: &str) -> String {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let mut i = ab.len();
+    let mut j = bb.len();
+    let mut carry = 0u8;
+    let mut out = Vec::with_capacity(i.max(j) + 1);
+    while i > 0 || j > 0 || carry > 0 {
+        let da = if i > 0 { i -= 1; ab[i] - b'0' } else { 0 };
+        let db = if j > 0 { j -= 1; bb[j] - b'0' } else { 0 };
+        let sum = da + db + carry;
+        out.push((sum % 10) + b'0');
+        carry = sum / 10;
+    }
+    out.reverse();
+    trim_leading_zeros(&String::from_utf8(out).unwrap())
+}
+
+/// Assumes a >= b
+fn uint_sub(a: &str, b: &str) -> String {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let mut i = ab.len();
+    let mut j = bb.len();
+    let mut borrow = 0i8;
+    let mut out = Vec::with_capacity(i);
+    while i > 0 {
+        i -= 1;
+        let da = (ab[i] - b'0') as i8 - borrow;
+        let db = if j > 0 { j -= 1; (bb[j] - b'0') as i8 } else { 0 };
+        let mut diff = da - db;
+        if diff < 0 {
+            diff += 10;
+            borrow = 1;
+        } else {
+            borrow = 0;
+        }
+        out.push((diff as u8) + b'0');
+    }
+    out.reverse();
+    trim_leading_zeros(&String::from_utf8(out).unwrap())
+}
+
+fn uint_mul(a: &str, b: &str) -> String {
+    if a == "0" || b == "0" {
+        return "0".to_string();
+    }
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let mut res = vec![0u32; ab.len() + bb.len()];
+    for (i, &da) in ab.iter().enumerate().rev() {
+        for (j, &db) in bb.iter().enumerate().rev() {
+            let prod = (da - b'0') as u32 * (db - b'0') as u32;
+            let sum = res[i + j + 1] + prod;
+            res[i + j + 1] = sum % 10;
+            res[i + j] += sum / 10;
+        }
+    }
+    let s: String = res.into_iter().map(|d| (d as u8 + b'0') as char).collect();
+    trim_leading_zeros(&s)
+}
+
+fn uint_div_rem(a: &str, b: &str) -> (String, String) {
+    if uint_cmp(a, b) == Ordering::Less {
+        return ("0".to_string(), trim_leading_zeros(a));
+    }
+    let mut q = String::new();
+    let mut cur = String::new();
+    for ch in a.chars() {
+        if cur == "0" {
+            cur.clear();
+        }
+        cur.push(ch);
+        let cur_norm = trim_leading_zeros(&cur);
+        cur = cur_norm;
+        let mut digit = 0u8;
+        while uint_cmp(&cur, b) != Ordering::Less {
+            cur = uint_sub(&cur, b);
+            digit += 1;
+        }
+        q.push((digit + b'0') as char);
+    }
+    (trim_leading_zeros(&q), trim_leading_zeros(&cur))
+}
+
+fn signed_add(a: &str, a_neg: bool, b: &str, b_neg: bool) -> (String, bool) {
+    if a_neg == b_neg {
+        let d = uint_add(a, b);
+        (d.clone(), a_neg && d != "0")
+    } else {
+        match uint_cmp(a, b) {
+            Ordering::Equal => ("0".to_string(), false),
+            Ordering::Greater => (uint_sub(a, b), a_neg),
+            Ordering::Less => (uint_sub(b, a), b_neg),
+        }
+    }
+}
+
+fn bd_add(a: &(String, i32, bool), b: &(String, i32, bool)) -> Value {
+    let max_scale = a.1.max(b.1);
+    let ad = pad_right(&a.0, (max_scale - a.1) as usize);
+    let bd = pad_right(&b.0, (max_scale - b.1) as usize);
+    let (digits, negative) = signed_add(&ad, a.2, &bd, b.2);
+    Value::Native(NativeValue::BigDecimal {
+        digits,
+        scale: max_scale,
+        negative,
+    })
+}
+
+fn bd_cmp(a: &(String, i32, bool), b: &(String, i32, bool)) -> Ordering {
+    let a_zero = a.0 == "0";
+    let b_zero = b.0 == "0";
+    if a_zero && b_zero {
+        return Ordering::Equal;
+    }
+    match (a.2 && !a_zero, b.2 && !b_zero) {
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (neg, _) => {
+            let max_scale = a.1.max(b.1);
+            let ad = pad_right(&a.0, (max_scale - a.1) as usize);
+            let bd = pad_right(&b.0, (max_scale - b.1) as usize);
+            let ord = uint_cmp(&ad, &bd);
+            if neg { ord.reverse() } else { ord }
+        }
+    }
+}
+
+fn bi_cmp(a: &(String, bool), b: &(String, bool)) -> Ordering {
+    let a_zero = a.0 == "0";
+    let b_zero = b.0 == "0";
+    if a_zero && b_zero {
+        return Ordering::Equal;
+    }
+    match (a.1 && !a_zero, b.1 && !b_zero) {
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (neg, _) => {
+            let ord = uint_cmp(&a.0, &b.0);
+            if neg { ord.reverse() } else { ord }
+        }
+    }
+}
+
+fn bd_rescale(digits: &str, scale: i32, negative: bool, new_scale: i32, mode: &str) -> (String, bool) {
+    if new_scale == scale {
+        return (digits.to_string(), negative && digits != "0");
+    }
+    if new_scale > scale {
+        let d = pad_right(digits, (new_scale - scale) as usize);
+        return (d.clone(), negative && d != "0");
+    }
+    let drop = (scale - new_scale) as usize;
+    if drop >= digits.len() {
+        // Entire number is fractional part
+        let frac = format!("{}{}", "0".repeat(drop - digits.len()), digits);
+        let inc = should_round_up("0", &frac, negative, mode);
+        let d = if inc { "1".to_string() } else { "0".to_string() };
+        return (d.clone(), negative && d != "0");
+    }
+    let split = digits.len() - drop;
+    let kept = trim_leading_zeros(&digits[..split]);
+    let dropped = &digits[split..];
+    let inc = should_round_up(&kept, dropped, negative, mode);
+    let final_d = if inc { uint_add(&kept, "1") } else { kept };
+    (final_d.clone(), negative && final_d != "0")
+}
+
+fn should_round_up(kept: &str, dropped: &str, negative: bool, mode: &str) -> bool {
+    let all_zero = dropped.bytes().all(|b| b == b'0');
+    if all_zero {
+        return false;
+    }
+    let first = dropped.as_bytes()[0] - b'0';
+    let rest_nonzero = dropped.as_bytes()[1..].iter().any(|&b| b != b'0');
+    match mode {
+        "UP" => true,
+        "DOWN" => false,
+        "CEILING" => !negative,
+        "FLOOR" => negative,
+        "HALF_UP" => first >= 5,
+        "HALF_DOWN" => first > 5 || (first == 5 && rest_nonzero),
+        "HALF_EVEN" => {
+            if first > 5 || (first == 5 && rest_nonzero) {
+                true
+            } else if first < 5 {
+                false
+            } else {
+                let last_kept = kept.as_bytes().last().copied().unwrap_or(b'0') - b'0';
+                last_kept % 2 == 1
+            }
+        }
+        _ => first >= 5,
+    }
+}
+
+fn bd_divide(
+    a: &(String, i32, bool),
+    b: &(String, i32, bool),
+    target_scale: Option<i32>,
+    mode: &str,
+) -> Result<Value, String> {
+    let neg = a.2 ^ b.2;
+    if let Some(sc) = target_scale {
+        // Compute with 1 extra guard digit for exact rounding
+        let extra = 2;
+        let shift = sc + b.1 - a.1 + extra;
+        let (num, den) = if shift >= 0 {
+            (pad_right(&a.0, shift as usize), b.0.clone())
+        } else {
+            (a.0.clone(), pad_right(&b.0, (-shift) as usize))
+        };
+        let (q, rem) = uint_div_rem(&num, &den);
+        let q_with_rem = if rem != "0" {
+            // Append non-zero sentinel digit so HALF_DOWN / HALF_EVEN / UP see exact remainder
+            let mut s = q;
+            s.push('1');
+            let (d, n) = bd_rescale(&s, sc + extra + 1, neg, sc, mode);
+            return Ok(Value::Native(NativeValue::BigDecimal {
+                digits: d,
+                scale: sc,
+                negative: n,
+            }));
+        } else {
+            let (d, n) = bd_rescale(&q, sc + extra, neg, sc, mode);
+            return Ok(Value::Native(NativeValue::BigDecimal {
+                digits: d,
+                scale: sc,
+                negative: n,
+            }));
+        };
+        #[allow(unreachable_code)]
+        Ok(Value::Str(q_with_rem))
+    } else {
+        // Exact division (up to 34 decimal places)
+        let mut num = a.0.clone();
+        let scale = a.1 - b.1;
+        let mut extra = 0;
+        loop {
+            let (q, rem) = uint_div_rem(&num, &b.0);
+            if rem == "0" {
+                let neg_final = neg && q != "0";
+                return Ok(Value::Native(NativeValue::BigDecimal {
+                    digits: q,
+                    scale: scale + extra,
+                    negative: neg_final,
+                }));
+            }
+            if extra >= 34 {
+                return Err(
+                    "割り切れない除算です（RoundingMode を指定してください）".to_string()
+                );
+            }
+            num.push('0');
+            extra += 1;
+        }
+    }
+}

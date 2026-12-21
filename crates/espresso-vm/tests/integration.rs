@@ -1351,6 +1351,44 @@ fn java_util_objects_collections_arrays_deque_random_uuid_joiner() {
     );
 }
 
+#[test]
+fn java_math_bigdecimal_and_biginteger() {
+    let out = run_ok(
+        r#"
+        import java.math.BigDecimal;
+        import java.math.BigInteger;
+        import java.math.RoundingMode;
+
+        void main() {
+            var a = new BigDecimal("0.1");
+            var b = new BigDecimal("0.2");
+            var sum = a.add(b);
+            IO.println(sum);
+            IO.println(sum.compareTo(new BigDecimal("0.3")) == 0);
+
+            var price = new BigDecimal("1000");
+            var tax = price.multiply(new BigDecimal("0.10")).setScale(0, RoundingMode.HALF_UP);
+            IO.println(price.add(tax));
+
+            var div = BigDecimal.ONE.divide(new BigDecimal("3"), 4, RoundingMode.HALF_UP);
+            IO.println(div);
+            IO.println(new BigDecimal("2.5").setScale(0, RoundingMode.HALF_EVEN));
+            IO.println(new BigDecimal("3.5").setScale(0, RoundingMode.HALF_EVEN));
+
+            var big = new BigInteger("123456789012345678901234567890");
+            IO.println(big.multiply(BigInteger.TWO));
+            IO.println(BigInteger.valueOf(2).pow(64));
+            IO.println(BigInteger.valueOf(48).gcd(BigInteger.valueOf(18)));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "0.3\ntrue\n1100\n0.3333\n2\n4\n246913578024691357802469135780\n18446744073709551616\n6\n"
+    );
+}
+
+
 
 
 

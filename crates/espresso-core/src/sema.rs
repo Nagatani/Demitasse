@@ -2020,6 +2020,76 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if q == "Integer" && name == "MAX_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::IntLit(i32::MAX), ty: Type::Int, line };
+                    }
+                    if q == "Integer" && name == "MIN_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::IntLit(i32::MIN), ty: Type::Int, line };
+                    }
+                    if q == "Double" && name == "MAX_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::MAX), ty: Type::Double, line };
+                    }
+                    if q == "Double" && name == "MIN_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::MIN_POSITIVE), ty: Type::Double, line };
+                    }
+                    if q == "Double" && name == "NaN" {
+                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::NAN), ty: Type::Double, line };
+                    }
+                    if q == "Double" && name == "POSITIVE_INFINITY" {
+                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::INFINITY), ty: Type::Double, line };
+                    }
+                    if q == "Double" && name == "NEGATIVE_INFINITY" {
+                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::NEG_INFINITY), ty: Type::Double, line };
+                    }
+                    if q == "BigDecimal" && matches!(name.as_str(), "ZERO" | "ONE" | "TWO" | "TEN") {
+                        let s = match name.as_str() {
+                            "ZERO" => "0",
+                            "ONE" => "1",
+                            "TWO" => "2",
+                            "TEN" => "10",
+                            _ => "0",
+                        };
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "BigDecimal::new".to_string(),
+                                args: vec![TypedExpr { kind: TypedExprKind::StringLit(s.to_string()), ty: Type::String, line }],
+                            },
+                            ty: Type::Builtin(BuiltinClass::BigDecimal),
+                            line,
+                        };
+                    }
+                    if q == "BigInteger" && matches!(name.as_str(), "ZERO" | "ONE" | "TWO" | "TEN") {
+                        let s = match name.as_str() {
+                            "ZERO" => "0",
+                            "ONE" => "1",
+                            "TWO" => "2",
+                            "TEN" => "10",
+                            _ => "0",
+                        };
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "BigInteger::new".to_string(),
+                                args: vec![TypedExpr { kind: TypedExprKind::StringLit(s.to_string()), ty: Type::String, line }],
+                            },
+                            ty: Type::Builtin(BuiltinClass::BigInteger),
+                            line,
+                        };
+                    }
+                    if q == "RoundingMode"
+                        && matches!(
+                            name.as_str(),
+                            "HALF_UP" | "HALF_DOWN" | "HALF_EVEN" | "UP" | "DOWN" | "CEILING" | "FLOOR" | "UNNECESSARY"
+                        )
+                    {
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "RoundingMode::const".to_string(),
+                                args: vec![TypedExpr { kind: TypedExprKind::StringLit(name.clone()), ty: Type::String, line }],
+                            },
+                            ty: Type::Builtin(BuiltinClass::RoundingMode),
+                            line,
+                        };
+                    }
                     if let Some(&cid) = self.class_name_to_id.get(q) {
                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
                             return TypedExpr {
@@ -3098,7 +3168,7 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(q.as_str(), "Objects" | "Collections" | "UUID") {
+            if matches!(q.as_str(), "Objects" | "Collections" | "UUID" | "BigDecimal" | "BigInteger") {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
             if q == "Arrays"
@@ -6724,6 +6794,8 @@ impl Analyzer {
             }
 
             ("UUID", "randomUUID" | "fromString") => Type::Builtin(BuiltinClass::Uuid),
+            ("BigDecimal", "valueOf") => Type::Builtin(BuiltinClass::BigDecimal),
+            ("BigInteger", "valueOf") => Type::Builtin(BuiltinClass::BigInteger),
             _ => {
                 self.error(
                     format!("標準ライブラリに '{}.{}' は存在しません", class_name, method),
@@ -6780,6 +6852,25 @@ impl Analyzer {
                 Type::Builtin(BuiltinClass::StringJoiner)
             }
             (BuiltinClass::StringJoiner, "length") => Type::Int,
+            (
+                BuiltinClass::BigDecimal,
+                "add" | "subtract" | "multiply" | "divide" | "remainder" | "pow" | "abs"
+                | "negate" | "min" | "max" | "setScale" | "stripTrailingZeros",
+            ) => Type::Builtin(BuiltinClass::BigDecimal),
+            (BuiltinClass::BigDecimal, "compareTo" | "scale" | "signum" | "intValue" | "longValue") => {
+                Type::Int
+            }
+            (BuiltinClass::BigDecimal, "doubleValue") => Type::Double,
+            (BuiltinClass::BigDecimal, "toPlainString") => Type::String,
+            (
+                BuiltinClass::BigInteger,
+                "add" | "subtract" | "multiply" | "divide" | "remainder" | "mod" | "pow" | "gcd"
+                | "abs" | "negate" | "min" | "max",
+            ) => Type::Builtin(BuiltinClass::BigInteger),
+            (BuiltinClass::BigInteger, "compareTo" | "signum" | "intValue" | "longValue") => {
+                Type::Int
+            }
+            (BuiltinClass::BigInteger, "doubleValue") => Type::Double,
             _ => {
                 self.error(
                     format!("{} 型にメソッド '.{}' は存在しません", bc.display_name(), method),
@@ -6790,6 +6881,8 @@ impl Analyzer {
         };
         let native_method = if bc == BuiltinClass::Random && method == "nextLong" {
             "nextInt"
+        } else if matches!(bc, BuiltinClass::BigDecimal | BuiltinClass::BigInteger) && method == "longValue" {
+            "intValue"
         } else {
             method
         };
