@@ -554,6 +554,51 @@ fn switch_classic_and_arrow_syntax() {
     );
 }
 
+#[test]
+fn list_arraylist_and_foreach_loops() {
+    let out = run_ok(
+        r#"
+        void main() {
+            List<String> fruits = new ArrayList<>();
+            fruits.add("apple");
+            fruits.add("banana");
+            fruits.add(1, "orange");
+            IO.println(fruits);
+            IO.println(fruits.size());
+            IO.println(fruits.contains("orange"));
+            IO.println(fruits.set(0, "grape"));
+            IO.println(fruits.remove(2));
+            IO.println(fruits);
+
+            var nums = List.of(10, 20, 30);
+            int sum = 0;
+            for (var n : nums) {
+                sum += n;
+            }
+            IO.println(sum);
+
+            int[] arr = { 1, 2, 3, 4 };
+            int prod = 1;
+            for (int x : arr) {
+                if (x == 3) {
+                    continue;
+                }
+                prod *= x;
+            }
+            IO.println(prod);
+
+            fruits.clear();
+            IO.println(fruits.isEmpty());
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "[apple, orange, banana]\n3\ntrue\napple\nbanana\n[grape, orange]\n60\n8\ntrue\n"
+    );
+}
+
+
 
 
 

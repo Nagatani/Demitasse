@@ -10,12 +10,17 @@ pub enum Value {
     Bool(bool),
     Str(String),
     Array(Rc<RefCell<Vec<Value>>>),
+    List(Rc<RefCell<Vec<Value>>>),
     Null,
 }
 
 impl Value {
     pub fn new_array(elems: Vec<Value>) -> Self {
         Value::Array(Rc::new(RefCell::new(elems)))
+    }
+
+    pub fn new_list(elems: Vec<Value>) -> Self {
+        Value::List(Rc::new(RefCell::new(elems)))
     }
 
     /// Java 互換の文字列表現へ変換する
@@ -27,6 +32,18 @@ impl Value {
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Value::Str(s) => s.clone(),
             Value::Array(_) => "[Array]".to_string(),
+            Value::List(rc) => {
+                let borrow = rc.borrow();
+                let mut out = String::from("[");
+                for (i, el) in borrow.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&el.to_java_string());
+                }
+                out.push(']');
+                out
+            }
             Value::Null => "null".to_string(),
         }
     }
@@ -91,6 +108,7 @@ impl Value {
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b),
+            (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
             (Value::Null, Value::Null) => true,
             _ => false,
         }

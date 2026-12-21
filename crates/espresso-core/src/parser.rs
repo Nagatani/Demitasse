@@ -463,8 +463,54 @@ impl Parser {
             self.advance();
             None
         } else if self.is_var_decl_start() {
-            let decl = self.parse_var_decl(true)?;
-            Some(Box::new(decl))
+            let decl_start = self.current_span();
+            let is_final = if self.peek_kind() == &TokenKind::KwFinal {
+                self.advance();
+                true
+            } else {
+                false
+            };
+            let mut ty = self.parse_type_ref()?;
+            let (name, name_span) = self.expect_ident("変数名")?;
+            while self.peek_kind() == &TokenKind::LBracket {
+                self.advance();
+                self.expect(&TokenKind::RBracket, "']'");
+                ty.dims += 1;
+            }
+            // Enhanced for-each: `for (var item : list)`
+            if self.peek_kind() == &TokenKind::Colon {
+                self.advance(); // ':'
+                let iterable = self.parse_expr()?;
+                self.expect(&TokenKind::RParen, "')'");
+                let body = Box::new(self.parse_stmt()?);
+                return Some(Stmt {
+                    kind: StmtKind::ForEach {
+                        is_final,
+                        ty,
+                        name,
+                        iterable,
+                        body,
+                    },
+                    span: start,
+                });
+            }
+            let var_init = if self.peek_kind() == &TokenKind::Eq {
+                self.advance();
+                Some(self.parse_expr_or_array_lit()?)
+            } else {
+                None
+            };
+            let end_span = var_init.as_ref().map(|e| e.span).unwrap_or(name_span);
+            self.expect(&TokenKind::Semicolon, "';'");
+            Some(Box::new(Stmt {
+                kind: StmtKind::VarDecl {
+                    is_final,
+                    ty,
+                    name,
+                    init: var_init,
+                },
+                span: decl_start.merge(end_span),
+            }))
         } else {
             let expr = self.parse_expr()?;
             let span = expr.span;
@@ -924,7 +970,7 @@ impl Parser {
                 kind: ExprKind::Ident(name),
                 span: tok.span,
             }),
-            TokenKind::KwNew => self.parse_new_array(tok.span),
+            TokenKind::KwNew => self.parse_new_expr(tok.span),
             TokenKind::LParen => {
                 let inner = self.parse_expr()?;
                 self.expect(&TokenKind::RParen, "')'");
@@ -942,8 +988,31 @@ impl Parser {
 
     // --- Helpers ---
 
-    fn parse_new_array(&mut self, start: Span) -> Option<Expr> {
+    fn parse_new_expr(&mut self, start: Span) -> Option<Expr> {
         let base = self.parse_type_ann()?;
+        if base == TypeAnn::List {
+            let elem_ty = if self.peek_kind() == &TokenKind::Lt {
+                self.advance(); // '<'
+                if self.peek_kind() == &TokenKind::Gt {
+                    self.advance(); // '>' (diamond operator)
+                    None
+                } else {
+                    let inner = self.parse_type_ann()?;
+                    self.expect(&TokenKind::Gt, "'>'");
+                    Some(inner)
+                }
+            } else {
+                None
+            };
+            self.expect(&TokenKind::LParen, "'('");
+            self.expect(&TokenKind::RParen, "')'");
+            let end = self.prev_span();
+            return Some(Expr {
+                kind: ExprKind::NewList { elem_ty },
+                span: start.merge(end),
+            });
+        }
+
         let mut sizes = Vec::new();
         let mut empty_dims: u8 = 0;
 
@@ -963,6 +1032,7 @@ impl Parser {
             let mut lit = self.parse_array_literal(Some(TypeRef {
                 base,
                 dims: empty_dims,
+                type_arg: None,
             }))?;
             lit.span = start.merge(lit.span);
             return Some(lit);
@@ -998,7 +1068,14 @@ impl Parser {
             | TokenKind::KwBoolean
             | TokenKind::KwVoid
             | TokenKind::KwVar => true,
-            TokenKind::Ident(s) if s == "String" => true,
+            TokenKind::Ident(s)
+                if matches!(
+                    s.as_str(),
+                    "String" | "List" | "ArrayList" | "Integer" | "Double" | "Character" | "Boolean"
+                ) =>
+            {
+                true
+            }
             _ => false,
         }
     }
@@ -1011,11 +1088,16 @@ impl Parser {
             | TokenKind::KwChar
             | TokenKind::KwBoolean
             | TokenKind::KwVar => true,
-            TokenKind::Ident(s) if s == "String" => {
-                // Disambiguate `String x = ...;` or `String[] x = ...;` from `String.valueOf(...)`
+            TokenKind::Ident(s)
+                if matches!(
+                    s.as_str(),
+                    "String" | "List" | "ArrayList" | "Integer" | "Double" | "Character" | "Boolean"
+                ) =>
+            {
+                // Disambiguate `List<T> x = ...` / `String[] x = ...` from `List.of(...)` / `Integer.parseInt(...)`
                 matches!(
                     self.peek_kind_at(1),
-                    TokenKind::Ident(_) | TokenKind::LBracket
+                    TokenKind::Ident(_) | TokenKind::LBracket | TokenKind::Lt
                 )
             }
             _ => false,
@@ -1024,13 +1106,25 @@ impl Parser {
 
     fn parse_type_ref(&mut self) -> Option<TypeRef> {
         let base = self.parse_type_ann()?;
+        let type_arg = if self.peek_kind() == &TokenKind::Lt {
+            self.advance(); // '<'
+            let inner = self.parse_type_ann()?;
+            self.expect(&TokenKind::Gt, "'>'");
+            Some(inner)
+        } else {
+            None
+        };
         let mut dims: u8 = 0;
         while self.peek_kind() == &TokenKind::LBracket {
             self.advance();
             self.expect(&TokenKind::RBracket, "']'");
             dims += 1;
         }
-        Some(TypeRef { base, dims })
+        Some(TypeRef {
+            base,
+            dims,
+            type_arg,
+        })
     }
 
     fn parse_type_ann(&mut self) -> Option<TypeAnn> {
@@ -1043,9 +1137,14 @@ impl Parser {
             TokenKind::KwVoid => Some(TypeAnn::Void),
             TokenKind::KwVar => Some(TypeAnn::Var),
             TokenKind::Ident(ref s) if s == "String" => Some(TypeAnn::String),
+            TokenKind::Ident(ref s) if s == "Integer" => Some(TypeAnn::Int),
+            TokenKind::Ident(ref s) if s == "Double" => Some(TypeAnn::Double),
+            TokenKind::Ident(ref s) if s == "Character" => Some(TypeAnn::Char),
+            TokenKind::Ident(ref s) if s == "Boolean" => Some(TypeAnn::Boolean),
+            TokenKind::Ident(ref s) if s == "List" || s == "ArrayList" => Some(TypeAnn::List),
             _ => {
                 self.error(
-                    "型名（int, double, char, boolean, String, void, var）が必要です",
+                    "型名（int, double, char, boolean, String, List<T>, void, var）が必要です",
                     tok.span,
                 );
                 None

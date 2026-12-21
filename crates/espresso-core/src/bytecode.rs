@@ -39,6 +39,16 @@ pub enum BuiltinId {
     StrTrim,
     StrSplit,
     StrIsEmpty,
+    ListNew,
+    ListAdd,
+    ListAddAt,
+    ListGet,
+    ListSet,
+    ListRemove,
+    ListSize,
+    ListIsEmpty,
+    ListContains,
+    ListClear,
 }
 
 /// 定数プールに格納される値
@@ -109,6 +119,7 @@ pub enum OpCode {
     NewArray(ElemType),
     NewArray2D(ElemType),
     BuildArray(u16),
+    BuildList(u16),
     ArrayGet,
     ArraySet,
     ArrayLen,

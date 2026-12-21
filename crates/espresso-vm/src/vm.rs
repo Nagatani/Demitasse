@@ -467,6 +467,12 @@ impl Vm {
                 let elems: Vec<Value> = self.stack.drain(start..).collect();
                 self.stack.push(Value::new_array(elems));
             }
+            OpCode::BuildList(count) => {
+                let count = count as usize;
+                let start = self.stack.len().saturating_sub(count);
+                let elems: Vec<Value> = self.stack.drain(start..).collect();
+                self.stack.push(Value::new_list(elems));
+            }
             OpCode::ArrayGet => {
                 let idx = self.pop_int();
                 let target = self.stack.pop().unwrap_or(Value::Null);
@@ -942,6 +948,126 @@ impl Vm {
                 self.stack.push(Value::new_array(parts));
                 None
             }
+            BuiltinId::ListNew => {
+                self.stack.push(Value::new_list(Vec::new()));
+                None
+            }
+            BuiltinId::ListAdd => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let list = match self.pop_non_null_list(line, "add") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                list.borrow_mut().push(val);
+                self.stack.push(Value::Bool(true));
+                None
+            }
+            BuiltinId::ListAddAt => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let idx = self.pop_int();
+                let list = match self.pop_non_null_list(line, "add") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let mut borrow = list.borrow_mut();
+                if idx < 0 || (idx as usize) > borrow.len() {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!("List.add({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
+                        line,
+                    )));
+                }
+                borrow.insert(idx as usize, val);
+                None
+            }
+            BuiltinId::ListGet => {
+                let idx = self.pop_int();
+                let list = match self.pop_non_null_list(line, "get") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let borrow = list.borrow();
+                if idx < 0 || (idx as usize) >= borrow.len() {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!("List.get({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
+                        line,
+                    )));
+                }
+                self.stack.push(borrow[idx as usize].clone());
+                None
+            }
+            BuiltinId::ListSet => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let idx = self.pop_int();
+                let list = match self.pop_non_null_list(line, "set") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let mut borrow = list.borrow_mut();
+                if idx < 0 || (idx as usize) >= borrow.len() {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!("List.set({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
+                        line,
+                    )));
+                }
+                let old = std::mem::replace(&mut borrow[idx as usize], val);
+                self.stack.push(old);
+                None
+            }
+            BuiltinId::ListRemove => {
+                let idx = self.pop_int();
+                let list = match self.pop_non_null_list(line, "remove") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let mut borrow = list.borrow_mut();
+                if idx < 0 || (idx as usize) >= borrow.len() {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!("List.remove({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
+                        line,
+                    )));
+                }
+                let removed = borrow.remove(idx as usize);
+                self.stack.push(removed);
+                None
+            }
+            BuiltinId::ListSize => {
+                let list = match self.pop_non_null_list(line, "size") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Int(list.borrow().len() as i32));
+                None
+            }
+            BuiltinId::ListIsEmpty => {
+                let list = match self.pop_non_null_list(line, "isEmpty") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                self.stack.push(Value::Bool(list.borrow().is_empty()));
+                None
+            }
+            BuiltinId::ListContains => {
+                let target = self.stack.pop().unwrap_or(Value::Null);
+                let list = match self.pop_non_null_list(line, "contains") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                let found = list.borrow().iter().any(|v| v.equals(&target));
+                self.stack.push(Value::Bool(found));
+                None
+            }
+            BuiltinId::ListClear => {
+                let list = match self.pop_non_null_list(line, "clear") {
+                    Ok(l) => l,
+                    Err(e) => return Some(e),
+                };
+                list.borrow_mut().clear();
+                None
+            }
         }
     }
 
@@ -966,6 +1092,23 @@ impl Vm {
             .pop()
             .and_then(|v| v.as_double())
             .unwrap_or(0.0)
+    }
+
+    fn pop_non_null_list(
+        &mut self,
+        line: u32,
+        ctx: &str,
+    ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<Value>>>, VmOutcome> {
+        match self.stack.pop().unwrap_or(Value::Null) {
+            Value::List(rc) => Ok(rc),
+            _ => {
+                self.finished = true;
+                Err(VmOutcome::RuntimeError(Diagnostic::runtime(
+                    format!("null に対して List.{} を呼び出しました（NullPointerException）", ctx),
+                    line,
+                )))
+            }
+        }
     }
 
     fn pop_non_null_string(&mut self, line: u32, ctx: &str) -> Result<String, VmOutcome> {

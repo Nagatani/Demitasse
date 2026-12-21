@@ -42,6 +42,8 @@ pub enum Type {
     String,
     /// 多次元配列（dims = 1 で T[], dims = 2 で T[][]）
     Array(ElemType, u8),
+    /// List<T> / ArrayList<T>
+    List(ElemType),
     Void,
     /// `null` リテラルの型（参照型に代入可能）
     Null,
@@ -56,6 +58,17 @@ impl Type {
 
     pub fn is_array(self) -> bool {
         matches!(self, Type::Array(_, _))
+    }
+
+    pub fn is_list(self) -> bool {
+        matches!(self, Type::List(_))
+    }
+
+    pub fn list_element_type(self) -> Option<Type> {
+        match self {
+            Type::List(elem) => Some(elem.to_type()),
+            _ => None,
+        }
     }
 
     pub fn array_element_type(self) -> Option<Type> {
@@ -80,6 +93,7 @@ impl Type {
                 | (Type::Char, Type::Double)
                 | (Type::Null, Type::String)
                 | (Type::Null, Type::Array(_, _))
+                | (Type::Null, Type::List(_))
         )
     }
 
@@ -97,6 +111,7 @@ impl Type {
                 }
                 s
             }
+            Type::List(elem) => format!("List<{}>", elem.display_name()),
             Type::Void => "void".to_string(),
             Type::Null => "null".to_string(),
             Type::Error => "<unknown>".to_string(),

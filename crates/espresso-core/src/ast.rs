@@ -26,11 +26,16 @@ pub struct Param {
 pub struct TypeRef {
     pub base: TypeAnn,
     pub dims: u8,
+    pub type_arg: Option<TypeAnn>,
 }
 
 impl TypeRef {
     pub fn scalar(base: TypeAnn) -> Self {
-        Self { base, dims: 0 }
+        Self {
+            base,
+            dims: 0,
+            type_arg: None,
+        }
     }
 }
 
@@ -41,6 +46,7 @@ pub enum TypeAnn {
     Char,
     Boolean,
     String,
+    List,
     Void,
     Var,
 }
@@ -78,6 +84,13 @@ pub enum StmtKind {
         init: Option<Box<Stmt>>,
         cond: Option<Expr>,
         update: Option<Expr>,
+        body: Box<Stmt>,
+    },
+    ForEach {
+        is_final: bool,
+        ty: TypeRef,
+        name: String,
+        iterable: Expr,
         body: Box<Stmt>,
     },
     Switch {
@@ -156,6 +169,9 @@ pub enum ExprKind {
     NewArray {
         elem_ty: TypeAnn,
         sizes: Vec<Expr>,
+    },
+    NewList {
+        elem_ty: Option<TypeAnn>,
     },
     ArrayLiteral {
         elem_ty: Option<TypeRef>,

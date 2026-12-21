@@ -1,5 +1,5 @@
 use crate::ast::{AssignOp, BinaryOp, UnaryOp, UpdateOp};
-use crate::bytecode::{BytecodeProgram, Constant, FunctionChunk, OpCode};
+use crate::bytecode::{BuiltinId, BytecodeProgram, Constant, FunctionChunk, OpCode};
 use crate::sema::{TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt, TypedStmtKind};
 use crate::types::Type;
 
@@ -203,6 +203,68 @@ impl Compiler {
                 if let Some(ej) = exit_jump {
                     self.patch_jump(ej);
                 }
+                for bj in ctx.break_jumps {
+                    self.patch_jump(bj);
+                }
+            }
+            TypedStmtKind::ForEach {
+                iterable,
+                is_list,
+                iter_slot,
+                idx_slot,
+                item_slot,
+                body,
+            } => {
+                // iter_slot = iterable; idx_slot = 0;
+                self.compile_expr(iterable);
+                self.emit(OpCode::StoreLocal(*iter_slot), line);
+                self.emit(OpCode::PushInt(0), line);
+                self.emit(OpCode::StoreLocal(*idx_slot), line);
+
+                // cond: idx < len(iter)
+                let cond_start = self.code.len();
+                self.emit(OpCode::LoadLocal(*idx_slot), line);
+                self.emit(OpCode::LoadLocal(*iter_slot), line);
+                if *is_list {
+                    self.emit(OpCode::CallBuiltin(BuiltinId::ListSize, 1), line);
+                } else {
+                    self.emit(OpCode::ArrayLen, line);
+                }
+                self.emit(OpCode::LtInt, line);
+                let exit_jump = self.emit_jump(OpCode::JumpIfFalse(0), line);
+
+                // item_slot = iter[idx]
+                self.emit(OpCode::LoadLocal(*iter_slot), line);
+                self.emit(OpCode::LoadLocal(*idx_slot), line);
+                if *is_list {
+                    self.emit(OpCode::CallBuiltin(BuiltinId::ListGet, 2), line);
+                } else {
+                    self.emit(OpCode::ArrayGet, line);
+                }
+                self.emit(OpCode::StoreLocal(*item_slot), line);
+
+                self.loops.push(LoopContext {
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                    continue_target: None,
+                    is_switch: false,
+                });
+
+                self.compile_stmt(body);
+
+                let ctx = self.loops.pop().unwrap();
+                for cj in ctx.continue_jumps {
+                    self.patch_jump(cj);
+                }
+
+                // idx = idx + 1
+                self.emit(OpCode::LoadLocal(*idx_slot), line);
+                self.emit(OpCode::PushInt(1), line);
+                self.emit(OpCode::AddInt, line);
+                self.emit(OpCode::StoreLocal(*idx_slot), line);
+                self.emit_loop(cond_start, line);
+
+                self.patch_jump(exit_jump);
                 for bj in ctx.break_jumps {
                     self.patch_jump(bj);
                 }
@@ -503,6 +565,12 @@ impl Compiler {
                     self.compile_expr(el);
                 }
                 self.emit(OpCode::BuildArray(elements.len() as u16), line);
+            }
+            TypedExprKind::BuildList(elements) => {
+                for el in elements {
+                    self.compile_expr(el);
+                }
+                self.emit(OpCode::BuildList(elements.len() as u16), line);
             }
             TypedExprKind::ArrayGet { target, index } => {
                 self.compile_expr(target);

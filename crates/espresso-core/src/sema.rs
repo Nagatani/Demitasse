@@ -55,6 +55,14 @@ pub enum TypedStmtKind {
         update: Option<TypedExpr>,
         body: Box<TypedStmt>,
     },
+    ForEach {
+        iterable: TypedExpr,
+        is_list: bool,
+        iter_slot: u16,
+        idx_slot: u16,
+        item_slot: u16,
+        body: Box<TypedStmt>,
+    },
     Switch {
         selector: TypedExpr,
         selector_slot: u16,
@@ -136,6 +144,7 @@ pub enum TypedExprKind {
         cols: Box<TypedExpr>,
     },
     BuildArray(Vec<TypedExpr>),
+    BuildList(Vec<TypedExpr>),
     ArrayGet {
         target: Box<TypedExpr>,
         index: Box<TypedExpr>,
@@ -206,6 +215,7 @@ impl Analyzer {
                     == (TypeRef {
                         base: TypeAnn::String,
                         dims: 1,
+                        type_arg: None,
                     })
             {
                 is_main_with_args = true;
@@ -442,6 +452,70 @@ impl Analyzer {
                     init: ti,
                     cond: tc,
                     update: tu,
+                    body: tb,
+                }
+            }
+            StmtKind::ForEach {
+                is_final,
+                ty,
+                name,
+                iterable,
+                body,
+            } => {
+                let ti = self.analyze_expr(iterable);
+                let (is_list, inferred_elem) = match ti.ty {
+                    Type::Array(_, _) => (false, ti.ty.array_element_type().unwrap_or(Type::Error)),
+                    Type::List(elem) => (true, elem.to_type()),
+                    Type::Error => (false, Type::Error),
+                    other => {
+                        self.error(
+                            format!(
+                                "拡張 for 文の対象には配列または List が必要です（実際は {} 型です）",
+                                other
+                            ),
+                            iterable.span,
+                        );
+                        (false, Type::Error)
+                    }
+                };
+
+                let item_ty = if ty.base == TypeAnn::Var && ty.dims == 0 {
+                    inferred_elem
+                } else {
+                    let declared = self.resolve_type_ref(*ty, stmt.span, false, false);
+                    if !inferred_elem.is_assignable_to(declared) {
+                        self.error(
+                            format!(
+                                "拡張 for 文の変数 '{}'（{} 型）に要素型 {} は代入できません",
+                                name, declared, inferred_elem
+                            ),
+                            stmt.span,
+                        );
+                    }
+                    declared
+                };
+
+                let iter_slot = self.next_slot;
+                let idx_slot = self.next_slot + 1;
+                self.next_slot += 2;
+                if self.next_slot > self.max_slot {
+                    self.max_slot = self.next_slot;
+                }
+
+                self.push_scope();
+                let item_slot = self.declare_var(name, item_ty, *is_final, true, stmt.span);
+                self.loop_depth += 1;
+                let tb = Box::new(self.analyze_stmt(body));
+                self.loop_depth -= 1;
+                self.pop_scope();
+                self.next_slot -= 2;
+
+                TypedStmtKind::ForEach {
+                    iterable: ti,
+                    is_list,
+                    iter_slot,
+                    idx_slot,
+                    item_slot,
                     body: tb,
                 }
             }
@@ -917,7 +991,32 @@ impl Analyzer {
                 }
             }
             ExprKind::MethodCall { target, name, args } => {
-                self.analyze_method_call(target.as_deref(), name, args, expr.span)
+                self.analyze_method_call(target.as_deref(), name, args, expected, expr.span)
+            }
+            ExprKind::NewList { elem_ty } => {
+                let resolved_elem = if let Some(ann) = elem_ty {
+                    self.resolve_elem_type(*ann, expr.span)
+                } else if let Some(Type::List(e)) = expected {
+                    Some(e)
+                } else {
+                    self.error(
+                        "ArrayList の要素型を推論できません（例: new ArrayList<String>() のように型を指定してください）",
+                        expr.span,
+                    );
+                    None
+                };
+                let ty = match resolved_elem {
+                    Some(e) => Type::List(e),
+                    None => Type::Error,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListNew,
+                        args: vec![],
+                    },
+                    ty,
+                    line,
+                }
             }
             ExprKind::NewArray { elem_ty, sizes } => {
                 let elem = match self.resolve_elem_type(*elem_ty, expr.span) {
@@ -1280,6 +1379,7 @@ impl Analyzer {
         target: Option<&Expr>,
         name: &str,
         args: &[Expr],
+        expected: Option<Type>,
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
@@ -1302,12 +1402,15 @@ impl Analyzer {
             }
         }
 
-        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*, Arrays.*
+        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*, Arrays.*, List.of(...)
         if let Some(Expr {
             kind: ExprKind::Ident(q),
             ..
         }) = target
         {
+            if q == "List" && name == "of" {
+                return self.analyze_list_of(args, expected, span);
+            }
             if matches!(q.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 return self.analyze_static_builtin(q, name, typed_args, args, span);
@@ -1319,6 +1422,9 @@ impl Analyzer {
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
             if tt.ty == Type::String {
                 return self.analyze_string_method(tt, name, typed_args, args, span);
+            }
+            if let Type::List(elem) = tt.ty {
+                return self.analyze_list_method(tt, elem, name, typed_args, args, span);
             }
             if tt.ty != Type::Error {
                 self.error(
@@ -1336,6 +1442,256 @@ impl Analyzer {
         // User-defined method call
         let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
         self.analyze_user_call(name, typed_args, args, span)
+    }
+
+    fn analyze_list_of(&mut self, args: &[Expr], expected: Option<Type>, span: Span) -> TypedExpr {
+        let line = span.line;
+        if args.is_empty() {
+            let ty = match expected {
+                Some(Type::List(e)) => Type::List(e),
+                _ => {
+                    self.error(
+                        "空の List.of() は型を推論できません（List<String> list = List.of(); のように型を明示してください）",
+                        span,
+                    );
+                    Type::Error
+                }
+            };
+            return TypedExpr {
+                kind: TypedExprKind::BuildList(vec![]),
+                ty,
+                line,
+            };
+        }
+
+        let elem_expected = match expected {
+            Some(Type::List(e)) => Some(e.to_type()),
+            _ => None,
+        };
+        let mut typed_args = Vec::with_capacity(args.len());
+        let first = self.analyze_expr_with_expected(&args[0], elem_expected);
+        let inferred_ty = elem_expected.unwrap_or(first.ty);
+        let elem = match inferred_ty {
+            Type::Int => Some(ElemType::Int),
+            Type::Double => Some(ElemType::Double),
+            Type::Char => Some(ElemType::Char),
+            Type::Boolean => Some(ElemType::Boolean),
+            Type::String => Some(ElemType::String),
+            Type::Error => None,
+            other => {
+                self.error(
+                    format!("List.of の要素型 '{}' はサポートされていません", other),
+                    args[0].span,
+                );
+                None
+            }
+        };
+        let first = self.coerce_for_assignment(first, inferred_ty, args[0].span, "List.of の要素");
+        typed_args.push(first);
+        for a in &args[1..] {
+            let ta = self.analyze_expr_with_expected(a, Some(inferred_ty));
+            let ta = self.coerce_for_assignment(ta, inferred_ty, a.span, "List.of の要素");
+            typed_args.push(ta);
+        }
+        let ty = match elem {
+            Some(e) => Type::List(e),
+            None => Type::Error,
+        };
+        TypedExpr {
+            kind: TypedExprKind::BuildList(typed_args),
+            ty,
+            line,
+        }
+    }
+
+    fn analyze_list_method(
+        &mut self,
+        receiver: TypedExpr,
+        elem: ElemType,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let elem_ty = elem.to_type();
+        match name {
+            "add" => match typed_args.len() {
+                1 => {
+                    let val = self.coerce_for_assignment(
+                        typed_args.into_iter().next().unwrap(),
+                        elem_ty,
+                        raw_args[0].span,
+                        "List.add の引数",
+                    );
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::ListAdd,
+                            args: vec![receiver, val],
+                        },
+                        ty: Type::Boolean,
+                        line,
+                    }
+                }
+                2 => {
+                    let mut it = typed_args.into_iter();
+                    let idx = self.coerce_for_assignment(
+                        it.next().unwrap(),
+                        Type::Int,
+                        raw_args[0].span,
+                        "List.add のインデックス",
+                    );
+                    let val = self.coerce_for_assignment(
+                        it.next().unwrap(),
+                        elem_ty,
+                        raw_args[1].span,
+                        "List.add の要素",
+                    );
+                    TypedExpr {
+                        kind: TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::ListAddAt,
+                            args: vec![receiver, idx, val],
+                        },
+                        ty: Type::Void,
+                        line,
+                    }
+                }
+                _ => {
+                    self.error("List.add の引数は 1個または 2個である必要があります", span);
+                    TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+                }
+            },
+            "get" => {
+                if typed_args.len() != 1 {
+                    self.error("List.get の引数は 1個（int）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
+                }
+                let idx = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::Int,
+                    raw_args[0].span,
+                    "List.get の引数",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListGet,
+                        args: vec![receiver, idx],
+                    },
+                    ty: elem_ty,
+                    line,
+                }
+            }
+            "set" => {
+                if typed_args.len() != 2 {
+                    self.error("List.set の引数は 2個（index, value）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
+                }
+                let mut it = typed_args.into_iter();
+                let idx = self.coerce_for_assignment(
+                    it.next().unwrap(),
+                    Type::Int,
+                    raw_args[0].span,
+                    "List.set のインデックス",
+                );
+                let val = self.coerce_for_assignment(
+                    it.next().unwrap(),
+                    elem_ty,
+                    raw_args[1].span,
+                    "List.set の値",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListSet,
+                        args: vec![receiver, idx, val],
+                    },
+                    ty: elem_ty,
+                    line,
+                }
+            }
+            "remove" => {
+                if typed_args.len() != 1 {
+                    self.error("List.remove の引数は 1個（int）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
+                }
+                let idx = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::Int,
+                    raw_args[0].span,
+                    "List.remove のインデックス",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListRemove,
+                        args: vec![receiver, idx],
+                    },
+                    ty: elem_ty,
+                    line,
+                }
+            }
+            "size" => {
+                if !typed_args.is_empty() {
+                    self.error("List.size() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListSize,
+                        args: vec![receiver],
+                    },
+                    ty: Type::Int,
+                    line,
+                }
+            }
+            "isEmpty" => {
+                if !typed_args.is_empty() {
+                    self.error("List.isEmpty() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListIsEmpty,
+                        args: vec![receiver],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "contains" => {
+                if typed_args.len() != 1 {
+                    self.error("List.contains の引数は 1個である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
+                }
+                let val = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    elem_ty,
+                    raw_args[0].span,
+                    "List.contains の引数",
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListContains,
+                        args: vec![receiver, val],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                }
+            }
+            "clear" => {
+                if !typed_args.is_empty() {
+                    self.error("List.clear() は引数をとりません", span);
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::ListClear,
+                        args: vec![receiver],
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            _ => {
+                self.error(format!("List 型にメソッド '.{}' は存在しません", name), span);
+                TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
+            }
+        }
     }
 
     fn analyze_string_method(
@@ -2081,7 +2437,9 @@ impl Analyzer {
         if expr.ty == Type::Char && target == Type::Double {
             return promote_to_double(promote_char_to_int(expr));
         }
-        if expr.ty == Type::Null && (target == Type::String || target.is_array()) {
+        if expr.ty == Type::Null
+            && (target == Type::String || target.is_array() || target.is_list())
+        {
             return expr;
         }
         self.error(
@@ -2115,12 +2473,27 @@ impl Analyzer {
         allow_void: bool,
         allow_var: bool,
     ) -> Type {
-        if tr.dims == 0 {
+        if tr.base == TypeAnn::List {
+            if tr.dims > 0 {
+                self.error("List の配列型は未対応です", span);
+                return Type::Error;
+            }
+            match tr.type_arg {
+                Some(inner) => match self.resolve_elem_type(inner, span) {
+                    Some(e) => Type::List(e),
+                    None => Type::Error,
+                },
+                None => {
+                    self.error("List / ArrayList には要素型（例: List<String>）を指定してください", span);
+                    Type::Error
+                }
+            }
+        } else if tr.dims == 0 {
             self.resolve_type_ann(tr.base, span, allow_void, allow_var)
         } else {
             if tr.dims > 2 {
                 self.error(
-                    format!("Phase 2 では 1次元・2次元配列のみ対応しています（{}次元）", tr.dims),
+                    format!("1次元・2次元配列のみ対応しています（{}次元）", tr.dims),
                     span,
                 );
                 return Type::Error;
@@ -2145,6 +2518,10 @@ impl Analyzer {
             TypeAnn::Char => Type::Char,
             TypeAnn::Boolean => Type::Boolean,
             TypeAnn::String => Type::String,
+            TypeAnn::List => {
+                self.error("List には要素型（例: List<String>）を指定してください", span);
+                Type::Error
+            }
             TypeAnn::Void => {
                 if allow_void {
                     Type::Void
