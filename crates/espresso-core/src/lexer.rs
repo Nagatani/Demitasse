@@ -86,6 +86,7 @@ pub enum TokenKind {
     Bang,         // !
     Question,     // ?
     Colon,        // :
+    ColonColon,   // ::
     Arrow,        // ->
 
     // Delimiters
@@ -260,7 +261,14 @@ impl<'a> Lexer<'a> {
             '.' => TokenKind::Dot,
             '@' => TokenKind::At,
             '?' => TokenKind::Question,
-            ':' => TokenKind::Colon,
+            ':' => {
+                if self.peek_byte() == Some(b':') {
+                    self.advance_char();
+                    TokenKind::ColonColon
+                } else {
+                    TokenKind::Colon
+                }
+            }
             '+' => {
                 if self.peek_byte() == Some(b'+') {
                     self.advance_char();

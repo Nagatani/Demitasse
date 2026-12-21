@@ -1126,6 +1126,42 @@ fn method_overloading_and_polymorphic_override() {
     assert_eq!(out, "5\n4.0\n[42]\ndouble:3.5\nhahaha\n");
 }
 
+#[test]
+fn lambdas_closures_method_refs_and_functional_interfaces() {
+    let out = run_ok(
+        r#"
+        @FunctionalInterface
+        interface Calc {
+            int apply(int a, int b);
+        }
+
+        void main() {
+            int factor = 10;
+            Calc mulPlus = (a, b) -> a * b + factor;
+            IO.println(mulPlus.apply(3, 4));
+
+            Predicate<String> isEmpty = String::isEmpty;
+            Predicate<String> nonEmpty = isEmpty.negate();
+            IO.println(isEmpty.test(""));
+            IO.println(nonEmpty.test("Java"));
+
+            Function<String, Integer> parser = Integer::parseInt;
+            Function<Integer, Integer> times2 = x -> x * 2;
+            Function<String, Integer> parseAndDouble = parser.andThen(times2);
+            IO.println(parseAndDouble.apply("21"));
+
+            Consumer<String> printer = IO::println;
+            printer.accept("via method ref");
+
+            Supplier<String> sup = () -> "supplied";
+            IO.println(sup.get());
+        }
+        "#,
+    );
+    assert_eq!(out, "22\ntrue\ntrue\n42\nvia method ref\nsupplied\n");
+}
+
+
 
 
 

@@ -87,6 +87,11 @@ pub enum BuiltinId {
     SbToString,
     SbLength,
     SbReverse,
+    FuncNegate,
+    FuncAnd,
+    FuncOr,
+    FuncAndThen,
+    FuncCompose,
 }
 
 /// 定数プールに格納される値
@@ -179,6 +184,10 @@ pub enum OpCode {
     Call(u16, u8),
     /// 動的ディスパッチ（method_name の定数プールインデックス, 引数数（this 含む））
     CallVirtual(u16, u8),
+    /// クロージャ生成（func_id, キャプチャ変数数）
+    MakeClosure(u16, u8),
+    /// クロージャ呼び出し（スタック上に [closure, arg0, ..., argN-1]）
+    CallClosure(u8),
     CallBuiltin(BuiltinId, u8),
     NewObject(u16),
     GetField(u16),

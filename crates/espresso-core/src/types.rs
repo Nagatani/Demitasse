@@ -60,6 +60,15 @@ pub enum Type {
     Map(ElemType, ElemType),
     /// StringBuilder
     StringBuilder,
+    /// 標準関数型インターフェース（Predicate, Function, Consumer, Supplier, BiFunction, Comparator 等）
+    Predicate(ElemType),
+    Function(ElemType, ElemType),
+    BiFunction(ElemType, ElemType, ElemType),
+    Consumer(ElemType),
+    Supplier(ElemType),
+    Comparator(ElemType),
+    /// 汎用クロージャ（型推論前や Runnable 等）
+    Runnable,
     /// catch ブロック内の例外オブジェクト
     Exception,
     Void,
@@ -97,6 +106,13 @@ impl Type {
                 | Type::Set(_)
                 | Type::Map(_, _)
                 | Type::StringBuilder
+                | Type::Predicate(_)
+                | Type::Function(_, _)
+                | Type::BiFunction(_, _, _)
+                | Type::Consumer(_)
+                | Type::Supplier(_)
+                | Type::Comparator(_)
+                | Type::Runnable
         )
     }
 
@@ -134,6 +150,13 @@ impl Type {
                 | (Type::Null, Type::Set(_))
                 | (Type::Null, Type::Map(_, _))
                 | (Type::Null, Type::StringBuilder)
+                | (Type::Null, Type::Predicate(_))
+                | (Type::Null, Type::Function(_, _))
+                | (Type::Null, Type::BiFunction(_, _, _))
+                | (Type::Null, Type::Consumer(_))
+                | (Type::Null, Type::Supplier(_))
+                | (Type::Null, Type::Comparator(_))
+                | (Type::Null, Type::Runnable)
         )
     }
 
@@ -157,6 +180,15 @@ impl Type {
             Type::Set(elem) => format!("Set<{}>", elem.display_name()),
             Type::Map(k, v) => format!("Map<{}, {}>", k.display_name(), v.display_name()),
             Type::StringBuilder => "StringBuilder".to_string(),
+            Type::Predicate(t) => format!("Predicate<{}>", t.display_name()),
+            Type::Function(a, r) => format!("Function<{}, {}>", a.display_name(), r.display_name()),
+            Type::BiFunction(a, b, r) => {
+                format!("BiFunction<{}, {}, {}>", a.display_name(), b.display_name(), r.display_name())
+            }
+            Type::Consumer(t) => format!("Consumer<{}>", t.display_name()),
+            Type::Supplier(t) => format!("Supplier<{}>", t.display_name()),
+            Type::Comparator(t) => format!("Comparator<{}>", t.display_name()),
+            Type::Runnable => "Runnable".to_string(),
             Type::Exception => "Exception".to_string(),
             Type::Void => "void".to_string(),
             Type::Null => "null".to_string(),

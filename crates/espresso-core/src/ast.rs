@@ -91,6 +91,15 @@ pub enum TypeAnn {
     Set,
     Map,
     StringBuilder,
+    Predicate,
+    Function,
+    BiFunction,
+    UnaryOperator,
+    BinaryOperator,
+    Consumer,
+    Supplier,
+    Comparator,
+    Runnable,
     Named(String),
     Void,
     Var,
@@ -280,6 +289,14 @@ pub enum ExprKind {
         selector: Box<Expr>,
         arms: Vec<SwitchExprArm>,
     },
+    Lambda {
+        params: Vec<String>,
+        body: LambdaBody,
+    },
+    MethodRef {
+        target: Vec<String>,
+        method: String,
+    },
     NewObject {
         class_name: String,
         args: Vec<Expr>,
@@ -298,6 +315,12 @@ pub enum ExprKind {
         op: AssignOp,
         value: Box<Expr>,
     },
+}
+
+#[derive(Debug, Clone)]
+pub enum LambdaBody {
+    Expr(Box<Expr>),
+    Block(Vec<Stmt>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

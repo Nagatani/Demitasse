@@ -219,6 +219,14 @@ pub enum TypedExprKind {
         method_name: String,
         args: Vec<TypedExpr>,
     },
+    MakeClosure {
+        func_id: u16,
+        capture_slots: Vec<u16>,
+    },
+    CallClosure {
+        callee: Box<TypedExpr>,
+        args: Vec<TypedExpr>,
+    },
     SwitchExpr {
         selector: Box<TypedExpr>,
         selector_slot: u16,
@@ -301,6 +309,9 @@ pub struct Analyzer {
     functions: HashMap<String, Vec<FuncSig>>,
     globals: HashMap<String, GlobalVar>,
     next_global_slot: u16,
+    next_func_id: u16,
+    lambda_functions: Vec<TypedFunction>,
+    outer_capture_env: Option<(Vec<HashMap<String, LocalVar>>, Vec<(u16, String, Type)>)>,
     classes: Vec<ClassInfo>,
     class_name_to_id: HashMap<String, u16>,
     current_class: Option<u16>,
@@ -319,6 +330,9 @@ impl Analyzer {
             functions: HashMap::new(),
             globals: HashMap::new(),
             next_global_slot: 0,
+            next_func_id: 0,
+            lambda_functions: Vec::new(),
+            outer_capture_env: None,
             classes: Vec::new(),
             class_name_to_id: HashMap::new(),
             current_class: None,
@@ -641,8 +655,9 @@ impl Analyzer {
             }
         };
 
-        // 3. Analyze top-level methods
-        let mut typed_functions = Vec::with_capacity(next_func_id as usize + 1);
+        // 3. Analyze top-level methods (set next_func_id for any lambdas compiled during analysis)
+        self.next_func_id = next_func_id;
+        let mut typed_functions = Vec::with_capacity(next_func_id as usize + 8);
         self.current_class = None;
         for (method, sig) in program.methods.iter().zip(top_func_sigs.iter()) {
             let tf = self.analyze_method(method, sig);
@@ -683,9 +698,13 @@ impl Analyzer {
         }
         self.current_class = None;
 
+        // Append all synthesized lambda functions (whose func_ids start at `next_func_id`)
+        typed_functions.extend(std::mem::take(&mut self.lambda_functions));
+
         // 5. Build <clinit> function if any global/static fields exist
         let init_function = if !global_init_list.is_empty() {
             let init_id = typed_functions.len() as u16;
+            self.next_func_id = init_id + 1;
             self.scopes.clear();
             self.next_slot = 0;
             self.max_slot = 0;
@@ -720,6 +739,7 @@ impl Analyzer {
                 return_type: Type::Void,
                 body: init_body,
             });
+            typed_functions.extend(std::mem::take(&mut self.lambda_functions));
             Some(init_id)
         } else {
             None
@@ -1476,6 +1496,12 @@ impl Analyzer {
                     TypedExpr {
                         kind: TypedExprKind::LocalGet(var.slot),
                         ty: var.ty,
+                        line,
+                    }
+                } else if let Some((slot, ty)) = self.try_capture_outer_var(name, expr.span) {
+                    TypedExpr {
+                        kind: TypedExprKind::LocalGet(slot),
+                        ty,
                         line,
                     }
                 } else if let Some((cid, finfo)) = self.lookup_current_class_field(name) {
@@ -2388,6 +2414,12 @@ impl Analyzer {
                     line,
                 }
             }
+            ExprKind::Lambda { params, body } => {
+                self.analyze_lambda(params, body, expected, expr.span)
+            }
+            ExprKind::MethodRef { target, method } => {
+                self.analyze_method_ref(target, method, expected, expr.span)
+            }
             ExprKind::NewArray { elem_ty, sizes } => {
                 let elem = match self.resolve_elem_type(elem_ty, expr.span) {
                     Some(e) => e,
@@ -2935,6 +2967,9 @@ impl Analyzer {
             }
             if tt.ty == Type::StringBuilder {
                 return self.analyze_sb_method(tt, name, typed_args, span);
+            }
+            if let Some(res) = self.try_analyze_functional_call(&tt, name, &typed_args, args, span) {
+                return res;
             }
             if let Type::Class(cid) = tt.ty {
                 return self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
@@ -4786,6 +4821,37 @@ impl Analyzer {
                 (Some(k), Some(v)) => Type::Map(k, v),
                 _ => Type::Error,
             }
+        } else if tr.base == TypeAnn::Predicate {
+            match tr.type_args.first().and_then(|a| self.resolve_elem_type(a, span)) {
+                Some(t) => Type::Predicate(t),
+                None => Type::Predicate(ElemType::Object),
+            }
+        } else if tr.base == TypeAnn::Function {
+            let a = tr.type_args.first().and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            let r = tr.type_args.get(1).and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            Type::Function(a, r)
+        } else if tr.base == TypeAnn::UnaryOperator {
+            let t = tr.type_args.first().and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            Type::Function(t, t)
+        } else if tr.base == TypeAnn::BiFunction {
+            let a = tr.type_args.first().and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            let b = tr.type_args.get(1).and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            let r = tr.type_args.get(2).and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            Type::BiFunction(a, b, r)
+        } else if tr.base == TypeAnn::BinaryOperator {
+            let t = tr.type_args.first().and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            Type::BiFunction(t, t, t)
+        } else if tr.base == TypeAnn::Consumer {
+            let t = tr.type_args.first().and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            Type::Consumer(t)
+        } else if tr.base == TypeAnn::Supplier {
+            let t = tr.type_args.first().and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            Type::Supplier(t)
+        } else if tr.base == TypeAnn::Comparator {
+            let t = tr.type_args.first().and_then(|x| self.resolve_elem_type(x, span)).unwrap_or(ElemType::Object);
+            Type::Comparator(t)
+        } else if tr.base == TypeAnn::Runnable {
+            Type::Runnable
         } else if tr.dims == 0 {
             self.resolve_type_ann(&tr.base, span, allow_void, allow_var)
         } else {
@@ -4837,6 +4903,15 @@ impl Analyzer {
                 self.error("Map にはキー型と値型（例: Map<String, Integer>）を指定してください", span);
                 Type::Error
             }
+            TypeAnn::Predicate
+            | TypeAnn::Function
+            | TypeAnn::BiFunction
+            | TypeAnn::UnaryOperator
+            | TypeAnn::BinaryOperator
+            | TypeAnn::Consumer
+            | TypeAnn::Supplier
+            | TypeAnn::Comparator => Type::Runnable,
+            TypeAnn::Runnable => Type::Runnable,
             TypeAnn::Void => {
                 if allow_void {
                     Type::Void
@@ -4900,6 +4975,415 @@ impl Analyzer {
             );
         }
         slot
+    }
+
+    fn try_capture_outer_var(&mut self, name: &str, span: Span) -> Option<(u16, Type)> {
+        let (outer_slot, ty) = {
+            let (outer_scopes, _) = self.outer_capture_env.as_ref()?;
+            let mut found = None;
+            for scope in outer_scopes.iter().rev() {
+                if let Some(&v) = scope.get(name) {
+                    found = Some((v.slot, v.ty));
+                    break;
+                }
+            }
+            found?
+        };
+        if let Some((_, captures)) = self.outer_capture_env.as_mut() {
+            captures.push((outer_slot, name.to_string(), ty));
+        }
+        let local_slot = self.declare_var(name, ty, true, true, span);
+        Some((local_slot, ty))
+    }
+
+    fn expected_lambda_signature(&self, expected: Option<Type>) -> Option<(Vec<Type>, Type)> {
+        match expected? {
+            Type::Predicate(t) => Some((vec![t.to_type()], Type::Boolean)),
+            Type::Function(a, r) => Some((vec![a.to_type()], r.to_type())),
+            Type::BiFunction(a, b, r) => Some((vec![a.to_type(), b.to_type()], r.to_type())),
+            Type::Consumer(t) => Some((vec![t.to_type()], Type::Void)),
+            Type::Supplier(t) => Some((vec![], t.to_type())),
+            Type::Comparator(t) => Some((vec![t.to_type(), t.to_type()], Type::Int)),
+            Type::Runnable => Some((vec![], Type::Void)),
+            Type::Class(cid) => {
+                let ci = self.classes.get(cid as usize)?;
+                if !ci.is_interface {
+                    return None;
+                }
+                let mut all: Vec<&ClassMethodInfo> = Vec::new();
+                for v in ci.methods.values() {
+                    all.extend(v.iter());
+                }
+                if all.len() == 1 {
+                    Some((all[0].params.clone(), all[0].return_type))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn analyze_lambda(
+        &mut self,
+        params: &[String],
+        body: &LambdaBody,
+        expected: Option<Type>,
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let (param_types, ret_type) = match self.expected_lambda_signature(expected) {
+            Some((pts, rt)) => (pts, rt),
+            None => (vec![Type::Object; params.len()], Type::Object),
+        };
+        let lambda_ty = expected.unwrap_or(Type::Runnable);
+
+        // Save current method analysis state and enter lambda scope
+        let saved_scopes = std::mem::take(&mut self.scopes);
+        let saved_next_slot = self.next_slot;
+        let saved_max_slot = self.max_slot;
+        let saved_ret = self.current_return_type;
+        let saved_loop = self.loop_depth;
+        let saved_switch = self.switch_depth;
+        let saved_capture = self.outer_capture_env.take();
+
+        self.outer_capture_env = Some((saved_scopes.clone(), Vec::new()));
+        self.next_slot = 0;
+        self.max_slot = 0;
+        self.current_return_type = ret_type;
+        self.loop_depth = 0;
+        self.switch_depth = 0;
+
+        self.push_scope();
+        for (i, pname) in params.iter().enumerate() {
+            let pty = param_types.get(i).copied().unwrap_or(Type::Object);
+            self.declare_var(pname, pty, false, true, span);
+        }
+
+        let mut typed_body = Vec::new();
+        let mut inferred_ret = ret_type;
+        match body {
+            LambdaBody::Expr(expr) => {
+                let te = self.analyze_expr_with_expected(
+                    expr,
+                    if ret_type == Type::Void || ret_type == Type::Object {
+                        None
+                    } else {
+                        Some(ret_type)
+                    },
+                );
+                if ret_type == Type::Void {
+                    typed_body.push(TypedStmt {
+                        kind: TypedStmtKind::ExprStmt(te),
+                        line,
+                    });
+                } else {
+                    if inferred_ret == Type::Object && te.ty != Type::Void {
+                        inferred_ret = te.ty;
+                    }
+                    let coerced = if ret_type == Type::Object {
+                        te
+                    } else {
+                        self.coerce_for_assignment(te, ret_type, expr.span, "ラムダ式の戻り値")
+                    };
+                    typed_body.push(TypedStmt {
+                        kind: TypedStmtKind::Return(Some(coerced)),
+                        line,
+                    });
+                }
+            }
+            LambdaBody::Block(stmts) => {
+                for s in stmts {
+                    typed_body.push(self.analyze_stmt(s));
+                }
+            }
+        }
+        self.pop_scope();
+
+        let lambda_local_count = self.max_slot;
+        let captures = self
+            .outer_capture_env
+            .take()
+            .map(|(_, caps)| caps)
+            .unwrap_or_default();
+
+        // Restore outer method analysis state
+        self.scopes = saved_scopes;
+        self.next_slot = saved_next_slot;
+        self.max_slot = saved_max_slot;
+        self.current_return_type = saved_ret;
+        self.loop_depth = saved_loop;
+        self.switch_depth = saved_switch;
+        self.outer_capture_env = saved_capture;
+
+        let func_id = self.next_func_id;
+        self.next_func_id += 1;
+        let capture_slots: Vec<u16> = captures.iter().map(|(s, _, _)| *s).collect();
+        self.lambda_functions.push(TypedFunction {
+            name: format!("<lambda#{}>", func_id),
+            param_count: (params.len() + capture_slots.len()) as u8,
+            local_count: lambda_local_count,
+            return_type: inferred_ret,
+            body: typed_body,
+        });
+
+        let final_ty = match lambda_ty {
+            Type::Function(a, ElemType::Object) => {
+                if let Some(re) = type_to_elem_opt(inferred_ret) {
+                    Type::Function(a, re)
+                } else {
+                    lambda_ty
+                }
+            }
+            other => other,
+        };
+
+        TypedExpr {
+            kind: TypedExprKind::MakeClosure {
+                func_id,
+                capture_slots,
+            },
+            ty: final_ty,
+            line,
+        }
+    }
+
+    fn analyze_method_ref(
+        &mut self,
+        target: &[String],
+        method: &str,
+        expected: Option<Type>,
+        span: Span,
+    ) -> TypedExpr {
+        let (param_types, _) = match self.expected_lambda_signature(expected) {
+            Some(sig) => sig,
+            None => (vec![Type::Object], Type::Object),
+        };
+        let param_names: Vec<String> = (0..param_types.len()).map(|i| format!("__mr{}", i)).collect();
+
+        let is_static_target = match target {
+            [a] if matches!(a.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays") => true,
+            [a, b] if a == "System" && (b == "out" || b == "err") => true,
+            [a] if self.class_name_to_id.get(a).is_some_and(|&cid| {
+                self.classes[cid as usize].static_methods.contains_key(method)
+            }) => true,
+            [a] if self.lookup_var(a).is_some() => true,
+            _ => false,
+        };
+
+        let body_expr = if method == "new" {
+            let class_name = target.last().cloned().unwrap_or_default();
+            let args = param_names
+                .iter()
+                .map(|p| Expr {
+                    kind: ExprKind::Ident(p.clone()),
+                    span,
+                })
+                .collect();
+            Expr {
+                kind: ExprKind::NewObject { class_name, args },
+                span,
+            }
+        } else if is_static_target {
+            let mut recv: Expr = Expr {
+                kind: ExprKind::Ident(target[0].clone()),
+                span,
+            };
+            for part in &target[1..] {
+                recv = Expr {
+                    kind: ExprKind::FieldAccess {
+                        target: Box::new(recv),
+                        name: part.clone(),
+                    },
+                    span,
+                };
+            }
+            let args = param_names
+                .iter()
+                .map(|p| Expr {
+                    kind: ExprKind::Ident(p.clone()),
+                    span,
+                })
+                .collect();
+            Expr {
+                kind: ExprKind::MethodCall {
+                    target: Some(Box::new(recv)),
+                    name: method.to_string(),
+                    args,
+                },
+                span,
+            }
+        } else {
+            // Unbound instance method reference: e.g. `String::toUpperCase`, `Student::getScore`
+            let recv = Expr {
+                kind: ExprKind::Ident(param_names.first().cloned().unwrap_or_else(|| "__mr0".to_string())),
+                span,
+            };
+            let args = param_names
+                .iter()
+                .skip(1)
+                .map(|p| Expr {
+                    kind: ExprKind::Ident(p.clone()),
+                    span,
+                })
+                .collect();
+            Expr {
+                kind: ExprKind::MethodCall {
+                    target: Some(Box::new(recv)),
+                    name: method.to_string(),
+                    args,
+                },
+                span,
+            }
+        };
+
+        self.analyze_lambda(&param_names, &LambdaBody::Expr(Box::new(body_expr)), expected, span)
+    }
+
+    fn try_analyze_functional_call(
+        &mut self,
+        receiver: &TypedExpr,
+        name: &str,
+        typed_args: &[TypedExpr],
+        raw_args: &[Expr],
+        span: Span,
+    ) -> Option<TypedExpr> {
+        let line = span.line;
+        match (receiver.ty, name) {
+            (Type::Predicate(t), "test") => {
+                let arg = typed_args.first()?.clone();
+                let coerced = self.coerce_for_assignment(arg, t.to_type(), raw_args[0].span, "Predicate.test の引数");
+                Some(TypedExpr {
+                    kind: TypedExprKind::CallClosure {
+                        callee: Box::new(receiver.clone()),
+                        args: vec![coerced],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                })
+            }
+            (Type::Predicate(t), "negate") => Some(TypedExpr {
+                kind: TypedExprKind::CallBuiltin {
+                    builtin: BuiltinId::FuncNegate,
+                    args: vec![receiver.clone()],
+                },
+                ty: Type::Predicate(t),
+                line,
+            }),
+            (Type::Predicate(t), "and" | "or") => {
+                let other = typed_args.first()?.clone();
+                let builtin = if name == "and" { BuiltinId::FuncAnd } else { BuiltinId::FuncOr };
+                Some(TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin,
+                        args: vec![receiver.clone(), other],
+                    },
+                    ty: Type::Predicate(t),
+                    line,
+                })
+            }
+            (Type::Function(a, r), "apply") => {
+                let arg = typed_args.first()?.clone();
+                let coerced = self.coerce_for_assignment(arg, a.to_type(), raw_args[0].span, "Function.apply の引数");
+                Some(TypedExpr {
+                    kind: TypedExprKind::CallClosure {
+                        callee: Box::new(receiver.clone()),
+                        args: vec![coerced],
+                    },
+                    ty: r.to_type(),
+                    line,
+                })
+            }
+            (Type::Function(a, _r), "andThen") => {
+                let after = typed_args.first()?.clone();
+                let final_r = match after.ty {
+                    Type::Function(_, r2) => r2,
+                    _ => ElemType::Object,
+                };
+                Some(TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::FuncAndThen,
+                        args: vec![receiver.clone(), after],
+                    },
+                    ty: Type::Function(a, final_r),
+                    line,
+                })
+            }
+            (Type::Function(_a, r), "compose") => {
+                let before = typed_args.first()?.clone();
+                let first_a = match before.ty {
+                    Type::Function(a1, _) => a1,
+                    _ => ElemType::Object,
+                };
+                Some(TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::FuncCompose,
+                        args: vec![receiver.clone(), before],
+                    },
+                    ty: Type::Function(first_a, r),
+                    line,
+                })
+            }
+            (Type::BiFunction(a, b, r), "apply") => {
+                if typed_args.len() != 2 {
+                    return None;
+                }
+                let a0 = self.coerce_for_assignment(typed_args[0].clone(), a.to_type(), raw_args[0].span, "BiFunction.apply の第1引数");
+                let a1 = self.coerce_for_assignment(typed_args[1].clone(), b.to_type(), raw_args[1].span, "BiFunction.apply の第2引数");
+                Some(TypedExpr {
+                    kind: TypedExprKind::CallClosure {
+                        callee: Box::new(receiver.clone()),
+                        args: vec![a0, a1],
+                    },
+                    ty: r.to_type(),
+                    line,
+                })
+            }
+            (Type::Consumer(t), "accept") => {
+                let arg = typed_args.first()?.clone();
+                let coerced = self.coerce_for_assignment(arg, t.to_type(), raw_args[0].span, "Consumer.accept の引数");
+                Some(TypedExpr {
+                    kind: TypedExprKind::CallClosure {
+                        callee: Box::new(receiver.clone()),
+                        args: vec![coerced],
+                    },
+                    ty: Type::Void,
+                    line,
+                })
+            }
+            (Type::Supplier(t), "get") => Some(TypedExpr {
+                kind: TypedExprKind::CallClosure {
+                    callee: Box::new(receiver.clone()),
+                    args: vec![],
+                },
+                ty: t.to_type(),
+                line,
+            }),
+            (Type::Comparator(t), "compare") => {
+                if typed_args.len() != 2 {
+                    return None;
+                }
+                let a0 = self.coerce_for_assignment(typed_args[0].clone(), t.to_type(), raw_args[0].span, "Comparator.compare の第1引数");
+                let a1 = self.coerce_for_assignment(typed_args[1].clone(), t.to_type(), raw_args[1].span, "Comparator.compare の第2引数");
+                Some(TypedExpr {
+                    kind: TypedExprKind::CallClosure {
+                        callee: Box::new(receiver.clone()),
+                        args: vec![a0, a1],
+                    },
+                    ty: Type::Int,
+                    line,
+                })
+            }
+            (Type::Runnable, "run") => Some(TypedExpr {
+                kind: TypedExprKind::CallClosure {
+                    callee: Box::new(receiver.clone()),
+                    args: vec![],
+                },
+                ty: Type::Void,
+                line,
+            }),
+            _ => None,
+        }
     }
 
     fn lookup_var(&self, name: &str) -> Option<LocalVar> {

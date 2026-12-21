@@ -2,7 +2,7 @@ use espresso_core::bytecode::{BuiltinId, BytecodeProgram, Constant, OpCode, Type
 use espresso_core::diagnostic::Diagnostic;
 use espresso_core::types::ElemType;
 
-use crate::value::Value;
+use crate::value::{ClosureValue, Value};
 
 #[derive(Debug, Clone, Copy)]
 pub struct VmConfig {
@@ -492,6 +492,44 @@ impl Vm {
                     return Some(err);
                 }
             }
+            OpCode::MakeClosure(func_id, cap_count) => {
+                let count = cap_count as usize;
+                let start = self.stack.len().saturating_sub(count);
+                let captures: Vec<Value> = self.stack.drain(start..).collect();
+                self.stack.push(Value::Closure(std::rc::Rc::new(
+                    ClosureValue::Function { func_id, captures },
+                )));
+            }
+            OpCode::CallClosure(argc) => {
+                let argc_usize = argc as usize;
+                let mut call_args = Vec::with_capacity(argc_usize);
+                for _ in 0..argc_usize {
+                    call_args.push(self.stack.pop().unwrap_or(Value::Null));
+                }
+                call_args.reverse();
+                let callee = self.stack.pop().unwrap_or(Value::Null);
+                match callee {
+                    Value::Closure(closure) => {
+                        if let Some(err) = self.invoke_closure_on_stack(&closure, call_args, line) {
+                            return Some(err);
+                        }
+                    }
+                    Value::Null => {
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null の関数オブジェクトを呼び出しました".to_string(),
+                            line,
+                        );
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "関数ではない値を呼び出しました",
+                            line,
+                        )));
+                    }
+                }
+            }
             OpCode::CallVirtual(name_const_idx, argc) => {
                 let argc_usize = argc as usize;
                 let recv_idx = self.stack.len().saturating_sub(argc_usize);
@@ -512,6 +550,17 @@ impl Vm {
                                 format!("メソッド '{}' が見つかりません", method_name),
                                 line,
                             )));
+                        }
+                    }
+                    Value::Closure(closure) => {
+                        let mut call_args = Vec::with_capacity(argc_usize.saturating_sub(1));
+                        for _ in 1..argc_usize {
+                            call_args.push(self.stack.pop().unwrap_or(Value::Null));
+                        }
+                        call_args.reverse();
+                        let _ = self.stack.pop(); // pop receiver closure
+                        if let Some(err) = self.invoke_closure_on_stack(&closure, call_args, line) {
+                            return Some(err);
                         }
                     }
                     Value::Null => {
@@ -1686,6 +1735,33 @@ impl Vm {
                     )
                 }
             }
+            BuiltinId::FuncNegate => {
+                let f = self.stack.pop().unwrap_or(Value::Null);
+                if let Value::Closure(c) = f {
+                    self.stack.push(Value::Closure(std::rc::Rc::new(ClosureValue::Negate(c))));
+                    None
+                } else {
+                    self.raise_exception("NullPointerException", "null に対して negate を呼び出しました".to_string(), line)
+                }
+            }
+            BuiltinId::FuncAnd | BuiltinId::FuncOr | BuiltinId::FuncAndThen | BuiltinId::FuncCompose => {
+                let b = self.stack.pop().unwrap_or(Value::Null);
+                let a = self.stack.pop().unwrap_or(Value::Null);
+                match (a, b) {
+                    (Value::Closure(ca), Value::Closure(cb)) => {
+                        let combined = match builtin {
+                            BuiltinId::FuncAnd => ClosureValue::And(ca, cb),
+                            BuiltinId::FuncOr => ClosureValue::Or(ca, cb),
+                            BuiltinId::FuncAndThen => ClosureValue::AndThen(ca, cb),
+                            BuiltinId::FuncCompose => ClosureValue::Compose(ca, cb),
+                            _ => unreachable!(),
+                        };
+                        self.stack.push(Value::Closure(std::rc::Rc::new(combined)));
+                        None
+                    }
+                    _ => self.raise_exception("NullPointerException", "null に対して関数合成を呼び出しました".to_string(), line),
+                }
+            }
         }
     }
 
@@ -1848,6 +1924,135 @@ impl Vm {
         } else {
             self.finished = true;
             Some(VmOutcome::RuntimeError(Diagnostic::runtime(message, line)))
+        }
+    }
+
+    fn invoke_closure_on_stack(
+        &mut self,
+        closure: &ClosureValue,
+        args: Vec<Value>,
+        line: u32,
+    ) -> Option<VmOutcome> {
+        match closure {
+            ClosureValue::Function { func_id, captures } => {
+                if self.frames.len() >= self.config.max_call_depth {
+                    self.finished = true;
+                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                        format!(
+                            "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
+                            self.config.max_call_depth
+                        ),
+                        line,
+                    )));
+                }
+                let local_count = self.program.functions[*func_id as usize].local_count as usize;
+                let mut locals = vec![Value::Null; local_count];
+                for (i, a) in args.into_iter().enumerate() {
+                    if i < locals.len() {
+                        locals[i] = a;
+                    }
+                }
+                let cap_offset = local_count.saturating_sub(captures.len()).min(
+                    self.program.functions[*func_id as usize].param_count as usize
+                        - captures.len().min(self.program.functions[*func_id as usize].param_count as usize),
+                );
+                for (i, c) in captures.iter().enumerate() {
+                    if cap_offset + i < locals.len() {
+                        locals[cap_offset + i] = c.clone();
+                    }
+                }
+                self.frames.push(CallFrame {
+                    func_id: *func_id,
+                    ip: 0,
+                    locals,
+                });
+                None
+            }
+            _ => match self.call_closure_sync(closure, args, line) {
+                Ok(val) => {
+                    self.stack.push(val);
+                    None
+                }
+                Err(outcome) => Some(outcome),
+            },
+        }
+    }
+
+    pub(crate) fn call_closure_sync(
+        &mut self,
+        closure: &ClosureValue,
+        args: Vec<Value>,
+        line: u32,
+    ) -> Result<Value, VmOutcome> {
+        match closure {
+            ClosureValue::Negate(inner) => {
+                let res = self.call_closure_sync(inner, args, line)?;
+                Ok(Value::Bool(!res.as_bool().unwrap_or(false)))
+            }
+            ClosureValue::And(a, b) => {
+                let r1 = self.call_closure_sync(a, args.clone(), line)?;
+                if !r1.as_bool().unwrap_or(false) {
+                    return Ok(Value::Bool(false));
+                }
+                let r2 = self.call_closure_sync(b, args, line)?;
+                Ok(Value::Bool(r2.as_bool().unwrap_or(false)))
+            }
+            ClosureValue::Or(a, b) => {
+                let r1 = self.call_closure_sync(a, args.clone(), line)?;
+                if r1.as_bool().unwrap_or(false) {
+                    return Ok(Value::Bool(true));
+                }
+                let r2 = self.call_closure_sync(b, args, line)?;
+                Ok(Value::Bool(r2.as_bool().unwrap_or(false)))
+            }
+            ClosureValue::AndThen(first, second) => {
+                let mid = self.call_closure_sync(first, args, line)?;
+                self.call_closure_sync(second, vec![mid], line)
+            }
+            ClosureValue::Compose(outer, inner) => {
+                let mid = self.call_closure_sync(inner, args, line)?;
+                self.call_closure_sync(outer, vec![mid], line)
+            }
+            ClosureValue::Function { .. } => {
+                let base_depth = self.frames.len();
+                let base_stack = self.stack.len();
+                if let Some(err) = self.invoke_closure_on_stack(closure, args, line) {
+                    return Err(err);
+                }
+                while self.frames.len() > base_depth {
+                    if self.steps >= self.config.max_steps {
+                        let cur_line = self.current_line();
+                        self.finished = true;
+                        return Err(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            format!(
+                                "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
+                                self.config.max_steps
+                            ),
+                            cur_line,
+                        )));
+                    }
+                    let frame_idx = self.frames.len() - 1;
+                    let func_id = self.frames[frame_idx].func_id as usize;
+                    let ip = self.frames[frame_idx].ip;
+                    let chunk = &self.program.functions[func_id];
+                    if ip >= chunk.code.len() {
+                        self.frames.pop();
+                        continue;
+                    }
+                    let op = chunk.code[ip];
+                    let op_line = chunk.lines[ip];
+                    self.frames[frame_idx].ip += 1;
+                    self.steps += 1;
+                    if let Some(outcome) = self.exec_op(op, op_line, frame_idx) {
+                        return Err(outcome);
+                    }
+                }
+                if self.stack.len() > base_stack {
+                    Ok(self.stack.pop().unwrap_or(Value::Null))
+                } else {
+                    Ok(Value::Null)
+                }
+            }
         }
     }
 

@@ -840,6 +840,22 @@ impl Compiler {
                     line,
                 );
             }
+            TypedExprKind::MakeClosure {
+                func_id,
+                capture_slots,
+            } => {
+                for &slot in capture_slots {
+                    self.emit(OpCode::LoadLocal(slot), line);
+                }
+                self.emit(OpCode::MakeClosure(*func_id, capture_slots.len() as u8), line);
+            }
+            TypedExprKind::CallClosure { callee, args } => {
+                self.compile_expr(callee);
+                for a in args {
+                    self.compile_expr(a);
+                }
+                self.emit(OpCode::CallClosure(args.len() as u8), line);
+            }
             TypedExprKind::SwitchExpr {
                 selector,
                 selector_slot,

@@ -1268,7 +1268,7 @@ impl Parser {
                     self.advance();
                     let mut ls = Vec::new();
                     loop {
-                        ls.push(self.parse_expr()?);
+                        ls.push(self.parse_ternary()?);
                         if self.peek_kind() == &TokenKind::Comma {
                             self.advance();
                         } else {
@@ -1500,6 +1500,9 @@ impl Parser {
     }
 
     fn parse_assignment(&mut self) -> Option<Expr> {
+        if self.is_lambda_start() {
+            return self.parse_lambda();
+        }
         let lhs = self.parse_ternary()?;
         let op = match self.peek_kind() {
             TokenKind::Eq => AssignOp::Assign,
@@ -1866,6 +1869,26 @@ impl Parser {
                         }
                     }
                 }
+                TokenKind::ColonColon => {
+                    self.advance(); // '::'
+                    let (method, method_span) = if self.peek_kind() == &TokenKind::KwNew {
+                        let sp = self.current_span();
+                        self.advance();
+                        ("new".to_string(), sp)
+                    } else {
+                        self.expect_ident("メソッド名")?
+                    };
+                    let mut target_parts = Vec::new();
+                    collect_method_ref_target(&expr, &mut target_parts);
+                    let span = expr.span.merge(method_span);
+                    expr = Expr {
+                        kind: ExprKind::MethodRef {
+                            target: target_parts,
+                            method,
+                        },
+                        span,
+                    };
+                }
                 TokenKind::Dot => {
                     self.advance(); // '.'
                     let (member, member_span) = self.expect_ident("メンバー名")?;
@@ -2108,6 +2131,75 @@ impl Parser {
         })
     }
 
+    fn is_lambda_start(&self) -> bool {
+        if matches!(self.peek_kind(), TokenKind::Ident(_))
+            && self.peek_kind_at(1) == &TokenKind::Arrow
+        {
+            return true;
+        }
+        if self.peek_kind() == &TokenKind::LParen {
+            let mut depth = 0usize;
+            let mut k = 0usize;
+            while k < 32 {
+                match self.peek_kind_at(k) {
+                    TokenKind::LParen => depth += 1,
+                    TokenKind::RParen => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return self.peek_kind_at(k + 1) == &TokenKind::Arrow;
+                        }
+                    }
+                    TokenKind::Eof | TokenKind::Semicolon | TokenKind::LBrace => return false,
+                    _ => {}
+                }
+                k += 1;
+            }
+        }
+        false
+    }
+
+    fn parse_lambda(&mut self) -> Option<Expr> {
+        let start = self.current_span();
+        let mut params = Vec::new();
+        if matches!(self.peek_kind(), TokenKind::Ident(_)) {
+            let (name, _) = self.expect_ident("ラムダ引数名")?;
+            params.push(name);
+        } else {
+            self.expect(&TokenKind::LParen, "'('");
+            if self.peek_kind() != &TokenKind::RParen {
+                loop {
+                    // Support both `(a, b)` and `(int a, String b)`
+                    if self.is_type_start()
+                        && matches!(self.peek_kind_at(1), TokenKind::Ident(_))
+                    {
+                        let _ = self.parse_type_ref()?;
+                    }
+                    let (name, _) = self.expect_ident("ラムダ引数名")?;
+                    params.push(name);
+                    if self.peek_kind() == &TokenKind::Comma {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+            }
+            self.expect(&TokenKind::RParen, "')'");
+        }
+        self.expect(&TokenKind::Arrow, "'->'");
+        let body = if self.peek_kind() == &TokenKind::LBrace {
+            let stmts = self.parse_block_stmts()?;
+            LambdaBody::Block(stmts)
+        } else {
+            let expr = self.parse_expr()?;
+            LambdaBody::Expr(Box::new(expr))
+        };
+        let end = self.prev_span();
+        Some(Expr {
+            kind: ExprKind::Lambda { params, body },
+            span: start.merge(end),
+        })
+    }
+
     fn parse_switch_expr(&mut self, start: Span) -> Option<Expr> {
         self.expect(&TokenKind::LParen, "'('");
         let selector = self.parse_expr()?;
@@ -2123,7 +2215,7 @@ impl Parser {
                     self.advance();
                     let mut ls = Vec::new();
                     loop {
-                        ls.push(self.parse_expr()?);
+                        ls.push(self.parse_ternary()?);
                         if self.peek_kind() == &TokenKind::Comma {
                             self.advance();
                         } else {
@@ -2343,6 +2435,15 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" => Some(TypeAnn::Set),
             TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
+            TokenKind::Ident(ref s) if s == "Predicate" => Some(TypeAnn::Predicate),
+            TokenKind::Ident(ref s) if s == "Function" => Some(TypeAnn::Function),
+            TokenKind::Ident(ref s) if s == "BiFunction" => Some(TypeAnn::BiFunction),
+            TokenKind::Ident(ref s) if s == "UnaryOperator" => Some(TypeAnn::UnaryOperator),
+            TokenKind::Ident(ref s) if s == "BinaryOperator" => Some(TypeAnn::BinaryOperator),
+            TokenKind::Ident(ref s) if s == "Consumer" => Some(TypeAnn::Consumer),
+            TokenKind::Ident(ref s) if s == "Supplier" => Some(TypeAnn::Supplier),
+            TokenKind::Ident(ref s) if s == "Comparator" => Some(TypeAnn::Comparator),
+            TokenKind::Ident(ref s) if s == "Runnable" => Some(TypeAnn::Runnable),
             TokenKind::Ident(s) => Some(TypeAnn::Named(s)),
             _ => {
                 self.error(
@@ -2463,5 +2564,16 @@ impl Parser {
                 }
             }
         }
+    }
+}
+
+fn collect_method_ref_target(expr: &Expr, out: &mut Vec<String>) {
+    match &expr.kind {
+        ExprKind::Ident(name) => out.push(name.clone()),
+        ExprKind::FieldAccess { target, name } => {
+            collect_method_ref_target(target, out);
+            out.push(name.clone());
+        }
+        _ => {}
     }
 }

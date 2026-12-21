@@ -14,11 +14,25 @@ pub enum Value {
     Set(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
     StringBuilder(Rc<RefCell<String>>),
+    Closure(Rc<ClosureValue>),
     Object {
         class_id: u16,
         fields: Rc<RefCell<Vec<Value>>>,
     },
     Null,
+}
+
+#[derive(Debug, Clone)]
+pub enum ClosureValue {
+    Function {
+        func_id: u16,
+        captures: Vec<Value>,
+    },
+    Negate(Rc<ClosureValue>),
+    And(Rc<ClosureValue>, Rc<ClosureValue>),
+    Or(Rc<ClosureValue>, Rc<ClosureValue>),
+    AndThen(Rc<ClosureValue>, Rc<ClosureValue>),
+    Compose(Rc<ClosureValue>, Rc<ClosureValue>),
 }
 
 impl Value {
@@ -85,6 +99,7 @@ impl Value {
                 out
             }
             Value::StringBuilder(rc) => rc.borrow().clone(),
+            Value::Closure(_) => "<lambda>".to_string(),
             Value::Object { class_id, .. } => format!("Object#{}", class_id),
             Value::Null => "null".to_string(),
         }
@@ -154,6 +169,7 @@ impl Value {
             (Value::Set(a), Value::Set(b)) => Rc::ptr_eq(a, b),
             (Value::Map(a), Value::Map(b)) => Rc::ptr_eq(a, b),
             (Value::StringBuilder(a), Value::StringBuilder(b)) => Rc::ptr_eq(a, b),
+            (Value::Closure(a), Value::Closure(b)) => Rc::ptr_eq(a, b),
             (
                 Value::Object {
                     class_id: ca,
