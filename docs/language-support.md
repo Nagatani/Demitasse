@@ -35,8 +35,8 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 | パッケージ | 主な対応クラス・API |
 | --- | --- |
 | `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`), `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
-| `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
-| `java.util.stream` | `Stream`, `IntStream`, `LongStream`（`of`・`iterate`）, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizingInt` / `summarizingDouble`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
+| `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
+| `java.util.stream` | `Stream`, `IntStream`, `LongStream`（`of`・`iterate`）, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.regex` | `Pattern`, `Matcher`, `String.matches` / `replaceAll` / `replaceFirst` |
 | `java.math` | `BigDecimal`, `BigInteger`, `RoundingMode` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
@@ -53,3 +53,9 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等
 - **リフレクション・アノテーション処理**: `java.lang.reflect.*`, `Class.forName`, カスタムアノテーションの実行時取得
 - **GUI**: Swing, AWT, JavaFX
+
+次の細かな動作は、学習用途では影響が小さいため、JDK と違うままにしています。
+
+- **`ArrayStoreException`**: `Object[] o = new String[1]; o[0] = 1;` のような代入は、例外にならず成功します（すべての配列への代入が遅くなるため、調べていません）。
+- **`HashMap` の `loadFactor`**: 無視します。0.75 以外を指定すると、表示の順序が JDK と違うことがあります。
+- **ラムダ式の中での対話入力**: Stream や `forEach` に渡したラムダ式の中では、`Scanner` などで入力を待てません。先に変数へ読み込んでください。

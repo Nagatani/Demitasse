@@ -7394,6 +7394,399 @@ class Main {
 "#,
         expected_output: "bab2\nab[a, b]\n{key19=19, key18=18, key17=17, key16=16, key15=15, key14=14, key13=13, key12=12, key11=11, key10=10, key9=9, key29=29, key8=8, key28=28, key7=7, key27=27, key6=6, key26=26, key5=5, key25=25, key4=4, key24=24, key3=3, key23=23, key2=2, key22=22, key1=1, key21=21, key0=0, key20=20}\n29 falsekey19\n{-4=x-4, 27=x27, 16=x16, 5=x5, 1=x1}\n",
     },
+    PositiveCase {
+        name: "issue115_format_flags_and_dates",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(String.format("%(d|%(d|%(,d|%(.2f|%(8d|%-(8d|",-5,5,-1234567,-2.5,-3,-4));
+        java.time.LocalDate d=java.time.LocalDate.of(2024,3,5);
+        System.out.println(String.format("%tY-%tm-%td %1$tF %1$tD %1$tj %1$te %1$ty",d,d,d));
+        java.time.LocalDateTime t=java.time.LocalDateTime.of(2024,1,2,3,4,5);
+        System.out.println(String.format("%tH:%<tM",t));
+        System.out.printf("%tT %tR%n",t,java.time.LocalTime.of(13,5));
+        try{
+            System.out.printf("%tY%n","a");
+        }catch(IllegalArgumentException e){
+            System.out.println(e.getMessage());
+        }
+
+    }
+
+}
+"#,
+        expected_output: "(5)|5|(1,234,567)|(2.50)|     (3)|(4)     |\n2024-03-05 2024-03-05 03/05/24 065 5 24\n03:04\n03:04:05 13:05\nY != java.lang.String\n",
+    },
+    PositiveCase {
+        name: "issue115_octal_literals",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(017+" "+0+" "+00+" "+0_17+" "+0755+" "+0L+" "+017L+" "+037777777777+" "+0.5+" "+00.5+" "+09.5+" "+0x1F+" "+01f+" "+08e1+" "+(-010));
+        int[] a={0,01,010};
+        System.out.println(a[2]);
+        System.out.println(0777777777777777777777L);
+
+    }
+
+}
+"#,
+        expected_output: "15 0 0 15 493 0 15 -1 0.5 0.5 9.5 31 1.0 80.0 -8\n8\n9223372036854775807\n",
+    },
+    PositiveCase {
+        name: "issue115_overload_with_boxing",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class D{
+    D(){}
+    D(int i){
+        System.out.println("ci");
+    }
+    D(Object i){
+        System.out.println("co");
+    }
+    void p(int i){
+        System.out.println("pi");
+    }
+    void p(Object i){
+        System.out.println("po");
+    }
+}
+
+class Main {
+
+    static void f(long o){
+        System.out.println("l");
+    }
+    static void f(Integer s){
+        System.out.println("I");
+    }
+    static void g(Object s){
+        System.out.println("o");
+    }
+    static void g(int s){
+        System.out.println("i");
+    }
+    static void h(double d){
+        System.out.println("d");
+    }
+    static void h(long d){
+        System.out.println("L");
+    }
+    static int len(String s){
+        return s.length();
+    }
+    static Integer box(int i){
+        return i;
+    }
+    static void v(int... o){
+        System.out.println("v");
+    }
+    static void v(Object a,Object b){
+        System.out.println("oo");
+    }
+    static void w(int... o){
+        System.out.println("wv");
+    }
+    static void w(double a){
+        System.out.println("wd");
+    }
+    static void q(long a){
+        System.out.println("ql");
+    }
+    static void q(Object a){
+        System.out.println("qo");
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        f(1);
+        Integer z=3;
+        g(z);
+        g(3);
+        List<Integer> l=List.of(1);
+        g(l.get(0));
+        g(l.get(0)+1);
+        for(Integer i:l) g(i);
+        for(int i:l) g(i);
+        Map<String,Integer> m=Map.of("a",1);
+        g(m.get("a"));
+        int[] a={1};
+        g(a[0]);
+        g(len("ab"));
+        g(box(1));
+        g("a".length());
+        f('a');
+        h(1);
+        h(1L);
+        h('c');
+        h(2.5f);
+        Object o=1;
+        g(o);
+        g(true?1:2);
+        v(1,2);
+        v(1);
+        w(1);
+        D d=new D();
+        d.p(z);
+        d.p(1);
+        new D(z);
+        new D(1);
+        Long L=5L;
+        q(L);
+        q(5L);
+
+    }
+
+}
+"#,
+        expected_output: "l\no\ni\no\ni\no\ni\no\ni\ni\no\ni\nl\nL\nL\nL\nd\no\ni\noo\nv\nwd\npo\npi\nco\nci\nqo\nql\n",
+    },
+    PositiveCase {
+        name: "issue115_overload_with_null",
+        source: r#"
+import java.io.*;
+
+class A{}
+class B extends A{}
+class C{
+    String s;
+    C(Object o){
+        s="o";
+    }
+    C(String t){
+        s="s";
+    }
+    void m(A a){
+        System.out.println("A");
+    }
+    void m(B a){
+        System.out.println("B");
+    }
+}
+
+class Main {
+
+    static void f(Object o){
+        System.out.println("o");
+    }
+    static void f(String s){
+        System.out.println("s");
+    }
+    static void g(Object o){
+        System.out.println("o");
+    }
+    static void g(int[] s){
+        System.out.println("a");
+    }
+    static void h(A o){
+        System.out.println("A");
+    }
+    static void h(B s){
+        System.out.println("B");
+    }
+    static void k(Object o,int i){
+        System.out.println("o");
+    }
+    static void k(String o,int i){
+        System.out.println("s");
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        f(null);
+        g(null);
+        h(null);
+        System.out.println(new C(null).s);
+        new C("x").m(null);
+        k(null,1);
+
+    }
+
+}
+"#,
+        expected_output: "s\na\nB\ns\nB\ns\n",
+    },
+    PositiveCase {
+        name: "issue115_reverse_order_of_comparator",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<String> l=new ArrayList<>(List.of("a","bbb","cc"));
+        l.sort(Collections.reverseOrder(Comparator.comparing(String::length)));
+        System.out.println(l);
+        Collections.sort(l,Collections.reverseOrder());
+        System.out.println(l);
+        Comparator<String> c=Comparator.naturalOrder();
+        l.sort(Collections.reverseOrder(c));
+        System.out.println(l);
+        Map<String,Integer> m=new TreeMap<>(Collections.reverseOrder(c));
+        m.put("a",1);
+        m.put("b",2);
+        System.out.println(m);
+        l.sort(Collections.reverseOrder((x,y)->x.length()-y.length()));
+        System.out.println(l);
+
+    }
+
+}
+"#,
+        expected_output: "[bbb, cc, a]\n[cc, bbb, a]\n[cc, bbb, a]\n{b=2, a=1}\n[bbb, cc, a]\n",
+    },
+    PositiveCase {
+        name: "issue115_stream_shared_by_variables",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    static int sum(IntStream s){
+        return s.map(x->x*2).sum();
+    }
+    static Stream<Integer> mk(){
+        Stream<Integer> s=Stream.of(1);
+        Stream<Integer> t=s;
+        return t;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Stream<Integer> s=Stream.of(1,2,3);
+        Stream<Integer> t=s;
+        System.out.println(s.count());
+        try{
+            t.count();
+        }catch(IllegalStateException e){
+            System.out.println(e.getMessage());
+        }
+        IntStream a=IntStream.range(0,3);
+        System.out.println(sum(a));
+        try{
+            a.sum();
+        }catch(IllegalStateException e){
+            System.out.println("2");
+        }
+        Stream<String> x=Stream.of("a");
+        x=x.map(q->q+"b");
+        Stream<String> y=x;
+        y=y.filter(q->true);
+        System.out.println(y.toList());
+        try{
+            x.toList();
+        }catch(IllegalStateException e){
+            System.out.println("3");
+        }
+        Stream<Integer> c=Stream.of(1),d=Stream.of(2);
+        Stream<Integer> f=d;
+        System.out.println(Stream.concat(c,f).toList());
+        try{
+            d.count();
+        }catch(IllegalStateException e){
+            System.out.println("4");
+        }
+        System.out.println(mk().map(q->q+1).toList());
+        Stream<Integer> g=Stream.iterate(1,q->q+1);
+        Stream<Integer> h=g;
+        System.out.println(h.limit(2).toList());
+
+    }
+
+}
+"#,
+        expected_output: "3\nstream has already been operated upon or closed\n6\n2\n[ab]\n3\n[1, 2]\n4\n[2]\n[1, 2]\n",
+    },
+    PositiveCase {
+        name: "issue115_summary_statistics_and_double_to_string",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(Double.toString(2)+Double.toString(1.5f)+Float.toString(3)+Double.toString('a')+Double.valueOf(2));
+        System.out.println(LongStream.of(1L,5000000000L).summaryStatistics());
+        LongSummaryStatistics s=new LongSummaryStatistics();
+        s.accept(3);
+        s.accept(4L);
+        System.out.println(s.getAverage()+" "+s.getMax()+" "+s.getSum()+s.getCount());
+        LongSummaryStatistics t=Stream.of("a","bb").collect(Collectors.summarizingLong(String::length));
+        t.combine(s);
+        System.out.println(t);
+        IntSummaryStatistics i=IntStream.of(Integer.MAX_VALUE,Integer.MAX_VALUE).summaryStatistics();
+        long sum=i.getSum();
+        System.out.println(sum+" "+i.getMin()+" "+i.getCount()+i);
+        System.out.println(new LongSummaryStatistics().getMin());
+
+    }
+
+}
+"#,
+        expected_output: "2.01.53.097.02.0\nLongSummaryStatistics{count=2, sum=5000000001, min=1, average=2500000000.500000, max=5000000000}\n3.5 4 72\nLongSummaryStatistics{count=4, sum=10, min=1, average=2.500000, max=4}\n4294967294 2147483647 2IntSummaryStatistics{count=2, sum=4294967294, min=2147483647, average=2147483647.000000, max=2147483647}\n9223372036854775807\n",
+    },
+    PositiveCase {
+        name: "issue115_to_string_of_object_cast",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Z{}
+class Y{
+    public String toString(){
+        return "y";
+    }
+    String g(){
+        return ((Object)this).toString();
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object o=new Y();
+        System.out.println(((Object)new Y()).toString()+o.toString()+(Object)new Y()+new Y().g());
+        Object e=new IllegalStateException("m");
+        System.out.println(e.toString());
+        Object l=List.of(new Y());
+        System.out.println(l.toString());
+        Object n=3;
+        System.out.println(n.toString());
+        Object z=new Z();
+        System.out.println(z.toString().startsWith("Z@"));
+
+    }
+
+}
+"#,
+        expected_output: "yyyy\njava.lang.IllegalStateException: m\n[y]\n3\ntrue\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -10185,6 +10578,128 @@ class Main {
     public static void main(String[] args) {
 
         int c = System.in.read();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue115_octal_long_with_eight",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        long l=0128L;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue115_octal_too_large",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int i=040000000000;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue115_octal_with_nine",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int i=09;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue115_overload_no_match",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    static void f(int a){}
+    static void f(Integer b){}
+
+    public static void main(String[] args) throws Exception {
+
+        f("a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue115_reverse_order_argument",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Collections.reverseOrder("a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue115_stream_element_type",
+        source: r#"
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Stream<String> s=Stream.of(1);
+        Stream<Integer> t=s;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue115_summary_statistics_sum_is_long",
+        source: r#"
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int s=IntStream.of(1).summaryStatistics().getSum();
 
     }
 

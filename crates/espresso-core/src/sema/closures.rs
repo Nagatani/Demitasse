@@ -196,7 +196,7 @@ impl Analyzer {
                 spans.insert(0, span);
             }
             let types: Vec<Type> = typed.iter().map(|a| a.ty).collect();
-            let Some(ctor) = self.resolve_ctor_overload(&ctors, &types) else {
+            let Some(ctor) = self.resolve_ctor_overload(&ctors, &types, &self.boxed_args(&typed)) else {
                 self.error(format!("引数に一致するコンストラクタ '{}' が見つかりません", base_name), span);
                 return error_typed_expr(line);
             };
