@@ -645,6 +645,7 @@ pub enum ClosureValue {
     Compose(Rc<ClosureValue>, Rc<ClosureValue>),
     Comparing(Rc<ClosureValue>),
     Reversed(Rc<ClosureValue>),
+    ReverseNatural,
     ThenComparing(Rc<ClosureValue>, Rc<ClosureValue>),
 }
 
@@ -928,9 +929,68 @@ fn format_java_double(d: f64) -> String {
             "-Infinity".to_string()
         };
     }
-    if d.fract() == 0.0 && d.abs() < 1e15 {
-        format!("{:.1}", d)
-    } else {
-        format!("{}", d)
+    if d == 0.0 {
+        return if d.is_sign_negative() {
+            "-0.0".to_string()
+        } else {
+            "0.0".to_string()
+        };
     }
+    let neg = d.is_sign_negative();
+    let abs = d.abs();
+    if abs.to_bits() == 1 {
+        return if neg {
+            "-4.9E-324".to_string()
+        } else {
+            "4.9E-324".to_string()
+        };
+    }
+    let sci = format!("{:e}", abs);
+    let (mantissa, exp_str) = match sci.split_once('e') {
+        Some(pair) => pair,
+        None => return format!("{}", d),
+    };
+    let exp: i32 = exp_str.parse().unwrap_or(0);
+    let digits: String = mantissa.chars().filter(|&c| c != '.').collect();
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if (-3..7).contains(&exp) {
+        if exp >= 0 {
+            let int_len = (exp + 1) as usize;
+            if digits.len() <= int_len {
+                out.push_str(&digits);
+                for _ in 0..(int_len - digits.len()) {
+                    out.push('0');
+                }
+                out.push_str(".0");
+            } else {
+                out.push_str(&digits[..int_len]);
+                out.push('.');
+                out.push_str(&digits[int_len..]);
+            }
+        } else {
+            out.push_str("0.");
+            for _ in 0..((-exp - 1) as usize) {
+                out.push('0');
+            }
+            out.push_str(&digits);
+        }
+    } else {
+        let mut chars = digits.chars();
+        if let Some(first) = chars.next() {
+            out.push(first);
+            out.push('.');
+            let rest: String = chars.collect();
+            if rest.is_empty() {
+                out.push('0');
+            } else {
+                out.push_str(&rest);
+            }
+            out.push('E');
+            out.push_str(&exp.to_string());
+        }
+    }
+    out
 }

@@ -78,7 +78,7 @@ impl BuiltinClass {
             "DoubleSummaryStatistics" => Some(Self::DoubleSummaryStatistics),
             "OptionalInt" => Some(Self::OptionalInt),
             "OptionalDouble" => Some(Self::OptionalDouble),
-            "StringReader" => Some(Self::StringReader),
+            "StringReader" | "InputStreamReader" => Some(Self::StringReader),
             "StringWriter" => Some(Self::StringWriter),
             "PrintWriter" => Some(Self::PrintWriter),
             "BufferedReader" => Some(Self::BufferedReader),

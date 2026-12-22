@@ -116,6 +116,9 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
+        "Collections::reverseOrder" => {
+            Some(Ok(Value::Closure(Rc::new(crate::value::ClosureValue::ReverseNatural))))
+        }
         "Collections::reverse" => {
             if let Some(Value::List(rc)) = args.first() {
                 rc.borrow_mut().reverse();

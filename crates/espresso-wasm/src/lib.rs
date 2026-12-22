@@ -73,12 +73,13 @@ impl EspressoSession {
         }
         let vm = match self.vm.as_mut() {
             Some(v) => v,
-            None => return r#"{"status":"finished","output":"","steps":0}"#.to_string(),
+            None => return r#"{"status":"finished","output":"","stderr":"","steps":0,"exit_code":0}"#.to_string(),
         };
 
         let outcome = vm.run();
         let output = vm.take_output();
-        format_outcome(outcome, &output)
+        let stderr = vm.take_stderr();
+        format_outcome(outcome, &output, &stderr)
     }
 
     /// IO.readln() の入力待ち状態に対して1行渡し、実行を再開する
@@ -88,15 +89,32 @@ impl EspressoSession {
         }
         self.run()
     }
+
+    /// IO.readln() の入力待ち状態に対して EOF（入力終了）を伝え、実行を再開する（IO.readln() は null を返す）
+    pub fn provide_eof(&mut self) -> String {
+        if let Some(vm) = self.vm.as_mut() {
+            vm.provide_eof();
+        }
+        self.run()
+    }
+
+    /// 標準入力全体を一括で渡して終了またはエラーまで実行する（採点・バッチ実行向け）
+    pub fn run_with_stdin(&mut self, stdin: &str) -> String {
+        if let Some(vm) = self.vm.as_mut() {
+            vm.set_stdin(stdin.to_string());
+        }
+        self.run()
+    }
 }
 
-fn format_outcome(outcome: VmOutcome, output: &str) -> String {
+fn format_outcome(outcome: VmOutcome, output: &str, stderr: &str) -> String {
     let out_esc = escape_json(output);
+    let err_esc = escape_json(stderr);
     match outcome {
-        VmOutcome::Finished { steps } => {
+        VmOutcome::Finished { steps, exit_code } => {
             format!(
-                r#"{{"status":"finished","output":"{}","steps":{}}}"#,
-                out_esc, steps
+                r#"{{"status":"finished","output":"{}","stderr":"{}","steps":{},"exit_code":{}}}"#,
+                out_esc, err_esc, steps, exit_code
             )
         }
         VmOutcome::WaitingForInput { prompt } => {
@@ -105,14 +123,15 @@ fn format_outcome(outcome: VmOutcome, output: &str) -> String {
                 None => "null".to_string(),
             };
             format!(
-                r#"{{"status":"waiting_input","output":"{}","prompt":{}}}"#,
-                out_esc, prompt_json
+                r#"{{"status":"waiting_input","output":"{}","stderr":"{}","prompt":{}}}"#,
+                out_esc, err_esc, prompt_json
             )
         }
         VmOutcome::RuntimeError(diag) => {
             format!(
-                r#"{{"status":"runtime_error","output":"{}","error":{}}}"#,
+                r#"{{"status":"runtime_error","output":"{}","stderr":"{}","error":{}}}"#,
                 out_esc,
+                err_esc,
                 diag.to_json()
             )
         }
