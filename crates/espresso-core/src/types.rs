@@ -112,7 +112,7 @@ impl BuiltinClass {
             "Month" => Some(Self::Month),
             "ChronoUnit" => Some(Self::ChronoUnit),
             "Pattern" => Some(Self::Pattern),
-            "Matcher" => Some(Self::Matcher),
+            "Matcher" | "MatchResult" => Some(Self::Matcher),
             "Scanner" => Some(Self::Scanner),
             "Base64.Encoder" => Some(Self::Base64Encoder),
             "Base64.Decoder" => Some(Self::Base64Decoder),

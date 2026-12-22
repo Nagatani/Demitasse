@@ -86,7 +86,37 @@ pub(crate) fn dispatch_regex(
             Some(Ok(Value::new_array(Vec::new())))
         }
 
+        "Pattern::splitAsStream" => {
+            let Some(Value::Native(NativeValue::Pattern { pattern, flags })) = args.first() else { return None };
+            let input = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Stream(regex_split(pattern, *flags, &input).into_iter().map(Value::str).collect())))
+        }
+
         // ===== Matcher =====
+        "Matcher::results" => {
+            let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() else { return None };
+            let found = match_results(&rc.borrow(), usize::MAX);
+            Some(Ok(Value::Stream(found.into_iter().map(|st| matcher_value(&st)).collect())))
+        }
+        "Matcher::replaceAll" | "Matcher::replaceFirst" if matches!(args.get(1), Some(Value::Closure(_))) => {
+            let (Some(Value::Native(NativeValue::Matcher(rc))), Some(Value::Closure(func))) = (args.first(), args.get(1)) else {
+                return None;
+            };
+            let limit = if name == "Matcher::replaceFirst" { 1 } else { usize::MAX };
+            let found = match_results(&rc.borrow(), limit);
+            let (pattern, chars) = (rc.borrow().pattern.clone(), rc.borrow().input.chars().collect::<Vec<char>>());
+            let (mut out, mut pos) = (String::new(), 0);
+            for st in found {
+                let groups = st.last_groups.clone().unwrap_or_default();
+                let Some(&Some((start, end))) = groups.first() else { continue };
+                let replacement = try_vm!(vm.call_closure_sync(func, vec![matcher_value(&st)], line));
+                out.extend(&chars[pos..start]);
+                out.push_str(&expand_replacement(&pattern, &vm.format_value(&replacement), &chars, &groups));
+                pos = end;
+            }
+            out.extend(&chars[pos..]);
+            Some(Ok(Value::str(out)))
+        }
         "Matcher::matches" => {
             if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
@@ -890,6 +920,23 @@ fn regex_find_from(
         }
     }
     None
+}
+
+fn matcher_value(st: &MatcherState) -> Value {
+    Value::Native(NativeValue::Matcher(Rc::new(RefCell::new(st.clone()))))
+}
+
+/// 先頭から順に、一致した場所ごとの結果を `limit` 個まで求める
+fn match_results(st: &MatcherState, limit: usize) -> Vec<MatcherState> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while found.len() < limit {
+        let Some(groups) = regex_find_from(&st.pattern, st.flags, &st.input, from) else { break };
+        let Some((start, end)) = groups[0] else { break };
+        from = if end == start { end + 1 } else { end };
+        found.push(MatcherState { last_groups: Some(groups), search_pos: from, ..st.clone() });
+    }
+    found
 }
 
 fn expand_replacement(pat: &str, repl: &str, chars: &[char], groups: &[Option<(usize, usize)>]) -> String {

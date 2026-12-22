@@ -2519,6 +2519,18 @@ impl Parser {
                     span: start,
                 })
             }
+            TokenKind::Ident(s) if s == "assert" => {
+                self.advance();
+                let cond = self.parse_expr()?;
+                let message = if self.peek_kind() == &TokenKind::Colon {
+                    self.advance();
+                    Some(self.parse_expr()?)
+                } else {
+                    None
+                };
+                self.expect(&TokenKind::Semicolon, "';'");
+                Some(Stmt { kind: StmtKind::Assert { cond, message }, span: start })
+            }
             TokenKind::Ident(s)
                 if s == "yield" && !matches!(self.peek_kind_at(1), TokenKind::Eq | TokenKind::LParen | TokenKind::Semicolon) =>
             {
@@ -5116,7 +5128,7 @@ impl Parser {
         self.advance();
         let mut args = Vec::new();
         while let Some(arg) = self.parse_type_arg() {
-            args.push(arg);
+            args.push(arg.without_lower_bound());
             if self.peek_kind() != &TokenKind::Comma {
                 break;
             }
@@ -5138,8 +5150,7 @@ impl Parser {
                 }
                 TokenKind::KwSuper => {
                     self.advance();
-                    self.parse_type_ref()?;
-                    Some(TypeAnn::Object)
+                    Some(TypeAnn::SuperOf(Box::new(self.parse_type_ref()?.into_ann())))
                 }
                 _ => Some(TypeAnn::Object),
             };
@@ -5162,7 +5173,8 @@ impl Parser {
             self.advance(); // '<'
             if self.peek_kind() != &TokenKind::Gt {
                 loop {
-                    type_args.push(self.parse_type_arg()?);
+                    let arg = self.parse_type_arg()?;
+                    type_args.push(if base.is_functional() { arg } else { arg.without_lower_bound() });
                     if self.peek_kind() == &TokenKind::Comma {
                         self.advance();
                     } else {
@@ -5257,14 +5269,14 @@ impl Parser {
             {
                 Some(TypeAnn::List)
             }
-            TokenKind::Ident(ref s) if s == "Collection" => Some(TypeAnn::Collection),
-            TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" || s == "EnumSet" || s == "SortedSet" || s == "NavigableSet" => Some(TypeAnn::Set),
+            TokenKind::Ident(ref s) if s == "Collection" || s == "SequencedCollection" => Some(TypeAnn::Collection),
+            TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" || s == "EnumSet" || s == "SortedSet" || s == "NavigableSet" || s == "SequencedSet" => Some(TypeAnn::Set),
             TokenKind::Ident(ref s) if s == "Map" && self.peek_kind() == &TokenKind::Dot && matches!(self.peek_kind_at(1), TokenKind::Ident(inner) if inner == "Entry") => {
                 self.advance(); // '.'
                 self.advance(); // 'Entry'
                 Some(TypeAnn::Named("Map.Entry".to_string()))
             }
-            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "ConcurrentHashMap" || s == "ConcurrentMap" || s == "Hashtable" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" || s == "SortedMap" || s == "NavigableMap" => Some(TypeAnn::Map),
+            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "ConcurrentHashMap" || s == "ConcurrentMap" || s == "Hashtable" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" || s == "SortedMap" || s == "NavigableMap" || s == "SequencedMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),
             TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" || s == "LongStream" || s == "DoubleStream" => Some(TypeAnn::Stream),
             TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
@@ -5577,6 +5589,9 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "SortedMap"
         | "NavigableMap"
         | "SortedSet"
+        | "SequencedCollection"
+        | "SequencedSet"
+        | "SequencedMap"
         | "NavigableSet"
         | "EnumMap"
         | "Queue"
@@ -5625,7 +5640,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         {
             Some("java.util.function")
         }
-        "Pattern" | "Matcher" | "PatternSyntaxException" => Some("java.util.regex"),
+        "Pattern" | "Matcher" | "MatchResult" | "PatternSyntaxException" => Some("java.util.regex"),
         "BufferedReader"
         | "InputStreamReader"
         | "StringReader"

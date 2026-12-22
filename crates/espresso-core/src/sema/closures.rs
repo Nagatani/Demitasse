@@ -14,9 +14,18 @@ pub(super) struct GenericSig {
     ret: TypeRef,
 }
 
+fn has_lower_bound(ty: &TypeRef) -> bool {
+    ty.type_args.iter().any(|a| matches!(a, TypeAnn::SuperOf(_)))
+}
+
+/// `Function<? super T, R>` を、ラムダ式の引数の型が分かる `Function<T, R>` にする
+fn with_lower_bound(ty: &TypeRef) -> TypeRef {
+    TypeRef { type_args: ty.type_args.iter().map(TypeAnn::with_lower_bound).collect(), ..ty.clone() }
+}
+
 impl GenericSig {
     pub(super) fn of(method: &MethodDecl, class_type_params: &[(String, Option<String>)]) -> Option<Rc<Self>> {
-        (!method.type_params.is_empty()).then(|| {
+        (!method.type_params.is_empty() || method.params.iter().any(|p| has_lower_bound(&p.ty))).then(|| {
             Rc::new(Self {
                 class_type_params: class_type_params.to_vec(),
                 class_args: HashMap::new(),
@@ -489,6 +498,8 @@ impl Analyzer {
             ("add" | "remove" | "contains" | "equals" | "forEach" | "removeIf", 1) => true,
             ("addAll" | "removeAll" | "retainAll" | "containsAll", 1) => true,
             ("toArray", 0 | 1) => true,
+            // SequencedCollection
+            ("getFirst" | "getLast" | "removeFirst" | "removeLast" | "reversed", 0) => true,
             _ => false,
         };
         if !is_collection_method {
@@ -759,7 +770,7 @@ impl Analyzer {
             }
             let expected = match &generic {
                 Some(g) if i < g.params.len() && g.params[i].dims == 0 => {
-                    Some(self.resolve_with_bindings(g, &g.params[i], &bindings, a.span))
+                    Some(self.resolve_with_bindings(g, &with_lower_bound(&g.params[i]), &bindings, a.span))
                 }
                 _ => spec.and_then(|s| s.param(i, n)),
             };
@@ -791,6 +802,15 @@ impl Analyzer {
             return declared;
         }
         self.resolve_with_bindings(g, &g.ret, &bindings, span)
+    }
+
+    /// `Function<? super T, R>` のような引数に渡すラムダ式の型。`? super` がなければ `None`
+    pub(super) fn lower_bound_param(&mut self, g: &GenericSig, index: usize, span: Span) -> Option<Type> {
+        let declared = g.params.get(index)?;
+        if !has_lower_bound(declared) {
+            return None;
+        }
+        Some(self.resolve_with_bindings(g, &with_lower_bound(declared), &Bindings::new(), span))
     }
 
     fn resolve_with_bindings(&mut self, g: &GenericSig, r: &TypeRef, b: &Bindings, span: Span) -> Type {

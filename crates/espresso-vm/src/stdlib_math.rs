@@ -248,6 +248,11 @@ pub(crate) fn dispatch_math(
             }
             Some(Ok(Value::Int(n)))
         }
+        "BigDecimal::longValue" => {
+            let (digits, negative, scale) = extract_bd(args.first()?)?;
+            let (digits, negative) = bd_rescale(&digits, negative, scale, 0, "DOWN");
+            Some(Ok(Value::Long(low_long(&digits, negative))))
+        }
         "BigDecimal::doubleValue" => {
             let a = extract_bd(args.first()?)?;
             let s = format_big_decimal(&a.0, a.1, a.2);
@@ -432,6 +437,30 @@ pub(crate) fn dispatch_math(
                 n = -n;
             }
             Some(Ok(Value::Int(n)))
+        }
+        "BigInteger::longValue" => {
+            let (digits, negative) = extract_bi(args.first()?)?;
+            Some(Ok(Value::Long(low_long(&digits, negative))))
+        }
+        "BigInteger::bitLength" | "BigInteger::bitCount" => {
+            let (digits, negative) = extract_bi(args.first()?)?;
+            let mut words = to_words(&digits);
+            if negative {
+                // 負の数は2の補数で数えるので、絶対値から1を引いたものと同じ
+                for w in &mut words {
+                    let (value, borrowed) = w.overflowing_sub(1);
+                    *w = value;
+                    if !borrowed {
+                        break;
+                    }
+                }
+            }
+            let bits = if name == "BigInteger::bitCount" {
+                words.iter().map(|w| w.count_ones()).sum()
+            } else {
+                words.iter().rposition(|&w| w != 0).map_or(0, |i| i as u32 * 32 + 32 - words[i].leading_zeros())
+            };
+            Some(Ok(Value::Int(bits as i32)))
         }
         "BigInteger::doubleValue" => {
             let a = extract_bi(args.first()?)?;
@@ -640,6 +669,29 @@ fn uint_mul(a: &str, b: &str) -> String {
     }
     let s: String = res.into_iter().map(|d| (d as u8 + b'0') as char).collect();
     trim_leading_zeros(&s)
+}
+
+/// 10進の整数の下位 64 ビット
+fn low_long(digits: &str, negative: bool) -> i64 {
+    let low = digits.bytes().fold(0i64, |n, d| n.wrapping_mul(10).wrapping_add(i64::from(d - b'0')));
+    if negative { low.wrapping_neg() } else { low }
+}
+
+/// 10進の数字の並びを、下の桁から順に並べた 2^32 進の数にする
+fn to_words(digits: &str) -> Vec<u32> {
+    let mut words: Vec<u32> = Vec::new();
+    for d in digits.bytes() {
+        let mut carry = u64::from(d - b'0');
+        for w in &mut words {
+            let n = u64::from(*w) * 10 + carry;
+            *w = n as u32;
+            carry = n >> 32;
+        }
+        if carry > 0 {
+            words.push(carry as u32);
+        }
+    }
+    words
 }
 
 fn uint_div_rem(a: &str, b: &str) -> (String, String) {

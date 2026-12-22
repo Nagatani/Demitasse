@@ -170,11 +170,47 @@ pub enum TypeAnn {
     Named(String),
     Array(Box<TypeAnn>, u8),
     Parameterized(Box<TypeAnn>, Vec<TypeAnn>),
+    /// `Function<? super T, R>` の `? super T`。ラムダ式の引数の型を決めるときだけ `T` として使う
+    SuperOf(Box<TypeAnn>),
     Void,
     Var,
 }
 
 impl TypeAnn {
+    /// 引数にラムダ式を渡せる型かもしれないもの
+    pub fn is_functional(&self) -> bool {
+        matches!(
+            self,
+            Self::Predicate
+                | Self::Function
+                | Self::BiFunction
+                | Self::UnaryOperator
+                | Self::BinaryOperator
+                | Self::Consumer
+                | Self::Comparator
+                | Self::Named(_)
+        )
+    }
+
+    /// `? super T` を、型が分からない `Object` として扱う
+    pub fn without_lower_bound(self) -> Self {
+        match self {
+            Self::SuperOf(_) => Self::Object,
+            other => other,
+        }
+    }
+
+    /// `? super T` を `T` に置き換える
+    pub fn with_lower_bound(&self) -> Self {
+        match self {
+            Self::SuperOf(bound) => bound.with_lower_bound(),
+            Self::Parameterized(base, args) => {
+                Self::Parameterized(base.clone(), args.iter().map(Self::with_lower_bound).collect())
+            }
+            other => other.clone(),
+        }
+    }
+
     pub fn is_boxed_primitive(&self) -> bool {
         matches!(
             self,
@@ -257,6 +293,11 @@ pub enum StmtKind {
         finally_body: Option<Vec<Stmt>>,
     },
     Throw(Expr),
+    /// `assert 条件 : メッセージ;`。JDK の既定と同じく、実行はしない
+    Assert {
+        cond: Expr,
+        message: Option<Expr>,
+    },
     Labeled {
         label: String,
         stmt: Box<Stmt>,

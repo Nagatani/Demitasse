@@ -528,6 +528,40 @@ pub(crate) fn dispatch_util(
             };
             Some(Ok(Value::Int(idx)))
         }
+        "Collections::singletonMap" => {
+            let entry = (args.first().cloned().unwrap_or(Value::Null), args.get(1).cloned().unwrap_or(Value::Null));
+            let map = Value::new_map(vec![entry]);
+            if let Value::Map(rc) = &map {
+                rc.borrow_mut().immutable = true;
+            }
+            Some(Ok(map))
+        }
+        "Collections::replaceAll" => {
+            let Some(Value::List(list)) = args.first() else { return None };
+            let (old, new) = (args.get(1).cloned().unwrap_or(Value::Null), args.get(2).cloned().unwrap_or(Value::Null));
+            let items = list.borrow().clone();
+            let mut changed = false;
+            for (i, item) in items.iter().enumerate() {
+                if try_vm!(vm.values_equal_vm(&old, item, line)) {
+                    list.borrow_mut()[i] = new.clone();
+                    changed = true;
+                }
+            }
+            Some(Ok(Value::Bool(changed)))
+        }
+        "Collections::indexOfSubList" | "Collections::lastIndexOfSubList" => {
+            let (all, part) = (extract_collection(args.first()), extract_collection(args.get(1)));
+            let mut starts: Vec<usize> = (0..(all.len() + 1).saturating_sub(part.len())).collect();
+            if name == "Collections::lastIndexOfSubList" {
+                starts.reverse();
+            }
+            for start in starts {
+                if try_vm!(vm.slices_equal(&all[start..start + part.len()], &part, line)) {
+                    return Some(Ok(Value::Int(start as i32)));
+                }
+            }
+            Some(Ok(Value::Int(-1)))
+        }
         "Collections::disjoint" => {
             let a = extract_collection(args.first());
             let b = extract_collection(args.get(1));
@@ -860,6 +894,25 @@ pub(crate) fn dispatch_util(
                 return Some(Ok(rc.borrow().last().cloned().unwrap_or(Value::Null)));
             }
             Some(Ok(Value::Null))
+        }
+        // `SequencedCollection` として扱う Set
+        "List::getFirst" | "List::getLast" | "List::removeFirst" | "List::removeLast" | "List::reversed"
+            if matches!(args.first(), Some(Value::Set(_))) =>
+        {
+            let name = match name {
+                "List::getFirst" => "Set::first",
+                "List::getLast" => "Set::last",
+                "List::reversed" => "Set::reversed",
+                other => {
+                    let is_empty = matches!(args.first(), Some(Value::Set(rc)) if rc.borrow().is_empty());
+                    match (is_empty, other) {
+                        (true, _) => "Set::first",
+                        (_, "List::removeFirst") => "Set::pollFirst",
+                        _ => "Set::pollLast",
+                    }
+                }
+            };
+            dispatch_util(vm, name, args, line)
         }
         "List::removeFirst" | "List::pop" => {
             if let Some(Value::List(rc)) = args.first() {
@@ -1504,6 +1557,63 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
+        "Map::removeEntry" | "Map::replaceEntry" => {
+            let (Some(Value::Map(rc)), Some(key), Some(expected)) = (args.first(), args.get(1), args.get(2)) else { return None };
+            if rc.borrow().immutable {
+                let message = "変更できない Map を変更しようとしました（UnsupportedOperationException）".to_string();
+                return Some(Err(vm.raise_and_stop("UnsupportedOperationException", None, message, line)));
+            }
+            let Some(current) = try_vm!(vm.map_get(rc, key, line)) else { return Some(Ok(Value::Bool(false))) };
+            let matches = try_vm!(vm.values_equal_vm(&current, expected, line));
+            if matches {
+                match args.get(3) {
+                    Some(value) => try_vm!(vm.map_put(rc, key.clone(), value.clone(), line)),
+                    None => try_vm!(vm.map_remove(rc, key, line)),
+                };
+            }
+            Some(Ok(Value::Bool(matches)))
+        }
+        "Map::putFirst" | "Map::putLast" => {
+            let (Some(Value::Map(rc)), Some(key), Some(value)) = (args.first(), args.get(1), args.get(2)) else { return None };
+            if rc.borrow().immutable || rc.borrow().is_sorted() {
+                let message = "この Map では、先頭や末尾を指定して追加できません（UnsupportedOperationException）".to_string();
+                return Some(Err(vm.raise_and_stop("UnsupportedOperationException", None, message, line)));
+            }
+            let old = try_vm!(vm.map_remove(rc, key, line));
+            let rest = if name == "Map::putFirst" { rc.borrow().entries() } else { Vec::new() };
+            if name == "Map::putFirst" {
+                rc.borrow_mut().clear();
+            }
+            try_vm!(vm.map_put(rc, key.clone(), value.clone(), line));
+            for (k, v) in rest {
+                try_vm!(vm.map_put(rc, k, v, line));
+            }
+            Some(Ok(old.unwrap_or(Value::Null)))
+        }
+        "Map::reversed" => {
+            let Some(Value::Map(rc)) = args.first() else { return None };
+            let mut entries = rc.borrow().entries();
+            if rc.borrow().is_sorted() {
+                let comparator = reversed_comparator(rc.borrow().comparator());
+                return Some(new_tree_map(vm, comparator, entries, line));
+            }
+            entries.reverse();
+            let map = Rc::new(RefCell::new(JavaHashMap::new_linked()));
+            for (k, v) in entries {
+                try_vm!(vm.map_put(&map, k, v, line));
+            }
+            Some(Ok(Value::Map(map)))
+        }
+        "Set::reversed" => {
+            let Some(Value::Set(rc)) = args.first() else { return None };
+            let mut items = rc.borrow().to_vec();
+            if rc.borrow().is_sorted() {
+                let comparator = reversed_comparator(rc.borrow().comparator());
+                return Some(new_tree_set(vm, comparator, items, line));
+            }
+            items.reverse();
+            Some(Ok(Value::Set(Rc::new(RefCell::new(JavaHashSet::from_ordered_elems(items))))))
+        }
         "Map::compute" => {
             if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
                 (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
@@ -1826,6 +1936,22 @@ pub(crate) fn dispatch_util(
                         source_set: None,
                     }),
                 )))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Iterator::forEachRemaining" => {
+            let (Some(Value::Native(NativeValue::Iterator(it))), Some(Value::Closure(action))) = (args.first(), args.get(1)) else {
+                return None;
+            };
+            loop {
+                let item = {
+                    let mut st = it.borrow_mut();
+                    let Some(item) = st.backing.borrow().get(st.index).cloned() else { break };
+                    st.index += 1;
+                    st.can_remove = true;
+                    item
+                };
+                try_vm!(vm.call_closure_sync(action, vec![item], line));
             }
             Some(Ok(Value::Null))
         }
