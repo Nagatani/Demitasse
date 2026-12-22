@@ -431,6 +431,86 @@ void main() {
 "#,
         expected_output: "c\nbcc\n-126\n-31072\nclose\ncaught\nw in\nNumberFormatException\nhi x\n[1, 2.5]\nb\ntrue true\n",
     },
+    PositiveCase {
+        name: "issue77_user_class_shadowing_stdlib_and_init_blocks",
+        source: r#"
+class Stack {
+    int n;
+    { n = 10; }
+    void push(int v) { n += v; }
+}
+class Queue {
+    int v;
+    Queue(int v) { this.v = v; }
+}
+public class Main {
+    static int[] t = new int[5];
+    static { for (int i = 0; i < 5; i++) t[i] = i * i; }
+    public static void main(String[] a) {
+        Stack s = new Stack();
+        s.push(3);
+        Queue q = new Queue(9);
+        System.out.println(s.n + "," + q.v + "," + t[4]);
+    }
+}
+"#,
+        expected_output: "13,9,16\n",
+    },
+    PositiveCase {
+        name: "issue77_bitwise_shift_compound_assign_generics_nested_lists_overloads_stdlib",
+        source: r#"
+import java.util.*;
+class A { static String s() { return "A"; } }
+class B extends A { static String s() { return "B"; } }
+record Rec(int v) {}
+static class StaticC { int v = 5; }
+class NonStaticC { int v = 7; }
+static Rec makeRec() { return new Rec(3); }
+static StaticC makeStatic() { return new StaticC(); }
+NonStaticC makeNonStatic() { return new NonStaticC(); }
+static <T> T id(T x) { return x; }
+static String ov(int x) { return "int:" + x; }
+static String ov(Integer x) { return "Integer:" + x; }
+void main() {
+    int x = 1;
+    x <<= 3; x >>= 1; x |= 8; x &= 12; x ^= 1; x >>>= 1;
+    IO.println(x);
+
+    IO.println(id(3) + id(4));
+    IO.println(Collections.max(List.of(1, 5)) + 1);
+
+    var m = Map.of(1, "one");
+    for (var e : m.entrySet()) IO.println(e.getKey() + e.getValue());
+    for (Map.Entry<Integer, String> e : m.entrySet()) IO.println(e.getKey() + 1);
+
+    Map<String, List<Integer>> g = new HashMap<>();
+    g.computeIfAbsent("a", k -> new ArrayList<>()).add(1);
+    IO.println(g);
+
+    List<List<Integer>> adj = new ArrayList<>();
+    adj.add(new ArrayList<>());
+    adj.get(0).add(42);
+    List<List<Integer>> g2 = List.of(List.of(1, 2), List.of(3));
+    IO.println(adj + " " + g2);
+
+    Integer boxed = 10;
+    IO.println(ov(5) + " " + ov(boxed) + " " + A.s() + B.s());
+
+    StringBuilder sb = new StringBuilder("abcde");
+    sb.setCharAt(1, 'X');
+    sb.replace(2, 4, "YZ");
+    IO.println(sb.toString());
+
+    List<String> li = new ArrayList<>(List.of("a", "b"));
+    ListIterator<String> it = li.listIterator();
+    IO.println(it.next() + "," + it.hasPrevious() + "," + it.previous());
+
+    IO.println(Math.rint(2.5) + "," + Integer.numberOfTrailingZeros(8) + "," + Long.numberOfTrailingZeros(16L));
+    IO.println(makeRec().v() + "," + makeStatic().v + "," + makeNonStatic().v);
+}
+"#,
+        expected_output: "6\n7\n6\n1one\n2\n{a=[1]}\n[[42]] [[1, 2], [3]]\nint:5 Integer:10 AB\naXYZe\na,true,a\n2.0,3,4\n3,5,7\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -565,6 +645,14 @@ public class Main {
         System.out.println(count);
     }
 }
+"#,
+    },
+    NegativeCase {
+        name: "issue77_compact_static_method_new_non_static_class",
+        source: r#"
+class P { int v = 1; }
+static P make() { return new P(); }
+void main() { IO.println(make().v); }
 "#,
     },
 ];

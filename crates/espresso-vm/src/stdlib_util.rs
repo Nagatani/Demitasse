@@ -1310,6 +1310,19 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
+        "List::listIterator" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let start = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+                return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(
+                    RefCell::new(crate::value::IteratorState {
+                        backing: rc.clone(),
+                        index: start.min(rc.borrow().len()),
+                        can_remove: false,
+                    }),
+                )))));
+            }
+            Some(Ok(Value::Null))
+        }
         "Iterator::hasNext" => {
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
                 let st = it.borrow();
@@ -1317,6 +1330,72 @@ pub(crate) fn dispatch_util(
                 return Some(Ok(Value::Bool(st.index < len)));
             }
             Some(Ok(Value::Bool(false)))
+        }
+        "Iterator::hasPrevious" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                return Some(Ok(Value::Bool(it.borrow().index > 0)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Iterator::nextIndex" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                return Some(Ok(Value::Int(it.borrow().index as i32)));
+            }
+            Some(Ok(Value::Int(0)))
+        }
+        "Iterator::previousIndex" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                return Some(Ok(Value::Int(it.borrow().index as i32 - 1)));
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+        "Iterator::previous" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                let mut st = it.borrow_mut();
+                if st.index > 0 {
+                    st.index -= 1;
+                    let idx = st.index;
+                    let item = st.backing.borrow().get(idx).cloned();
+                    if let Some(v) = item {
+                        st.can_remove = true;
+                        return Some(Ok(v));
+                    }
+                }
+                return Some(match vm.raise_exception(
+                    "NoSuchElementException",
+                    "イテレータに前の要素がありません".to_string(),
+                    line,
+                ) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Null),
+                });
+            }
+            Some(Ok(Value::Null))
+        }
+        "Iterator::set" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                let val = args.get(1).cloned().unwrap_or(Value::Null);
+                let st = it.borrow();
+                if st.can_remove && st.index > 0 {
+                    let idx = st.index - 1;
+                    let mut b = st.backing.borrow_mut();
+                    if idx < b.len() {
+                        b[idx] = val;
+                    }
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Iterator::add" => {
+            if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                let val = args.get(1).cloned().unwrap_or(Value::Null);
+                let mut st = it.borrow_mut();
+                let idx = st.index;
+                st.backing.borrow_mut().insert(idx, val);
+                st.index += 1;
+                st.can_remove = false;
+            }
+            Some(Ok(Value::Null))
         }
         "Iterator::next" => {
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {

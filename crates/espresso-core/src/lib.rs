@@ -32,6 +32,7 @@ pub fn compile_files(files: &[(&str, &str)]) -> Result<BytecodeProgram, Vec<Diag
 fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec<Diagnostic>> {
     let mut merged = Program {
         globals: Vec::new(),
+        static_inits: Vec::new(),
         methods: Vec::new(),
         classes: Vec::new(),
         public_top_level_types: Vec::new(),
@@ -72,6 +73,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
                     }
                 }
                 merged.globals.extend(prog.globals);
+                merged.static_inits.extend(prog.static_inits);
                 merged.methods.extend(prog.methods);
                 merged.classes.extend(prog.classes);
                 merged.is_compact_source |= prog.is_compact_source;

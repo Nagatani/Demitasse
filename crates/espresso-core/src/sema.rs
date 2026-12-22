@@ -339,6 +339,7 @@ struct ClassInfo {
     is_enum: bool,
     is_interface: bool,
     is_abstract: bool,
+    is_static_nested: bool,
     is_exception: bool,
     super_exception: Option<String>,
     fields: Vec<FieldInfo>,
@@ -359,6 +360,8 @@ struct ClassInfo {
 struct FuncSig {
     id: u16,
     params: Vec<Type>,
+    param_boxed: Vec<bool>,
+    enclosing_class: Option<String>,
     is_varargs: bool,
     return_type: Type,
     is_main_with_args: bool,
@@ -400,6 +403,7 @@ pub struct Analyzer {
     switch_depth: u32,
     next_boxed_group: u32,
     is_compact_source: bool,
+    in_static_method: bool,
     comparator_lambda_param: Option<Type>,
     handled_exceptions: Vec<Vec<String>>,
     diagnostics: Vec<Diagnostic>,
@@ -428,6 +432,7 @@ impl Analyzer {
             switch_depth: 0,
             next_boxed_group: 1,
             is_compact_source: false,
+            in_static_method: false,
             comparator_lambda_param: None,
             handled_exceptions: Vec::new(),
             diagnostics: Vec::new(),
@@ -455,6 +460,7 @@ impl Analyzer {
                 is_enum: cls.is_enum,
                 is_interface: cls.is_interface,
                 is_abstract: cls.is_abstract,
+                is_static_nested: cls.is_static_nested,
                 is_exception: false,
                 super_exception: None,
                 fields: Vec::new(),
@@ -630,9 +636,16 @@ impl Analyzer {
             }
             self.pop_type_params();
 
+            let param_boxed: Vec<bool> = method
+                .params
+                .iter()
+                .map(|p| p.ty.dims == 0 && p.ty.base.is_boxed_primitive())
+                .collect();
             let sig = FuncSig {
                 id: func_id,
                 params: param_types,
+                param_boxed,
+                enclosing_class: method.enclosing_class.clone(),
                 is_varargs: method.params.last().is_some_and(|p| p.is_varargs),
                 return_type,
                 is_main_with_args,
@@ -641,7 +654,11 @@ impl Analyzer {
             top_func_sigs.push(sig.clone());
 
             let entry = self.functions.entry(method.name.clone()).or_default();
-            if entry.iter().any(|existing| existing.params == sig.params) {
+            if entry.iter().any(|existing| {
+                existing.enclosing_class == sig.enclosing_class
+                    && existing.params == sig.params
+                    && existing.param_boxed == sig.param_boxed
+            }) {
                 self.error(
                     format!(
                         "同じ引数型のメソッド '{}' が重複定義されています",
@@ -990,6 +1007,8 @@ impl Analyzer {
                     let sig = FuncSig {
                         id: mid,
                         params: minfo.params.clone(),
+                        param_boxed: vec![false; minfo.params.len()],
+                        enclosing_class: Some(cls.name.clone()),
                         is_varargs: minfo.is_varargs,
                         return_type: minfo.return_type,
                         is_main_with_args: false,
@@ -1009,8 +1028,8 @@ impl Analyzer {
         self.current_nest_host = None;
         typed_functions.extend(std::mem::take(&mut self.lambda_functions));
 
-        // 5. Build <clinit> function if any global/static fields exist
-        let init_function = if !global_init_list.is_empty() {
+        // 5. Build <clinit> function if any global/static fields or static initializer blocks exist
+        let init_function = if !global_init_list.is_empty() || !program.static_inits.is_empty() {
             let init_id = typed_functions.len() as u16;
             self.next_func_id = init_id + 1;
             self.scopes.clear();
@@ -1038,6 +1057,13 @@ impl Analyzer {
                     }),
                     line: span.line,
                 });
+            }
+            for block in &program.static_inits {
+                self.push_scope();
+                for s in block {
+                    init_body.push(self.analyze_stmt(s));
+                }
+                self.pop_scope();
             }
             self.pop_scope();
             typed_functions.push(TypedFunction {
@@ -1150,6 +1176,13 @@ impl Analyzer {
                     line: f.span.line,
                 });
             }
+        }
+        for block in &cls.instance_inits {
+            self.push_scope();
+            for s in block {
+                field_init_stmts.push(self.analyze_stmt(s));
+            }
+            self.pop_scope();
         }
 
         if let Some(ctor) = ctor_opt {
@@ -1307,6 +1340,7 @@ impl Analyzer {
         self.current_return_type = sig.return_type;
         self.loop_depth = 0;
         self.switch_depth = 0;
+        self.in_static_method = method.is_static;
 
         self.handled_exceptions.push(sig.throws.clone());
         self.push_scope();
@@ -3647,6 +3681,21 @@ impl Analyzer {
                         expr.span,
                     );
                 }
+                if self.is_compact_source
+                    && self.in_static_method
+                    && !self.classes[cid as usize].is_static_nested
+                    && !self.classes[cid as usize].is_record
+                    && !self.classes[cid as usize].is_enum
+                    && !self.classes[cid as usize].is_interface
+                {
+                    self.error(
+                        format!(
+                            "static コンテキストから非 static クラス '{}' をインスタンス化できません（メソッドから static を外すか、クラスに static を付けてください）",
+                            class_name
+                        ),
+                        expr.span,
+                    );
+                }
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                 let ctors = self.classes[cid as usize].constructors.clone();
@@ -5095,6 +5144,8 @@ impl Analyzer {
                         | "toOctalString"
                         | "hashCode"
                         | "bitCount"
+                        | "numberOfTrailingZeros"
+                        | "numberOfLeadingZeros"
                 )
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
@@ -5105,7 +5156,7 @@ impl Analyzer {
             if q == "Long"
                 && matches!(
                     name,
-                    "parseLong" | "valueOf" | "toString" | "compare" | "max" | "min" | "sum" | "hashCode" | "signum"
+                    "parseLong" | "valueOf" | "toString" | "compare" | "max" | "min" | "sum" | "hashCode" | "signum" | "bitCount" | "numberOfTrailingZeros" | "numberOfLeadingZeros"
                 )
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
@@ -5145,6 +5196,7 @@ impl Analyzer {
                         | "clamp"
                         | "floorDiv"
                         | "floorMod"
+                        | "rint"
                         | "toRadians"
                         | "toDegrees"
                 )
@@ -5615,6 +5667,35 @@ impl Analyzer {
                     ty: ret_ty,
                     line,
                 };
+            }
+            if let Type::MapEntry(k, v) = tt.ty {
+                if name == "getKey" && args.is_empty() {
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Map.Entry::getKey".to_string(),
+                            args: vec![tt],
+                        },
+                        ty: k.to_elem().to_type(),
+                        line,
+                    };
+                }
+                if name == "getValue" && args.is_empty() {
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Map.Entry::getValue".to_string(),
+                            args: vec![tt],
+                        },
+                        ty: v.to_elem().to_type(),
+                        line,
+                    };
+                }
+                if name == "toString" && args.is_empty() {
+                    return TypedExpr {
+                        kind: TypedExprKind::ToString(Box::new(tt)),
+                        ty: Type::String,
+                        line,
+                    };
+                }
             }
             if let Type::Builtin(bc) = tt.ty {
                 return self.analyze_builtin_instance_method(tt, bc, name, args, span);
@@ -6243,6 +6324,10 @@ impl Analyzer {
         Type::Consumer(a) => Some(ElemType::Consumer(a.to_simple())),
         Type::Function(a, r) => Some(ElemType::Function(a.to_simple(), r.to_simple())),
         Type::Comparator(a) => Some(ElemType::Comparator(a.to_simple())),
+        Type::List(e) => Some(ElemType::List(e.to_simple())),
+        Type::Set(e) => Some(ElemType::Set(e.to_simple())),
+        Type::Map(k, v) => Some(ElemType::Map(k.to_simple(), v.to_simple())),
+        Type::MapEntry(k, v) => Some(ElemType::MapEntry(k, v)),
             Type::Object | Type::Any => Some(ElemType::Object),
             Type::Error => None,
             other => {
@@ -6675,7 +6760,7 @@ impl Analyzer {
                     name: "Map::entrySet".to_string(),
                     args: vec![receiver],
                 },
-                ty: Type::Set(ElemType::Builtin(BuiltinClass::MapEntry)),
+                ty: Type::Set(ElemType::MapEntry(k.to_simple(), v.to_simple())),
                 line,
             },
             "putAll" => {
@@ -6985,6 +7070,18 @@ impl Analyzer {
                 ty: Type::Builtin(BuiltinClass::Iterator),
                 line,
             },
+            "listIterator" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "List::listIterator".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::Builtin(BuiltinClass::Iterator),
+                    line,
+                }
+            }
             "addAll" | "removeAll" | "retainAll" | "containsAll" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
@@ -8042,7 +8139,7 @@ impl Analyzer {
                     line,
                 }
             }
-            "insert" | "delete" | "deleteCharAt" => {
+            "insert" | "delete" | "deleteCharAt" | "replace" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
                 TypedExpr {
@@ -8051,6 +8148,18 @@ impl Analyzer {
                         args: call_args,
                     },
                     ty: Type::StringBuilder,
+                    line,
+                }
+            }
+            "setCharAt" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "StringBuilder::setCharAt".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::Void,
                     line,
                 }
             }
@@ -9115,7 +9224,11 @@ impl Analyzer {
         };
 
         let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-        let sig = match self.resolve_func_overload(&candidates, &arg_types) {
+        let arg_boxed: Vec<bool> = typed_args
+            .iter()
+            .map(|a| self.may_be_null_boxed(a) || a.ty == Type::Null)
+            .collect();
+        let sig = match self.resolve_func_overload(&candidates, &arg_types, &arg_boxed) {
             Some(s) => s,
             None => {
                 self.error(
@@ -9143,12 +9256,28 @@ impl Analyzer {
             line,
         );
 
+        let ret_ty = if sig.return_type == Type::Any {
+            sig.params
+                .iter()
+                .zip(arg_types.iter())
+                .find_map(|(&p, &a)| {
+                    if p == Type::Any && a != Type::Any && a != Type::Null && a != Type::Error {
+                        Some(a)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(Type::Any)
+        } else {
+            sig.return_type
+        };
+
         TypedExpr {
             kind: TypedExprKind::CallUser {
                 func_id: sig.id,
                 args: checked_args,
             },
-            ty: sig.return_type,
+            ty: ret_ty,
             line,
         }
     }
@@ -9220,7 +9349,7 @@ impl Analyzer {
         arg_types[fixed..].iter().all(|&a| self.is_assignable(a, elem_ty))
     }
 
-    fn resolve_func_overload(&self, candidates: &[FuncSig], arg_types: &[Type]) -> Option<FuncSig> {
+    fn resolve_func_overload(&self, candidates: &[FuncSig], arg_types: &[Type], arg_boxed: &[bool]) -> Option<FuncSig> {
         let same_arity: Vec<&FuncSig> = candidates
             .iter()
             .filter(|c| {
@@ -9228,6 +9357,15 @@ impl Analyzer {
                 expected == arg_types.len()
             })
             .collect();
+        if let Some(exact) = same_arity.iter().find(|c| {
+            c.params
+                .iter()
+                .zip(arg_types.iter())
+                .all(|(&p, &a)| p == a || a == Type::Error)
+                && c.param_boxed == arg_boxed
+        }) {
+            return Some((*exact).clone());
+        }
         if let Some(exact) = same_arity.iter().find(|c| {
             c.params
                 .iter()
@@ -9343,6 +9481,9 @@ impl Analyzer {
                 | (Type::List(_), Type::List(ElemType::Object))
                 | (Type::List(ElemType::Int), Type::List(ElemType::Double))
                 | (Type::Array(_, 1), Type::Array(ElemType::Object, 1))
+                | (Type::MapEntry(_, _), Type::Builtin(BuiltinClass::MapEntry))
+                | (Type::Builtin(BuiltinClass::MapEntry), Type::MapEntry(_, _))
+                | (Type::MapEntry(_, _), Type::MapEntry(_, _))
                 | (Type::Function(_, _), Type::Function(ElemType::Object, _))
                 | (Type::Function(_, _), Type::Function(_, ElemType::Object))
                 | (Type::Predicate(_), Type::Predicate(ElemType::Object))
@@ -9444,6 +9585,9 @@ impl Analyzer {
                 | (Type::Map(_, _), Type::Map(ElemType::Object, ElemType::Object))
                 | (Type::Optional(ElemType::Object), Type::Optional(_))
                 | (Type::Optional(_), Type::Optional(ElemType::Object))
+                | (Type::MapEntry(_, _), Type::Builtin(BuiltinClass::MapEntry))
+                | (Type::Builtin(BuiltinClass::MapEntry), Type::MapEntry(_, _))
+                | (Type::MapEntry(_, _), Type::MapEntry(_, _))
                 | (Type::List(ElemType::Int), Type::List(ElemType::Double))
                 | (Type::Array(_, 1), Type::Array(ElemType::Object, 1))
                 | (Type::Function(_, _), Type::Function(ElemType::Object, _))
@@ -9733,6 +9877,10 @@ impl Analyzer {
             ElemType::Consumer(a) => format!("Consumer<{}>", a.boxed_display_name()),
             ElemType::Function(a, r) => format!("Function<{}, {}>", a.boxed_display_name(), r.boxed_display_name()),
             ElemType::Comparator(a) => format!("Comparator<{}>", a.boxed_display_name()),
+            ElemType::List(e) => format!("List<{}>", e.boxed_display_name()),
+            ElemType::Set(e) => format!("Set<{}>", e.boxed_display_name()),
+            ElemType::Map(k, v) => format!("Map<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
+            ElemType::MapEntry(k, v) => format!("Map.Entry<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
         };
         for _ in 0..dims {
             s.push_str("[]");
@@ -9800,6 +9948,35 @@ impl Analyzer {
                         .map(|e| e.to_simple())
                         .unwrap_or(SimpleElemType::Object);
                     Some(ElemType::Comparator(a))
+                }
+                TypeAnn::List => {
+                    let e = sub_args
+                        .first()
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    Some(ElemType::List(e))
+                }
+                TypeAnn::Set => {
+                    let e = sub_args
+                        .first()
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    Some(ElemType::Set(e))
+                }
+                TypeAnn::Map => {
+                    let k = sub_args
+                        .first()
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    let v = sub_args
+                        .get(1)
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    Some(ElemType::Map(k, v))
                 }
                 _ => Some(ElemType::Object),
             },
@@ -9872,6 +10049,20 @@ impl Analyzer {
                     None => Type::Error,
                 },
                 None => Type::Set(ElemType::Object),
+            }
+        } else if matches!(tr.base, TypeAnn::Named(ref n) if n == "Map.Entry") && tr.dims == 0 {
+            if tr.type_args.len() == 2 {
+                let k = self
+                    .resolve_elem_type(&tr.type_args[0], span)
+                    .map(|e| e.to_simple())
+                    .unwrap_or(SimpleElemType::Object);
+                let v = self
+                    .resolve_elem_type(&tr.type_args[1], span)
+                    .map(|e| e.to_simple())
+                    .unwrap_or(SimpleElemType::Object);
+                Type::MapEntry(k, v)
+            } else {
+                Type::Builtin(BuiltinClass::MapEntry)
             }
         } else if tr.base == TypeAnn::Map {
             if tr.dims > 0 {
@@ -11042,7 +11233,7 @@ impl Analyzer {
             ("Character", "getNumericValue" | "hashCode") => Type::Int,
             ("Character", "toString") => Type::String,
 
-            ("Integer", "valueOf" | "compare" | "max" | "min" | "sum" | "signum" | "hashCode" | "bitCount") => Type::Int,
+            ("Integer", "valueOf" | "compare" | "max" | "min" | "sum" | "signum" | "hashCode" | "bitCount" | "numberOfTrailingZeros" | "numberOfLeadingZeros") => Type::Int,
             ("Integer", "toString") if typed_args.len() == 2 => {
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
@@ -11066,7 +11257,7 @@ impl Analyzer {
                 };
             }
             ("Long", "parseLong" | "valueOf" | "max" | "min" | "sum") => Type::Long,
-            ("Long", "compare" | "hashCode" | "signum") => Type::Int,
+            ("Long", "compare" | "hashCode" | "signum" | "bitCount" | "numberOfTrailingZeros" | "numberOfLeadingZeros") => Type::Int,
             ("Long", "toString") if typed_args.len() == 2 => {
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
@@ -11094,7 +11285,7 @@ impl Analyzer {
             (
                 "Math",
                 "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "log" | "log10"
-                | "exp" | "cbrt" | "hypot" | "signum" | "toRadians" | "toDegrees",
+                | "exp" | "cbrt" | "hypot" | "signum" | "toRadians" | "toDegrees" | "rint",
             ) => Type::Double,
             ("Math", "clamp") => {
                 let is_double = typed_args.iter().any(|a| a.ty == Type::Double);
@@ -11361,9 +11552,10 @@ impl Analyzer {
             (BuiltinClass::ZonedDateTime, "toLocalTime") => Type::Builtin(BuiltinClass::LocalTime),
             (BuiltinClass::ZonedDateTime, "getZone") => Type::Builtin(BuiltinClass::ZoneId),
             (BuiltinClass::MapEntry, "getKey" | "getValue") => Type::Any,
-            (BuiltinClass::Iterator, "hasNext") => Type::Boolean,
-            (BuiltinClass::Iterator, "next") => Type::Any,
-            (BuiltinClass::Iterator, "remove") => Type::Void,
+            (BuiltinClass::Iterator, "hasNext" | "hasPrevious") => Type::Boolean,
+            (BuiltinClass::Iterator, "next" | "previous") => Type::Any,
+            (BuiltinClass::Iterator, "nextIndex" | "previousIndex") => Type::Int,
+            (BuiltinClass::Iterator, "remove" | "set" | "add") => Type::Void,
             (BuiltinClass::PriorityQueue, "add" | "offer" | "addAll" | "contains" | "isEmpty") => Type::Boolean,
             (BuiltinClass::PriorityQueue, "poll" | "peek") => {
                 if let TypedExprKind::LocalGet(slot) = call_args[0].kind {
@@ -11646,6 +11838,10 @@ fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
         Type::Consumer(a) => Some(ElemType::Consumer(a.to_simple())),
         Type::Function(a, r) => Some(ElemType::Function(a.to_simple(), r.to_simple())),
         Type::Comparator(a) => Some(ElemType::Comparator(a.to_simple())),
+        Type::List(e) => Some(ElemType::List(e.to_simple())),
+        Type::Set(e) => Some(ElemType::Set(e.to_simple())),
+        Type::Map(k, v) => Some(ElemType::Map(k.to_simple(), v.to_simple())),
+        Type::MapEntry(k, v) => Some(ElemType::MapEntry(k, v)),
         Type::Object | Type::Any => Some(ElemType::Object),
         _ => None,
     }

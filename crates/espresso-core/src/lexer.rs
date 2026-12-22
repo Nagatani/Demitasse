@@ -77,6 +77,9 @@ pub enum TokenKind {
     StarEq,       // *=
     SlashEq,      // /=
     PercentEq,    // %=
+    AmpEq,        // &=
+    PipeEq,       // |=
+    CaretEq,      // ^=
     EqEq,         // ==
     BangEq,       // !=
     Lt,           // <
@@ -360,6 +363,9 @@ impl<'a> Lexer<'a> {
                 if self.peek_byte() == Some(b'&') {
                     self.advance_char();
                     TokenKind::AmpAmp
+                } else if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::AmpEq
                 } else {
                     TokenKind::Amp
                 }
@@ -368,11 +374,21 @@ impl<'a> Lexer<'a> {
                 if self.peek_byte() == Some(b'|') {
                     self.advance_char();
                     TokenKind::PipePipe
+                } else if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::PipeEq
                 } else {
                     TokenKind::Pipe
                 }
             }
-            '^' => TokenKind::Caret,
+            '^' => {
+                if self.peek_byte() == Some(b'=') {
+                    self.advance_char();
+                    TokenKind::CaretEq
+                } else {
+                    TokenKind::Caret
+                }
+            }
             '~' => TokenKind::Tilde,
             '\u{3000}' => {
                 self.diagnostics.push(Diagnostic::lex(

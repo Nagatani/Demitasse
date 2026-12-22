@@ -95,7 +95,7 @@ impl BuiltinClass {
             "ZoneId" => Some(Self::ZoneId),
             "ZonedDateTime" => Some(Self::ZonedDateTime),
             "Map.Entry" => Some(Self::MapEntry),
-            "Iterator" => Some(Self::Iterator),
+            "Iterator" | "ListIterator" => Some(Self::Iterator),
             "PriorityQueue" => Some(Self::PriorityQueue),
             "StringTokenizer" => Some(Self::StringTokenizer),
             _ => None,
@@ -208,6 +208,10 @@ pub enum ElemType {
     Consumer(SimpleElemType),
     Function(SimpleElemType, SimpleElemType),
     Comparator(SimpleElemType),
+    List(SimpleElemType),
+    Set(SimpleElemType),
+    Map(SimpleElemType, SimpleElemType),
+    MapEntry(SimpleElemType, SimpleElemType),
 }
 
 impl ElemType {
@@ -244,6 +248,10 @@ impl ElemType {
             ElemType::Consumer(a) => Type::Consumer(a.to_elem()),
             ElemType::Function(a, r) => Type::Function(a.to_elem(), r.to_elem()),
             ElemType::Comparator(a) => Type::Comparator(a.to_elem()),
+            ElemType::List(e) => Type::List(e.to_elem()),
+            ElemType::Set(e) => Type::Set(e.to_elem()),
+            ElemType::Map(k, v) => Type::Map(k.to_elem(), v.to_elem()),
+            ElemType::MapEntry(k, v) => Type::MapEntry(k, v),
         }
     }
 
@@ -265,6 +273,10 @@ impl ElemType {
             ElemType::Consumer(a) => format!("Consumer<{}>", a.boxed_display_name()),
             ElemType::Function(a, r) => format!("Function<{}, {}>", a.boxed_display_name(), r.boxed_display_name()),
             ElemType::Comparator(a) => format!("Comparator<{}>", a.boxed_display_name()),
+            ElemType::List(e) => format!("List<{}>", e.boxed_display_name()),
+            ElemType::Set(e) => format!("Set<{}>", e.boxed_display_name()),
+            ElemType::Map(k, v) => format!("Map<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
+            ElemType::MapEntry(k, v) => format!("Map.Entry<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
         }
     }
 
@@ -299,6 +311,8 @@ pub enum Type {
     Class(u16),
     /// 標準ライブラリの組み込み参照型クラス（LocalDate, BigDecimal, Random 等）
     Builtin(BuiltinClass),
+    /// Map.Entry<K, V>
+    MapEntry(SimpleElemType, SimpleElemType),
     /// 多次元配列（dims = 1 で T[], dims = 2 で T[][]）
     Array(ElemType, u8),
     /// List<T> / ArrayList<T>
@@ -441,6 +455,7 @@ impl Type {
             Type::Any => "T".to_string(),
             Type::Class(id) => format!("Class#{}", id),
             Type::Builtin(b) => b.display_name().to_string(),
+            Type::MapEntry(k, v) => format!("Map.Entry<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
             Type::Array(elem, dims) => {
                 let mut s = elem.display_name();
                 for _ in 0..dims {

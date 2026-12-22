@@ -19,16 +19,31 @@ pub struct Parser {
     pos: usize,
     diagnostics: Vec<Diagnostic>,
     anon_classes: Vec<ClassDecl>,
+    static_inits: Vec<Vec<Stmt>>,
+    user_defined_types: std::collections::HashSet<String>,
     unqualified_stdlib_refs: Vec<(String, Span)>,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
+        let mut user_defined_types = std::collections::HashSet::new();
+        for i in 0..tokens.len().saturating_sub(1) {
+            if matches!(
+                tokens[i].kind,
+                TokenKind::KwClass | TokenKind::KwInterface | TokenKind::KwRecord | TokenKind::KwEnum
+            ) {
+                if let TokenKind::Ident(ref name) = tokens[i + 1].kind {
+                    user_defined_types.insert(name.clone());
+                }
+            }
+        }
         Self {
             tokens,
             pos: 0,
             diagnostics: Vec::new(),
             anon_classes: Vec::new(),
+            static_inits: Vec::new(),
+            user_defined_types,
             unqualified_stdlib_refs: Vec::new(),
         }
     }
@@ -90,7 +105,13 @@ impl Parser {
                         public_top_level_types.push((name, span));
                     }
                 }
+                let before_len = classes.len();
                 self.parse_class(is_abstract, is_final, mods.is_sealed, mods.is_non_sealed, &mut methods, &mut classes);
+                if mods.is_static {
+                    if let Some(c) = classes.get_mut(before_len) {
+                        c.is_static_nested = true;
+                    }
+                }
             } else if self.peek_kind() == &TokenKind::KwInterface {
                 if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
                     declared_top_level_names.push(name.clone());
@@ -240,6 +261,7 @@ impl Parser {
         if self.diagnostics.is_empty() {
             Ok(Program {
                 globals,
+                static_inits: self.static_inits,
                 methods,
                 classes,
                 public_top_level_types,
@@ -693,6 +715,7 @@ impl Parser {
             is_interface: false,
             is_abstract: false,
             is_final: true,
+            is_static_nested: true,
             is_sealed: false,
             is_non_sealed: false,
             permits: Vec::new(),
@@ -701,6 +724,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            instance_inits: Vec::new(),
             enclosing_class: None,
             span: start.merge(name_span),
         })
@@ -850,6 +874,7 @@ impl Parser {
             is_interface: true,
             is_abstract: true,
             is_final: false,
+            is_static_nested: true,
             is_sealed,
             is_non_sealed,
             permits,
@@ -858,6 +883,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            instance_inits: Vec::new(),
             enclosing_class: None,
             span: start.merge(name_span),
         })
@@ -1109,6 +1135,7 @@ impl Parser {
                     is_interface: false,
                     is_abstract: false,
                     is_final: true,
+                    is_static_nested: true,
                     is_sealed: false,
                     is_non_sealed: false,
                     permits: Vec::new(),
@@ -1126,6 +1153,7 @@ impl Parser {
                         span: *cspan,
                     }],
                     methods: cmethods.clone(),
+                    instance_inits: Vec::new(),
                     private_fields: Vec::new(),
                     private_methods: Vec::new(),
             enclosing_class: None,
@@ -1386,6 +1414,7 @@ impl Parser {
             is_interface: false,
             is_abstract: has_abstract,
             is_final: !has_const_bodies,
+            is_static_nested: true,
             is_sealed: false,
             is_non_sealed: false,
             permits: Vec::new(),
@@ -1399,6 +1428,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            instance_inits: Vec::new(),
             enclosing_class: None,
             span: start.merge(name_span),
         })
@@ -1500,6 +1530,7 @@ impl Parser {
         let mut fields = Vec::new();
         let mut constructors = Vec::new();
         let mut class_methods = Vec::new();
+        let mut instance_inits = Vec::new();
         let mut private_fields = Vec::new();
         let mut private_methods = Vec::new();
         let mut has_main = false;
@@ -1513,8 +1544,18 @@ impl Parser {
             let is_override = mods.is_override;
             let is_final = m_final;
 
+            // Static initializer block `static { ... }` or instance initializer block `{ ... }`
+            if self.peek_kind() == &TokenKind::LBrace {
+                if let Some(stmts) = self.parse_block_stmts() {
+                    if is_static {
+                        self.static_inits.push(stmts);
+                    } else {
+                        instance_inits.push(stmts);
+                    }
+                }
+            }
             // Nested class / interface / record / enum
-            if self.peek_kind() == &TokenKind::KwClass {
+            else if self.peek_kind() == &TokenKind::KwClass {
                 let before_len = classes.len();
                 self.parse_class(m_abstract, m_final, mods.is_sealed, mods.is_non_sealed, top_methods, classes);
                 for nc in &mut classes[before_len..] {
@@ -1763,12 +1804,14 @@ impl Parser {
                 is_interface: false,
                 is_abstract,
                 is_final,
+                is_static_nested: false,
                 is_sealed,
                 is_non_sealed,
                 permits,
                 fields,
                 constructors,
                 methods: class_methods,
+                instance_inits,
                 private_fields,
                 private_methods,
                 enclosing_class: None,
@@ -2662,16 +2705,29 @@ impl Parser {
             return self.parse_lambda();
         }
         let lhs = self.parse_ternary()?;
-        let op = match self.peek_kind() {
-            TokenKind::Eq => AssignOp::Assign,
-            TokenKind::PlusEq => AssignOp::AddAssign,
-            TokenKind::MinusEq => AssignOp::SubAssign,
-            TokenKind::StarEq => AssignOp::MulAssign,
-            TokenKind::SlashEq => AssignOp::DivAssign,
-            TokenKind::PercentEq => AssignOp::ModAssign,
+        let (op, consume) = match self.peek_kind() {
+            TokenKind::Eq => (AssignOp::Assign, 1),
+            TokenKind::PlusEq => (AssignOp::AddAssign, 1),
+            TokenKind::MinusEq => (AssignOp::SubAssign, 1),
+            TokenKind::StarEq => (AssignOp::MulAssign, 1),
+            TokenKind::SlashEq => (AssignOp::DivAssign, 1),
+            TokenKind::PercentEq => (AssignOp::ModAssign, 1),
+            TokenKind::AmpEq => (AssignOp::BitAndAssign, 1),
+            TokenKind::PipeEq => (AssignOp::BitOrAssign, 1),
+            TokenKind::CaretEq => (AssignOp::BitXorAssign, 1),
+            TokenKind::Lt if self.peek_kind_at(1) == &TokenKind::LtEq => (AssignOp::ShlAssign, 2),
+            TokenKind::Gt if self.peek_kind_at(1) == &TokenKind::GtEq => (AssignOp::ShrAssign, 2),
+            TokenKind::Gt
+                if self.peek_kind_at(1) == &TokenKind::Gt
+                    && self.peek_kind_at(2) == &TokenKind::GtEq =>
+            {
+                (AssignOp::UShrAssign, 3)
+            }
             _ => return Some(lhs),
         };
-        self.advance();
+        for _ in 0..consume {
+            self.advance();
+        }
         let rhs = self.parse_assignment()?;
         let span = lhs.span.merge(rhs.span);
         match lhs.kind {
@@ -2881,9 +2937,15 @@ impl Parser {
                 continue;
             }
             let op = match self.peek_kind() {
-                TokenKind::Lt => BinaryOp::Lt,
+                TokenKind::Lt if self.peek_kind_at(1) != &TokenKind::LtEq => BinaryOp::Lt,
                 TokenKind::LtEq => BinaryOp::Le,
-                TokenKind::Gt => BinaryOp::Gt,
+                TokenKind::Gt
+                    if self.peek_kind_at(1) != &TokenKind::GtEq
+                        && !(self.peek_kind_at(1) == &TokenKind::Gt
+                            && self.peek_kind_at(2) == &TokenKind::GtEq) =>
+                {
+                    BinaryOp::Gt
+                }
                 TokenKind::GtEq => BinaryOp::Ge,
                 _ => break,
             };
@@ -2917,7 +2979,10 @@ impl Parser {
                 self.advance();
                 self.advance();
                 BinaryOp::Ushr
-            } else if self.peek_kind() == &TokenKind::Gt && self.peek_kind_at(1) == &TokenKind::Gt {
+            } else if self.peek_kind() == &TokenKind::Gt
+                && self.peek_kind_at(1) == &TokenKind::Gt
+                && self.peek_kind_at(2) != &TokenKind::GtEq
+            {
                 self.advance();
                 self.advance();
                 BinaryOp::Shr
@@ -3663,12 +3728,14 @@ impl Parser {
                         is_interface: false,
                         is_abstract: false,
                         is_final: true,
+                        is_static_nested: true,
                         is_sealed: false,
                         is_non_sealed: false,
                         permits: Vec::new(),
                         fields,
                         constructors: Vec::new(),
                         methods,
+                        instance_inits: Vec::new(),
                         private_fields: Vec::new(),
                         private_methods: Vec::new(),
             enclosing_class: None,
@@ -4304,6 +4371,9 @@ impl Parser {
                                     | TypeAnn::Consumer
                                     | TypeAnn::Function
                                     | TypeAnn::Comparator
+                                    | TypeAnn::List
+                                    | TypeAnn::Set
+                                    | TypeAnn::Map
                             )
                         {
                             self.advance(); // '<'
@@ -4397,6 +4467,9 @@ impl Parser {
         };
         if !was_fqn {
             if let TokenKind::Ident(ref name) = tok_kind {
+                if self.user_defined_types.contains(name) && self.peek_kind() != &TokenKind::Dot {
+                    return Some(TypeAnn::Named(name.clone()));
+                }
                 if stdlib_package_for(name).is_some() {
                     self.unqualified_stdlib_refs.push((name.clone(), tok.span));
                 }
@@ -4645,6 +4718,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "HexFormat"
         | "IntSummaryStatistics"
         | "Iterator"
+        | "ListIterator"
         | "NoSuchElementException"
         | "InputMismatchException"
         | "ConcurrentModificationException"
