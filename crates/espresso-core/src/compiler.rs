@@ -17,6 +17,8 @@ struct LoopContext {
     continue_target: Option<usize>,
     /// `true` for `switch` (captures `break` only; `continue` targets enclosing loop)
     is_switch: bool,
+    /// switch 式（`yield` の行き先）
+    is_switch_expr: bool,
 }
 
 struct FinallyContext {
@@ -200,6 +202,7 @@ impl Compiler {
                     continue_jumps: Vec::new(),
                     continue_target: Some(loop_start),
                     is_switch: false,
+                    is_switch_expr: false,
                 });
 
                 self.compile_stmt(body);
@@ -219,6 +222,7 @@ impl Compiler {
                     continue_jumps: Vec::new(),
                     continue_target: None,
                     is_switch: false,
+                    is_switch_expr: false,
                 });
 
                 self.compile_stmt(body);
@@ -255,6 +259,7 @@ impl Compiler {
                     continue_jumps: Vec::new(),
                     continue_target: None,
                     is_switch: false,
+                    is_switch_expr: false,
                 });
 
                 self.compile_stmt(body);
@@ -331,6 +336,7 @@ impl Compiler {
                     continue_jumps: Vec::new(),
                     continue_target: None,
                     is_switch: false,
+                    is_switch_expr: false,
                 });
 
                 self.compile_stmt(body);
@@ -356,6 +362,7 @@ impl Compiler {
                 selector,
                 selector_slot,
                 arms,
+                ..
             } => {
                 // 1. Evaluate selector and store in hidden local slot
                 self.compile_switch_selector(selector, *selector_slot, arms.iter().flat_map(|a| &a.labels));
@@ -384,6 +391,7 @@ impl Compiler {
                     continue_jumps: Vec::new(),
                     continue_target: None,
                     is_switch: true,
+                    is_switch_expr: false,
                 });
 
                 let mut end_jumps = Vec::new();
@@ -621,7 +629,7 @@ impl Compiler {
             TypedStmtKind::Yield(expr) => {
                 self.compile_expr(expr);
                 let j = self.emit_jump(OpCode::Jump(0), line);
-                if let Some(ctx) = self.loops.last_mut() {
+                if let Some(ctx) = self.loops.iter_mut().rev().find(|c| c.is_switch_expr) {
                     ctx.break_jumps.push(j);
                 }
             }
@@ -1060,6 +1068,7 @@ impl Compiler {
                     continue_jumps: Vec::new(),
                     continue_target: None,
                     is_switch: true,
+                    is_switch_expr: true,
                 });
 
                 let mut end_jumps = Vec::new();

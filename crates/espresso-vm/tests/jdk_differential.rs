@@ -1381,6 +1381,774 @@ IO.println(add.apply(1).apply(2));
 "#,
         expected_output: "hello 5\nhello 5\n7\n6,7\n[P[n=a, a=9, s=0.5], P[n=b, a=1, s=2.5], P[n=b, a=2, s=1.5]]\n[P[n=a, a=9, s=0.5], P[n=b, a=2, s=1.5], P[n=b, a=1, s=2.5]]\n[P[n=a, a=9, s=0.5], P[n=b, a=1, s=2.5], P[n=b, a=2, s=1.5]]\nn1\nn2\n1\n3\n",
     },
+    PositiveCase {
+        name: "issue91_args",
+        source: r#"
+class Main {
+
+    static int fact(int n) {
+        return n <= 1 ? 1 : n * fact(n - 1);
+    }
+
+    public static void main(String[] args) {
+
+        System.out.println(args.length);
+
+        for (String a : args) {
+
+            System.out.println(a);
+
+        }
+
+        if (args.length > 0) {
+
+            System.out.println(args[0]);
+
+        } else {
+
+            System.out.println("no args " + fact(5));
+
+        }
+
+    }
+
+}
+"#,
+        expected_output: "0\nno args 120\n",
+    },
+    PositiveCase {
+        name: "issue91_compact_this",
+        source: r#"
+String name = "f";
+
+int count = 0;
+
+void set(String name) {
+    this.name = name;
+    this.count += 2;
+    this.count++;
+}
+
+int twice() {
+    return this.count * 2;
+}
+
+static final int UP = 1, DOWN = 2;
+
+static int b = 3, a, c[] = {4, 5};
+
+void main() {
+
+    this.set("g");
+
+    IO.println(name + count + " " + this.twice());
+
+    IO.println(UP + DOWN + a + b + c[1]);
+
+    Runnable r = () -> this.set("h");
+
+    r.run();
+
+    IO.println(this.name);
+
+}
+"#,
+        expected_output: "g3 6\n11\nh\n",
+    },
+    PositiveCase {
+        name: "issue91_constants",
+        source: r#"
+import static java.lang.Math.*;
+
+static int max(int a, int b) {
+    return a - b;
+}
+
+void main() {
+
+    IO.println(max(5, 2) + min(5, 2));
+
+    char d = 'a' + 1;
+    char e = (char) (d + 1);
+    d += 1;
+    char z = 'z' - 25;
+
+    IO.println("" + d + e + z);
+
+    int m = -2147483648;
+    IO.println(m);
+    IO.println(m - 1);
+    IO.println(-2147483648 + 1);
+    long g = -9223372036854775808L;
+    IO.println(g);
+
+    float f = 10;
+    f += 0.5;
+    IO.println(f);
+
+    int[] t = new int[2];
+    ++t[1];
+    IO.println(t[1]);
+
+}
+"#,
+        expected_output: "5\ncca\n-2147483648\n2147483647\n-2147483647\n-9223372036854775808\n10.5\n1\n",
+    },
+    PositiveCase {
+        name: "issue91_control_flow",
+        source: r#"
+static int days(int m) {
+    switch (m) {
+        case 2: return 28;
+        case 4: case 6: return 30;
+        default: return 31;
+    }
+}
+
+static int f() {
+    int i = 0;
+    do {
+        if (i > 3) return i;
+        i++;
+    } while (true);
+}
+
+static int g(int[][] a) {
+
+    outer:
+    for (;;) {
+
+        for (int[] r : a) {
+            for (int v : r) {
+                if (v < 0) break outer;
+                if (v == 9) return v;
+            }
+        }
+
+        return 0;
+
+    }
+
+    return -1;
+
+}
+
+static int sign(int x) {
+    if (x > 0) {
+        return 1;
+    } else if (x < 0) {
+        return -1;
+    } else {
+        throw new IllegalArgumentException("zero");
+    }
+}
+
+static int tr(String s) {
+    try {
+        return Integer.parseInt(s);
+    } catch (NumberFormatException e) {
+        return -1;
+    } finally {
+        IO.println("fin");
+    }
+}
+
+static int w(int n) {
+    while (true) {
+        switch (n) {
+            case 0: return 5;
+            default: n--;
+            break;
+        }
+    }
+}
+
+sealed interface S permits A, B {}
+record A(int n) implements S {}
+record B(String s) implements S {}
+
+static int st(S s) {
+    switch (s) {
+        case A a -> {
+            return a.n();
+        }
+        case B b -> {
+            return b.s().length();
+        }
+    }
+}
+
+static int fall(int n) {
+    int r = 0;
+    switch (n) {
+        case 1: r += 1;
+        case 2: r += 2;
+        break;
+        case 3: r += 3;
+        default: r += 10;
+    }
+    return r;
+}
+
+void main() {
+
+    IO.println(days(2) + " " + days(4) + " " + days(6) + " " + days(7) + " " + f());
+
+    int n = 0;
+
+    lp: while (true) {
+        switch (n) {
+            case 3: break lp;
+            default: n++;
+        }
+    }
+
+    IO.println(n);
+
+    IO.println(g(new int[][]{{1, -1}}) + " " + g(new int[][]{{1, 9}}) + " " + g(new int[][]{{1}}));
+
+    IO.println(sign(3) + sign(-3) + " " + tr("12") + tr("x") + " " + w(3) + " " + st(new B("abc")) + st(new A(4)));
+
+    IO.println(fall(1) + " " + fall(2) + " " + fall(3) + " " + fall(4));
+
+    int k;
+
+    if (n == 3) {
+        k = 1;
+    } else {
+        throw new RuntimeException();
+    }
+
+    for (int i = 0; i < 3; i++) {
+        int z;
+        if (i == 1) continue;
+        else z = i;
+        IO.println(z + k);
+    }
+
+}
+"#,
+        expected_output: "28 30 30 31 4\n3\n-1 9 0\nfin\nfin\n0 12-1 5 34\n3 2 13 10\n1\n3\n",
+    },
+    PositiveCase {
+        name: "issue91_generic_array",
+        source: r#"
+import java.util.*;
+
+class Stack2<T> {
+
+    private T[] d = (T[]) new Object[2];
+    private int n;
+
+    void push(T t) {
+        if (n == d.length) {
+            T[] e = (T[]) new Object[n * 2];
+            for (int i = 0; i < n; i++) e[i] = d[i];
+            d = e;
+        }
+        d[n++] = t;
+    }
+
+    T pop() {
+        T t = d[--n];
+        d[n] = null;
+        return t;
+    }
+
+    boolean isEmpty() {
+        return n == 0;
+    }
+
+}
+
+void main() {
+
+    Stack2<String> s = new Stack2<>();
+    s.push("a");
+    s.push("b");
+    s.push("c");
+    IO.println(s.pop() + s.pop() + s.isEmpty());
+
+    List<Integer>[] g = new ArrayList[3];
+
+    for (int i = 0; i < 3; i++) g[i] = new ArrayList<>();
+
+    g[0].add(1);
+    g[0].add(2);
+    g[1].add(5);
+
+    int sum = 0;
+
+    for (List<Integer> l : g) for (int v : l) sum += v;
+
+    for (int v : g[0]) sum += v;
+
+    IO.println(g[0] + " " + g.length + " " + sum + g[0].get(1));
+
+    Map<String, Integer>[] ms = new HashMap[2];
+    ms[0] = new HashMap<>();
+    ms[0].put("k", 3);
+    IO.println(ms[0].get("k") + 1);
+
+    List<String>[] t = new List[1];
+    t[0] = List.of("x");
+    IO.println(t[0].get(0).length());
+
+    Object o = new int[]{1, 2};
+    int[] back = (int[]) o;
+    IO.println(back[1]);
+
+    Object q = new String[]{"p"};
+    String[] qs = (String[]) q;
+    IO.println(qs[0].length());
+
+}
+"#,
+        expected_output: "cbfalse\n[1, 2] 3 112\n4\n1\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue91_instance_main",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    private int v = 4;
+
+    private final List<String> log = new ArrayList<>();
+
+    static final Map<String, Integer> TABLE = new HashMap<>();
+
+    static final int N, M;
+
+    static {
+
+        TABLE.put("a", 1);
+
+        N = TABLE.size() + 2;
+
+        if (N > 2) {
+
+            M = 10;
+
+        } else {
+
+            M = 20;
+
+        }
+
+    }
+
+    enum Color {
+        RED, GREEN }
+
+    static class Tool {
+
+        static int count = 0;
+
+        static int next() {
+            return ++count;
+        }
+
+    }
+
+    void add(String s) {
+        log.add(s + v);
+    }
+
+    void main() {
+
+        add("x");
+
+        this.add("y");
+
+        v++;
+
+        System.out.println(v + " " + log + " " + N + " " + M);
+
+        Main.Color c = Main.Color.GREEN;
+
+        System.out.println(c + " " + Main.Tool.next() + " " + Main.Tool.count);
+
+        Main.Tool.count = 5;
+
+        Main.Tool.count++;
+
+        System.out.println(Main.Tool.next());
+
+    }
+
+}
+"#,
+        expected_output: "5 [x4, y4] 3 10\nGREEN 1 1\n7\n",
+    },
+    PositiveCase {
+        name: "issue91_negated_pattern",
+        source: r#"
+import java.util.*;
+
+record Q(int a, String b) {}
+
+class P {
+
+    int x;
+    P(int x) {
+        this.x = x;
+    }
+
+    @Override public boolean equals(Object o) {
+        if (!(o instanceof P p)) return false;
+        return x == p.x;
+    }
+
+    @Override public int hashCode() {
+        return x;
+    }
+
+    public final int g() {
+        return x;
+    }
+
+}
+
+static String f(Object o) {
+
+    if (!(o instanceof Q(int a, String b)) || a < 0) {
+        return "no";
+    }
+
+    return b + a;
+
+}
+
+static boolean h(Object o) {
+    return !(o instanceof String s) ? false : s.length() > 1;
+}
+
+void main() {
+
+    IO.println(new P(1).equals(new P(1)) + " " + new P(1).equals("a") + " " + new P(3).g());
+
+    IO.println(f(new Q(2, "z")) + f("q") + f(new Q(-1, "z")));
+
+    Object[] os = {"ab", 3, "c"};
+
+    for (Object o : os) {
+
+        if (!(o instanceof String s)) {
+            continue;
+        }
+
+        IO.println(s + h(o));
+
+    }
+
+    Object v = 5;
+
+    if (!(v instanceof Integer n)) {
+
+        IO.println("not");
+
+    } else {
+
+        IO.println(n + 1);
+
+    }
+
+    Object w = "w";
+
+    if (!(w instanceof String s)) throw new IllegalStateException();
+
+    int k = 7;
+
+    IO.println(s + k);
+
+}
+"#,
+        expected_output: "true false 3\nz2nono\nabtrue\ncfalse\n6\nw7\n",
+    },
+    PositiveCase {
+        name: "issue91_nested_record_patterns",
+        source: r#"
+sealed interface T permits Num, Add, Neg {}
+
+record Num(int v) implements T {}
+
+record Add(T l, T r) implements T {}
+
+record Neg(T t) implements T {}
+
+record Box<X>(X v) {}
+
+static int ev(T t) {
+
+    return switch (t) {
+
+        case Num(int v) -> v;
+
+        case Add(Num(var a), Num(var b)) -> a + b;
+
+        case Add(Num a, Add b) -> ev(b);
+
+        case Add(Num a, Neg b) -> 0;
+
+        case Add(Add a, T b) -> 7;
+
+        case Add(Neg a, var b) -> 8;
+
+        case Neg(Num(int n)) -> -n;
+
+        case Neg(Add x) -> -ev(x);
+
+        case Neg(Neg(T in)) -> ev(in);
+
+    };
+
+}
+
+static int len(Box<String> b) {
+
+    return switch (b) {
+
+        case Box<String>(String s) -> s.length();
+
+    };
+
+}
+
+void main() {
+
+    IO.println(ev(new Add(new Num(1), new Num(2))));
+
+    IO.println(ev(new Neg(new Neg(new Num(4)))));
+
+    IO.println(ev(new Add(new Neg(new Num(1)), new Num(2))));
+
+    IO.println(len(new Box<>("abc")));
+
+}
+"#,
+        expected_output: "3\n4\n8\n3\n",
+    },
+    PositiveCase {
+        name: "issue91_static_import",
+        source: r#"
+import static java.lang.Math.*;
+
+import static java.util.stream.Collectors.toList;
+
+import static java.util.stream.Collectors.joining;
+
+import java.util.stream.*;
+
+void main() {
+
+    IO.println(max(1, 2) + abs(-3) + (int) sqrt(16));
+
+    IO.println(PI > 3);
+
+    IO.println(Stream.of("a", "b").map(s -> s + pow(2, 1)).collect(joining("-")));
+
+    IO.println(Stream.of(3, 4).map(x -> x * 2).collect(toList()));
+
+}
+"#,
+        expected_output: "9\ntrue\na2.0-b2.0\n[6, 8]\n",
+    },
+    PositiveCase {
+        name: "issue91_static_members",
+        source: r#"
+import java.util.*;
+
+enum Dir {
+
+    UP(0, -1), DOWN(0, 1);
+
+    final int dx, dy;
+
+    private static final Map<Integer, Dir> BY = new HashMap<>();
+
+    static int made;
+
+    static {
+        for (Dir d : values()) {
+            BY.put(d.dy, d);
+            made++;
+        }
+    }
+
+    Dir(int x, int y) {
+        dx = x;
+        dy = y;
+    }
+
+    static Dir of(int y) {
+        return BY.get(y);
+    }
+
+    final int sum() {
+        return dx + dy;
+    }
+
+}
+
+interface K {
+    int A = 1, B = 2;
+}
+
+record Pt(int x) {
+    static int c = 3, d;
+    static final int Z = 7;
+}
+
+class Base {
+    static int n = 1;
+    static String hi() {
+        return "hi";
+    }
+    protected static final double RATE = 1.5;
+}
+
+class Sub extends Base implements K {
+    int m() {
+        return n + A;
+    }
+    static String two() {
+        return hi() + hi();
+    }
+}
+
+abstract class An {}
+class Dog extends An {}
+class Cat extends An {}
+
+void main() {
+
+    IO.println(Dir.of(1) + " " + Dir.made + " " + Dir.UP.sum() + Dir.DOWN.dy);
+
+    IO.println(K.B + Pt.c + Pt.d + Pt.Z);
+
+    Sub.n = 4;
+    Sub s = new Sub();
+
+    IO.println(Sub.n + " " + Base.n + " " + Sub.hi() + " " + s.m() + " " + Sub.two() + " " + s.hi() + " " + s.n + " " + Sub.A + " " + Sub.RATE);
+
+    An a = 1 > 0 ? new Dog() : new Cat();
+
+    IO.println(a instanceof Dog);
+
+    var b = a == null ? new Dog() : new Cat();
+
+    IO.println(b instanceof Cat);
+
+    List<Integer> li = a == null ? new ArrayList<>() : List.of(1);
+    IO.println(li);
+
+    Runnable r = a != null ? () -> IO.println("L") : () -> IO.println("R");
+    r.run();
+
+}
+"#,
+        expected_output: "DOWN 2 -11\n12\n4 4 hi 5 hihi hi 4 1 1.5\ntrue\ntrue\n[1]\nL\n",
+    },
+    PositiveCase {
+        name: "issue91_switch_expr",
+        source: r#"
+sealed interface Shape {}
+record Circle(double r) implements Shape {}
+record Rect(double w, double h) implements Shape {}
+
+sealed interface Poly extends Shape {}
+record Tri(double b, double h) implements Poly {}
+record Sq(double a) implements Poly {}
+
+enum Lv {
+    LOW, HIGH }
+
+static double area(Shape s) {
+    return switch (s) {
+        case Circle(double r) -> r;
+        case Rect(double w, double h) -> w * h;
+        case Tri(var b, var h) -> b * h / 2;
+        case Sq q -> q.a() * q.a();
+    };
+}
+
+static String kind(Shape s) {
+    return switch (s) {
+        case Circle c -> "c";
+        case Rect r -> "r";
+        case Poly p -> "p";
+    };
+}
+
+static String old(int x) {
+
+    return switch (x) {
+
+        case 1: yield "one";
+
+        case 2:
+        case 3: {
+            String s = "few";
+            yield s + x;
+        }
+
+        case 4: x++;
+
+        case 5: yield "f" + x;
+
+        default:
+        for (int i = 0; i < 10; i++) {
+            if (i * i > x) yield "sq" + i;
+        }
+
+        yield "big";
+
+    };
+
+}
+
+static int lv(Lv l) {
+    return switch (l) {
+        case LOW: yield 1;
+        case HIGH: yield 2;
+    };
+}
+
+void main() {
+
+    IO.println(area(new Circle(2)) + area(new Rect(2, 3)) + area(new Tri(2, 3)) + area(new Sq(2)));
+
+    IO.println(kind(new Tri(1, 1)) + kind(new Circle(1)));
+
+    for (int i : new int[]{1, 2, 3, 4, 5, 9, 1000}) IO.println(old(i));
+
+    IO.println(lv(Lv.HIGH));
+
+    IO.println(switch (3) {
+        case 3 -> {
+            if (lv(Lv.LOW) == 1) {
+                yield "deep";
+            }
+            yield "no";
+        }
+        default -> "d";
+    });
+
+    double d = switch (2) {
+        case 2 -> {
+            yield 1;
+        }
+        default -> 2.5;
+    };
+
+    IO.println(d);
+
+}
+"#,
+        expected_output: "15.0\npc\none\nfew2\nfew3\nf5\nf5\nsq4\nbig\n2\ndeep\n1.0\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -1758,6 +2526,375 @@ import java.util.*;import java.util.function.*;import java.util.stream.*;
 class A { void m() {} void go() { Runnable r = this::zz;
 r.run();
 } } void main() { new A().go();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_after_break",
+        source: r#"
+void main() {
+    for (int i = 0; i < 3; i++) {
+        break;
+        IO.println(i);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_after_infinite_loop",
+        source: r#"
+void main() {
+    while (true) {
+        IO.println(1);
+    }
+    IO.println(2);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_array_cast_to_string",
+        source: r#"
+void main() {
+    Object[] o = {"a"};
+    String s = (String[]) o;
+    IO.println(s);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_blank_static_unassigned",
+        source: r#"
+class M {
+    static final int N;
+    static {
+        IO.println("x");
+    }
+}
+void main() {
+    IO.println(M.N);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_char_from_variable",
+        source: r#"
+void main() {
+    int n = 1;
+    char c = n + 1;
+    IO.println(c);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_char_overflow",
+        source: r#"
+void main() {
+    char c = 'a' + 70000;
+    IO.println(c);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_do_while_break",
+        source: r#"
+static int f() {
+    int i = 0;
+    do {
+        i++;
+        if (i > 3) break;
+    } while (true);
+}
+void main() {
+    IO.println(f());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_empty_last_case",
+        source: r#"
+static int f(int m) {
+    switch (m) {
+        case 1: return 1;
+        case 2: }
+}
+void main() {
+    IO.println(f(1));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_enum_blank_static",
+        source: r#"
+enum E {
+    A;
+    static final int X;
+    static {
+    }
+}
+void main() {
+    IO.println(E.X);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_int_literal_after_minus",
+        source: r#"
+void main() {
+    int m = 5 - 2147483648;
+    IO.println(m);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_int_literal_overflow",
+        source: r#"
+void main() {
+    int m = 2147483648;
+    IO.println(m);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_labeled_break_no_return",
+        source: r#"
+static int f() {
+    lp: while (true) {
+        while (true) {
+            break lp;
+        }
+    }
+}
+void main() {
+    IO.println(f());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_nested_instance_method",
+        source: r#"
+class O {
+    static class N {
+        int f() {
+            return 1;
+        }
+    }
+}
+void main() {
+    IO.println(O.N.f());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_nested_pattern_not_exhaustive",
+        source: r#"
+sealed interface T permits Num, Neg {}
+
+record Num(int v) implements T {}
+
+record Neg(T t) implements T {}
+
+static int ev(T t) {
+
+    return switch (t) {
+
+        case Num(int v) -> v;
+
+        case Neg(Num(int n)) -> -n;
+
+    };
+
+}
+
+void main() {
+    IO.println(ev(new Num(1)));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_old_switch_expr_not_exhaustive",
+        source: r#"
+void main() {
+    String s = switch (2) {
+        case 1: yield "a";
+    };
+    IO.println(s);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_old_switch_expr_type",
+        source: r#"
+void main() {
+    int s = switch (2) {
+        case 1: yield "a";
+        default: yield 3;
+    };
+    IO.println(s);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_override_final",
+        source: r#"
+class A {
+    final int g() {
+        return 1;
+    }
+}
+class B extends A {
+    int g() {
+        return 2;
+    }
+}
+void main() {
+    IO.println(new B().g());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_partial_record_pattern",
+        source: r#"
+record Box(Object o) {}
+
+static int ev(Box b) {
+
+    switch (b) {
+
+        case Box(String s): return 1;
+
+    }
+
+}
+
+void main() {
+    IO.println(ev(new Box("a")));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_pattern_after_plain_if",
+        source: r#"
+class P {
+    int x;
+}
+void main() {
+    Object o = "a";
+    if (!(o instanceof P p)) {
+        IO.println("n");
+    }
+    IO.println(p.x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_pattern_in_negated_then",
+        source: r#"
+class P {
+    int x;
+}
+void main() {
+    Object o = "a";
+    if (!(o instanceof P p)) {
+        IO.println(p.x);
+        return;
+    }
+    IO.println(1);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_sealed_missing_record",
+        source: r#"
+sealed interface S {}
+record A(int n) implements S {}
+record B(int n) implements S {}
+static int f(S s) {
+    return switch (s) {
+        case A(int n) -> n;
+    };
+}
+void main() {
+    IO.println(f(new A(1)));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_static_final_in_method",
+        source: r#"
+class M {
+    static final int N;
+    static {
+        N = 3;
+    }
+    static void s() {
+        N = 4;
+    }
+}
+void main() {
+    M.s();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_static_final_reassigned",
+        source: r#"
+class M {
+    static final int N = 1;
+    static {
+        N = 3;
+    }
+}
+void main() {
+    IO.println(M.N);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_static_import_unknown",
+        source: r#"
+import static java.lang.Math.*;
+void main() {
+    IO.println(maxx(1, 2));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_switch_without_default",
+        source: r#"
+static int f(int m) {
+    switch (m) {
+        case 1: return 1;
+    }
+}
+void main() {
+    IO.println(f(1));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_ternary_unrelated",
+        source: r#"
+interface A {}
+class D implements A {}
+class K {}
+void main() {
+    A a = 1 > 0 ? new D() : new K();
+    IO.println(a);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue91_this_in_static",
+        source: r#"
+static String g(int x) {
+    return "a";
+}
+static void s() {
+    this.t();
+}
+void t() {}
+void main() {
+    s();
 }
 "#,
     },

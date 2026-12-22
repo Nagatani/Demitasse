@@ -64,6 +64,7 @@ pub struct MethodDecl {
     pub body: Vec<Stmt>,
     pub is_static: bool,
     pub is_override: bool,
+    pub is_final: bool,
     pub is_abstract: bool,
     pub enclosing_class: Option<String>,
     pub span: Span,

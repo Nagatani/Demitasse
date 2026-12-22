@@ -7,7 +7,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 ## 1. 言語仕様
 
 ### 基本構文・型・演算子
-- **エントリポイント**: Java 25 Compact Source Files（クラス宣言なしの `void main()`）および従来の `public class Main { public static void main(String[] args) }`
+- **エントリポイント**: Java 25 Compact Source Files（クラス宣言なしの `void main()`）および従来の `public class Main { public static void main(String[] args) }`、インスタンスメソッドの `void main()` を持つクラス
 - **複数ファイル**: 複数 `.java` ファイル間のクラス・インターフェース・enum・record 参照
 - **プリミティブ型・参照型**: `int`, `long`, `short`, `byte`, `double`, `float`, `char`, `boolean`, `String`, `Object`, `var`（ローカル型推論）, `final`
 - **リテラル**: 10進 / 16進（`0x`） / 2進（`0b`）、アンダースコア区切り、テキストブロック（`"""..."""`）、Unicode エスケープ（`\uXXXX`）

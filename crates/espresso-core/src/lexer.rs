@@ -125,6 +125,8 @@ pub struct Lexer<'a> {
     pos: usize,
     line: u32,
     column: u32,
+    /// 直前のトークンが、単項の `-` なら true
+    after_unary_minus: bool,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -136,6 +138,7 @@ impl<'a> Lexer<'a> {
             pos: 0,
             line: 1,
             column: 1,
+            after_unary_minus: false,
             diagnostics: Vec::new(),
         }
     }
@@ -151,6 +154,26 @@ impl<'a> Lexer<'a> {
                 });
                 break;
             }
+            self.after_unary_minus = match tokens.as_slice() {
+                [.., before, minus] => {
+                    minus.kind == TokenKind::Minus
+                        && !matches!(
+                            before.kind,
+                            TokenKind::Ident(_)
+                                | TokenKind::IntLit(_)
+                                | TokenKind::LongLit(_)
+                                | TokenKind::DoubleLit(_)
+                                | TokenKind::FloatLit(_)
+                                | TokenKind::CharLit(_)
+                                | TokenKind::StringLit(_)
+                                | TokenKind::RParen
+                                | TokenKind::RBracket
+                                | TokenKind::PlusPlus
+                                | TokenKind::MinusMinus
+                        )
+                }
+                _ => false,
+            };
             if let Some(tok) = self.next_token() {
                 tokens.push(tok);
             }
@@ -821,7 +844,11 @@ impl<'a> Lexer<'a> {
                 }
             }
         } else {
-            match cleaned.parse::<i32>() {
+            // `-2147483648` は、符号と合わせて初めて int に収まる
+            let parsed = cleaned
+                .parse::<i32>()
+                .or_else(|e| if cleaned == "2147483648" && self.after_unary_minus { Ok(i32::MIN) } else { Err(e) });
+            match parsed {
                 Ok(v) => Some(Token {
                     kind: TokenKind::IntLit(v),
                     span,
