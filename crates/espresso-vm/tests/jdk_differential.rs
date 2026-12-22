@@ -331,6 +331,106 @@ public class Main {
 "#,
         expected_output: "0\n[1, 2, 4, 8]\n255,ff\na|b|c\nP,true\ntrue\n",
     },
+    PositiveCase {
+        name: "issue76_finally_return_break_continue_and_exception",
+        source: r#"
+static int f1() {
+    try { return 1; }
+    finally { IO.println("finally1"); }
+}
+static int f2() {
+    try { return 1; }
+    finally { return 2; }
+}
+void main() {
+    IO.println(f1());
+    IO.println(f2());
+    for (int i = 0; i < 2; i++) {
+        try {
+            if (i == 0) continue;
+            break;
+        } finally {
+            IO.println("fin" + i);
+        }
+    }
+    try {
+        try { throw new RuntimeException(); }
+        finally { IO.println("finEx"); }
+    } catch (RuntimeException e) {
+        IO.println("caught");
+    }
+}
+"#,
+        expected_output: "finally1\n1\n2\nfin0\nfin1\nfinEx\ncaught\n",
+    },
+    PositiveCase {
+        name: "issue76_user_equals_hashcode_in_collections",
+        source: r#"
+import java.util.*;
+class P {
+    int x;
+    P(int x) { this.x = x; }
+    public boolean equals(Object o) { return o instanceof P p && p.x == x; }
+    public int hashCode() { return x; }
+}
+record R(int x) {}
+void main() {
+    Set<P> s = new HashSet<>(); s.add(new P(1)); s.add(new P(1));
+    IO.println(s.size());
+    List<P> l = new ArrayList<>(); l.add(new P(1));
+    IO.println(l.contains(new P(1)) + " " + l.indexOf(new P(1)) + " " + l.remove(new P(1)));
+    Map<P, Integer> m = new HashMap<>(); m.put(new P(1), 1); m.put(new P(1), 2);
+    IO.println(m.size() + " " + m.get(new P(1)));
+    IO.println(List.of(new P(1), new P(1)).stream().distinct().count());
+    IO.println(Objects.equals(new P(2), new P(2)));
+    IO.println(List.of(new R(1)).contains(new R(1)));
+}
+"#,
+        expected_output: "1\ntrue 0 true\n1 2\n1\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue76_char_byte_short_compound_assign_twr_cause_lambda_default_misc",
+        source: r#"
+import java.util.*;
+class Res implements AutoCloseable {
+    public void close() { IO.println("close"); }
+}
+interface G {
+    String name();
+    default String hi() { return "hi " + name(); }
+}
+void main() {
+    char c = 'a'; c += 2; IO.println(c);
+    char[] cs = "abc".toCharArray(); cs[0]++; cs[1] += 1;
+    IO.println(new String(cs));
+    byte b = 10; b += 120; IO.println(b);
+    short s = 1; s *= 1000; s *= 100; IO.println(s);
+
+    try (Res r = new Res()) { throw new RuntimeException("x"); }
+    catch (RuntimeException e) { IO.println("caught"); }
+
+    Exception ex = new RuntimeException("w", new IllegalArgumentException("in"));
+    IO.println(ex.getMessage() + " " + ex.getCause().getMessage());
+    try {
+        try { Integer.parseInt("z"); }
+        catch (NumberFormatException e) { throw new IllegalStateException("wrap", e); }
+    } catch (IllegalStateException e) {
+        IO.println(e.getCause().getClass().getSimpleName());
+    }
+
+    G g = () -> "x";
+    IO.println(g.hi());
+
+    List<Number> nums = List.of(1, 2.5);
+    IO.println(nums);
+    IO.println(false ? 'a' : 98);
+    double[] da = new double[0];
+    String[] sa = new String[2];
+    IO.println(da.toString().startsWith("[D@") + " " + sa.toString().startsWith("[Ljava.lang.String;@"));
+}
+"#,
+        expected_output: "c\nbcc\n-126\n-31072\nclose\ncaught\nw in\nNumberFormatException\nhi x\n[1, 2.5]\nb\ntrue true\n",
+    },
 ];
 
 /// 異常系コーパス:

@@ -1544,9 +1544,10 @@ impl Vm {
                     Value::Exception {
                         ex_type: inner_type,
                         message,
+                        cause,
                     } => {
                         let jp = message.clone().unwrap_or_else(|| inner_type.clone());
-                        return self.raise_exception_jdk(&inner_type, message, jp, line);
+                        return self.raise_exception_with_cause(&inner_type, message, cause, jp, line);
                     }
                     Value::Null => {
                         return self.raise_exception_jdk(&ex_type, None, ex_type.clone(), line);
@@ -1649,14 +1650,31 @@ impl Vm {
                         }
                     }
                     Value::Closure(closure) => {
-                        let mut call_args = Vec::with_capacity(argc_usize.saturating_sub(1));
-                        for _ in 1..argc_usize {
-                            call_args.push(self.stack.pop().unwrap_or(Value::Null));
-                        }
-                        call_args.reverse();
-                        let _ = self.stack.pop(); // pop receiver closure
-                        if let Some(err) = self.invoke_closure_on_stack(&closure, call_args, line) {
-                            return Some(err);
+                        let default_fid = self.program.classes.iter().find_map(|cls| {
+                            cls.vtable.iter().find_map(|(k, fid)| {
+                                if k == &method_name {
+                                    let code = &self.program.functions[*fid as usize].code;
+                                    if !matches!(code.as_slice(), [] | [OpCode::ReturnVoid]) {
+                                        return Some(*fid);
+                                    }
+                                }
+                                None
+                            })
+                        });
+                        if let Some(fid) = default_fid {
+                            if let Some(err) = self.invoke_function(fid, argc, line) {
+                                return Some(err);
+                            }
+                        } else {
+                            let mut call_args = Vec::with_capacity(argc_usize.saturating_sub(1));
+                            for _ in 1..argc_usize {
+                                call_args.push(self.stack.pop().unwrap_or(Value::Null));
+                            }
+                            call_args.reverse();
+                            let _ = self.stack.pop(); // pop receiver closure
+                            if let Some(err) = self.invoke_closure_on_stack(&closure, call_args, line) {
+                                return Some(err);
+                            }
                         }
                     }
                     Value::Null => {
@@ -2748,9 +2766,20 @@ impl Vm {
                 if let Err(e) = self.check_list_structural_edit(&list, line) {
                     return e;
                 }
-                let mut borrow = list.borrow_mut();
-                if let Some(pos) = borrow.iter().position(|v| self.values_equal(v, &target)) {
-                    borrow.remove(pos);
+                let elems = list.borrow().clone();
+                let mut found_pos = None;
+                for (i, v) in elems.iter().enumerate() {
+                    match self.values_equal_vm(v, &target, line) {
+                        Ok(true) => {
+                            found_pos = Some(i);
+                            break;
+                        }
+                        Ok(false) => {}
+                        Err(e) => return Some(e),
+                    }
+                }
+                if let Some(pos) = found_pos {
+                    list.borrow_mut().remove(pos);
                     self.stack.push(Value::Bool(true));
                 } else {
                     self.stack.push(Value::Bool(false));
@@ -2779,7 +2808,18 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
-                let found = list.borrow().iter().any(|v| v.equals(&target));
+                let elems = list.borrow().clone();
+                let mut found = false;
+                for v in &elems {
+                    match self.values_equal_vm(v, &target, line) {
+                        Ok(true) => {
+                            found = true;
+                            break;
+                        }
+                        Ok(false) => {}
+                        Err(e) => return Some(e),
+                    }
+                }
                 self.stack.push(Value::Bool(found));
                 None
             }
@@ -2858,7 +2898,17 @@ impl Vm {
                         line,
                     );
                 }
-                let added = set.borrow_mut().add_with(val, |a, b| self.values_equal(a, b));
+                let h = match self.value_spread_hash_vm(&val, line) {
+                    Ok(h) => h,
+                    Err(e) => return Some(e),
+                };
+                let added = match set
+                    .borrow_mut()
+                    .add_with_hash(h, val, |a, b| self.values_equal_vm(a, b, line))
+                {
+                    Ok(b) => b,
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(Value::Bool(added));
                 None
             }
@@ -2876,7 +2926,17 @@ impl Vm {
                         line,
                     );
                 }
-                let removed = set.borrow_mut().remove_with(&val, |a, b| self.values_equal(a, b));
+                let h = match self.value_spread_hash_vm(&val, line) {
+                    Ok(h) => h,
+                    Err(e) => return Some(e),
+                };
+                let removed = match set
+                    .borrow_mut()
+                    .remove_with_hash(h, &val, |a, b| self.values_equal_vm(a, b, line))
+                {
+                    Ok(b) => b,
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(Value::Bool(removed));
                 None
             }
@@ -2886,7 +2946,17 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                let found = set.borrow().contains_with(&val, |a, b| self.values_equal(a, b));
+                let h = match self.value_spread_hash_vm(&val, line) {
+                    Ok(h) => h,
+                    Err(e) => return Some(e),
+                };
+                let found = match set
+                    .borrow()
+                    .contains_with_hash(h, &val, |a, b| self.values_equal_vm(a, b, line))
+                {
+                    Ok(b) => b,
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(Value::Bool(found));
                 None
             }
@@ -2955,10 +3025,17 @@ impl Vm {
                         line,
                     );
                 }
-                let old = map
+                let h = match self.value_spread_hash_vm(&key, line) {
+                    Ok(h) => h,
+                    Err(e) => return Some(e),
+                };
+                let old = match map
                     .borrow_mut()
-                    .put_with(key, val, |a, b| self.values_equal(a, b))
-                    .unwrap_or(Value::Null);
+                    .put_with_hash(h, key, val, |a, b| self.values_equal_vm(a, b, line))
+                {
+                    Ok(v) => v.unwrap_or(Value::Null),
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(old);
                 None
             }
@@ -2968,11 +3045,17 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
-                let res = map
+                let h = match self.value_spread_hash_vm(&key, line) {
+                    Ok(h) => h,
+                    Err(e) => return Some(e),
+                };
+                let res = match map
                     .borrow()
-                    .get_with(&key, |a, b| self.values_equal(a, b))
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                    .get_with_hash(h, &key, |a, b| self.values_equal_vm(a, b, line))
+                {
+                    Ok(v) => v.unwrap_or(Value::Null),
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(res);
                 None
             }
@@ -2983,11 +3066,17 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
-                let res = map
+                let h = match self.value_spread_hash_vm(&key, line) {
+                    Ok(h) => h,
+                    Err(e) => return Some(e),
+                };
+                let res = match map
                     .borrow()
-                    .get_with(&key, |a, b| self.values_equal(a, b))
-                    .cloned()
-                    .unwrap_or(default_val);
+                    .get_with_hash(h, &key, |a, b| self.values_equal_vm(a, b, line))
+                {
+                    Ok(v) => v.unwrap_or(default_val),
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(res);
                 None
             }
@@ -2997,7 +3086,17 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
-                let found = map.borrow().contains_key_with(&key, |a, b| self.values_equal(a, b));
+                let h = match self.value_spread_hash_vm(&key, line) {
+                    Ok(h) => h,
+                    Err(e) => return Some(e),
+                };
+                let found = match map
+                    .borrow()
+                    .get_with_hash(h, &key, |a, b| self.values_equal_vm(a, b, line))
+                {
+                    Ok(v) => v.is_some(),
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(Value::Bool(found));
                 None
             }
@@ -3007,7 +3106,18 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
-                let found = map.borrow().contains_value_with(&val, |a, b| self.values_equal(a, b));
+                let vals = map.borrow().values();
+                let mut found = false;
+                for v in &vals {
+                    match self.values_equal_vm(v, &val, line) {
+                        Ok(true) => {
+                            found = true;
+                            break;
+                        }
+                        Ok(false) => {}
+                        Err(e) => return Some(e),
+                    }
+                }
                 self.stack.push(Value::Bool(found));
                 None
             }
@@ -3025,10 +3135,17 @@ impl Vm {
                         line,
                     );
                 }
-                let old = map
+                let h = match self.value_spread_hash_vm(&key, line) {
+                    Ok(h) => h,
+                    Err(e) => return Some(e),
+                };
+                let old = match map
                     .borrow_mut()
-                    .remove_with(&key, |a, b| self.values_equal(a, b))
-                    .unwrap_or(Value::Null);
+                    .remove_with_hash(h, &key, |a, b| self.values_equal_vm(a, b, line))
+                {
+                    Ok(v) => v.unwrap_or(Value::Null),
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(old);
                 None
             }
@@ -3464,9 +3581,20 @@ impl Vm {
             }
             BuiltinId::StreamDistinct => {
                 let st = self.pop_stream();
-                let mut out = Vec::new();
+                let mut out: Vec<Value> = Vec::new();
                 for v in st {
-                    if !out.iter().any(|x| self.values_equal(x, &v)) {
+                    let mut dup = false;
+                    for x in &out {
+                        match self.values_equal_vm(x, &v, line) {
+                            Ok(true) => {
+                                dup = true;
+                                break;
+                            }
+                            Ok(false) => {}
+                            Err(e) => return Some(e),
+                        }
+                    }
+                    if !dup {
                         out.push(v);
                     }
                 }
@@ -4097,7 +4225,31 @@ impl Vm {
                 Some(Value::Null) | None => None,
                 Some(v) => Some(self.format_value(v)),
             };
-            return Ok(Value::Exception { ex_type, message });
+            let cause = match args.get(2) {
+                Some(Value::Null) | None => None,
+                Some(v) => Some(Box::new(v.clone())),
+            };
+            return Ok(Value::Exception { ex_type, message, cause });
+        }
+        if name == "Exception::getCause" {
+            return match args.first() {
+                Some(Value::Exception { cause: Some(c), .. }) => Ok((**c).clone()),
+                _ => Ok(Value::Null),
+            };
+        }
+        if name == "Array::toObjectString" {
+            let prefix = args
+                .get(1)
+                .map(|v| v.to_java_string())
+                .unwrap_or_else(|| "[Ljava.lang.Object;".to_string());
+            return match args.first() {
+                Some(Value::Null) => Ok(Value::str("null".to_string())),
+                Some(Value::Array(rc)) => {
+                    Ok(Value::str(format!("{}@{:x}", prefix, Rc::as_ptr(rc) as usize)))
+                }
+                Some(other) => Ok(Value::str(self.format_value(other))),
+                None => Ok(Value::str("null".to_string())),
+            };
         }
         if name == "Exception::getMessage" {
             return match args.first() {
@@ -4500,21 +4652,24 @@ impl Vm {
         jp_diag_message: String,
         line: u32,
     ) -> Option<VmOutcome> {
+        self.raise_exception_with_cause(ex_type, jdk_message, None, jp_diag_message, line)
+    }
+
+    pub(crate) fn raise_exception_with_cause(
+        &mut self,
+        ex_type: &str,
+        jdk_message: Option<String>,
+        cause: Option<Box<Value>>,
+        jp_diag_message: String,
+        line: u32,
+    ) -> Option<VmOutcome> {
         let matched_idx = self
             .handlers
             .iter()
             .rposition(|h| exception_matches(&h.exception_type, ex_type));
         if let Some(idx) = matched_idx {
             let handler = self.handlers[idx].clone();
-            let target_frame_depth = handler.frame_depth;
-            let mut drop_from = idx;
-            while drop_from > 0
-                && self.handlers[drop_from - 1].frame_depth == target_frame_depth
-                && self.handlers[drop_from - 1].stack_depth == handler.stack_depth
-            {
-                drop_from -= 1;
-            }
-            self.handlers.truncate(drop_from);
+            self.handlers.truncate(idx);
             self.frames.truncate(handler.frame_depth);
             self.stack.truncate(handler.stack_depth);
             if let Some(frame) = self.frames.last_mut() {
@@ -4523,6 +4678,7 @@ impl Vm {
             self.stack.push(Value::Exception {
                 ex_type: ex_type.to_string(),
                 message: jdk_message,
+                cause,
             });
             let _ = handler.group_id;
             None
@@ -4908,7 +5064,7 @@ impl Vm {
 
     pub(crate) fn format_value(&self, val: &Value) -> String {
         match val {
-            Value::Exception { ex_type, message } => {
+            Value::Exception { ex_type, message, .. } => {
                 let fqn = self.format_exception_fqn(ex_type);
                 match message {
                     Some(m) => format!("{}: {}", fqn, m),
@@ -4997,6 +5153,59 @@ impl Vm {
             (Value::Str(sa), Value::Str(sb)) => Rc::ptr_eq(sa, sb),
             _ => self.values_equal(a, b),
         }
+    }
+
+    pub(crate) fn values_equal_vm(&mut self, a: &Value, b: &Value, line: u32) -> Result<bool, VmOutcome> {
+        if let Value::Object { class_id, .. } = a {
+            if matches!(b, Value::Null) {
+                return Ok(false);
+            }
+            let cid = *class_id as usize;
+            let func_id = self.program.classes.get(cid).and_then(|c| {
+                c.vtable
+                    .iter()
+                    .find(|(k, _)| {
+                        k == "equals"
+                            || k.starts_with("equals(")
+                            || k.starts_with("equals#")
+                    })
+                    .map(|(_, fid)| *fid)
+            });
+            if let Some(fid) = func_id {
+                let closure = ClosureValue::Function {
+                    func_id: fid,
+                    captures: Vec::new(),
+                };
+                let res = self.call_closure_sync(&closure, vec![a.clone(), b.clone()], line)?;
+                return Ok(res.as_bool().unwrap_or(false));
+            }
+        }
+        Ok(self.values_equal(a, b))
+    }
+
+    pub(crate) fn value_spread_hash_vm(&mut self, v: &Value, line: u32) -> Result<u32, VmOutcome> {
+        let h = if let Value::Object { class_id, .. } = v {
+            let cid = *class_id as usize;
+            let func_id = self.program.classes.get(cid).and_then(|c| {
+                c.vtable
+                    .iter()
+                    .find(|(k, _)| k == "hashCode()" || k == "hashCode")
+                    .map(|(_, fid)| *fid)
+            });
+            if let Some(fid) = func_id {
+                let closure = ClosureValue::Function {
+                    func_id: fid,
+                    captures: Vec::new(),
+                };
+                let res = self.call_closure_sync(&closure, vec![v.clone()], line)?;
+                res.as_int().unwrap_or(0) as u32
+            } else {
+                crate::hash_table::java_hash_code(v) as u32
+            }
+        } else {
+            crate::hash_table::java_hash_code(v) as u32
+        };
+        Ok(h ^ (h >> 16))
     }
 
     pub(crate) fn values_equal(&self, a: &Value, b: &Value) -> bool {
@@ -5598,7 +5807,7 @@ fn exception_matches(catch_type: &str, thrown_type: &str) -> bool {
             .split('|')
             .any(|part| exception_matches(part.trim(), thrown_type));
     }
-    if catch_type == "Throwable" {
+    if catch_type == "__finally__" || catch_type == "Throwable" {
         return true;
     }
     if catch_type == "Error" {

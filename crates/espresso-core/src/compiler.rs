@@ -17,11 +17,19 @@ struct LoopContext {
     is_switch: bool,
 }
 
+struct FinallyContext {
+    stmts: Vec<TypedStmt>,
+    loop_depth_at_entry: usize,
+    active_handlers: u8,
+}
+
 pub struct Compiler {
     constants: Vec<Constant>,
     code: Vec<OpCode>,
     lines: Vec<u32>,
     loops: Vec<LoopContext>,
+    finally_stack: Vec<FinallyContext>,
+    next_temp_slot: u16,
     pending_label: Option<String>,
 }
 
@@ -32,8 +40,16 @@ impl Compiler {
             code: Vec::new(),
             lines: Vec::new(),
             loops: Vec::new(),
+            finally_stack: Vec::new(),
+            next_temp_slot: 0,
             pending_label: None,
         }
+    }
+
+    fn alloc_temp_slot(&mut self) -> u16 {
+        let s = self.next_temp_slot;
+        self.next_temp_slot += 1;
+        s
     }
 
     pub fn compile(mut self, program: &TypedProgram) -> BytecodeProgram {
@@ -55,6 +71,8 @@ impl Compiler {
         self.code.clear();
         self.lines.clear();
         self.loops.clear();
+        self.finally_stack.clear();
+        self.next_temp_slot = func.local_count;
 
         for stmt in &func.body {
             self.compile_stmt(stmt);
@@ -69,7 +87,7 @@ impl Compiler {
         FunctionChunk {
             name: func.name.clone(),
             param_count: func.param_count,
-            local_count: func.local_count,
+            local_count: self.next_temp_slot.max(func.local_count),
             code: std::mem::take(&mut self.code),
             lines: std::mem::take(&mut self.lines),
         }
@@ -350,11 +368,28 @@ impl Compiler {
                 catches,
                 finally_body,
             } => {
+                // If there is a finally block, push an outer catch-all Throwable handler so
+                // uncaught exceptions from try or catch still execute finally before rethrowing.
+                let finally_ex_jump = if finally_body.is_some() {
+                    let type_idx = self.add_const(Constant::String("__finally__".to_string()));
+                    Some(self.emit_jump(OpCode::EnterTry(type_idx, 0), line))
+                } else {
+                    None
+                };
+
                 // Push catch handlers in reverse order so the first catch clause has highest priority
                 let mut enter_jumps = vec![0usize; catches.len()];
                 for (i, c) in catches.iter().enumerate().rev() {
                     let type_idx = self.add_const(Constant::String(c.exception_type.clone()));
                     enter_jumps[i] = self.emit_jump(OpCode::EnterTry(type_idx, 0), line);
+                }
+
+                if let Some(fb) = finally_body {
+                    self.finally_stack.push(FinallyContext {
+                        stmts: fb.clone(),
+                        loop_depth_at_entry: self.loops.len(),
+                        active_handlers: catches.len() as u8 + 1,
+                    });
                 }
 
                 for s in try_body {
@@ -371,9 +406,19 @@ impl Compiler {
                     end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
                 }
 
+                if finally_body.is_some() {
+                    if let Some(top) = self.finally_stack.last_mut() {
+                        top.active_handlers = 1;
+                    }
+                }
+
                 for (i, c) in catches.iter().enumerate() {
                     self.patch_jump(enter_jumps[i]);
-                    // VM pushes the exception message string onto the stack
+                    let remaining_siblings = (catches.len() - 1 - i) as u8;
+                    if remaining_siblings > 0 {
+                        self.emit(OpCode::LeaveTry(remaining_siblings), line);
+                    }
+                    // VM pushes the exception value onto the stack
                     self.emit(OpCode::StoreLocal(c.var_slot), line);
                     for s in &c.body {
                         self.compile_stmt(s);
@@ -387,10 +432,30 @@ impl Compiler {
                     self.patch_jump(ej);
                 }
 
-                if let Some(fb) = finally_body {
+                if finally_body.is_some() {
+                    self.finally_stack.pop();
+                }
+
+                if let (Some(fb), Some(f_jump)) = (finally_body, finally_ex_jump) {
+                    // Normal completion path: pop outer finally Throwable handler, run finally, jump past rethrow
+                    self.emit(OpCode::LeaveTry(1), line);
                     for s in fb {
                         self.compile_stmt(s);
                     }
+                    let after_finally = self.emit_jump(OpCode::Jump(0), line);
+
+                    // Exception path: save thrown exception, run finally, rethrow
+                    self.patch_jump(f_jump);
+                    let ex_slot = self.alloc_temp_slot();
+                    self.emit(OpCode::StoreLocal(ex_slot), line);
+                    for s in fb {
+                        self.compile_stmt(s);
+                    }
+                    self.emit(OpCode::LoadLocal(ex_slot), line);
+                    let rethrow_idx = self.add_const(Constant::String("Throwable".to_string()));
+                    self.emit(OpCode::Throw(rethrow_idx), line);
+
+                    self.patch_jump(after_finally);
                 }
             }
             TypedStmtKind::Throw {
@@ -407,14 +472,36 @@ impl Compiler {
                 self.pending_label = None;
             }
             TypedStmtKind::Break(label) => {
-                let j = self.emit_jump(OpCode::Jump(0), line);
-                let target_ctx = if let Some(lbl) = label {
-                    self.loops.iter_mut().rev().find(|c| c.label.as_deref() == Some(lbl.as_str()))
+                let target_idx = if let Some(lbl) = label {
+                    self.loops.iter().rposition(|c| c.label.as_deref() == Some(lbl.as_str()))
                 } else {
-                    self.loops.last_mut()
+                    self.loops.len().checked_sub(1)
                 };
-                if let Some(ctx) = target_ctx {
-                    ctx.break_jumps.push(j);
+                if let Some(t_idx) = target_idx {
+                    // Run any finally blocks entered inside the target loop before jumping out
+                    let to_run: Vec<(Vec<TypedStmt>, u8)> = self
+                        .finally_stack
+                        .iter()
+                        .rev()
+                        .take_while(|f| f.loop_depth_at_entry > t_idx)
+                        .map(|f| (f.stmts.clone(), f.active_handlers))
+                        .collect();
+                    if !to_run.is_empty() {
+                        let saved_len = self.finally_stack.len();
+                        let remaining = saved_len - to_run.len();
+                        let popped = self.finally_stack.split_off(remaining);
+                        for (stmts, handlers) in to_run {
+                            if handlers > 0 {
+                                self.emit(OpCode::LeaveTry(handlers), line);
+                            }
+                            for s in &stmts {
+                                self.compile_stmt(s);
+                            }
+                        }
+                        self.finally_stack.extend(popped);
+                    }
+                    let j = self.emit_jump(OpCode::Jump(0), line);
+                    self.loops[t_idx].break_jumps.push(j);
                 }
             }
             TypedStmtKind::Continue(label) => {
@@ -426,6 +513,27 @@ impl Compiler {
                     self.loops.iter().rposition(|c| !c.is_switch)
                 };
                 if let Some(loop_idx) = loop_idx {
+                    let to_run: Vec<(Vec<TypedStmt>, u8)> = self
+                        .finally_stack
+                        .iter()
+                        .rev()
+                        .take_while(|f| f.loop_depth_at_entry > loop_idx)
+                        .map(|f| (f.stmts.clone(), f.active_handlers))
+                        .collect();
+                    if !to_run.is_empty() {
+                        let saved_len = self.finally_stack.len();
+                        let remaining = saved_len - to_run.len();
+                        let popped = self.finally_stack.split_off(remaining);
+                        for (stmts, handlers) in to_run {
+                            if handlers > 0 {
+                                self.emit(OpCode::LeaveTry(handlers), line);
+                            }
+                            for s in &stmts {
+                                self.compile_stmt(s);
+                            }
+                        }
+                        self.finally_stack.extend(popped);
+                    }
                     if let Some(target) = self.loops[loop_idx].continue_target {
                         self.emit_loop(target, line);
                     } else {
@@ -435,7 +543,30 @@ impl Compiler {
                 }
             }
             TypedStmtKind::Return(expr_opt) => {
-                if let Some(expr) = expr_opt {
+                if !self.finally_stack.is_empty() {
+                    let ret_slot = expr_opt.as_ref().map(|expr| {
+                        self.compile_expr(expr);
+                        let slot = self.alloc_temp_slot();
+                        self.emit(OpCode::StoreLocal(slot), line);
+                        slot
+                    });
+                    let popped = std::mem::take(&mut self.finally_stack);
+                    for ctx in popped.iter().rev() {
+                        if ctx.active_handlers > 0 {
+                            self.emit(OpCode::LeaveTry(ctx.active_handlers), line);
+                        }
+                        for s in &ctx.stmts {
+                            self.compile_stmt(s);
+                        }
+                    }
+                    self.finally_stack = popped;
+                    if let Some(slot) = ret_slot {
+                        self.emit(OpCode::LoadLocal(slot), line);
+                        self.emit(OpCode::Return, line);
+                    } else {
+                        self.emit(OpCode::ReturnVoid, line);
+                    }
+                } else if let Some(expr) = expr_opt {
                     self.compile_expr(expr);
                     self.emit(OpCode::Return, line);
                 } else {
@@ -766,6 +897,9 @@ impl Compiler {
                         (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
                         (AssignOp::Assign, _) => unreachable!(),
                     }
+                    if expr.ty == Type::Char {
+                        self.emit(OpCode::IntToChar, line);
+                    }
                 }
                 // Assignment expression evaluates to the assigned value
                 self.emit(OpCode::Dup, line);
@@ -990,6 +1124,9 @@ impl Compiler {
                         (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
                         (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
                         (AssignOp::Assign, _) => unreachable!(),
+                    }
+                    if expr.ty == Type::Char {
+                        self.emit(OpCode::IntToChar, line);
                     }
                     self.emit(OpCode::ArraySet, line);
                 }
