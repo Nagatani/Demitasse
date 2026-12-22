@@ -1,8 +1,111 @@
 use crate::value::{NativeValue, StringJoinerState, Value};
-use crate::vm::{compare_sortable_values, Vm, VmOutcome};
+use crate::hash_table::{JavaHashMap, JavaHashSet};
+use crate::vm::{compare_sortable_values, ListMutability, Vm, VmOutcome};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::rc::Rc;
+
+/// `Result` のエラーを、このモジュールの戻り値の形にして返す
+macro_rules! try_vm {
+    ($e:expr) => {
+        match $e {
+            Ok(v) => v,
+            Err(outcome) => return Some(Err(outcome)),
+        }
+    };
+}
+
+fn new_tree_set(vm: &mut Vm, comparator: Option<Value>, items: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
+    let set = Rc::new(RefCell::new(JavaHashSet::new_sorted(comparator)));
+    for item in items {
+        vm.set_add(&set, item, line)?;
+    }
+    Ok(Value::Set(set))
+}
+
+fn new_tree_map(
+    vm: &mut Vm,
+    comparator: Option<Value>,
+    entries: Vec<(Value, Value)>,
+    line: u32,
+) -> Result<Value, VmOutcome> {
+    let map = Rc::new(RefCell::new(JavaHashMap::new_sorted(comparator)));
+    for (k, v) in entries {
+        vm.map_put(&map, k, v, line)?;
+    }
+    Ok(Value::Map(map))
+}
+
+fn reversed_comparator(comparator: Option<Value>) -> Option<Value> {
+    use crate::value::ClosureValue;
+    Some(Value::Closure(Rc::new(match comparator {
+        Some(Value::Closure(c)) => ClosureValue::Reversed(c),
+        _ => ClosureValue::ReverseNatural,
+    })))
+}
+
+/// 順に並んだ `keys` のうち、`target` 以上になる最初の位置と、`target` より大きくなる最初の位置
+fn tree_bounds(
+    vm: &mut Vm,
+    keys: &[Value],
+    comparator: Option<&Value>,
+    target: &Value,
+    line: u32,
+) -> Result<(usize, usize), VmOutcome> {
+    let mut lower = keys.len();
+    for (i, key) in keys.iter().enumerate() {
+        match vm.compare_with(comparator, key, target, line)? {
+            Ordering::Less => {}
+            Ordering::Equal => lower = lower.min(i),
+            Ordering::Greater => return Ok((lower.min(i), i)),
+        }
+    }
+    Ok((lower, keys.len()))
+}
+
+/// `floor` / `ceiling` / `higher` / `lower` に当たる位置
+fn tree_neighbor(op: &str, (lower, upper): (usize, usize)) -> Option<usize> {
+    match op {
+        "ceiling" => Some(lower),
+        "higher" => Some(upper),
+        "floor" => upper.checked_sub(1),
+        _ => lower.checked_sub(1),
+    }
+}
+
+/// `head` / `tail` / `sub` の範囲
+fn tree_range(
+    vm: &mut Vm,
+    op: &str,
+    keys: &[Value],
+    comparator: Option<&Value>,
+    args: &[Value],
+    line: u32,
+) -> Result<std::ops::Range<usize>, VmOutcome> {
+    let flag = |i: usize, default: bool| args.get(i).and_then(|v| v.as_bool()).unwrap_or(default);
+    // (下限, 下限を含むか, 上限, 上限を含むか)
+    let (from, from_inc, to, to_inc) = match op {
+        "head" => (None, true, args.get(1), flag(2, false)),
+        "tail" => (args.get(1), flag(2, true), None, false),
+        _ if args.len() >= 5 => (args.get(1), flag(2, true), args.get(3), flag(4, false)),
+        _ => (args.get(1), true, args.get(2), false),
+    };
+    let start = match from {
+        None => 0,
+        Some(v) => {
+            let (lower, upper) = tree_bounds(vm, keys, comparator, v, line)?;
+            if from_inc { lower } else { upper }
+        }
+    };
+    let end = match to {
+        None => keys.len(),
+        Some(v) => {
+            let (lower, upper) = tree_bounds(vm, keys, comparator, v, line)?;
+            if to_inc { upper } else { lower }
+        }
+    };
+    Ok(start..end.max(start))
+}
 
 /// Returns `Some(Ok(val))` if handled, `Some(Err(outcome))` if runtime error/exception,
 /// or `None` if `name` does not belong to `stdlib_util`.
@@ -212,7 +315,7 @@ pub(crate) fn dispatch_util(
         "Collections::emptyList" => {
             let v = Value::new_list(Vec::new());
             if let Value::List(ref rc) = v {
-                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+                vm.mark_list_mutability(rc, ListMutability::Immutable);
             }
             Some(Ok(v))
         }
@@ -234,7 +337,7 @@ pub(crate) fn dispatch_util(
             let v = args.first().cloned().unwrap_or(Value::Null);
             let list = Value::new_list(vec![v]);
             if let Value::List(ref rc) = list {
-                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+                vm.mark_list_mutability(rc, ListMutability::Immutable);
             }
             Some(Ok(list))
         }
@@ -250,7 +353,7 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.first());
             let list = Value::new_list(items);
             if let Value::List(ref rc) = list {
-                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+                vm.mark_list_mutability(rc, ListMutability::Immutable);
             }
             Some(Ok(list))
         }
@@ -280,7 +383,7 @@ pub(crate) fn dispatch_util(
             let o = args.get(1).cloned().unwrap_or(Value::Null);
             let list = Value::new_list(vec![o; n]);
             if let Value::List(ref rc) = list {
-                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+                vm.mark_list_mutability(rc, ListMutability::Immutable);
             }
             Some(Ok(list))
         }
@@ -310,11 +413,8 @@ pub(crate) fn dispatch_util(
                     }
                 }
                 Some(Value::Set(rc)) => {
-                    let mut s = rc.borrow_mut();
                     for item in &args[1..] {
-                        if s.add_with(item.clone(), |a, b| vm.values_equal(a, b)) {
-                            changed = true;
-                        }
+                        changed |= try_vm!(vm.set_add(rc, item.clone(), line));
                     }
                 }
                 _ => {}
@@ -361,11 +461,31 @@ pub(crate) fn dispatch_util(
         }
         "Arrays::fill" => {
             if let Some(Value::Array(rc)) = args.first() {
-                let val = args.get(1).cloned().unwrap_or(Value::Null);
-                let mut v = rc.borrow_mut();
-                for slot in v.iter_mut() {
-                    *slot = val.clone();
+                let len = rc.borrow().len();
+                let (from, to) = if args.len() == 4 {
+                    (args[1].as_int().unwrap_or(0), args[2].as_int().unwrap_or(0))
+                } else {
+                    (0, len as i32)
+                };
+                let bad = if from > to {
+                    Some(("IllegalArgumentException", format!("fromIndex({}) > toIndex({})", from, to)))
+                } else if from < 0 || to as usize > len {
+                    let index = if from < 0 { from } else { to };
+                    Some((
+                        "ArrayIndexOutOfBoundsException",
+                        format!("Array index out of range: {}", index),
+                    ))
+                } else {
+                    None
+                };
+                if let Some((ex_type, msg)) = bad {
+                    return Some(match vm.raise_exception(ex_type, msg, line) {
+                        Some(o) => Err(o),
+                        None => Ok(Value::Null),
+                    });
                 }
+                let val = args.last().cloned().unwrap_or(Value::Null);
+                rc.borrow_mut()[from as usize..to as usize].fill(val);
             }
             Some(Ok(Value::Null))
         }
@@ -385,7 +505,8 @@ pub(crate) fn dispatch_util(
         "Arrays::asList" => {
             let list = if args.len() == 1 {
                 if let Value::Array(rc) = &args[0] {
-                    Value::new_list(rc.borrow().clone())
+                    // 配列と中身を共有する（どちらを変更しても、もう一方に反映される）
+                    Value::List(rc.clone())
                 } else {
                     Value::new_list(args.to_vec())
                 }
@@ -393,7 +514,7 @@ pub(crate) fn dispatch_util(
                 Value::new_list(args.to_vec())
             };
             if let Value::List(ref rc) = list {
-                vm.mark_list_mutability(rc, crate::vm::ListMutability::FixedSize);
+                vm.mark_list_mutability(rc, ListMutability::FixedSize);
             }
             Some(Ok(list))
         }
@@ -418,6 +539,12 @@ pub(crate) fn dispatch_util(
             Some(Ok(Value::Bool(true)))
         }
         "List::addFirst" | "List::push" => {
+            if let Some(Value::List(rc)) = args.first() {
+                if name == "List::push" && vm.is_stack(rc) {
+                    rc.borrow_mut().push(args.get(1).cloned().unwrap_or(Value::Null));
+                    return Some(Ok(Value::Null));
+                }
+            }
             if let Some(Value::List(rc)) = args.first() {
                 rc.borrow_mut().insert(0, args.get(1).cloned().unwrap_or(Value::Null));
             }
@@ -445,6 +572,7 @@ pub(crate) fn dispatch_util(
                         backing: snap,
                         index: 0,
                         can_remove: false,
+                        source_set: None,
                     }),
                 )))));
             }
@@ -468,6 +596,23 @@ pub(crate) fn dispatch_util(
         }
         "List::peek" | "List::peekFirst" => {
             if let Some(Value::List(rc)) = args.first() {
+                if name == "List::peek" && vm.is_stack(rc) {
+                    let top = rc.borrow().last().cloned();
+                    return Some(match top {
+                        Some(v) => Ok(v),
+                        None => match vm.raise_exception_jdk(
+                            "EmptyStackException",
+                            None,
+                            "空の Stack に対して peek() を呼び出しました（EmptyStackException）".to_string(),
+                            line,
+                        ) {
+                            Some(o) => Err(o),
+                            None => Ok(Value::Null),
+                        },
+                    });
+                }
+            }
+            if let Some(Value::List(rc)) = args.first() {
                 return Some(Ok(rc.borrow().first().cloned().unwrap_or(Value::Null)));
             }
             Some(Ok(Value::Null))
@@ -479,6 +624,23 @@ pub(crate) fn dispatch_util(
             Some(Ok(Value::Null))
         }
         "List::removeFirst" | "List::pop" => {
+            if let Some(Value::List(rc)) = args.first() {
+                if name == "List::pop" && vm.is_stack(rc) {
+                    let top = rc.borrow_mut().pop();
+                    return Some(match top {
+                        Some(v) => Ok(v),
+                        None => match vm.raise_exception_jdk(
+                            "EmptyStackException",
+                            None,
+                            "空の Stack に対して pop() を呼び出しました（EmptyStackException）".to_string(),
+                            line,
+                        ) {
+                            Some(o) => Err(o),
+                            None => Ok(Value::Null),
+                        },
+                    });
+                }
+            }
             if let Some(Value::List(rc)) = args.first() {
                 let mut v = rc.borrow_mut();
                 if v.is_empty() {
@@ -542,10 +704,26 @@ pub(crate) fn dispatch_util(
             Some(Ok(Value::Null))
         }
         "List::addAll" => {
-            let items = extract_collection(args.get(1));
+            let items = extract_collection(args.last());
             let changed = !items.is_empty();
             if let Some(Value::List(rc)) = args.first() {
-                rc.borrow_mut().extend(items);
+                let len = rc.borrow().len();
+                let at = if args.len() == 3 {
+                    args[1].as_int().unwrap_or(0)
+                } else {
+                    len as i32
+                };
+                if at < 0 || at as usize > len {
+                    return Some(match vm.raise_exception(
+                        "IndexOutOfBoundsException",
+                        format!("Index: {}, Size: {}", at, len),
+                        line,
+                    ) {
+                        Some(o) => Err(o),
+                        None => Ok(Value::Null),
+                    });
+                }
+                rc.borrow_mut().splice(at as usize..at as usize, items);
             }
             Some(Ok(Value::Bool(changed)))
         }
@@ -607,7 +785,7 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.first());
             let list = Value::new_list(items);
             if let Value::List(ref rc) = list {
-                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+                vm.mark_list_mutability(rc, ListMutability::Immutable);
             }
             Some(Ok(list))
         }
@@ -657,8 +835,7 @@ pub(crate) fn dispatch_util(
         // ===== Set extras =====
         "Set::first" => {
             if let Some(Value::Set(rc)) = args.first() {
-                let mut items = rc.borrow().to_vec();
-                items.sort_by(compare_sortable_values);
+                let items = rc.borrow().to_vec();
                 if let Some(first) = items.into_iter().next() {
                     return Some(Ok(first));
                 }
@@ -675,8 +852,7 @@ pub(crate) fn dispatch_util(
         }
         "Set::last" => {
             if let Some(Value::Set(rc)) = args.first() {
-                let mut items = rc.borrow().to_vec();
-                items.sort_by(compare_sortable_values);
+                let items = rc.borrow().to_vec();
                 if let Some(last) = items.into_iter().last() {
                     return Some(Ok(last));
                 }
@@ -692,89 +868,35 @@ pub(crate) fn dispatch_util(
             Some(Ok(Value::Null))
         }
         "Set::ceiling" | "Set::floor" | "Set::higher" | "Set::lower" => {
-            let target = args.get(1).unwrap_or(&Value::Null);
-            if let Some(Value::Set(rc)) = args.first() {
-                let mut items = rc.borrow().to_vec();
-                items.sort_by(compare_sortable_values);
-                let res = match name {
-                    "Set::ceiling" => items.into_iter().find(|x| compare_sortable_values(x, target) != std::cmp::Ordering::Less),
-                    "Set::higher" => items.into_iter().find(|x| compare_sortable_values(x, target) == std::cmp::Ordering::Greater),
-                    "Set::floor" => items.into_iter().rev().find(|x| compare_sortable_values(x, target) != std::cmp::Ordering::Greater),
-                    "Set::lower" => items.into_iter().rev().find(|x| compare_sortable_values(x, target) == std::cmp::Ordering::Less),
-                    _ => None,
-                };
-                return Some(Ok(res.unwrap_or(Value::Null)));
+            if let (Some(Value::Set(rc)), Some(target)) = (args.first(), args.get(1)) {
+                let items = rc.borrow().to_vec();
+                let comparator = rc.borrow().comparator();
+                let bounds = try_vm!(tree_bounds(vm, &items, comparator.as_ref(), target, line));
+                let found = tree_neighbor(&name["Set::".len()..], bounds).and_then(|i| items.get(i).cloned());
+                return Some(Ok(found.unwrap_or(Value::Null)));
             }
             Some(Ok(Value::Null))
         }
-        "Set::headSet" => {
-            let to = args.get(1).unwrap_or(&Value::Null);
-            let inclusive = args.get(2).and_then(|v| v.as_bool()).unwrap_or(false);
+        "Set::headSet" | "Set::tailSet" | "Set::subSet" => {
             if let Some(Value::Set(rc)) = args.first() {
-                let mut items = rc.borrow().to_vec();
-                items.sort_by(compare_sortable_values);
-                let filtered: Vec<Value> = items
-                    .into_iter()
-                    .filter(|x| {
-                        let o = compare_sortable_values(x, to);
-                        o == std::cmp::Ordering::Less || (inclusive && o == std::cmp::Ordering::Equal)
-                    })
-                    .collect();
-                return Some(Ok(Value::Set(Rc::new(RefCell::new(
-                    crate::hash_table::JavaHashSet::from_ordered_elems(filtered),
-                )))));
-            }
-            Some(Ok(Value::new_set(Vec::new())))
-        }
-        "Set::tailSet" => {
-            let from = args.get(1).unwrap_or(&Value::Null);
-            let inclusive = args.get(2).and_then(|v| v.as_bool()).unwrap_or(true);
-            if let Some(Value::Set(rc)) = args.first() {
-                let mut items = rc.borrow().to_vec();
-                items.sort_by(compare_sortable_values);
-                let filtered: Vec<Value> = items
-                    .into_iter()
-                    .filter(|x| {
-                        let o = compare_sortable_values(x, from);
-                        o == std::cmp::Ordering::Greater || (inclusive && o == std::cmp::Ordering::Equal)
-                    })
-                    .collect();
-                return Some(Ok(Value::Set(Rc::new(RefCell::new(
-                    crate::hash_table::JavaHashSet::from_ordered_elems(filtered),
-                )))));
-            }
-            Some(Ok(Value::new_set(Vec::new())))
-        }
-        "Set::subSet" => {
-            let from = args.get(1).unwrap_or(&Value::Null);
-            let to = args.get(2).unwrap_or(&Value::Null);
-            if let Some(Value::Set(rc)) = args.first() {
-                let mut items = rc.borrow().to_vec();
-                items.sort_by(compare_sortable_values);
-                let filtered: Vec<Value> = items
-                    .into_iter()
-                    .filter(|x| {
-                        compare_sortable_values(x, from) != std::cmp::Ordering::Less
-                            && compare_sortable_values(x, to) == std::cmp::Ordering::Less
-                    })
-                    .collect();
-                return Some(Ok(Value::Set(Rc::new(RefCell::new(
-                    crate::hash_table::JavaHashSet::from_ordered_elems(filtered),
-                )))));
+                let items = rc.borrow().to_vec();
+                let comparator = rc.borrow().comparator();
+                let op = name["Set::".len()..].trim_end_matches("Set");
+                let range = try_vm!(tree_range(vm, op, &items, comparator.as_ref(), args, line));
+                return Some(new_tree_set(vm, comparator, items[range].to_vec(), line));
             }
             Some(Ok(Value::new_set(Vec::new())))
         }
         "Set::pollFirst" | "Set::pollLast" => {
             if let Some(Value::Set(rc)) = args.first() {
-                let mut items = rc.borrow().to_vec();
-                items.sort_by(compare_sortable_values);
+                let items = rc.borrow().to_vec();
                 let chosen = if name == "Set::pollFirst" {
                     items.into_iter().next()
                 } else {
                     items.into_iter().last()
                 };
                 if let Some(val) = chosen {
-                    rc.borrow_mut().remove_with(&val, |a, b| vm.values_equal(a, b));
+                    try_vm!(vm.set_remove(rc, &val, line));
                     return Some(Ok(val));
                 }
             }
@@ -784,11 +906,8 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.get(1));
             let mut changed = false;
             if let Some(Value::Set(rc)) = args.first() {
-                let mut s = rc.borrow_mut();
                 for item in items {
-                    if s.add_with(item, |a, b| vm.values_equal(a, b)) {
-                        changed = true;
-                    }
+                    changed |= try_vm!(vm.set_add(rc, item, line));
                 }
             }
             Some(Ok(Value::Bool(changed)))
@@ -797,11 +916,8 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.get(1));
             let mut changed = false;
             if let Some(Value::Set(rc)) = args.first() {
-                let mut s = rc.borrow_mut();
                 for item in &items {
-                    if s.remove_with(item, |a, b| vm.values_equal(a, b)) {
-                        changed = true;
-                    }
+                    changed |= try_vm!(vm.set_remove(rc, item, line));
                 }
             }
             Some(Ok(Value::Bool(changed)))
@@ -838,41 +954,33 @@ pub(crate) fn dispatch_util(
 
         // ===== Map extras =====
         "Map::floorKey" | "Map::ceilingKey" | "Map::higherKey" | "Map::lowerKey" => {
-            let target = args.get(1).unwrap_or(&Value::Null);
-            if let Some(Value::Map(rc)) = args.first() {
-                let mut entries = rc.borrow().entries();
-                entries.sort_by(|a, b| compare_sortable_values(&a.0, &b.0));
-                let res = match name {
-                    "Map::ceilingKey" => entries.into_iter().find(|(k, _)| compare_sortable_values(k, target) != std::cmp::Ordering::Less).map(|(k, _)| k),
-                    "Map::higherKey" => entries.into_iter().find(|(k, _)| compare_sortable_values(k, target) == std::cmp::Ordering::Greater).map(|(k, _)| k),
-                    "Map::floorKey" => entries.into_iter().rev().find(|(k, _)| compare_sortable_values(k, target) != std::cmp::Ordering::Greater).map(|(k, _)| k),
-                    "Map::lowerKey" => entries.into_iter().rev().find(|(k, _)| compare_sortable_values(k, target) == std::cmp::Ordering::Less).map(|(k, _)| k),
-                    _ => None,
-                };
-                return Some(Ok(res.unwrap_or(Value::Null)));
+            if let (Some(Value::Map(rc)), Some(target)) = (args.first(), args.get(1)) {
+                let keys = rc.borrow().keys();
+                let comparator = rc.borrow().comparator();
+                let bounds = try_vm!(tree_bounds(vm, &keys, comparator.as_ref(), target, line));
+                let op = name["Map::".len()..].trim_end_matches("Key");
+                let found = tree_neighbor(op, bounds).and_then(|i| keys.get(i).cloned());
+                return Some(Ok(found.unwrap_or(Value::Null)));
             }
             Some(Ok(Value::Null))
         }
         "Set::descendingSet" => {
             if let Some(Value::Set(rc)) = args.first() {
-                let mut items = rc.borrow().to_vec();
-                items.sort_by(|a, b| compare_sortable_values(b, a));
-                let mut s = crate::hash_table::JavaHashSet::new_linked();
-                for it in items {
-                    s.add_with(it, |a, b| vm.values_equal(a, b));
-                }
-                return Some(Ok(Value::Set(Rc::new(RefCell::new(s)))));
+                let items = rc.borrow().to_vec();
+                let comparator = reversed_comparator(rc.borrow().comparator());
+                return Some(new_tree_set(vm, comparator, items, line));
             }
             Some(Ok(Value::Null))
         }
         "Set::descendingIterator" => {
             if let Some(Value::Set(rc)) = args.first() {
                 let mut items = rc.borrow().to_vec();
-                items.sort_by(|a, b| compare_sortable_values(b, a));
+                items.reverse();
                 let state = crate::value::IteratorState {
                     backing: Rc::new(RefCell::new(items)),
                     index: 0,
                     can_remove: false,
+                        source_set: None,
                 };
                 return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(RefCell::new(state))))));
             }
@@ -880,8 +988,7 @@ pub(crate) fn dispatch_util(
         }
         "Map::firstEntry" | "Map::lastEntry" | "Map::pollFirstEntry" | "Map::pollLastEntry" => {
             if let Some(Value::Map(rc)) = args.first() {
-                let mut entries = rc.borrow().entries();
-                entries.sort_by(|a, b| compare_sortable_values(&a.0, &b.0));
+                let entries = rc.borrow().entries();
                 let chosen = if name == "Map::firstEntry" || name == "Map::pollFirstEntry" {
                     entries.into_iter().next()
                 } else {
@@ -889,7 +996,7 @@ pub(crate) fn dispatch_util(
                 };
                 if let Some((k, v)) = chosen {
                     if name == "Map::pollFirstEntry" || name == "Map::pollLastEntry" {
-                        rc.borrow_mut().remove_with(&k, |a, b| vm.values_equal(a, b));
+                        try_vm!(vm.map_remove(rc, &k, line));
                     }
                     return Some(Ok(Value::Native(NativeValue::MapEntry(Box::new((k, v))))));
                 }
@@ -898,67 +1005,28 @@ pub(crate) fn dispatch_util(
         }
         "Map::descendingMap" => {
             if let Some(Value::Map(rc)) = args.first() {
-                let mut entries = rc.borrow().entries();
-                entries.sort_by(|a, b| compare_sortable_values(&b.0, &a.0));
-                let mut m = crate::hash_table::JavaHashMap::new_linked();
-                for (k, v) in entries {
-                    m.put_with(k, v, |a, b| vm.values_equal(a, b));
-                }
-                return Some(Ok(Value::Map(Rc::new(RefCell::new(m)))));
+                let entries = rc.borrow().entries();
+                let comparator = reversed_comparator(rc.borrow().comparator());
+                return Some(new_tree_map(vm, comparator, entries, line));
             }
             Some(Ok(Value::Null))
         }
         "Map::descendingKeySet" => {
             if let Some(Value::Map(rc)) = args.first() {
-                let mut entries = rc.borrow().entries();
-                entries.sort_by(|a, b| compare_sortable_values(&b.0, &a.0));
-                let mut s = crate::hash_table::JavaHashSet::new_linked();
-                for (k, _) in entries {
-                    s.add_with(k, |a, b| vm.values_equal(a, b));
-                }
-                return Some(Ok(Value::Set(Rc::new(RefCell::new(s)))));
+                let keys = rc.borrow().keys();
+                let comparator = reversed_comparator(rc.borrow().comparator());
+                return Some(new_tree_set(vm, comparator, keys, line));
             }
             Some(Ok(Value::Null))
         }
         "Map::headMap" | "Map::tailMap" | "Map::subMap" => {
             if let Some(Value::Map(rc)) = args.first() {
-                let mut entries = rc.borrow().entries();
-                entries.sort_by(|a, b| compare_sortable_values(&a.0, &b.0));
-                let mut m = crate::hash_table::JavaHashMap::new_linked();
-                match name {
-                    "Map::headMap" => {
-                        let to = args.get(1).unwrap_or(&Value::Null);
-                        let inc = args.get(2).and_then(|v| v.as_bool()).unwrap_or(false);
-                        for (k, v) in entries {
-                            let o = compare_sortable_values(&k, to);
-                            if o == std::cmp::Ordering::Less || (inc && o == std::cmp::Ordering::Equal) {
-                                m.put_with(k, v, |a, b| vm.values_equal(a, b));
-                            }
-                        }
-                    }
-                    "Map::tailMap" => {
-                        let from = args.get(1).unwrap_or(&Value::Null);
-                        let inc = args.get(2).and_then(|v| v.as_bool()).unwrap_or(true);
-                        for (k, v) in entries {
-                            let o = compare_sortable_values(&k, from);
-                            if o == std::cmp::Ordering::Greater || (inc && o == std::cmp::Ordering::Equal) {
-                                m.put_with(k, v, |a, b| vm.values_equal(a, b));
-                            }
-                        }
-                    }
-                    _ => {
-                        let from = args.get(1).unwrap_or(&Value::Null);
-                        let to = args.get(2).unwrap_or(&Value::Null);
-                        for (k, v) in entries {
-                            if compare_sortable_values(&k, from) != std::cmp::Ordering::Less
-                                && compare_sortable_values(&k, to) == std::cmp::Ordering::Less
-                            {
-                                m.put_with(k, v, |a, b| vm.values_equal(a, b));
-                            }
-                        }
-                    }
-                }
-                return Some(Ok(Value::Map(Rc::new(RefCell::new(m)))));
+                let entries = rc.borrow().entries();
+                let keys = rc.borrow().keys();
+                let comparator = rc.borrow().comparator();
+                let op = name["Map::".len()..].trim_end_matches("Map");
+                let range = try_vm!(tree_range(vm, op, &keys, comparator.as_ref(), args, line));
+                return Some(new_tree_map(vm, comparator, entries[range].to_vec(), line));
             }
             Some(Ok(Value::new_map(Vec::new())))
         }
@@ -982,7 +1050,7 @@ pub(crate) fn dispatch_util(
                     return Some(Err(e));
                 }
             } else {
-                items.sort_by(compare_sortable_values);
+                try_vm!(vm.sort_values_natural(&mut items, line));
             }
             Some(Ok(Value::Native(NativeValue::PriorityQueue(Rc::new(RefCell::new(
                 crate::value::PriorityQueueState { items, comparator },
@@ -1136,34 +1204,21 @@ pub(crate) fn dispatch_util(
                     return Some(Ok(Value::Null));
                 }
                 let entries = src.borrow().entries();
-                let mut d = dest.borrow_mut();
                 for (k, v) in entries {
-                    d.put_with(k, v, |a, b| vm.values_equal(a, b));
+                    try_vm!(vm.map_put(dest, k, v, line));
                 }
             }
             Some(Ok(Value::Null))
         }
-        "Map::putIfAbsent" => {
+        "Map::putIfAbsent" | "Map::replace" => {
             if let Some(Value::Map(rc)) = args.first() {
                 let key = args.get(1).cloned().unwrap_or(Value::Null);
                 let val = args.get(2).cloned().unwrap_or(Value::Null);
-                let mut m = rc.borrow_mut();
-                if let Some(existing) = m.get_with(&key, |a, b| vm.values_equal(a, b)) {
-                    return Some(Ok(existing.clone()));
+                let existing = try_vm!(vm.map_get(rc, &key, line));
+                if existing.is_some() == (name == "Map::replace") {
+                    try_vm!(vm.map_put(rc, key, val, line));
                 }
-                m.put_with(key, val, |a, b| vm.values_equal(a, b));
-            }
-            Some(Ok(Value::Null))
-        }
-        "Map::replace" => {
-            if let Some(Value::Map(rc)) = args.first() {
-                let key = args.get(1).cloned().unwrap_or(Value::Null);
-                let val = args.get(2).cloned().unwrap_or(Value::Null);
-                let mut m = rc.borrow_mut();
-                if m.contains_key_with(&key, |a, b| vm.values_equal(a, b)) {
-                    let old = m.put_with(key, val, |a, b| vm.values_equal(a, b)).unwrap_or(Value::Null);
-                    return Some(Ok(old));
-                }
+                return Some(Ok(existing.unwrap_or(Value::Null)));
             }
             Some(Ok(Value::Null))
         }
@@ -1171,18 +1226,15 @@ pub(crate) fn dispatch_util(
             if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
                 (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
             {
-                let old_val = rc
-                    .borrow()
-                    .get_with(&key, |a, b| vm.values_equal(a, b))
-                    .cloned()
+                let old_val = try_vm!(vm.map_get(&rc, &key, line))
                     .unwrap_or(Value::Null);
                 match vm.call_closure_sync(&func, vec![key.clone(), old_val], line) {
                     Ok(Value::Null) => {
-                        rc.borrow_mut().remove_with(&key, |a, b| vm.values_equal(a, b));
+                        try_vm!(vm.map_remove(&rc, &key, line));
                         return Some(Ok(Value::Null));
                     }
                     Ok(computed) => {
-                        rc.borrow_mut().put_with(key, computed.clone(), |a, b| vm.values_equal(a, b));
+                        try_vm!(vm.map_put(&rc, key, computed.clone(), line));
                         return Some(Ok(computed));
                     }
                     Err(outcome) => return Some(Err(outcome)),
@@ -1194,19 +1246,16 @@ pub(crate) fn dispatch_util(
             if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
                 (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
             {
-                let existing = rc
-                    .borrow()
-                    .get_with(&key, |a, b| vm.values_equal(a, b))
-                    .cloned();
+                let existing = try_vm!(vm.map_get(&rc, &key, line));
                 if let Some(old_val) = existing {
                     if !matches!(old_val, Value::Null) {
                         match vm.call_closure_sync(&func, vec![key.clone(), old_val], line) {
                             Ok(Value::Null) => {
-                                rc.borrow_mut().remove_with(&key, |a, b| vm.values_equal(a, b));
+                                try_vm!(vm.map_remove(&rc, &key, line));
                                 return Some(Ok(Value::Null));
                             }
                             Ok(computed) => {
-                                rc.borrow_mut().put_with(key, computed.clone(), |a, b| vm.values_equal(a, b));
+                                try_vm!(vm.map_put(&rc, key, computed.clone(), line));
                                 return Some(Ok(computed));
                             }
                             Err(outcome) => return Some(Err(outcome)),
@@ -1220,13 +1269,13 @@ pub(crate) fn dispatch_util(
             if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
                 (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
             {
-                if let Some(existing) = rc.borrow().get_with(&key, |a, b| vm.values_equal(a, b)) {
-                    return Some(Ok(existing.clone()));
+                if let Some(existing) = try_vm!(vm.map_get(&rc, &key, line)) {
+                    return Some(Ok(existing));
                 }
                 match vm.call_closure_sync(&func, vec![key.clone()], line) {
                     Ok(computed) => {
                         if !matches!(computed, Value::Null) {
-                            rc.borrow_mut().put_with(key, computed.clone(), |a, b| vm.values_equal(a, b));
+                            try_vm!(vm.map_put(&rc, key, computed.clone(), line));
                         }
                         return Some(Ok(computed));
                     }
@@ -1242,10 +1291,7 @@ pub(crate) fn dispatch_util(
                 args.get(2).cloned(),
                 args.get(3).cloned(),
             ) {
-                let existing = rc
-                    .borrow()
-                    .get_with(&key, |a, b| vm.values_equal(a, b))
-                    .cloned();
+                let existing = try_vm!(vm.map_get(&rc, &key, line));
                 let new_val = if let Some(old_v) = existing {
                     match vm.call_closure_sync(&func, vec![old_v, val], line) {
                         Ok(res) => res,
@@ -1254,7 +1300,7 @@ pub(crate) fn dispatch_util(
                 } else {
                     val
                 };
-                rc.borrow_mut().put_with(key, new_val.clone(), |a, b| vm.values_equal(a, b));
+                try_vm!(vm.map_put(&rc, key, new_val.clone(), line));
                 return Some(Ok(new_val));
             }
             Some(Ok(Value::Null))
@@ -1270,57 +1316,53 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
-        "TreeMap::new" => {
-            let mut m = crate::hash_table::JavaHashMap::new_sorted();
-            if let Some(Value::Map(src)) = args.first() {
-                for (k, v) in src.borrow().entries() {
-                    m.put_with(k, v, |a, b| vm.values_equal(a, b));
-                }
+        "TreeMap::new" => match args.first() {
+            Some(Value::Map(src)) => {
+                let comparator = src.borrow().comparator();
+                let entries = src.borrow().entries();
+                Some(new_tree_map(vm, comparator, entries, line))
             }
-            Some(Ok(Value::Map(Rc::new(RefCell::new(m)))))
-        }
-        "TreeSet::new" => {
-            let mut s = crate::hash_table::JavaHashSet::new_sorted();
-            match args.first() {
-                Some(Value::List(src)) => {
-                    for e in src.borrow().iter().cloned() {
-                        s.add_with(e, |a, b| vm.values_equal(a, b));
-                    }
-                }
-                Some(Value::Set(src)) => {
-                    for e in src.borrow().to_vec() {
-                        s.add_with(e, |a, b| vm.values_equal(a, b));
-                    }
-                }
-                _ => {}
+            Some(comparator @ (Value::Closure(_) | Value::Object { .. })) => {
+                Some(new_tree_map(vm, Some(comparator.clone()), Vec::new(), line))
             }
-            Some(Ok(Value::Set(Rc::new(RefCell::new(s)))))
+            _ => Some(new_tree_map(vm, None, Vec::new(), line)),
+        },
+        "TreeSet::new" => match args.first() {
+            Some(comparator @ (Value::Closure(_) | Value::Object { .. })) => {
+                Some(new_tree_set(vm, Some(comparator.clone()), Vec::new(), line))
+            }
+            Some(src) => {
+                let comparator = match src {
+                    Value::Set(set) => set.borrow().comparator(),
+                    _ => None,
+                };
+                Some(new_tree_set(vm, comparator, extract_collection(Some(src)), line))
+            }
+            None => Some(new_tree_set(vm, None, Vec::new(), line)),
+        },
+        "EnumSet::of" => Some(new_tree_set(vm, None, args.to_vec(), line)),
+        "Stack::new" => {
+            let list = Rc::new(RefCell::new(Vec::new()));
+            vm.mark_list_mutable(&list);
+            vm.mark_list_mutability(&list, ListMutability::Stack);
+            Some(Ok(Value::List(list)))
         }
         "LinkedHashMap::new" => {
-            let mut m = crate::hash_table::JavaHashMap::new_linked();
+            let map = Rc::new(RefCell::new(JavaHashMap::new_linked()));
             if let Some(Value::Map(src)) = args.first() {
-                for (k, v) in src.borrow().entries() {
-                    m.put_with(k, v, |a, b| vm.values_equal(a, b));
+                let entries = src.borrow().entries();
+                for (k, v) in entries {
+                    try_vm!(vm.map_put(&map, k, v, line));
                 }
             }
-            Some(Ok(Value::Map(Rc::new(RefCell::new(m)))))
+            Some(Ok(Value::Map(map)))
         }
         "LinkedHashSet::new" => {
-            let mut s = crate::hash_table::JavaHashSet::new_linked();
-            match args.first() {
-                Some(Value::List(src)) => {
-                    for e in src.borrow().iter().cloned() {
-                        s.add_with(e, |a, b| vm.values_equal(a, b));
-                    }
-                }
-                Some(Value::Set(src)) => {
-                    for e in src.borrow().to_vec() {
-                        s.add_with(e, |a, b| vm.values_equal(a, b));
-                    }
-                }
-                _ => {}
+            let set = Rc::new(RefCell::new(JavaHashSet::new_linked()));
+            for item in extract_collection(args.first()) {
+                try_vm!(vm.set_add(&set, item, line));
             }
-            Some(Ok(Value::Set(Rc::new(RefCell::new(s)))))
+            Some(Ok(Value::Set(set)))
         }
         "Set::removeIf" => {
             if let (Some(Value::Set(rc)), Some(Value::Closure(pred))) = (args.first(), args.get(1).cloned()) {
@@ -1334,16 +1376,8 @@ pub(crate) fn dispatch_util(
                     }
                 }
                 let removed_any = !to_remove.is_empty();
-                let backing_map = rc.borrow().backing_map.clone();
                 for item in to_remove {
-                    rc.borrow_mut().remove_with(&item, |a, b| vm.values_equal(a, b));
-                    if let Some(ref map) = backing_map {
-                        let key_to_remove = match &item {
-                            Value::Native(NativeValue::MapEntry(pair)) => &pair.0,
-                            other => other,
-                        };
-                        map.borrow_mut().remove_with(key_to_remove, |a, b| vm.values_equal(a, b));
-                    }
+                    try_vm!(vm.set_remove(rc, &item, line));
                 }
                 return Some(Ok(Value::Bool(removed_any)));
             }
@@ -1375,6 +1409,7 @@ pub(crate) fn dispatch_util(
                         backing: rc.clone(),
                         index: 0,
                         can_remove: false,
+                        source_set: None,
                     }),
                 )))));
             }
@@ -1388,6 +1423,7 @@ pub(crate) fn dispatch_util(
                         backing: snap,
                         index: 0,
                         can_remove: false,
+                        source_set: Some(rc.clone()),
                     }),
                 )))));
             }
@@ -1401,6 +1437,7 @@ pub(crate) fn dispatch_util(
                         backing: rc.clone(),
                         index: start.min(rc.borrow().len()),
                         can_remove: false,
+                        source_set: None,
                     }),
                 )))));
             }
@@ -1505,14 +1542,17 @@ pub(crate) fn dispatch_util(
                 let mut st = it.borrow_mut();
                 if st.can_remove && st.index > 0 {
                     st.index -= 1;
-                    let idx = st.index;
-                    {
-                        let mut b = st.backing.borrow_mut();
-                        if idx < b.len() {
-                            b.remove(idx);
-                        }
-                    }
                     st.can_remove = false;
+                    let idx = st.index;
+                    let removed = {
+                        let mut b = st.backing.borrow_mut();
+                        (idx < b.len()).then(|| b.remove(idx))
+                    };
+                    let source = st.source_set.clone();
+                    drop(st);
+                    if let (Some(set), Some(item)) = (source, removed) {
+                        try_vm!(vm.set_remove(&set, &item, line));
+                    }
                 }
             }
             Some(Ok(Value::Null))
@@ -1551,7 +1591,7 @@ pub(crate) fn dispatch_util(
         "Map::firstKey" => {
             if let Some(Value::Map(rc)) = args.first() {
                 let entries = rc.borrow();
-                if let Some((k, _)) = entries.iter().min_by(|(k1, _), (k2, _)| compare_sortable_values(k1, k2)) {
+                if let Some((k, _)) = entries.iter().next() {
                     return Some(Ok(k.clone()));
                 }
                 return Some(match vm.raise_exception(
@@ -1568,7 +1608,7 @@ pub(crate) fn dispatch_util(
         "Map::lastKey" => {
             if let Some(Value::Map(rc)) = args.first() {
                 let entries = rc.borrow();
-                if let Some((k, _)) = entries.iter().max_by(|(k1, _), (k2, _)| compare_sortable_values(k1, k2)) {
+                if let Some((k, _)) = entries.iter().last() {
                     return Some(Ok(k.clone()));
                 }
                 return Some(match vm.raise_exception(
@@ -1589,11 +1629,11 @@ pub(crate) fn dispatch_util(
                 let end = vals.iter().position(|v| vm.values_equal(v, to));
                 if let (Some(s), Some(e)) = (start, end) {
                     if s <= e {
-                        return Some(Ok(Value::new_set(vals[s..=e].to_vec())));
+                        return Some(new_tree_set(vm, None, vals[s..=e].to_vec(), line));
                     }
                 }
             }
-            Some(Ok(Value::new_set(Vec::new())))
+            Some(new_tree_set(vm, None, Vec::new(), line))
         }
         "EnumSet::complementOf" => {
             if let (Some(Value::Array(all)), Some(existing)) = (args.first(), args.get(1)) {
@@ -1604,9 +1644,9 @@ pub(crate) fn dispatch_util(
                     .filter(|v| !ex.iter().any(|x| vm.values_equal(v, x)))
                     .cloned()
                     .collect();
-                return Some(Ok(Value::new_set(comp)));
+                return Some(new_tree_set(vm, None, comp, line));
             }
-            Some(Ok(Value::new_set(Vec::new())))
+            Some(new_tree_set(vm, None, Vec::new(), line))
         }
         "Dynamic::stream" => match args.first() {
             Some(Value::List(rc)) | Some(Value::Array(rc)) => {
@@ -1633,7 +1673,7 @@ pub(crate) fn dispatch_util(
         "Dynamic::compareTo" => {
             let a = args.first().unwrap_or(&Value::Null);
             let b = args.get(1).unwrap_or(&Value::Null);
-            let n = match compare_sortable_values(a, b) {
+            let n = match try_vm!(vm.compare_values_natural(a, b, line)) {
                 Ordering::Less => -1,
                 Ordering::Equal => 0,
                 Ordering::Greater => 1,
@@ -1861,6 +1901,7 @@ fn extract_collection(v: Option<&Value>) -> Vec<Value> {
     match v {
         Some(Value::List(rc)) | Some(Value::Array(rc)) => rc.borrow().clone(),
         Some(Value::Set(rc)) => rc.borrow().to_vec(),
+        Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.clone(),
         _ => Vec::new(),
     }
 }

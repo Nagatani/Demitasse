@@ -860,6 +860,103 @@ void main() {
 "#,
         expected_output: "あと30円足りません 30\n空です\nwrap / For input string: \"x1\"\njava.lang.IllegalStateException: in\njava.lang.IllegalStateException: in2\nMy: [7] x\nnull\nQuiet!\n7 true false\n[7] y\nIAE true\n[7] none7\nfinally\n[7] f\n",
     },
+    PositiveCase {
+        name: "issue96_collections",
+        source: r#"
+enum C { R, G, B }
+record Ev(String name, LocalDate d) {}
+record S(int v) implements Comparable<S> { public int compareTo(S o) { return Integer.compare(o.v, v); } }
+void main() {
+    long big = 5000000000L;
+    IO.println(Math.max(big, 1) + " " + Math.max(1.5f, 2) + " " + Math.round(4.6e10) + " " + Math.floorMod(-7L, 3));
+    Set<S> t = new TreeSet<>(); t.add(new S(1)); t.add(new S(5)); IO.println(t);
+    PriorityQueue<S> pq = new PriorityQueue<>(List.of(new S(1), new S(5))); IO.println(pq.poll());
+    List<Ev> evs = new ArrayList<>(List.of(new Ev("b", LocalDate.of(2025, 5, 1)), new Ev("a", LocalDate.of(2024, 1, 1))));
+    evs.sort(Comparator.comparing(Ev::d)); IO.println(evs);
+    List<BigDecimal> l = new ArrayList<>(List.of(new BigDecimal("10"), new BigDecimal("9.5"), new BigDecimal("100")));
+    Collections.sort(l); IO.println(l + " " + Collections.max(l));
+    Set<Integer> s = new HashSet<>(Set.of(1, 2, 3, 4)); Iterator<Integer> i = s.iterator(); while (i.hasNext()) if (i.next() % 2 == 0) i.remove(); IO.println(s);
+    int[] a = {7, 7, 7, 7, 7}; Arrays.fill(a, 1, 3, 0); IO.println(Arrays.toString(a));
+    Map<String, Integer> m = new TreeMap<>(); m.put("a", 1); List<String> k = new ArrayList<>(m.keySet()); IO.println(k);
+    Stack<Integer> st = new Stack<>(); st.push(1); st.push(2); IO.println(st); for (int x : st) IO.print(x + " "); st.pop(); st.pop();
+    try { st.pop(); } catch (EmptyStackException e) { IO.println("empty"); }
+    Map<C, Integer> em = new EnumMap<>(C.class); em.put(C.B, 1); em.put(C.R, 2); IO.println(em + " " + EnumSet.allOf(C.class));
+    List<Integer> li = new ArrayList<>(List.of(5, 3)); li.addAll(0, List.of(0)); IO.println(li);
+    Integer[] arr = {3, 1, 2}; Collections.reverse(Arrays.asList(arr)); IO.println(Arrays.toString(arr));
+    Integer x5 = 5; Long y5 = 5L; IO.println(x5.equals(y5)); Map<Long, String> lm = new HashMap<>(); lm.put(1L, "a"); IO.println(lm.get(1) + " " + lm.get(1L) + " " + lm.containsKey(1));
+    StringBuilder sb = new StringBuilder("x"); sb.append(new char[]{'h', 'i'}); IO.println(sb);
+    Set<Long> ls = new HashSet<>(Set.of(1L)); IO.println(ls.contains(1) + " " + ls.contains(1L) + " " + ls.remove(1) + ls);
+}
+"#,
+        expected_output: "5000000000 2.0 46000000000 2\n[S[v=5], S[v=1]]\nS[v=5]\n[Ev[name=a, d=2024-01-01], Ev[name=b, d=2025-05-01]]\n[9.5, 10, 100] 100\n[1, 3]\n[7, 0, 0, 7, 7]\n[a]\n[1, 2]\n1 2 empty\n{R=2, B=1} [R, G, B]\n[0, 5, 3]\n[2, 1, 3]\nfalse\nnull a false\nxhi\nfalse true false[1]\n",
+    },
+    PositiveCase {
+        name: "issue96_exceptions_in_lambdas",
+        source: r#"
+class P { int x; P(int x) { this.x = x; } public String toString() { return "P" + x; } }
+void f() { List.of(1, 2, 3).forEach(x -> { if (x == 2) throw new IllegalStateException("f" + x); IO.println(x); }); }
+void main() {
+ try { f(); } catch (IllegalStateException e) { IO.println(e.getMessage()); } finally { IO.println("fin"); }
+ List.of(1, 2).forEach(x -> { try { if (x == 1) throw new RuntimeException("in"); IO.println("ok" + x); } catch (RuntimeException e) { IO.println(e.getMessage()); } });
+ Map<String, Integer> m = new HashMap<>(); try { m.computeIfAbsent("k", k -> { throw new RuntimeException("cia"); }); } catch (RuntimeException e) { IO.println(e.getMessage() + m); }
+ for (int i = 0; i < 3; i++) { try { int j = i; Optional.of(1).map(v -> 10 / j).ifPresent(v -> IO.println(v)); } catch (ArithmeticException e) { IO.println(e.getMessage()); } }
+ try { List.of(1).forEach(x -> List.of(2).forEach(y -> { throw new RuntimeException("deep" + x + y); })); } catch (RuntimeException e) { IO.println(e.getMessage()); }
+ IO.println(String.format("%s %s", new P(1), List.of(new P(2))) + String.join(",", List.of("a")) + Stream.of(new P(3)).map(P::toString).collect(Collectors.joining("|")));
+}
+"#,
+        expected_output: "1\nf2\nfin\nin\nok2\ncia{}\n/ by zero\n10\n5\ndeep12\nP1 [P2]aP3\n",
+    },
+    PositiveCase {
+        name: "issue96_math_format_regex_time",
+        source: r#"
+void main() {
+ IO.println(Math.floorMod(7, -3) + " " + Math.floorMod(-7, 3) + " " + Math.floorDiv(-7, 2) + " " + Math.floorDiv(7L, -2) + " " + Math.min(3L, 2) + " " + Math.round(2.5) + " " + Math.round(-2.5) + " " + Math.round(2.4f) + " " + Math.min(1f, 2f) + Math.clamp(15L, 0, 10));
+ int r = Math.round(2.5f); long q = Math.round(3.7); int z = (int) Math.round(1.2); IO.println(r + q + z);
+ IO.println(new BigDecimal(0.1).toString().length() + " " + BigDecimal.valueOf(0.1) + " " + BigDecimal.valueOf(100.0) + " " + BigDecimal.valueOf(5) + " " + new BigDecimal(2.5));
+ IO.println(String.format("%05d|%-5s|%1$s|%,.1f|%08.3f|%.1f", 42, "ab", new BigDecimal("12345.65"), new BigDecimal("-3.14159"), new BigDecimal("0.05")));
+ IO.println("a-b_c".replaceAll("(?<x>[a-z])-(?<y>[a-z])", "${y}-${x}") + " " + "price: $5".replaceAll("\\$(\\d)", "\\$$1$1") + " " + "foobar".replaceAll("(?<=foo)bar", "X") + " " + "foobaz".matches("foo(?!bar).*") + " " + "aXbxc".split("(?i)x").length);
+ try { IO.println("a".matches("(a")); } catch (PatternSyntaxException e) { IO.println("pse"); }
+ IO.println(LocalDate.parse("2025/04/01", DateTimeFormatter.ofPattern("yyyy/MM/dd")) + " " + LocalDate.parse("1/2/2025", DateTimeFormatter.ofPattern("d/M/yyyy")) + " " + LocalTime.parse("09:05") + " " + LocalDateTime.parse("2025-04-01T10:20:30") + " " + LocalDateTime.parse("2025-04-01 10:20", DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+ for (String s : List.of("2025-02-30", "2025-13-01", "abc", "2025-04-01x")) try { LocalDate.parse(s); IO.println("ok"); } catch (DateTimeParseException e) { IO.print("ng "); }
+ IO.println(LocalTime.of(0, 5).format(DateTimeFormatter.ofPattern("h:mm")) + LocalTime.of(12, 5).format(DateTimeFormatter.ofPattern("hh:mm")));
+ Long a = 5L; Integer b = 5; Object o = 5; IO.println(a.equals(5L) + " " + b.equals(5) + " " + o.equals(5L) + " " + (a == 5) + " " + new HashSet<>(List.of(1, 2)).contains(1) + List.of(1L, 2L).contains(1L));
+ Stack<String> st = new Stack<>(); st.push("a"); st.push("b"); IO.println(st.peek() + st.pop() + st.size() + st.isEmpty() + st); Deque<Integer> dq = new ArrayDeque<>(); dq.push(1); dq.push(2); IO.println(dq + " " + dq.pop());
+}
+"#,
+        expected_output: "-2 2 -4 -4 2 3 -2 2 1.010\n8\n57 0.1 100.0 5 2.5\n00042|ab   |42|12,345.7|-003.142|0.1\nb-a_c price: $55 fooX true 3\npse\n2025-04-01 2025-02-01 09:05 2025-04-01T10:20:30 2025-04-01T10:20\nng ng ng ng 12:0512:05\ntrue true false true truetrue\nbb1false[a]\n[2, 1] 2\n",
+    },
+    PositiveCase {
+        name: "issue96_streams",
+        source: r#"
+void main() {
+ IO.println(Stream.iterate(1, x -> x * 2).peek(x -> IO.print("p" + x + " ")).takeWhile(x -> x < 20).map(x -> x + 1).toList());
+ IO.println(Stream.iterate(1, x -> x + 1).filter(x -> x % 7 == 0).findFirst().get() + " " + Stream.iterate(1, x -> x + 1).anyMatch(x -> x > 10));
+ IO.println(Stream.of(3, 1, 2).peek(x -> IO.print(x)).sorted().limit(2).skip(1).map(x -> "s" + x).collect(Collectors.joining(",")));
+ IO.println(Stream.of(List.of(1, 2), List.of(3)).flatMap(l -> l.stream()).distinct().count());
+ IO.println(IntStream.range(0, 5).mapToDouble(i -> i).average().getAsDouble() + " " + IntStream.rangeClosed(1, 3).mapToObj(i -> "n" + i).toList());
+ IO.println("hello".chars().filter(c -> c == 'l').count() + " " + "abc".chars().mapToObj(c -> (char) c).map(c -> (char) (c + 1)).toList() + "ab".chars().map(c -> c + 1).boxed().toList());
+ Stream.of(1, 2, 3, 4).filter(x -> { IO.print("f" + x); return x % 2 == 0; }).forEach(x -> IO.println("!" + x));
+ IO.println(Stream.of("a", "bb").mapToInt(String::length).max().getAsInt());
+ double[] d = new double[3]; Arrays.fill(d, 1); IO.println(Arrays.toString(d)); long[] la = {1, 2}; IO.println(Arrays.stream(la).sum());
+ List<String> fixed = Arrays.asList("b", "a"); Collections.sort(fixed); IO.println(fixed); try { fixed.add("c"); } catch (UnsupportedOperationException e) { IO.println("uoe"); }
+}
+"#,
+        expected_output: "p1 p2 p4 p8 p16 p32 [2, 3, 5, 9, 17]\n7 true\n312s2\n3\n2.0 [n1, n2, n3]\n2 [b, c, d][98, 99]\nf1f2!2\nf3f4!4\n2\n[1.0, 1.0, 1.0]\n3\n[a, b]\nuoe\n",
+    },
+    PositiveCase {
+        name: "issue96_tree_collections",
+        source: r#"
+enum C { R, G, B }
+void main() {
+ TreeSet<String> t = new TreeSet<>(Comparator.comparing(String::length)); t.add("bbb"); t.add("a"); t.add("ccc"); t.add("zz"); IO.println(t + " " + t.first() + t.last() + t.floor("xx") + t.higher("qq") + t.headSet("yyy") + t.descendingSet() + t.contains("qqq"));
+ TreeMap<Integer, String> m = new TreeMap<>((a, b) -> b - a); for (int i = 0; i < 5; i++) m.put(i, "v" + i); IO.println(m + " " + m.firstKey() + m.lastKey() + m.floorKey(3) + m.headMap(2) + m.tailMap(2) + m.get(3) + m.descendingMap()); m.remove(4); m.merge(3, "x", String::concat); m.computeIfAbsent(9, k -> "n" + k); IO.println(m); IO.println(m.pollFirstEntry());
+ TreeSet<Integer> n = new TreeSet<>(List.of(5, 1, 9)); IO.println(n.ceiling(6) + " " + n.lower(5) + " " + n.subSet(1, 9) + n.tailSet(5, false) + n.floor(0) + n.pollFirst() + n);
+ Set<C> es = EnumSet.of(C.B, C.R); es.add(C.G); IO.println(es + " " + EnumSet.range(C.G, C.B) + EnumSet.complementOf(EnumSet.of(C.G)) + EnumSet.noneOf(C.class));
+ Map<String, Integer> hm = new HashMap<>(Map.of("a", 1, "b", 2)); hm.entrySet().removeIf(e -> e.getValue() == 1); IO.println(hm); Iterator<String> it = hm.keySet().iterator(); it.next(); it.remove(); IO.println(hm);
+}
+"#,
+        expected_output: "[a, zz, bbb] abbbzzbbb[a, zz][bbb, zz, a]true\n{4=v4, 3=v3, 2=v2, 1=v1, 0=v0} 403{4=v4, 3=v3}{2=v2, 1=v1, 0=v0}v3{0=v0, 1=v1, 2=v2, 3=v3, 4=v4}\n{9=n9, 3=v3x, 2=v2, 1=v1, 0=v0}\n9=n9\n9 1 [1, 5][9]null1[5, 9]\n[R, G, B] [G, B][R, B][]\n{b=2}\n{}\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -1090,6 +1187,24 @@ class E extends Exception { } void f() { throw new E(); } void main() { try { f(
         name: "issue94_unknown_method_on_caught_exception",
         source: r#"
 class E extends Exception { E(String m) { super(m); } } void main() { try { throw new E("a"); } catch (E e) { IO.println(e.getCode()); } }
+"#,
+    },
+    NegativeCase {
+        name: "issue96_double_sum_to_int",
+        source: r#"
+void main() { int n = Stream.of(1, 2).mapToDouble(x -> x).sum(); IO.println(n); }
+"#,
+    },
+    NegativeCase {
+        name: "issue96_max_long_to_int",
+        source: r#"
+void main() { long big = 5L; int n = Math.max(big, 1); IO.println(n); }
+"#,
+    },
+    NegativeCase {
+        name: "issue96_round_long_to_int",
+        source: r#"
+void main() { int n = Math.round(2.5); IO.println(n); }
 "#,
     },
 ];

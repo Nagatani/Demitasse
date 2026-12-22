@@ -358,6 +358,7 @@ impl Parser {
                     kind: ExprKind::NewList {
                         elem_ty: Some(elem_ty.base.clone()),
                         init: None,
+                        stack: false,
                     },
                     span,
                 }),
@@ -3518,7 +3519,11 @@ impl Parser {
         );
         let is_sorted = matches!(
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
-            Some(TokenKind::Ident(s)) if s == "TreeMap" || s == "TreeSet"
+            Some(TokenKind::Ident(s)) if s == "TreeMap" || s == "TreeSet" || s == "EnumMap"
+        );
+        let is_stack = matches!(
+            self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
+            Some(TokenKind::Ident(s)) if s == "Stack"
         );
         if base == TypeAnn::List || base == TypeAnn::Set {
             let elem_ty = if self.peek_kind() == &TokenKind::Lt {
@@ -3557,7 +3562,7 @@ impl Parser {
             self.expect(&TokenKind::RParen, "')'");
             let end = self.prev_span();
             let kind = if base == TypeAnn::List {
-                ExprKind::NewList { elem_ty, init }
+                ExprKind::NewList { elem_ty, init, stack: is_stack }
             } else {
                 ExprKind::NewSet { elem_ty, init, linked: is_linked, sorted: is_sorted }
             };

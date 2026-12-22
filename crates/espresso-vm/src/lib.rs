@@ -3,6 +3,7 @@ pub mod stdlib_io;
 pub mod stdlib_lang_stream;
 pub mod stdlib_math;
 pub mod stdlib_regex;
+pub mod stdlib_stream;
 pub mod stdlib_text_time;
 pub mod stdlib_time;
 pub mod stdlib_util;

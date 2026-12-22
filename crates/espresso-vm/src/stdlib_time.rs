@@ -321,7 +321,11 @@ pub(crate) fn dispatch_time(
         }
         "LocalTime::parse" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            match parse_local_time(&s) {
+            let pat = match args.get(1) {
+                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(p.as_str()),
+                _ => None,
+            };
+            match parse_local_time(&s, pat) {
                 Ok((hour, minute, second, nano)) => {
                     Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
                 }
@@ -827,6 +831,15 @@ fn extract_period(v: &Value) -> Option<(i32, i32, i32)> {
     }
 }
 
+/// 日付・時刻・期間どうしの大小。比べられない組み合わせなら None
+pub(crate) fn compare_temporals(a: &NativeValue, b: &NativeValue) -> Option<Ordering> {
+    let (a, b) = (Value::Native(a.clone()), Value::Native(b.clone()));
+    if let (Some(x), Some(y)) = (extract_dur(&a), extract_dur(&b)) {
+        return Some(x.cmp(&y));
+    }
+    Some(temporal_to_epoch_sec_nano(&a)?.cmp(&temporal_to_epoch_sec_nano(&b)?))
+}
+
 fn temporal_to_epoch_sec_nano(v: &Value) -> Option<(i64, u32)> {
     match v {
         Value::Native(NativeValue::Instant { epoch_sec, nano }) => Some((*epoch_sec, *nano)),
@@ -898,70 +911,119 @@ fn chrono_between(unit: &str, a: Option<&Value>, b: Option<&Value>) -> i64 {
     }
 }
 
-fn parse_local_date(s: &str, _pat: Option<&str>) -> Result<(i32, u8, u8), String> {
-    let nums = extract_number_groups(s);
-    if nums.len() >= 3 {
-        let y = nums[0];
-        let m = nums[1] as u8;
-        let d = nums[2] as u8;
-        if (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m) {
-            return Ok((y, m, d));
-        }
-    }
-    Err(format!("日付を解析できません: '{}'", s))
+/// 書式の文字列に沿って読み取った値（年・月・日・時・分・秒・ナノ秒）
+struct ParsedTemporal {
+    date: (i32, u8, u8),
+    time: (u8, u8, u8, u32),
 }
 
-fn parse_local_time(s: &str) -> Result<(u8, u8, u8, u32), String> {
-    let nums = extract_number_groups(s);
-    if nums.len() >= 2 {
-        let h = nums[0] as u8;
-        let m = nums[1] as u8;
-        let sec = nums.get(2).copied().unwrap_or(0) as u8;
-        if h <= 23 && m <= 59 && sec <= 59 {
-            return Ok((h, m, sec, 0));
-        }
-    }
-    Err(format!("時刻を解析できません: '{}'", s))
-}
-
-fn parse_local_datetime(
-    s: &str,
-    _pat: Option<&str>,
-) -> Result<(i32, u8, u8, u8, u8, u8, u32), String> {
-    let nums = extract_number_groups(s);
-    if nums.len() >= 5 {
-        let y = nums[0];
-        let mo = nums[1] as u8;
-        let d = nums[2] as u8;
-        let h = nums[3] as u8;
-        let mi = nums[4] as u8;
-        let sec = nums.get(5).copied().unwrap_or(0) as u8;
-        if (1..=12).contains(&mo) && d >= 1 && d <= days_in_month(y, mo) && h <= 23 && mi <= 59 && sec <= 59 {
-            return Ok((y, mo, d, h, mi, sec, 0));
-        }
-    }
-    Err(format!("日時を解析できません: '{}'", s))
-}
-
-fn extract_number_groups(s: &str) -> Vec<i32> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for ch in s.chars() {
-        if ch.is_ascii_digit() {
-            cur.push(ch);
-        } else if !cur.is_empty() {
-            if let Ok(n) = cur.parse::<i32>() {
-                out.push(n);
+/// `text` を `pattern` に沿って読み取る。`uuuu-MM-dd` のように文字を重ねた部分は、桁数も一致する必要がある
+fn parse_temporal(text: &str, pattern: &str) -> Option<ParsedTemporal> {
+    let chars: Vec<char> = text.chars().collect();
+    let pat: Vec<char> = pattern.chars().collect();
+    let mut parsed = ParsedTemporal {
+        date: (1970, 1, 1),
+        time: (0, 0, 0, 0),
+    };
+    let mut pm = None;
+    let (mut i, mut p) = (0, 0);
+    while p < pat.len() {
+        let c = pat[p];
+        if c == '\'' {
+            p += 1;
+            while p < pat.len() && pat[p] != '\'' {
+                if chars.get(i) != Some(&pat[p]) {
+                    return None;
+                }
+                i += 1;
+                p += 1;
             }
-            cur.clear();
+            p += 1;
+            continue;
         }
-    }
-    if !cur.is_empty() {
-        if let Ok(n) = cur.parse::<i32>() {
-            out.push(n);
+        let count = pat[p..].iter().take_while(|&&x| x == c).count();
+        if c == 'a' {
+            let word: String = chars.get(i..i + 2)?.iter().collect();
+            pm = Some(match word.as_str() {
+                "AM" => false,
+                "PM" => true,
+                _ => return None,
+            });
+            i += 2;
+        } else if c.is_ascii_alphabetic() {
+            let digits = chars[i..].iter().take_while(|x| x.is_ascii_digit()).count();
+            // 次の書式文字が続くとき（yyyyMMdd など）は、その分を残す
+            let width = if count == 1 { digits.min(if c == 'y' || c == 'u' { 9 } else { 2 }) } else { count };
+            if width == 0 || digits < width {
+                return None;
+            }
+            let num: String = chars[i..i + width].iter().collect();
+            let n: u32 = num.parse().ok()?;
+            match c {
+                'y' | 'u' => parsed.date.0 = if count == 2 { 2000 + n as i32 } else { n as i32 },
+                'M' | 'L' => parsed.date.1 = u8::try_from(n).ok()?,
+                'd' => parsed.date.2 = u8::try_from(n).ok()?,
+                'H' | 'h' => parsed.time.0 = u8::try_from(n).ok()?,
+                'm' => parsed.time.1 = u8::try_from(n).ok()?,
+                's' => parsed.time.2 = u8::try_from(n).ok()?,
+                'S' => parsed.time.3 = n.checked_mul(10u32.checked_pow(9u32.checked_sub(width as u32)?)?)?,
+                _ => return None,
+            }
+            i += width;
+        } else {
+            for _ in 0..count {
+                if chars.get(i) != Some(&c) {
+                    return None;
+                }
+                i += 1;
+            }
         }
+        p += count;
     }
-    out
+    if let Some(pm) = pm {
+        parsed.time.0 = parsed.time.0 % 12 + if pm { 12 } else { 0 };
+    }
+    let (y, m, d) = parsed.date;
+    let (h, mi, s, _) = parsed.time;
+    let valid = i == chars.len()
+        && (1..=12).contains(&m)
+        && (1..=days_in_month(y, m)).contains(&d)
+        && h <= 23
+        && mi <= 59
+        && s <= 59;
+    valid.then_some(parsed)
+}
+
+/// ISO 形式の時刻（秒と小数部は省略できる）の書式
+fn iso_time_pattern(text: &str) -> String {
+    let fraction = text.split_once('.').map_or(0, |(_, f)| f.len());
+    match (text.matches(':').count(), fraction) {
+        (1, _) => "HH:mm".to_string(),
+        (_, 0) => "HH:mm:ss".to_string(),
+        (_, n) => format!("HH:mm:ss.{}", "S".repeat(n)),
+    }
+}
+
+fn parse_local_date(s: &str, pat: Option<&str>) -> Result<(i32, u8, u8), String> {
+    parse_temporal(s, pat.unwrap_or("uuuu-MM-dd"))
+        .map(|p| p.date)
+        .ok_or_else(|| format!("日付を解析できません: '{}'", s))
+}
+
+fn parse_local_time(s: &str, pat: Option<&str>) -> Result<(u8, u8, u8, u32), String> {
+    parse_temporal(s, pat.unwrap_or(&iso_time_pattern(s)))
+        .map(|p| p.time)
+        .ok_or_else(|| format!("時刻を解析できません: '{}'", s))
+}
+
+fn parse_local_datetime(s: &str, pat: Option<&str>) -> Result<(i32, u8, u8, u8, u8, u8, u32), String> {
+    let iso = format!("uuuu-MM-dd'T'{}", iso_time_pattern(s));
+    parse_temporal(s, pat.unwrap_or(&iso))
+        .map(|p| {
+            let ((y, mo, d), (h, mi, sec, nano)) = (p.date, p.time);
+            (y, mo, d, h, mi, sec, nano)
+        })
+        .ok_or_else(|| format!("日時を解析できません: '{}'", s))
 }
 
 fn format_temporal(v: &Value, pattern: &str) -> String {
@@ -995,7 +1057,7 @@ fn format_temporal(v: &Value, pattern: &str) -> String {
             count += 1;
         }
         match c {
-            'y' => {
+            'y' | 'u' => {
                 if count == 2 {
                     out.push_str(&format!("{:02}", year.rem_euclid(100)));
                 } else {
@@ -1023,6 +1085,15 @@ fn format_temporal(v: &Value, pattern: &str) -> String {
                     out.push_str(&format!("{}", hour));
                 }
             }
+            'h' => {
+                let hour12 = (hour + 11) % 12 + 1;
+                if count >= 2 {
+                    out.push_str(&format!("{:02}", hour12));
+                } else {
+                    out.push_str(&format!("{}", hour12));
+                }
+            }
+            'a' => out.push_str(if hour < 12 { "AM" } else { "PM" }),
             'm' => {
                 if count >= 2 {
                     out.push_str(&format!("{:02}", minute));

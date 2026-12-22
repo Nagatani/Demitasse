@@ -73,6 +73,36 @@ fn jdk_spread(v: &Value) -> u32 {
     h ^ (h >> 16)
 }
 
+/// `TreeMap` / `TreeSet` の要素。順序どおりに並べて持つ。
+/// 比較に自作の `compareTo` や `Comparator` が必要なときは、VM が先に位置を調べて `set_cursor` で渡す。
+#[derive(Debug, Clone)]
+struct TreeEntries<V> {
+    entries: Vec<(Value, V)>,
+    comparator: Option<Value>,
+    /// VM が調べた位置（キー、見つかった位置または挿入位置、調べたときの mod_count）
+    cursor: RefCell<Option<(Value, Result<usize, usize>, u64)>>,
+}
+
+impl<V> TreeEntries<V> {
+    fn new(comparator: Option<Value>) -> Self {
+        Self {
+            entries: Vec::new(),
+            comparator,
+            cursor: RefCell::new(None),
+        }
+    }
+
+    fn find(&self, key: &Value, mod_count: u64) -> Result<usize, usize> {
+        if let Some((k, pos, at)) = &*self.cursor.borrow() {
+            if *at == mod_count && k.equals(key) {
+                return *pos;
+            }
+        }
+        self.entries
+            .binary_search_by(|(k, _)| crate::vm::compare_sortable_values(k, key))
+    }
+}
+
 /// O(1) hash table reproducing OpenJDK `HashMap` bucket sizing, spreading, and iteration order,
 /// with optional insertion-order preservation for `LinkedHashMap`.
 #[derive(Debug, Clone)]
@@ -80,7 +110,7 @@ pub struct JavaHashMap {
     buckets: Vec<Vec<(u32, Value, Value, u64)>>,
     len: usize,
     linked: bool,
-    sorted: bool,
+    tree: Option<TreeEntries<Value>>,
     next_seq: u64,
     pub immutable: bool,
     pub mod_count: u64,
@@ -98,7 +128,7 @@ impl JavaHashMap {
             buckets: Vec::new(),
             len: 0,
             linked: false,
-            sorted: false,
+            tree: None,
             next_seq: 0,
             immutable: false,
             mod_count: 0,
@@ -110,19 +140,19 @@ impl JavaHashMap {
             buckets: Vec::new(),
             len: 0,
             linked: true,
-            sorted: false,
+            tree: None,
             next_seq: 0,
             immutable: false,
             mod_count: 0,
         }
     }
 
-    pub fn new_sorted() -> Self {
+    pub fn new_sorted(comparator: Option<Value>) -> Self {
         Self {
             buckets: Vec::new(),
             len: 0,
             linked: false,
-            sorted: true,
+            tree: Some(TreeEntries::new(comparator)),
             next_seq: 0,
             immutable: false,
             mod_count: 0,
@@ -135,6 +165,25 @@ impl JavaHashMap {
             m.put_with(k, v, |a, b| a.equals(b));
         }
         m
+    }
+
+    pub fn is_sorted(&self) -> bool {
+        self.tree.is_some()
+    }
+
+    pub fn comparator(&self) -> Option<Value> {
+        self.tree.as_ref().and_then(|t| t.comparator.clone())
+    }
+
+    /// 順序付きのとき、`i` 番目のキー
+    pub fn key_at(&self, i: usize) -> Option<Value> {
+        self.tree.as_ref()?.entries.get(i).map(|(k, _)| k.clone())
+    }
+
+    pub fn set_cursor(&self, key: Value, pos: Result<usize, usize>) {
+        if let Some(t) = &self.tree {
+            *t.cursor.borrow_mut() = Some((key, pos, self.mod_count));
+        }
     }
 
     #[inline]
@@ -153,6 +202,9 @@ impl JavaHashMap {
         }
         for b in &mut self.buckets {
             b.clear();
+        }
+        if let Some(t) = &mut self.tree {
+            t.entries.clear();
         }
         self.len = 0;
         self.next_seq = 0;
@@ -182,10 +234,35 @@ impl JavaHashMap {
         self.buckets = new_buckets;
     }
 
+    fn tree_put(&mut self, key: Value, value: Value) -> Option<Value> {
+        let t = self.tree.as_mut()?;
+        match t.find(&key, self.mod_count) {
+            Ok(i) => Some(std::mem::replace(&mut t.entries[i].1, value)),
+            Err(i) => {
+                t.entries.insert(i, (key, value));
+                self.len += 1;
+                self.mod_count += 1;
+                None
+            }
+        }
+    }
+
+    fn tree_remove(&mut self, key: &Value) -> Option<Value> {
+        let t = self.tree.as_mut()?;
+        let i = t.find(key, self.mod_count).ok()?;
+        let (_, v) = t.entries.remove(i);
+        self.len -= 1;
+        self.mod_count += 1;
+        Some(v)
+    }
+
     pub fn put_with_hash<E, F>(&mut self, h: u32, key: Value, value: Value, mut eq: F) -> Result<Option<Value>, E>
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        if self.tree.is_some() {
+            return Ok(self.tree_put(key, value));
+        }
         if self.buckets.is_empty() {
             self.buckets = vec![Vec::new(); 16];
         }
@@ -210,6 +287,9 @@ impl JavaHashMap {
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        if let Some(t) = &self.tree {
+            return Ok(t.find(key, self.mod_count).ok().map(|i| t.entries[i].1.clone()));
+        }
         if self.buckets.is_empty() {
             return Ok(None);
         }
@@ -226,6 +306,9 @@ impl JavaHashMap {
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        if self.tree.is_some() {
+            return Ok(self.tree_remove(key));
+        }
         if self.buckets.is_empty() {
             return Ok(None);
         }
@@ -251,6 +334,9 @@ impl JavaHashMap {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        if self.tree.is_some() {
+            return self.tree_put(key, value);
+        }
         if self.buckets.is_empty() {
             self.buckets = vec![Vec::new(); 16];
         }
@@ -276,6 +362,9 @@ impl JavaHashMap {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        if let Some(t) = &self.tree {
+            return t.find(key, self.mod_count).ok().map(|i| &t.entries[i].1);
+        }
         if self.buckets.is_empty() {
             return None;
         }
@@ -300,15 +389,16 @@ impl JavaHashMap {
     where
         F: Fn(&Value, &Value) -> bool,
     {
-        self.buckets
-            .iter()
-            .any(|b| b.iter().any(|(_, _, ev, _)| eq(ev, val)))
+        self.iter().any(|(_, ev)| eq(ev, val))
     }
 
     pub fn remove_with<F>(&mut self, key: &Value, eq: F) -> Option<Value>
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        if self.tree.is_some() {
+            return self.tree_remove(key);
+        }
         if self.buckets.is_empty() {
             return None;
         }
@@ -326,15 +416,8 @@ impl JavaHashMap {
     }
 
     pub fn iter(&self) -> std::vec::IntoIter<(&Value, &Value)> {
-        if self.sorted {
-            let mut ordered: Vec<(&Value, &Value)> = Vec::with_capacity(self.len);
-            for b in &self.buckets {
-                for (_, k, v, _) in b {
-                    ordered.push((k, v));
-                }
-            }
-            ordered.sort_by(|(k1, _), (k2, _)| crate::vm::compare_sortable_values(k1, k2));
-            ordered.into_iter()
+        if let Some(t) = &self.tree {
+            t.entries.iter().map(|(k, v)| (k, v)).collect::<Vec<_>>().into_iter()
         } else if self.linked {
             let mut items: Vec<(u64, &Value, &Value)> = Vec::with_capacity(self.len);
             for b in &self.buckets {
@@ -376,7 +459,7 @@ pub struct JavaHashSet {
     buckets: Vec<Vec<(u32, Value, u64)>>,
     len: usize,
     linked: bool,
-    sorted: bool,
+    tree: Option<TreeEntries<()>>,
     next_seq: u64,
     pub backing_map: Option<Rc<RefCell<JavaHashMap>>>,
     pub immutable: bool,
@@ -395,7 +478,7 @@ impl JavaHashSet {
             buckets: Vec::new(),
             len: 0,
             linked: false,
-            sorted: false,
+            tree: None,
             next_seq: 0,
             backing_map: None,
             immutable: false,
@@ -408,7 +491,7 @@ impl JavaHashSet {
             buckets: Vec::new(),
             len: 0,
             linked: true,
-            sorted: false,
+            tree: None,
             next_seq: 0,
             backing_map: None,
             immutable: false,
@@ -416,12 +499,12 @@ impl JavaHashSet {
         }
     }
 
-    pub fn new_sorted() -> Self {
+    pub fn new_sorted(comparator: Option<Value>) -> Self {
         Self {
             buckets: Vec::new(),
             len: 0,
             linked: false,
-            sorted: true,
+            tree: Some(TreeEntries::new(comparator)),
             next_seq: 0,
             backing_map: None,
             immutable: false,
@@ -466,6 +549,25 @@ impl JavaHashSet {
         s
     }
 
+    pub fn is_sorted(&self) -> bool {
+        self.tree.is_some()
+    }
+
+    pub fn comparator(&self) -> Option<Value> {
+        self.tree.as_ref().and_then(|t| t.comparator.clone())
+    }
+
+    /// 順序付きのとき、`i` 番目のキー
+    pub fn key_at(&self, i: usize) -> Option<Value> {
+        self.tree.as_ref()?.entries.get(i).map(|(k, _)| k.clone())
+    }
+
+    pub fn set_cursor(&self, key: Value, pos: Result<usize, usize>) {
+        if let Some(t) = &self.tree {
+            *t.cursor.borrow_mut() = Some((key, pos, self.mod_count));
+        }
+    }
+
     #[inline]
     pub fn len(&self) -> usize {
         self.len
@@ -482,6 +584,9 @@ impl JavaHashSet {
         }
         for b in &mut self.buckets {
             b.clear();
+        }
+        if let Some(t) = &mut self.tree {
+            t.entries.clear();
         }
         self.len = 0;
         self.next_seq = 0;
@@ -514,10 +619,39 @@ impl JavaHashSet {
         self.buckets = new_buckets;
     }
 
+    fn tree_add(&mut self, val: Value) -> bool {
+        let Some(t) = self.tree.as_mut() else {
+            return false;
+        };
+        let Err(i) = t.find(&val, self.mod_count) else {
+            return false;
+        };
+        t.entries.insert(i, (val, ()));
+        self.len += 1;
+        self.mod_count += 1;
+        true
+    }
+
+    fn tree_remove(&mut self, val: &Value) -> bool {
+        let Some(t) = self.tree.as_mut() else {
+            return false;
+        };
+        let Ok(i) = t.find(val, self.mod_count) else {
+            return false;
+        };
+        t.entries.remove(i);
+        self.len -= 1;
+        self.mod_count += 1;
+        true
+    }
+
     pub fn add_with_hash<E, F>(&mut self, h: u32, val: Value, mut eq: F) -> Result<bool, E>
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        if self.tree.is_some() {
+            return Ok(self.tree_add(val));
+        }
         if self.buckets.is_empty() {
             self.buckets = vec![Vec::new(); 16];
         }
@@ -541,6 +675,9 @@ impl JavaHashSet {
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        if let Some(t) = &self.tree {
+            return Ok(t.find(val, self.mod_count).is_ok());
+        }
         if self.buckets.is_empty() {
             return Ok(false);
         }
@@ -557,6 +694,9 @@ impl JavaHashSet {
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        if self.tree.is_some() {
+            return Ok(self.tree_remove(val));
+        }
         if self.buckets.is_empty() {
             return Ok(false);
         }
@@ -582,6 +722,9 @@ impl JavaHashSet {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        if self.tree.is_some() {
+            return self.tree_add(val);
+        }
         if self.buckets.is_empty() {
             self.buckets = vec![Vec::new(); 16];
         }
@@ -605,6 +748,9 @@ impl JavaHashSet {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        if let Some(t) = &self.tree {
+            return t.find(val, self.mod_count).is_ok();
+        }
         if self.buckets.is_empty() {
             return false;
         }
@@ -617,6 +763,9 @@ impl JavaHashSet {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        if self.tree.is_some() {
+            return self.tree_remove(val);
+        }
         if self.buckets.is_empty() {
             return false;
         }
@@ -648,6 +797,10 @@ impl JavaHashSet {
             b.retain(|(_, v, _)| keep(v));
             new_len += b.len();
         }
+        if let Some(t) = &mut self.tree {
+            t.entries.retain(|(k, _)| keep(k));
+            new_len = t.entries.len();
+        }
         self.len = new_len;
         if self.len != before {
             self.mod_count += 1;
@@ -658,15 +811,8 @@ impl JavaHashSet {
     }
 
     pub fn iter(&self) -> std::vec::IntoIter<&Value> {
-        if self.sorted {
-            let mut ordered: Vec<&Value> = Vec::with_capacity(self.len);
-            for b in &self.buckets {
-                for (_, v, _) in b {
-                    ordered.push(v);
-                }
-            }
-            ordered.sort_by(|a, b| crate::vm::compare_sortable_values(a, b));
-            ordered.into_iter()
+        if let Some(t) = &self.tree {
+            t.entries.iter().map(|(k, _)| k).collect::<Vec<_>>().into_iter()
         } else if self.linked {
             let mut items: Vec<(u64, &Value)> = Vec::with_capacity(self.len);
             for b in &self.buckets {

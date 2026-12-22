@@ -18,6 +18,8 @@ pub enum Value {
     Map(Rc<RefCell<crate::hash_table::JavaHashMap>>),
     Optional(Option<Box<Value>>),
     Stream(Vec<Value>),
+    /// 中間操作をまだ実行していない Stream
+    LazyStream(Rc<crate::stdlib_stream::LazyStream>),
     StringBuilder(Rc<RefCell<String>>),
     Closure(Rc<ClosureValue>),
     Native(NativeValue),
@@ -178,6 +180,8 @@ pub struct IteratorState {
     pub backing: Rc<RefCell<Vec<Value>>>,
     pub index: usize,
     pub can_remove: bool,
+    /// Set を走査しているとき、remove() で要素を取り除く先
+    pub source_set: Option<Rc<RefCell<crate::hash_table::JavaHashSet>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -780,7 +784,7 @@ impl Value {
                 Some(v) => format!("Optional[{}]", v.to_java_string()),
                 None => "Optional.empty".to_string(),
             },
-            Value::Stream(_) => "<Stream>".to_string(),
+            Value::Stream(_) | Value::LazyStream(_) => "<Stream>".to_string(),
             Value::StringBuilder(rc) => rc.borrow().clone(),
             Value::Closure(_) => "<lambda>".to_string(),
             Value::Native(n) => n.to_java_string(),
@@ -879,18 +883,8 @@ impl Value {
         match (self, other) {
             (Value::Int(a), Value::Int(b)) => a == b,
             (Value::Long(a), Value::Long(b)) => a == b,
-            (Value::Int(a), Value::Long(b)) => (*a as i64) == *b,
-            (Value::Long(a), Value::Int(b)) => *a == (*b as i64),
             (Value::Float(a), Value::Float(b)) => a == b,
             (Value::Double(a), Value::Double(b)) => a == b,
-            (Value::Float(a), Value::Double(b)) => (*a as f64) == *b,
-            (Value::Double(a), Value::Float(b)) => *a == (*b as f64),
-            (Value::Int(a), Value::Double(b)) => (*a as f64) == *b,
-            (Value::Double(a), Value::Int(b)) => *a == (*b as f64),
-            (Value::Long(a), Value::Double(b)) => (*a as f64) == *b,
-            (Value::Double(a), Value::Long(b)) => *a == (*b as f64),
-            (Value::Int(a), Value::Float(b)) => (*a as f32) == *b,
-            (Value::Float(a), Value::Int(b)) => *a == (*b as f32),
             (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => **a == **b,
