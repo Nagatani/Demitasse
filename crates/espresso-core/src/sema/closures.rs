@@ -701,9 +701,15 @@ impl Analyzer {
                 let Some(p) = s.param(i, n) else { return false };
                 match (&typed[i], &a.kind) {
                     (Some(t), _) => t.ty == Type::Error || self.is_assignable(t.ty, p),
-                    (None, ExprKind::Lambda { params, .. }) => self
-                        .expected_lambda_signature(Some(p))
-                        .is_some_and(|(ps, _)| ps.len() == params.len()),
+                    (None, ExprKind::Lambda { params, body, .. }) => {
+                        // 値を返すと分かるラムダ式は、戻り値が void のものには渡せない
+                        let returns_value = match body {
+                            LambdaBody::Expr(e) => !is_statement_expr(e),
+                            LambdaBody::Block(b) => matches!(b.last().map(|s| &s.kind), Some(StmtKind::Return(Some(_)))),
+                        };
+                        self.expected_lambda_signature(Some(p))
+                            .is_some_and(|(ps, r)| ps.len() == params.len() && !(returns_value && r == Type::Void))
+                    }
                     _ => self.expected_lambda_signature(Some(p)).is_some(),
                 }
             })

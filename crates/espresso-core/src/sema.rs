@@ -16,6 +16,7 @@ mod generics;
 use checks::int_width;
 use flow::{pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
 use checks::OwnMethod;
+use checks::is_statement_expr;
 use generics::{type_params_in_scope, GenericDecl, SuperArgs};
 use closures::{is_anon_class_name, AnonClass, AnonFrame, GenericSig};
 
@@ -459,6 +460,8 @@ struct LocalVar {
     generic_arg0: Option<Type>,
     /// `int` などの基本型として宣言した
     is_primitive: bool,
+    /// `Object` 型と書いて宣言した
+    is_declared_object: bool,
     /// try の途中までで代入されたかもしれない
     maybe_assigned: bool,
     /// 定数式で初期化した final 変数なら、`constants` での番号
@@ -468,6 +471,8 @@ struct LocalVar {
 }
 
 struct CaptureFrame {
+    /// 匿名クラスを置き換えたラムダ式の外側
+    is_class: bool,
     scopes: Vec<HashMap<String, LocalVar>>,
     /// （囲む関数でのスロット, 変数名）
     captures: Vec<(u16, String)>,
@@ -521,6 +526,7 @@ pub struct Analyzer {
     lambda_functions: Vec<TypedFunction>,
     /// 解析中のラムダを囲む関数のスコープと、そこから捕捉した変数（外側から順に積む）
     capture_stack: Vec<CaptureFrame>,
+    next_lambda_is_class: bool,
     classes: Vec<ClassInfo>,
     class_name_to_id: HashMap<String, u16>,
     active_type_params: Vec<HashMap<String, Type>>,
@@ -603,6 +609,7 @@ impl Analyzer {
             next_func_id: 0,
             lambda_functions: Vec::new(),
             capture_stack: Vec::new(),
+            next_lambda_is_class: false,
             classes: Vec::new(),
             class_name_to_id: HashMap::new(),
             active_type_params: Vec::new(),
@@ -1008,6 +1015,12 @@ impl Analyzer {
             for f in &cls.fields {
                 let fty = self.resolve_type_ref(&f.ty, f.span, false, false);
                 if f.is_static {
+                    if matches!(&f.ty.base, TypeAnn::Named(n) if cls.type_params.iter().any(|(p, _)| p == n)) {
+                        self.error(
+                            format!("static フィールド '{}' に、クラスの型パラメータは使えません", f.name),
+                            f.span,
+                        );
+                    }
                     let slot = self.next_global_slot;
                     self.next_global_slot += 1;
                     self.note_global_width(slot, &f.ty, f.is_final);
@@ -2082,6 +2095,9 @@ impl Analyzer {
                 name,
                 init,
             } => {
+                if let Some(init) = init {
+                    self.check_lambda_target(ty, init);
+                }
                 let (resolved_ty, typed_init) = if ty.base == TypeAnn::Var && ty.dims == 0 {
                     match init {
                         None => {
@@ -2288,6 +2304,9 @@ impl Analyzer {
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "while 文の条件");
                 let is_const_true = matches!(tc.kind, TypedExprKind::BoolLit(true));
+                if matches!(tc.kind, TypedExprKind::BoolLit(false)) {
+                    self.error("while の条件が常に false なので、中の文は実行されません（unreachable statement）", cond.span);
+                }
                 self.loop_depth += 1;
                 self.loop_break_inits.push(Vec::new());
                 let tb = Box::new(self.analyze_stmt(body));
@@ -2322,6 +2341,9 @@ impl Analyzer {
                 let is_const_true = tc
                     .as_ref()
                     .map_or(true, |c| matches!(c.kind, TypedExprKind::BoolLit(true)));
+                if let (Some(c), Some(TypedExpr { kind: TypedExprKind::BoolLit(false), .. })) = (cond, &tc) {
+                    self.error("for の条件が常に false なので、中の文は実行されません（unreachable statement）", c.span);
+                }
                 let tu: Vec<TypedExpr> = update.iter().map(|u| self.analyze_expr(u)).collect();
                 self.loop_depth += 1;
                 self.loop_break_inits.push(Vec::new());
@@ -2440,6 +2462,7 @@ impl Analyzer {
             }
             StmtKind::Switch { selector, arms } => {
                 let ts = self.analyze_expr(selector);
+                self.check_switch_selector(&ts, selector.span);
                 let sel_ty = ts.ty;
                 let is_enum_sel = matches!(sel_ty, Type::Class(cid) if self.classes[cid as usize].is_enum);
                 let _ = is_enum_sel;
@@ -2551,6 +2574,7 @@ impl Analyzer {
                                             narrow_bits: 0,
                                             generic_arg0: None,
                                             is_primitive: false,
+                    is_declared_object: false,
                                             maybe_assigned: false,
                                             constant: None,
                                             int_width: 0,
@@ -3028,6 +3052,14 @@ impl Analyzer {
                     }
                 }
             }
+            ExprKind::Cast { target_ty, expr: inner }
+                if matches!(inner.kind, ExprKind::Lambda { .. } | ExprKind::MethodRef { .. }) =>
+            {
+                let ty = TypeRef::scalar(target_ty.clone());
+                self.check_lambda_target(&ty, inner);
+                let target = self.resolve_type_ref(&ty, expr.span, false, false);
+                self.analyze_expr_with_expected(inner, Some(target))
+            }
             ExprKind::Cast { target_ty, expr: inner } => {
                 let target = self.resolve_type_ann(target_ty, expr.span, false, false);
                 let ti = self.analyze_expr(inner);
@@ -3042,6 +3074,11 @@ impl Analyzer {
                 } else {
                     match (ti.ty, target) {
                         (Type::Null, t) if t.is_reference() => TypedExpr { kind: ti.kind, ty: t, line },
+                        (Type::Object | Type::Any, t)
+                            if !matches!(t, Type::Class(_)) && self.expected_lambda_signature(Some(t)).is_some() =>
+                        {
+                            TypedExpr { kind: ti.kind, ty: t, line }
+                        }
                         (a, b) if a.is_numeric() && b.is_numeric() => convert_numeric(ti, b),
                         (Type::Object | Type::Any, Type::Int) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
@@ -3270,6 +3307,7 @@ impl Analyzer {
                                     narrow_bits: 0,
                                     generic_arg0: None,
                                     is_primitive: false,
+                    is_declared_object: false,
                                     maybe_assigned: false,
                                     constant: None,
                                     int_width: 0,
@@ -4752,6 +4790,7 @@ impl Analyzer {
             }
             ExprKind::SwitchExpr { selector, arms } => {
                 let ts = self.analyze_expr(selector);
+                self.check_switch_selector(&ts, selector.span);
                 let sel_ty = ts.ty;
                 let selector_slot = self.next_slot;
                 self.next_slot += 1;
@@ -4840,6 +4879,7 @@ impl Analyzer {
                                             narrow_bits: 0,
                                             generic_arg0: None,
                                             is_primitive: false,
+                    is_declared_object: false,
                                             maybe_assigned: false,
                                             constant: None,
                                             int_width: 0,
@@ -4920,7 +4960,8 @@ impl Analyzer {
                     line,
                 }
             }
-            ExprKind::Lambda { params, param_types, body } => {
+            ExprKind::Lambda { params, param_types, is_class, body } => {
+                self.next_lambda_is_class = *is_class;
                 self.analyze_lambda(params, param_types, body, expected, expr.span)
             }
             ExprKind::MethodRef { target, method } => {
@@ -6754,6 +6795,16 @@ impl Analyzer {
                 "removeAllElements" => "clear",
                 _ => name,
             };
+            if tt.ty == Type::Object
+                && !matches!(name, "toString" | "equals" | "hashCode" | "getClass")
+                && self.is_declared_object(target_expr)
+            {
+                self.error(
+                    format!("Object 型にメソッド '.{name}' は存在しません（使うには、元の型にキャストしてください）"),
+                    span,
+                );
+                return error_typed_expr(line);
+            }
             let is_collection = matches!(tt.ty, Type::Collection(_));
             let Some(mut tt) = self.collection_as_list(tt, name, args, span) else {
                 return error_typed_expr(line);
@@ -12280,6 +12331,12 @@ impl Analyzer {
         }
         // Java disallows shadowing another local variable in an enclosing block
         let existing_slot = self.scopes.iter().find_map(|s| s.get(name).map(|v| v.slot));
+        // ラムダ式の中でも、外側の変数と同じ名前は使えない
+        let mut lambdas = self.capture_stack.iter().rev().take_while(|f| !f.is_class);
+        let is_outer = !name.starts_with("__") && lambdas.any(|f| f.scopes.iter().any(|s| s.contains_key(name)));
+        if existing_slot.is_none() && is_outer {
+            self.error(format!("変数 '{name}' は、ラムダ式の外側で既に定義されています"), span);
+        }
         if let Some(slot) = existing_slot {
             self.error(
                 format!("変数 '{}' は既にこのスコープで定義されています", name),
@@ -12307,6 +12364,7 @@ impl Analyzer {
                     narrow_bits: 0,
                     generic_arg0: None,
                     is_primitive: false,
+                    is_declared_object: false,
                     maybe_assigned: false,
                     constant: None,
                     int_width: 0,
@@ -12561,7 +12619,9 @@ impl Analyzer {
         let saved_loop = self.loop_depth;
         let saved_switch = self.switch_depth;
 
+        let is_class = std::mem::take(&mut self.next_lambda_is_class);
         self.capture_stack.push(CaptureFrame {
+            is_class,
             scopes: saved_scopes,
             captures: Vec::new(),
         });
@@ -12599,6 +12659,7 @@ impl Analyzer {
                     },
                 );
                 if ret_type == Type::Void {
+                    self.check_void_lambda_body(expr);
                     typed_body.push(TypedStmt {
                         kind: TypedStmtKind::ExprStmt(te),
                         line,
@@ -13929,6 +13990,7 @@ impl Analyzer {
                                 narrow_bits: 0,
                                 generic_arg0: None,
                                 is_primitive: false,
+                    is_declared_object: false,
                                 maybe_assigned: false,
                                 constant: None,
                                 int_width: 0,

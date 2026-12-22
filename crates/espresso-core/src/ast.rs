@@ -448,6 +448,8 @@ pub enum ExprKind {
     Lambda {
         params: Vec<String>,
         param_types: Vec<Option<TypeRef>>,
+        /// `new Runnable() { ... }` を置き換えたもの（外側と同じ名前の変数を宣言できる）
+        is_class: bool,
         body: LambdaBody,
     },
     MethodRef {

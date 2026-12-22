@@ -314,6 +314,7 @@ impl Analyzer {
         let param = "__group".to_string();
         let lambda = Expr {
             kind: ExprKind::Lambda {
+                is_class: false,
                 params: vec![param.clone()],
                 param_types: vec![None],
                 body: LambdaBody::Expr(Box::new(Expr {
