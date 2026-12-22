@@ -36,6 +36,7 @@ pub struct Diagnostic {
     pub message: String,
     pub span: Span,
     pub file: Option<String>,
+    pub exception: Option<String>,
 }
 
 impl Diagnostic {
@@ -45,12 +46,20 @@ impl Diagnostic {
             message: message.into(),
             span,
             file: None,
+            exception: None,
         }
     }
 
     pub fn with_file(mut self, file: impl Into<String>) -> Self {
         if self.file.is_none() {
             self.file = Some(file.into());
+        }
+        self
+    }
+
+    pub fn with_exception(mut self, exception: impl Into<String>) -> Self {
+        if self.exception.is_none() {
+            self.exception = Some(exception.into());
         }
         self
     }
@@ -76,14 +85,19 @@ impl Diagnostic {
             Some(f) => format!(r#""{}""#, escape_json(f)),
             None => "null".to_string(),
         };
+        let exc_json = match &self.exception {
+            Some(e) => format!(r#""{}""#, escape_json(e)),
+            None => "null".to_string(),
+        };
         format!(
-            r#"{{"kind":"{}","label":"{}","file":{},"line":{},"column":{},"message":"{}"}}"#,
+            r#"{{"kind":"{}","label":"{}","file":{},"line":{},"column":{},"message":"{}","exception":{}}}"#,
             self.kind.code(),
             escape_json(self.kind.label()),
             file_json,
             self.span.line,
             self.span.column,
             escape_json(&self.message),
+            exc_json,
         )
     }
 }

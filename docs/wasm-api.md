@@ -86,9 +86,13 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 {
   "status": "finished",
   "output": "Hello, Espresso!\n",
-  "steps": 42
+  "stderr": "",
+  "steps": 42,
+  "exit_code": 0
 }
 ```
+
+- `System.exit(n)` で終了した場合は `exit_code` に `n` が入ります（通常終了は `0`）。
 
 ### 2. 入力待ち (`waiting_input`)
 
@@ -98,6 +102,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 {
   "status": "waiting_input",
   "output": "途中までの出力\n",
+  "stderr": "",
   "prompt": "お名前を入力してください: "
 }
 ```
@@ -132,13 +137,15 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 {
   "status": "runtime_error",
   "output": "エラー直前までの標準出力\n",
+  "stderr": "",
   "error": {
     "kind": "runtime",
     "label": "実行時エラー",
     "file": null,
     "line": 8,
     "column": 1,
-    "message": "実行ステップ数が上限（1000000）を超えました。無限ループになっていませんか？"
+    "message": "実行ステップ数が上限（1000000）を超えました。無限ループになっていませんか？",
+    "exception": null
   }
 }
 ```
@@ -155,6 +162,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 | `line` | `number` | 1 始まりの行番号（不明時は `0`） |
 | `column` | `number` | 1 始まりの列番号 |
 | `message` | `string` | 日本語のエラーメッセージ |
+| `exception` | `string \| null` | 実行時例外クラス名（例: `"ArithmeticException"`、該当なしの場合は `null`） |
 
 ---
 
@@ -172,11 +180,12 @@ export interface EspressoDiagnostic {
   line: number;
   column: number;
   message: string;
+  exception: string | null;
 }
 
 export type EspressoResult =
-  | { status: "finished"; output: string; steps: number }
-  | { status: "waiting_input"; output: string; prompt: string | null }
+  | { status: "finished"; output: string; stderr: string; steps: number; exit_code: number }
+  | { status: "waiting_input"; output: string; stderr: string; prompt: string | null }
   | { status: "compile_error"; errors: EspressoDiagnostic[] }
-  | { status: "runtime_error"; output: string; error: EspressoDiagnostic };
+  | { status: "runtime_error"; output: string; stderr: string; error: EspressoDiagnostic };
 ```
