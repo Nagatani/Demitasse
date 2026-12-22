@@ -1004,6 +1004,23 @@ pub(crate) fn dispatch_lang_stream(
             Some(Ok(Value::Double(x.round_ties_even())))
         }
         "Character::hashCode" => Some(Ok(Value::Int(arg_char(args.first()) as i32))),
+        "Character::valueOf" => Some(Ok(args.first().cloned().unwrap_or(Value::Null))),
+        "Boolean::valueOf" | "Boolean::parseBoolean" => Some(Ok(match args.first() {
+            Some(Value::Str(s)) => Value::Bool(s.eq_ignore_ascii_case("true")),
+            Some(v @ Value::Bool(_)) => v.clone(),
+            _ => Value::Bool(false),
+        })),
+        "Boolean::toString" => Some(Ok(Value::str(args.first().map(|v| v.to_java_string()).unwrap_or_default()))),
+        "Boolean::compare" | "Boolean::logicalAnd" | "Boolean::logicalOr" | "Boolean::logicalXor" => {
+            let a = matches!(args.first(), Some(Value::Bool(true)));
+            let b = matches!(args.get(1), Some(Value::Bool(true)));
+            Some(Ok(match name {
+                "Boolean::compare" => Value::Int(i32::from(a) - i32::from(b)),
+                "Boolean::logicalAnd" => Value::Bool(a && b),
+                "Boolean::logicalOr" => Value::Bool(a || b),
+                _ => Value::Bool(a != b),
+            }))
+        }
         "Boolean::hashCode" => {
             let b = matches!(args.first(), Some(Value::Bool(true)));
             Some(Ok(Value::Int(if b { 1231 } else { 1237 })))

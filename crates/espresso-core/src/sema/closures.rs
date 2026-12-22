@@ -255,6 +255,120 @@ impl Analyzer {
         }
     }
 
+    /// メソッドの中のクラス宣言。本体をここで解析し、使われた外側の変数をフィールドとして持たせる
+    pub(super) fn analyze_local_class(&mut self, name: &str) {
+        let Some(&cid) = self.class_name_to_id.get(name) else { return };
+        let Some(local) = self.anon_classes.get(&cid).cloned() else { return };
+        if let Some(host) = self.current_nest_host.clone() {
+            self.classes[cid as usize].nest_host = host;
+        }
+        let diagnostics = self.diagnostics.len();
+        if self.analyze_local_body(cid, &local) {
+            // 自分自身を new する式にも、捕捉した変数を渡せるように、もう一度解析する
+            self.diagnostics.truncate(diagnostics);
+            self.analyze_local_body(cid, &local);
+        }
+    }
+
+    /// 新しく捕捉した変数があれば true
+    fn analyze_local_body(&mut self, cid: u16, local: &AnonClass) -> bool {
+        let mut frame = AnonFrame { cid, outer: BodyEnv::default(), captures: Vec::new() };
+        self.swap_env(&mut frame.outer);
+        self.current_class = Some(cid);
+        self.current_nest_host = Some(self.classes[cid as usize].nest_host.clone());
+        self.anon_stack.push(frame);
+        self.push_type_params(&local.decl.type_params);
+        let ctor_ids: Vec<u16> = self.classes[cid as usize].constructors.iter().map(|c| c.func_id).collect();
+        for (i, id) in ctor_ids.into_iter().enumerate() {
+            let ctor = self.analyze_constructor(&local.decl, cid, local.decl.constructors.get(i), i);
+            self.anon_results.insert(id, ctor);
+        }
+        for (m, info) in local.decl.methods.iter().zip(&local.methods) {
+            let body = self.analyze_member_method(&local.decl, m, info);
+            self.anon_results.insert(info.func_id, body);
+        }
+        self.pop_type_params();
+        let mut frame = self.anon_stack.pop().expect("ローカルクラスの解析状態");
+        self.swap_env(&mut frame.outer);
+        let captured = self.classes[cid as usize].fields[local.field_count..].iter().map(|f| (f.idx, f.name.clone())).collect();
+        self.local_captures.insert(cid, captured);
+        !frame.captures.is_empty()
+    }
+
+    pub(super) fn analyze_member_method(&mut self, cls: &ClassDecl, m: &MethodDecl, info: &ClassMethodInfo) -> TypedFunction {
+        self.push_type_params(&m.type_params);
+        let body = if m.is_static {
+            let sig = FuncSig {
+                id: info.func_id,
+                params: info.params.clone(),
+                param_boxed: vec![false; info.params.len()],
+                enclosing_class: Some(cls.name.clone()),
+                is_varargs: info.is_varargs,
+                return_type: info.return_type,
+                is_main_with_args: false,
+                throws: info.throws.clone(),
+                generic: None,
+            };
+            self.analyze_method(m, &sig)
+        } else {
+            self.analyze_class_method(cls, m, info.func_id, info)
+        };
+        self.pop_type_params();
+        body
+    }
+
+    /// `new` するローカルクラスに渡す、捕捉した変数の値
+    pub(super) fn local_capture_values(&mut self, cid: u16, span: Span) -> Vec<(u16, TypedExpr)> {
+        let mut values = Vec::new();
+        for (idx, name) in self.local_captures.get(&cid).cloned().unwrap_or_default() {
+            let value = if name == "__outer" {
+                self.implicit_outer_arg(cid, span)
+            } else {
+                Some(self.analyze_expr(&Expr { kind: ExprKind::Ident(name), span }))
+            };
+            values.extend(value.map(|v| (idx, v)));
+        }
+        values
+    }
+
+    /// `List` や `list.iterator()` を、`prelude.java` の `Iterable`・`Iterator` として使えるか
+    pub(super) fn fits_prelude(&self, from: Type, to: Type) -> bool {
+        let Type::Class(cid) = to else { return false };
+        if !self.has_prelude {
+            return false;
+        }
+        let name = &self.classes[self.origin(cid) as usize].name;
+        let accepts = |elem: ElemType| match self.classes[cid as usize].type_args.first() {
+            Some(&arg) if elem != ElemType::Object => self.is_assignable(elem.to_type(), arg),
+            _ => true,
+        };
+        match from {
+            Type::List(elem) | Type::Set(elem) => name == "Iterable" && accepts(elem),
+            Type::Builtin(BuiltinClass::Iterator) => name == "Iterator",
+            _ => false,
+        }
+    }
+
+    /// 自作の `Iterable` に対する拡張 for 文を、`iterator()` を使うループに書き換える
+    pub(super) fn iterator_loop(&mut self, iterable: &Expr, element: Stmt, body: &Stmt, span: Span) -> Stmt {
+        let name = format!("__it{}", self.next_slot);
+        let expr = |kind| Expr { kind, span };
+        let call = |target: Expr, method: &str| {
+            expr(ExprKind::MethodCall { target: Some(Box::new(target)), name: method.to_string(), args: Vec::new() })
+        };
+        let iterator = expr(ExprKind::Ident(name.clone()));
+        let decl = |is_final, ty, name, init| StmtKind::VarDecl { is_final, ty, name, init: Some(init) };
+        let element = match element.kind {
+            StmtKind::VarDecl { is_final, ty, name, .. } => decl(is_final, ty, name, call(iterator.clone(), "next")),
+            other => other,
+        };
+        let stmt = |kind| Stmt { kind, span };
+        let init = decl(true, TypeRef::scalar(TypeAnn::Var), name, call(iterable.clone(), "iterator"));
+        let body = stmt(StmtKind::Block(vec![stmt(element), body.clone()]));
+        let cond = call(iterator, "hasNext");
+        stmt(StmtKind::Block(vec![stmt(init), stmt(StmtKind::While { cond, body: Box::new(body) })]))
+    }
+
     /// 解析中の匿名クラス `cid` から見て、囲む側のローカル変数なら捕捉してフィールドにする
     pub(super) fn capture_into_anon(&mut self, cid: u16, name: &str, span: Span) -> Option<FieldInfo> {
         self.with_anon_frame(cid, |s| {

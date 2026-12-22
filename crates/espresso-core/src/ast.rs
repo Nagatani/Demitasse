@@ -8,6 +8,10 @@ pub struct Program {
     pub classes: Vec<ClassDecl>,
     pub public_top_level_types: Vec<(String, Span)>,
     pub is_compact_source: bool,
+    /// メソッドの中で宣言された（interface などを除く）クラスの名前
+    pub local_classes: Vec<String>,
+    /// `Iterable` と `Iterator` の宣言（`prelude.java`）を加えた
+    pub has_prelude: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -258,6 +262,8 @@ pub enum StmtKind {
     Continue(Option<String>),
     Return(Option<Expr>),
     Yield(Expr),
+    /// メソッドの中のクラス宣言（本体は `Program::classes` にある）
+    LocalClass(String),
     Empty,
 }
 

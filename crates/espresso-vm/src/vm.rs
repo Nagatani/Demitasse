@@ -1766,6 +1766,26 @@ impl Vm {
                             }
                         }
                     }
+                    // `Iterable` や `Iterator` として使われた、標準ライブラリの値
+                    Value::Native(crate::value::NativeValue::Iterator(_)) | Value::List(_) | Value::Set(_) => {
+                        let is_iterator = matches!(recv, Value::Native(_));
+                        if default_fid != NO_DEFAULT_METHOD && !is_iterator {
+                            return self.invoke_function(default_fid, argc, line);
+                        }
+                        let args: Vec<Value> = self.stack.drain(recv_idx..).collect();
+                        let owner = match recv {
+                            Value::List(_) => "List",
+                            Value::Set(_) => "Set",
+                            _ => "Iterator",
+                        };
+                        let method = method_name.split('(').next().unwrap_or_default();
+                        let handlers = self.handlers.len();
+                        match self.exec_native(&format!("{owner}::{method}"), &args, line) {
+                            Ok(val) if self.handlers.len() == handlers => self.stack.push(val),
+                            Ok(_) => {}
+                            Err(outcome) => return Some(outcome),
+                        }
+                    }
                     Value::Null => {
                         return self.raise_exception_jdk(
                             "NullPointerException",
@@ -4844,7 +4864,7 @@ impl Vm {
         let map = set.borrow().backing_map.clone();
         if let (true, Some(map)) = (removed, map) {
             let key = match item {
-                Value::Native(crate::value::NativeValue::MapEntry(pair)) => &pair.0,
+                Value::Native(crate::value::NativeValue::MapEntry(pair)) => &pair.key,
                 other => other,
             };
             self.map_remove(&map, key, line)?;
@@ -4959,7 +4979,7 @@ impl Vm {
         Ok(Value::Set(set))
     }
 
-    fn build_map_of(&mut self, items: &[Value], line: u32) -> Result<Value, VmOutcome> {
+    pub(crate) fn build_map_of(&mut self, items: &[Value], line: u32) -> Result<Value, VmOutcome> {
         let mut map = crate::hash_table::JavaHashMap::new();
         map.immutable = true;
         let map = Rc::new(RefCell::new(map));
@@ -5976,7 +5996,9 @@ impl Vm {
             (
                 Value::Native(crate::value::NativeValue::MapEntry(x)),
                 Value::Native(crate::value::NativeValue::MapEntry(y)),
-            ) => Ok(self.values_equal_vm(&x.0, &y.0, line)? && self.values_equal_vm(&x.1, &y.1, line)?),
+            ) => {
+                Ok(self.values_equal_vm(&x.key, &y.key, line)? && self.values_equal_vm(&x.value(), &y.value(), line)?)
+            },
             _ => Ok(a.equals(b)),
         }
     }
@@ -6082,7 +6104,7 @@ impl Vm {
                 Ok(h)
             }
             Value::Native(crate::value::NativeValue::MapEntry(pair)) => {
-                Ok(self.value_hash(&pair.0, line)? ^ self.value_hash(&pair.1, line)?)
+                Ok(self.value_hash(&pair.key, line)? ^ self.value_hash(&pair.value(), line)?)
             }
             Value::Optional(Some(v)) => self.value_hash(v, line),
             other => Ok(crate::hash_table::java_hash_code(other)),

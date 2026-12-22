@@ -17,7 +17,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 ### オブジェクト指向・モダン Java 機能
 - **クラス・継承**: `class`, `abstract class`, `extends`, `super` / `this` コンストラクタチェーン、`@Override`、ポリモーフィズム、メソッド/コンストラクタのオーバーロード、可変長引数（`...`）、`static` フィールド/メソッド
 - **インターフェース**: `interface`, `implements`, `default` メソッド、`static` メソッド、`InterfaceName.super.method()`、匿名クラス（外側のローカル変数の捕捉、親コンストラクタへの引数に対応）
-- **内部・ローカル型**: `static` ネストクラス、非 `static` メンバー内部クラス（`outer.new Inner()`）、ローカル `class` / ローカル `record`
+- **内部・ローカル型**: `static` ネストクラス、非 `static` メンバー内部クラス（`outer.new Inner()`）、ローカル `class` / `record` / `enum` / `interface`（`class` は外側の実質的 final な変数を捕捉できる）
 - **`record`**: コンパクトコンストラクタ、補助コンストラクタ、`static` フィールド、ネスト型、`implements`、値ベースの `equals` / `toString`
 - **`enum`**: フィールド・コンストラクタ・メソッド・`abstract` メソッド、定数ごとのクラス本体、`implements`、`values()` / `valueOf()` / `name()` / `ordinal()` / `compareTo()`
 - **`sealed` 型**: `sealed class` / `sealed interface`、`permits`、`non-sealed`
@@ -33,8 +33,8 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 
 | パッケージ | 主な対応クラス・API |
 | --- | --- |
-| `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`), `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Boolean`, `Character`, `Number`, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
-| `java.util` | `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap` / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry`, `Queue` / `Deque` / `ArrayDeque` / `Stack`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
+| `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`), `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
+| `java.util` | `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap` / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`（`of` のみ）, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`) |
 | `java.util.regex` | `Pattern`, `Matcher`, `String.matches` / `replaceAll` / `replaceFirst` |
 | `java.math` | `BigDecimal`, `BigInteger`, `RoundingMode` |

@@ -6052,6 +6052,584 @@ void main() {
 "#,
         expected_output: "java.lang.IllegalStateException: Duplicate key 1 (attempted merging values a and b)\n2\njava.lang.IllegalStateException: stream has already been operated upon or closed\nstream has already been operated upon or closed\n[2]\nclosed\n",
     },
+    PositiveCase {
+        name: "issue85_array_typed_lambda_params_and_sort",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Function<int[], Integer> f = (int[] p) -> p[0] + p[1];
+
+        BiFunction<List<String>, Integer, String> g = (List<String> l, Integer i) -> l.get(i);
+
+        BinaryOperator<Integer> h = (final Integer a, final Integer b) -> a * b;
+
+        System.out.println(f.apply(new int[]{1, 2}) + g.apply(List.of("a", "b"), 1) + h.apply(3, 4));
+
+        int[][] iv = {{3, 1}, {1, 2}, {2, 0}};
+
+        Arrays.sort(iv, (x, y) -> x[0] - y[0]);
+
+        System.out.println(Arrays.deepToString(iv));
+
+        Arrays.sort(iv, Comparator.comparingInt(x -> x[1]));
+
+        System.out.println(Arrays.deepToString(iv));
+
+    }
+
+}
+"#,
+        expected_output: "3b12\n[[1, 2], [2, 0], [3, 1]]\n[[2, 0], [3, 1], [1, 2]]\n",
+    },
+    PositiveCase {
+        name: "issue85_arraycopy",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        int[] a = {1, 2, 3, 4, 5};
+
+        System.arraycopy(a, 0, a, 1, 4);
+
+        System.out.println(Arrays.toString(a));
+
+        String[] s = {"a", "b"}, t = new String[3];
+
+        System.arraycopy(s, 0, t, 1, 2);
+
+        System.out.println(Arrays.toString(t));
+
+        int[][] tests = {{-1, 0, 1}, {0, -1, 1}, {0, 0, -1}, {4, 0, 2}, {0, 4, 2}, {5, 5, 0}};
+
+        for (int[] q : tests) {
+
+            try {
+                System.arraycopy(a, q[0], a, q[1], q[2]);
+                System.out.println("ok");
+            }
+            catch (ArrayIndexOutOfBoundsException e) {
+                System.out.println(e.getMessage());
+            }
+
+        }
+
+        try {
+            System.arraycopy(s, 1, t, 0, 5);
+        } catch (IndexOutOfBoundsException e) {
+            System.out.println(e.getMessage());
+        }
+
+        try {
+            int[] n = null;
+            System.arraycopy(n, 0, a, 0, 1);
+        } catch (NullPointerException e) {
+            System.out.println("npe");
+        }
+
+        long[] big = new long[2];
+        Object o = "str";
+
+        try {
+            System.arraycopy(a, 0, big, 0, 1);
+        } catch (ArrayStoreException e) {
+            System.out.println(e.getMessage());
+        }
+
+        try {
+            System.arraycopy(s, 0, a, 0, 1);
+        } catch (ArrayStoreException e) {
+            System.out.println(e.getMessage());
+        }
+
+        try {
+            System.arraycopy(a, 0, s, 0, 1);
+        } catch (ArrayStoreException e) {
+            System.out.println(e.getMessage());
+        }
+
+        try {
+            System.arraycopy(o, 0, a, 0, 1);
+        } catch (ArrayStoreException e) {
+            System.out.println(e.getMessage());
+        }
+
+        try {
+            System.arraycopy(a, 0, o, 0, 1);
+        } catch (ArrayStoreException e) {
+            System.out.println(e.getMessage());
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[1, 1, 2, 3, 4]\n[null, a, b]\narraycopy: source index -1 out of bounds for int[5]\narraycopy: destination index -1 out of bounds for int[5]\narraycopy: length -1 is negative\narraycopy: last source index 6 out of bounds for int[5]\narraycopy: last destination index 6 out of bounds for int[5]\nok\narraycopy: last source index 6 out of bounds for object array[2]\nnpe\narraycopy: type mismatch: can not copy int[] into long[]\narraycopy: type mismatch: can not copy object array[] into int[]\narraycopy: type mismatch: can not copy int[] into object array[]\narraycopy: source type java.lang.String is not an array\narraycopy: destination type java.lang.String is not an array\n",
+    },
+    PositiveCase {
+        name: "issue85_boolean_and_character",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(Boolean.TRUE + " " + Boolean.FALSE + " " + Boolean.valueOf("TRUE") + " " + Boolean.parseBoolean("yes") + " " + Boolean.parseBoolean(null));
+
+        System.out.println(Boolean.logicalXor(true, false) + " " + Boolean.logicalAnd(true, false) + " " + Boolean.logicalOr(true, false) + " " + Boolean.compare(true, false) + " " + Boolean.toString(true).length());
+
+        Boolean b = Boolean.valueOf(true);
+
+        if (b) System.out.println("yes " + b.equals(Boolean.TRUE));
+
+        Character c = Character.valueOf('x');
+
+        System.out.println(c + " " + c.equals('x') + " " + (char) (c + 1));
+
+        System.out.println(java.util.stream.Stream.of("true", "no").map(Boolean::parseBoolean).toList());
+
+    }
+
+}
+"#,
+        expected_output: "true false true false false\ntrue false true 1 4\nyes true\nx true y\n[true, false]\n",
+    },
+    PositiveCase {
+        name: "issue85_iterable_and_iterator",
+        source: r#"
+import java.util.*;
+
+class Range implements Iterable<Integer> {
+
+    private final int lo, hi;
+
+    Range(int lo, int hi) {
+        this.lo = lo;
+        this.hi = hi;
+    }
+
+    @Override public Iterator<Integer> iterator() {
+
+        return new Iterator<>() {
+
+            int cur = lo;
+
+            @Override public boolean hasNext() {
+                return cur < hi;
+            }
+
+            @Override public Integer next() {
+
+                if (!hasNext()) throw new NoSuchElementException("end");
+
+                return cur++;
+
+            }
+
+        };
+
+    }
+
+}
+
+class Bag<T> implements Iterable<T> {
+
+    private final List<T> items;
+
+    Bag(List<T> items) {
+        this.items = items;
+    }
+
+    public Iterator<T> iterator() {
+        return items.iterator();
+    }
+
+}
+
+class Main {
+
+    static <T> void show(Iterable<T> xs) {
+        for (T x : xs) System.out.print(x + ";");
+        System.out.println();
+    }
+
+    public static void main(String[] args) {
+
+        Range r = new Range(1, 4);
+
+        outer:
+        for (int i : r) {
+
+            for (int j : r) {
+
+                if (j == 3) continue outer;
+
+                if (i == 3) break outer;
+
+                System.out.println(i + "," + j);
+
+            }
+
+        }
+
+        Iterator<Integer> it = r.iterator();
+
+        it.next();
+
+        it.forEachRemaining(x -> System.out.println("rest " + x));
+
+        try {
+            it.remove();
+        } catch (UnsupportedOperationException e) {
+            System.out.println(e.getMessage());
+        }
+
+        try {
+            it.next();
+        } catch (NoSuchElementException e) {
+            System.out.println("none " + e.getMessage());
+        }
+
+        r.forEach(x -> System.out.print(x + " "));
+
+        System.out.println();
+
+        show(List.of("a", "b"));
+
+        show(new TreeSet<>(List.of("z", "y")));
+
+        show(new Bag<>(List.of("p", "q")));
+
+        Iterable<String> raw = List.of("m", "n");
+
+        raw.forEach(System.out::println);
+
+        for (String s : raw) System.out.println(s.length());
+
+        Iterator<String> li = new ArrayList<>(List.of("k", "l")).iterator();
+
+        while (li.hasNext()) System.out.println(li.next());
+
+    }
+
+}
+"#,
+        expected_output: "1,1\n1,2\n2,1\n2,2\nrest 2\nrest 3\nremove\nnone end\n1 2 3 \na;b;\ny;z;\np;q;\nm\nn\n1\n1\nk\nl\n",
+    },
+    PositiveCase {
+        name: "issue85_local_class_captures",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+class MyIt implements Iterator<String> {
+    int n = 2;
+    public boolean hasNext() {
+        return n > 0;
+    }
+    public String next() {
+        return "n" + n--;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        for (int i = 0; i < 3; i++) {
+
+            final int id = i;
+
+            class Job {
+                int run() {
+                    return id * id;
+                }
+            }
+
+            Supplier<Job> mk = () -> new Job();
+
+            System.out.println(mk.get().run());
+
+        }
+
+        class Node {
+            int v;
+            Node next;
+            Node(int v, Node next) {
+                this.v = v;
+                this.next = next;
+            }
+            int sum() {
+                return v + (next == null ? 0 : next.sum());
+            }
+        }
+
+        System.out.println(new Node(1, new Node(2, null)).sum());
+
+        class Box<T> {
+            T v;
+            Box(T v) {
+                this.v = v;
+            }
+            T get() {
+                return v;
+            }
+        }
+
+        System.out.println(new Box<>("hi").get().length());
+
+        String tag = "t";
+
+        class Ev implements Comparable<Ev> {
+            int p;
+            Ev(int p) {
+                this.p = p;
+            }
+            public int compareTo(Ev o) {
+                return Integer.compare(p, o.p);
+            }
+            public String toString() {
+                return tag + p;
+            }
+        }
+
+        List<Ev> l = new ArrayList<>(List.of(new Ev(3), new Ev(1)));
+
+        Collections.sort(l);
+
+        System.out.println(l);
+
+        new MyIt().forEachRemaining(System.out::println);
+
+    }
+
+}
+"#,
+        expected_output: "0\n1\n4\n3\n2\n[t1, t3]\nn2\nn1\n",
+    },
+    PositiveCase {
+        name: "issue85_local_types",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    int k = 7;
+
+    int inst(int add) {
+
+        class Helper {
+            int get() {
+                return k + add;
+            }
+        }
+
+        return new Helper().get();
+
+    }
+
+    static void a() {
+        record P(int v) {}
+        System.out.println(new P(1));
+    }
+
+    static void b() {
+        record P(String s, int w) {}
+        System.out.println(new P("x", 2));
+        class Q {
+            String n() {
+                return getClass().getName();
+            }
+        }
+        System.out.println(new Q().n());
+    }
+
+    public static void main(String[] args) {
+
+        int base = 10;
+
+        class Counter {
+
+            int n;
+
+            Counter() {
+                this(1);
+            }
+
+            Counter(int n) {
+                this.n = n;
+            }
+
+            int next() {
+                n++;
+                return n + base;
+            }
+
+            Counter copy() {
+                return new Counter(n);
+            }
+
+        }
+
+        Counter c = new Counter();
+
+        System.out.println(c.next() + " " + c.copy().next() + " " + new Counter(5).next());
+
+        abstract class Shape {
+            abstract int area();
+            public String toString() {
+                return "S" + area();
+            }
+        }
+
+        final class Sq extends Shape {
+            int s;
+            Sq(int s) {
+                this.s = s;
+            }
+            int area() {
+                return s * s;
+            }
+        }
+
+        List<Shape> shapes = List.of(new Sq(2), new Sq(3));
+
+        System.out.println(shapes);
+
+        enum Color {
+            RED, GREEN;
+            Color other() {
+                return this == RED ? GREEN : RED;
+            }
+        }
+
+        System.out.println(Color.RED.other() + " " + Color.values().length);
+
+        interface Op {
+            int run(int x);
+        }
+
+        Op dbl = x -> x * 2;
+
+        System.out.println(dbl.run(4));
+
+        record Pt(int x, int y) {
+            int sum() {
+                return x + y;
+            }
+            static Pt zero() {
+                return new Pt(0, 0);
+            }
+        }
+
+        System.out.println(new Pt(1, 2) + " " + Pt.zero().sum() + " " + new Pt(1, 2).equals(new Pt(1, 2)));
+
+        a();
+        b();
+
+        System.out.println(new Main().inst(3));
+
+    }
+
+}
+"#,
+        expected_output: "12 13 16\n[S4, S9]\nGREEN 2\n8\nPt[x=1, y=2] 0 true\nP[v=1]\nP[s=x, w=2]\nMain$1Q\n10\n",
+    },
+    PositiveCase {
+        name: "issue85_map_entry_and_replace_all",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new TreeMap<>(Map.of("a", 1, "b", 2));
+
+        for (Map.Entry<String, Integer> e : m.entrySet()) {
+
+            int old = e.setValue(e.getValue() * 10);
+
+            System.out.println(old + " " + e);
+
+        }
+
+        System.out.println(m);
+
+        m.replaceAll((k, v) -> v + k.length());
+
+        System.out.println(m);
+
+        Map.Entry<String, Integer> e = Map.entry("k", 3);
+
+        System.out.println(e + " " + e.getKey() + " " + (e.getValue() + 1) + " " + e.equals(Map.entry("k", 3)));
+
+        try {
+            e.setValue(4);
+        } catch (UnsupportedOperationException x) {
+            System.out.println("uoe " + x.getMessage());
+        }
+
+        Map.Entry<String, Integer> s = new AbstractMap.SimpleEntry<>("s", 1);
+
+        System.out.println(s.setValue(9) + " " + s);
+
+        System.out.println(new TreeMap<>(Map.ofEntries(Map.entry(2, "x"), Map.entry(1, "y"))));
+
+        try {
+            Map.entry(null, 1);
+        } catch (NullPointerException x) {
+            System.out.println("npe");
+        }
+
+        try {
+            Map.ofEntries(Map.entry(1, 1), Map.entry(1, 2));
+        } catch (IllegalArgumentException x) {
+            System.out.println(x.getMessage());
+        }
+
+        try {
+            Map.of("a", 1).replaceAll((k, v) -> 0);
+        } catch (UnsupportedOperationException x) {
+            System.out.println("uoe2");
+        }
+
+        try {
+            Map.of("a", 1).entrySet().iterator().next().setValue(3);
+        } catch (UnsupportedOperationException x) {
+            System.out.println("uoe3");
+        }
+
+        List<Map.Entry<String, Integer>> es = new ArrayList<>(m.entrySet());
+
+        es.sort((p, q) -> q.getValue() - p.getValue());
+
+        System.out.println(es);
+
+        Map<String, List<Integer>> g = new HashMap<>();
+
+        g.put("z", new ArrayList<>(List.of(1)));
+
+        for (var en : g.entrySet()) en.getValue().add(2);
+
+        System.out.println(g);
+
+    }
+
+}
+"#,
+        expected_output: "1 a=10\n2 b=20\n{a=10, b=20}\n{a=11, b=21}\nk=3 k 4 true\nuoe not supported\n1 s=9\n{1=y, 2=x}\nnpe\nduplicate key: 1\nuoe2\nuoe3\n[b=21, a=11]\n{z=[1, 2]}\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -7899,6 +8477,318 @@ class C implements I {
 }
 void main() {
     new C().f();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_arraycopy_argument_count",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        System.arraycopy(new int[1], 0, new int[1], 0);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_boolean_value_of_int",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Boolean b = Boolean.valueOf(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_character_value_of_string",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Character c = Character.valueOf("x");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_duplicate_local_class",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        class L {
+        }
+        class L {
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_extends_final_class",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        final class A {
+        }
+        class B extends A {
+        }
+        new B();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_for_each_element_type",
+        source: r#"
+import java.util.*;
+
+class A implements Iterable<Integer> {
+    public Iterator<Integer> iterator() {
+        return List.of(1).iterator();
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        for (String x : new A()) System.out.println(x);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_for_each_over_non_iterable",
+        source: r#"
+class A {
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        for (int x : new A()) System.out.println(x);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_iterable_element_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Iterable<String> it = List.of(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_iterator_method_without_iterable",
+        source: r#"
+import java.util.*;
+
+class A {
+    public Iterator<Integer> iterator() {
+        return List.of(1).iterator();
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        for (int x : new A()) System.out.println(x);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_lambda_param_type_mismatch",
+        source: r#"
+import java.util.function.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Function<int[], Integer> f = (String p) -> 1;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_local_class_before_declaration",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        new L();
+        class L {
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_local_class_captures_reassigned_variable",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        int a = 1;
+        class L {
+            int g() {
+                return a;
+            }
+        }
+        a = 2;
+        System.out.println(new L().g());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_local_class_out_of_scope",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        {
+            class L {
+            }
+        }
+        new L();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_local_record_captures_variable",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        int a = 1;
+        record R(int x) {
+            int g() {
+                return a;
+            }
+        }
+        System.out.println(new R(1).g());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_map_entry_value_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map.Entry<String, Integer> e = Map.entry("a", "b");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_missing_iterator_method",
+        source: r#"
+class A implements Iterable<Integer> {
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        for (int x : new A()) System.out.println(x);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_replace_all_result_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new HashMap<>();
+        m.replaceAll((k, v) -> "x");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue85_set_value_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map.Entry<String, Integer> e = Map.entry("a", 1);
+        e.setValue("s");
+
+    }
+
 }
 "#,
     },
