@@ -12505,6 +12505,365 @@ class Main {
 "#,
         expected_output: "npe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\n",
     },
+    PositiveCase {
+        name: "issue133_constants",
+        source: r#"
+import java.io.*;
+
+class D{
+    static final int K=5;
+    static final String S="s"+K;
+    static final double M=K*2.5;
+    static final long L=1L<<40;
+    static final char C='c';
+    static final int X=-K%3;
+    static final Integer B=6;
+    static{
+        System.out.println("sD");
+    }
+}
+interface I{
+    int V=3;
+    Object o=pr();
+    static Object pr(){
+        System.out.println("I init");
+        return 1;
+    }
+}
+class A{
+    static final int N=10;
+    static final int Z=f();
+    static int c=Z+N;
+    static int f(){
+        System.out.println("A init");
+        return 1;
+    }
+}
+enum E1{
+    P;
+    static final int Q=4;
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(D.K);
+
+        System.out.println(D.S+D.M+D.L+D.C+D.X);
+
+        final int k=D.K;
+        System.out.println(k);
+
+        switch(5){
+            case D.K: System.out.println("five");
+
+        }
+        System.out.println(D.B);
+
+        System.out.println(I.V);
+
+        System.out.println(A.N+A.c);
+
+        System.out.println(E1.Q);
+
+    }
+
+}
+"#,
+        expected_output: "5\ns512.51099511627776c-2\n5\nfive\nsD\n6\n3\nA init\n21\n4\n",
+    },
+    PositiveCase {
+        name: "issue133_double_equals",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+record R(double d){}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Double a=0.0,b=-0.0,n=Double.NaN;
+        Object x=n;
+        System.out.println(a.equals(b)+" "+n.equals(Double.NaN)+" "+x.equals(Double.NaN)+(0.0==-0.0)+(Double.NaN==Double.NaN));
+
+        System.out.println(Objects.equals(0.0,-0.0)+" "+Objects.equals(1.5,1.5));
+
+        System.out.println(List.of(Double.NaN).contains(Double.NaN)+" "+new HashSet<>(List.of(Double.NaN)).contains(Double.NaN)+List.of(0.0).indexOf(-0.0));
+
+        System.out.println(new R(Double.NaN).equals(new R(Double.NaN))+" "+new R(0.0).equals(new R(-0.0)));
+
+        Float f=Float.NaN;
+        System.out.println(f.equals(Float.NaN)+" "+Arrays.equals(new double[]{Double.NaN},new double[]{Double.NaN}));
+
+        double p=0.0;
+        System.out.println(p==-0.0);
+
+    }
+
+}
+"#,
+        expected_output: "false true truetruefalse\nfalse true\ntrue true-1\ntrue false\ntrue true\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue133_local_field",
+        source: r#"
+import java.util.function.*;
+
+import java.io.*;
+
+class Outer{
+    int n=10;
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int i=3;
+        String t="s";
+        int[] a={1};
+        Outer v=new Outer();
+        class L{
+            int q=i;
+            int z=a[0];
+            String w=t+"!";
+            int n=v.n;
+            int k;
+            L(){
+                k=q+i;
+            }
+            int g(){
+                return i+q;
+            }
+        }
+        System.out.println(new L().q+new L().w+new L().z+new L().n+new L().g()+new L().k);
+
+        class M extends L{
+            int r=i*2;
+            int s=q;
+        }
+        System.out.println(new M().r+" "+new M().s);
+
+        record R(int c){}
+        for(int j=0;j<2;j++){
+            int h=j;
+            class N{
+                int p=h;
+                Supplier<Integer> u=()->p+h;
+            }
+            System.out.println(new N().p+" "+new N().u.get());
+
+        }
+
+    }
+
+}
+"#,
+        expected_output: "3s!11066\n6 3\n0 0\n1 2\n",
+    },
+    PositiveCase {
+        name: "issue133_local_inherit",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int i=3;
+        String s="z";
+        class L{
+            int f=i;
+            int g(){
+                return i+f;
+            }
+        }
+        class M extends L{
+            int r=5;
+            int h(){
+                return r+g()+s.length();
+            }
+        }
+        class N extends M{
+            int y=i*7;
+            int k(){
+                return y+h();
+            }
+        }
+        System.out.println(new M().h()+" "+new N().k());
+
+        L x=new L(){
+            int w=9;
+            int g(){
+                return super.g()+w+i;
+            }
+        };
+        System.out.println(x.g());
+
+        L z=new N(){
+            int g(){
+                return super.g()*100;
+            }
+        };
+        System.out.println(z.g()+" "+((N)z).k());
+
+    }
+
+}
+"#,
+        expected_output: "12 33\n18\n600 627\n",
+    },
+    PositiveCase {
+        name: "issue133_mref_primitive",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+interface Op{
+    void go(int x);
+}
+interface Op2{
+    void go(Integer x);
+}
+interface OpT<T>{
+    void go(T x);
+}
+class A{
+    void g(int x){
+        System.out.println("int");
+    }
+    void g(Integer x){
+        System.out.println("Integer");
+    }
+    String h(int x){
+        return "hi";
+    }
+    String h(Integer x){
+        return "hI";
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A a=new A();
+        IntConsumer i=a::g;
+        i.accept(1);
+        Consumer<Integer> c=a::g;
+        c.accept(2);
+        IntConsumer j=x->a.g(x);
+        j.accept(3);
+        Op p=a::g;
+        p.go(4);
+        Op2 q=a::g;
+        q.go(5);
+        OpT<Integer> r=a::g;
+        r.go(6);
+        IntStream.range(0,1).forEach(a::g);
+        List.of(1).forEach(a::g);
+        IntStream.of(1).boxed().forEach(a::g);
+        IntFunction<String> f=a::h;
+        System.out.println(f.apply(1));
+        Function<Integer,String> k=a::h;
+        System.out.println(k.apply(1));
+        IntStream.of(5).filter(x->x>1).mapToObj(a::h).forEach(System.out::println);
+        Consumer<Integer> n=x->System.out.println(x==null);
+        n.accept(null);
+        LongUnaryOperator l=x->x+1;
+        System.out.println(l.applyAsLong(4));
+        System.out.println(IntStream.range(0,4).reduce(0,(x,y)->x+y));
+
+    }
+
+}
+"#,
+        expected_output: "int\nInteger\nint\nint\nInteger\nInteger\nint\nInteger\nInteger\nhi\nhI\nhi\ntrue\n5\n6\n",
+    },
+    PositiveCase {
+        name: "issue133_number",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    static double s1(List<? extends Number> l){
+        double s=0;
+        for(Number n:l) s+=n.doubleValue();
+        return s;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Number a=3L,b=1,d=2.7,f=1.5f;
+        System.out.println(a.doubleValue()+" "+b.doubleValue()+" "+d.intValue()+" "+f.doubleValue()+" "+a.intValue()+" "+a.longValue()+" "+b.longValue()+" "+d.longValue()+" "+a.floatValue()+" "+f.floatValue()+" "+f.intValue());
+
+        for(Number n:List.of(1,2.5,3L)) System.out.println(n.doubleValue()+" "+n);
+
+        System.out.println(s1(List.of(3L))+s1(List.of(1,2.5)));
+
+        Object x=3L;
+        Number n=(Number)x;
+        System.out.println(n.doubleValue()+0.5);
+
+        Long y=4L;
+        Number m=y;
+        System.out.println(m.doubleValue()/8);
+
+        System.out.println(Long.valueOf(5).doubleValue()+Long.valueOf(1L<<33).intValue());
+
+        Integer i=7;
+        long w=i.longValue();
+        System.out.println(w*1000000000+" "+i.doubleValue()/2);
+
+        Double q=1e10;
+        System.out.println(q.longValue()+" "+q.intValue());
+
+        System.out.println(Stream.of(1L,2L).mapToDouble(Number::doubleValue).sum());
+
+        Number z=null;
+        try{
+            z.doubleValue();
+        }catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "3.0 1.0 2 1.5 3 3 1 2 3.0 1.5 1\n1.0 1\n2.5 2.5\n3.0 3\n6.5\n3.5\n0.5\n5.0\n7000000000 3.5\n10000000000 2147483647\n3.0\nnpe\n",
+    },
+    PositiveCase {
+        name: "issue133_numeric_value",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(Character.getNumericValue('a')+" "+Character.getNumericValue('Z')+" "+Character.getNumericValue('7')+" "+Character.getNumericValue('-'));
+
+    }
+
+}
+"#,
+        expected_output: "10 35 7 -1\n",
+    },
 ];
 
 /// 異常系コーパス:

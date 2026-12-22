@@ -284,7 +284,7 @@ pub(crate) fn dispatch_lang_stream(
         }
         "Character::getNumericValue" => {
             let c = arg_char(args.first());
-            let v = c.to_digit(10).map(|d| d as i32).unwrap_or(-1);
+            let v = c.to_digit(36).map(|d| d as i32).unwrap_or(-1);
             Some(Ok(Value::Int(v)))
         }
         "Character::toString" => Some(Ok(Value::str(arg_char(args.first()).to_string()))),
@@ -966,15 +966,23 @@ pub(crate) fn dispatch_lang_stream(
                 .collect();
             Some(Ok(Value::str(stripped.join("\n"))))
         }
-        "Number::doubleValue" => Some(Ok(Value::Double(arg_f64(args.first())))),
-        "Number::intValue" => {
-            let n = match args.first() {
-                Some(Value::Int(i)) => *i,
-                Some(Value::Double(d)) => *d as i32,
-                _ => 0,
-            };
-            Some(Ok(Value::Int(n)))
-        }
+        "Number::doubleValue" => Some(Ok(Value::Double(number_f64(args.first())))),
+        "Number::floatValue" => Some(Ok(Value::Float(match args.first() {
+            Some(Value::Float(n)) => *n,
+            Some(Value::Int(n)) => *n as f32,
+            Some(Value::Long(n)) => *n as f32,
+            other => number_f64(other) as f32,
+        }))),
+        "Number::intValue" => Some(Ok(Value::Int(match args.first() {
+            Some(Value::Int(n)) => *n,
+            Some(Value::Long(n)) => *n as i32,
+            other => number_f64(other) as i32,
+        }))),
+        "Number::longValue" => Some(Ok(Value::Long(match args.first() {
+            Some(Value::Int(n)) => i64::from(*n),
+            Some(Value::Long(n)) => *n,
+            other => number_f64(other) as i64,
+        }))),
         "Long::parseLong" | "Long::valueOf" => {
             if let Some(Value::Long(n)) = args.first() {
                 return Some(Ok(Value::Long(*n)));
@@ -1272,6 +1280,15 @@ fn arg_char(v: Option<&Value>) -> char {
         Some(Value::Char(c)) => char::from_u32(*c as u32).unwrap_or('\u{FFFD}'),
         Some(Value::Int(n)) => char::from_u32(*n as u32).unwrap_or('\0'),
         _ => '\0',
+    }
+}
+
+/// `Number` として扱う `Integer`・`Long`・`Float`・`Double` の値
+fn number_f64(v: Option<&Value>) -> f64 {
+    match v {
+        Some(Value::Long(n)) => *n as f64,
+        Some(Value::Float(n)) => f64::from(*n),
+        other => arg_f64(other),
     }
 }
 

@@ -6380,6 +6380,9 @@ impl Vm {
             return self.values_equal_vm(&a, &b, line);
         }
         match (a, b) {
+            // `Double.equals` は `==` と違い、NaN どうしは等しく、0.0 と -0.0 は等しくない
+            (Value::Double(x), Value::Double(y)) => Ok(x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan())),
+            (Value::Float(x), Value::Float(y)) => Ok(x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan())),
             (Value::List(x), Value::List(y)) => {
                 let (x, y) = (x.borrow().clone(), y.borrow().clone());
                 self.slices_equal(&x, &y, line)
