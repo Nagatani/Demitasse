@@ -3827,6 +3827,23 @@ impl Vm {
             }
             return Ok(Value::Null);
         }
+        if name == "Object::new" {
+            return Ok(Value::Object {
+                class_id: u16::MAX,
+                fields: Rc::new(RefCell::new(Vec::new())),
+            });
+        }
+        if name == "Exception::instanceOf" {
+            let target = match args.get(1) {
+                Some(Value::Str(s)) => s.as_str(),
+                _ => "",
+            };
+            let matched = match args.first() {
+                Some(Value::Exception { ex_type, .. }) => exception_matches(target, ex_type),
+                _ => false,
+            };
+            return Ok(Value::Bool(matched));
+        }
         if name == "Exception::new" {
             let ex_type = match args.first() {
                 Some(Value::Str(s)) => (**s).clone(),
@@ -4472,6 +4489,9 @@ impl Vm {
                 }
             }
             Value::Object { class_id, fields } => {
+                if *class_id == u16::MAX {
+                    return format!("java.lang.Object@{:x}", Rc::as_ptr(fields) as usize);
+                }
                 if let Some(meta) = self.program.classes.get(*class_id as usize) {
                     let borrow = fields.borrow();
                     let mut out = String::new();

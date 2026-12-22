@@ -3373,6 +3373,68 @@ fn issue40_immutable_collections_and_concurrent_modification() {
     );
 }
 
+#[test]
+fn issue41_fqn_types_boxed_casts_new_object_and_object_methods() {
+    let out = run_ok(
+        r#"
+        void main() {
+            // 1. FQN in variable declarations & new expressions (no imports needed!)
+            java.util.Map<String, Integer> m = new java.util.HashMap<>();
+            m.put("a", 1);
+            IO.println(m.get("a"));
+
+            java.util.List<Integer> l = new java.util.ArrayList<>();
+            l.add(42);
+            IO.println(l);
+
+            // 2. Object -> (Integer) cast (success and ClassCastException)
+            Object o = 5;
+            Integer i = (Integer) o;
+            IO.println(i);
+            Object os = "hello";
+            try {
+                Integer bad = (Integer) os;
+                IO.println(bad);
+            } catch (ClassCastException e) {
+                IO.println("cast-fail");
+            }
+
+            // 3. new Object()
+            Object obj1 = new Object();
+            Object obj2 = new Object();
+            IO.println(obj1.equals(obj1));
+            IO.println(obj1.equals(obj2));
+            IO.println(obj1.toString().startsWith("java.lang.Object@"));
+
+            // 4. Object.toString() and Object.equals()
+            Object ox = "x";
+            IO.println(ox.toString());
+            IO.println(ox.equals("x"));
+
+            // 5. StringBuilder.equals() uses reference equality
+            StringBuilder a = new StringBuilder("hi");
+            StringBuilder b = new StringBuilder("hi");
+            IO.println(a.equals(b));
+            IO.println(a.equals(a));
+
+            // 6. Exception instanceof RuntimeException
+            try {
+                int z = 1 / 0;
+                IO.println(z);
+            } catch (Exception e) {
+                IO.println(e instanceof RuntimeException);
+                IO.println(e instanceof ArithmeticException);
+                IO.println(e instanceof NullPointerException);
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "1\n[42]\n5\ncast-fail\ntrue\nfalse\ntrue\nx\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\n"
+    );
+}
+
 
 
 

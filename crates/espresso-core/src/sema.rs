@@ -1950,6 +1950,78 @@ impl Analyzer {
                 } else {
                     match (ti.ty, target) {
                         (a, b) if a.is_numeric() && b.is_numeric() => convert_numeric(ti, b),
+                        (Type::Object | Type::Any, Type::Int) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Int,
+                            },
+                            ty: Type::Int,
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Long) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Long,
+                            },
+                            ty: Type::Long,
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Float) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Float,
+                            },
+                            ty: Type::Float,
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Double) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Double,
+                            },
+                            ty: Type::Double,
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Char) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Char,
+                            },
+                            ty: Type::Char,
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Boolean) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Boolean,
+                            },
+                            ty: Type::Boolean,
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Set(e)) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Set,
+                            },
+                            ty: Type::Set(e),
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Map(k, v)) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Map,
+                            },
+                            ty: Type::Map(k, v),
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Optional(e)) => TypedExpr {
+                            kind: TypedExprKind::CheckCast {
+                                expr: Box::new(ti),
+                                tag: TypeTag::Optional,
+                            },
+                            ty: Type::Optional(e),
+                            line,
+                        },
                         (Type::Object, Type::String) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
@@ -2038,6 +2110,28 @@ impl Analyzer {
                     };
                 }
                 let target = self.resolve_type_ref(target_ty, expr.span, false, false);
+                if target == Type::Exception
+                    || (ti.ty == Type::Exception
+                        && matches!(&target_ty.base, TypeAnn::Named(_)))
+                {
+                    if let TypeAnn::Named(ref ex_name) = target_ty.base {
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "Exception::instanceOf".to_string(),
+                                args: vec![
+                                    ti,
+                                    TypedExpr {
+                                        kind: TypedExprKind::StringLit(ex_name.clone()),
+                                        ty: Type::String,
+                                        line,
+                                    },
+                                ],
+                            },
+                            ty: Type::Boolean,
+                            line,
+                        };
+                    }
+                }
                 let tag = self.type_to_tag(target, expr.span);
                 let binding_slot = if let Some(var_name) = binding {
                     if var_name == "_" {
@@ -2956,6 +3050,16 @@ impl Analyzer {
                     if let Some(bc) = BuiltinClass::from_name(class_name) {
                         return self.analyze_builtin_new(bc, args, expr.span);
                     }
+                }
+                if class_name == "Object" && args.is_empty() {
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Object::new".to_string(),
+                            args: Vec::new(),
+                        },
+                        ty: Type::Object,
+                        line,
+                    };
                 }
                 if is_builtin_exception_name(class_name) {
                     let msg = if let Some(first) = args.first() {
@@ -4922,7 +5026,15 @@ impl Analyzer {
             }
             if matches!(
                 tt.ty,
-                Type::Int | Type::Long | Type::Float | Type::Double | Type::Boolean | Type::Char
+                Type::Int
+                    | Type::Long
+                    | Type::Float
+                    | Type::Double
+                    | Type::Boolean
+                    | Type::Char
+                    | Type::Object
+                    | Type::Any
+                    | Type::StringBuilder
             ) && name == "equals"
                 && typed_args.len() == 1
             {
@@ -4937,7 +5049,14 @@ impl Analyzer {
             }
             if matches!(
                 tt.ty,
-                Type::Int | Type::Long | Type::Float | Type::Double | Type::Boolean | Type::Char
+                Type::Int
+                    | Type::Long
+                    | Type::Float
+                    | Type::Double
+                    | Type::Boolean
+                    | Type::Char
+                    | Type::Object
+                    | Type::Any
             ) && name == "toString"
                 && typed_args.is_empty()
             {
