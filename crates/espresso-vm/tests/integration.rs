@@ -3601,6 +3601,39 @@ fn issue42_error_line_numbers_and_beginner_friendly_messages() {
     );
 }
 
+#[test]
+fn issue51_mutable_map_copy_constructor() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            Map<String, Integer> m = new HashMap<>(Map.of("a", 1));
+            m.put("b", 2);
+            m.remove("a");
+            IO.println(m);
+
+            Map<String, Integer> tm = new TreeMap<>(Map.of("b", 1, "a", 2));
+            tm.put("c", 3);
+            IO.println(tm.size());
+            IO.println(tm.get("a") + "," + tm.get("b") + "," + tm.get("c"));
+
+            // Original Map.of remains immutable
+            Map<String, Integer> orig = Map.of("x", 10);
+            Map<String, Integer> copy = new HashMap<>(orig);
+            copy.put("y", 20);
+            IO.println(copy.size());
+            try {
+                orig.put("z", 30);
+            } catch (UnsupportedOperationException e) {
+                IO.println("orig-immutable");
+            }
+        }
+        "#,
+    );
+    assert_eq!(out, "{b=2}\n3\n2,1,3\n2\norig-immutable\n");
+}
+
 
 
 
