@@ -4002,7 +4002,7 @@ impl Parser {
             TokenKind::KwVar => Some(TypeAnn::Var),
             TokenKind::Ident(ref s) if s == "String" => Some(TypeAnn::String),
             TokenKind::Ident(ref s) if s == "Object" => Some(TypeAnn::Object),
-            TokenKind::Ident(ref s) if s == "Integer" => Some(TypeAnn::Int),
+            TokenKind::Ident(ref s) if s == "Integer" => Some(TypeAnn::BoxedInt),
             TokenKind::Ident(ref s) if s == "Long" => Some(TypeAnn::Long),
             TokenKind::Ident(ref s) if s == "Short" => Some(TypeAnn::Short),
             TokenKind::Ident(ref s) if s == "Byte" => Some(TypeAnn::Byte),

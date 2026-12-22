@@ -85,6 +85,7 @@ impl TypeRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeAnn {
     Int,
+    BoxedInt,
     Long,
     Short,
     Byte,

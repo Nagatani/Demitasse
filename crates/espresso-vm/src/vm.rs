@@ -370,10 +370,10 @@ impl Vm {
 
             if self.stack.len() > self.config.max_stack_size {
                 self.finished = true;
-                return VmOutcome::RuntimeError(Diagnostic::runtime(
-                    "スタック容量の上限を超えました",
-                    line,
-                ));
+                return VmOutcome::RuntimeError(
+                    Diagnostic::runtime("スタック容量の上限を超えました", line)
+                        .with_exception("StackOverflowError"),
+                );
             }
         }
     }
@@ -991,13 +991,16 @@ impl Vm {
                     }
                     Value::Null => {
                         self.finished = true;
-                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            format!(
-                                "null に対してメソッド '{}' を呼び出しました（NullPointerException）",
-                                method_name
-                            ),
-                            line,
-                        )));
+                        return Some(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                format!(
+                                    "null に対してメソッド '{}' を呼び出しました（NullPointerException）",
+                                    method_name
+                                ),
+                                line,
+                            )
+                            .with_exception("NullPointerException"),
+                        ));
                     }
                     _ => {
                         self.finished = true;
@@ -1029,10 +1032,13 @@ impl Vm {
                     }
                     Value::Null => {
                         self.finished = true;
-                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            "null のオブジェクトのフィールドを参照しました（NullPointerException）",
-                            line,
-                        )));
+                        return Some(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                "null のオブジェクトのフィールドを参照しました（NullPointerException）",
+                                line,
+                            )
+                            .with_exception("NullPointerException"),
+                        ));
                     }
                     _ => {
                         self.finished = true;
@@ -1056,10 +1062,13 @@ impl Vm {
                     }
                     Value::Null => {
                         self.finished = true;
-                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            "null のオブジェクトのフィールドに代入しました（NullPointerException）",
-                            line,
-                        )));
+                        return Some(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                "null のオブジェクトのフィールドに代入しました（NullPointerException）",
+                                line,
+                            )
+                            .with_exception("NullPointerException"),
+                        ));
                     }
                     _ => {
                         self.finished = true;
@@ -1097,17 +1106,23 @@ impl Vm {
                 let len = self.pop_int();
                 if len < 0 {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!("配列のサイズに負の数（{}）は指定できません（NegativeArraySizeException）", len),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("配列のサイズに負の数（{}）は指定できません（NegativeArraySizeException）", len),
+                            line,
+                        )
+                        .with_exception("NegativeArraySizeException"),
+                    ));
                 }
                 if len as usize > self.config.max_array_length {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!("配列サイズ（{}）が上限（{}）を超えています", len, self.config.max_array_length),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("配列サイズ（{}）が上限（{}）を超えています", len, self.config.max_array_length),
+                            line,
+                        )
+                        .with_exception("OutOfMemoryError"),
+                    ));
                 }
                 let def = default_value_for(elem);
                 self.stack.push(Value::new_array(vec![def; len as usize]));
@@ -1117,17 +1132,23 @@ impl Vm {
                 let rows = self.pop_int();
                 if rows < 0 || cols < 0 {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        "2次元配列のサイズに負の数は指定できません（NegativeArraySizeException）",
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            "2次元配列のサイズに負の数は指定できません（NegativeArraySizeException）",
+                            line,
+                        )
+                        .with_exception("NegativeArraySizeException"),
+                    ));
                 }
                 if (rows as usize).saturating_mul(cols as usize) > self.config.max_array_length {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!("2次元配列の総要素数が上限（{}）を超えています", self.config.max_array_length),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("2次元配列の総要素数が上限（{}）を超えています", self.config.max_array_length),
+                            line,
+                        )
+                        .with_exception("OutOfMemoryError"),
+                    ));
                 }
                 let def = default_value_for(elem);
                 let mut outer = Vec::with_capacity(rows as usize);
@@ -1223,24 +1244,30 @@ impl Vm {
                         let mut borrow = rc.borrow_mut();
                         if idx < 0 || (idx as usize) >= borrow.len() {
                             self.finished = true;
-                            return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                                format!(
-                                    "配列のインデックス {} が範囲外です（配列の長さ: {}）",
-                                    idx,
-                                    borrow.len()
-                                ),
-                                line,
-                            )));
+                            return Some(VmOutcome::RuntimeError(
+                                Diagnostic::runtime(
+                                    format!(
+                                        "配列のインデックス {} が範囲外です（配列の長さ: {}）",
+                                        idx,
+                                        borrow.len()
+                                    ),
+                                    line,
+                                )
+                                .with_exception("ArrayIndexOutOfBoundsException"),
+                            ));
                         }
                         borrow[idx as usize] = val.clone();
                         self.stack.push(val);
                     }
                     Value::Null => {
                         self.finished = true;
-                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            "null の配列に代入しようとしました（NullPointerException）",
-                            line,
-                        )));
+                        return Some(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                "null の配列に代入しようとしました（NullPointerException）",
+                                line,
+                            )
+                            .with_exception("NullPointerException"),
+                        ));
                     }
                     _ => {
                         self.finished = true;
@@ -1259,10 +1286,13 @@ impl Vm {
                     }
                     Value::Null => {
                         self.finished = true;
-                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            "null の配列の length を参照しました（NullPointerException）",
-                            line,
-                        )));
+                        return Some(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                "null の配列の length を参照しました（NullPointerException）",
+                                line,
+                            )
+                            .with_exception("NullPointerException"),
+                        ));
                     }
                     _ => {
                         self.finished = true;
@@ -1474,10 +1504,13 @@ impl Vm {
                     }
                     Value::Null => {
                         self.finished = true;
-                        Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            "null に対して Arrays.sort を呼び出しました（NullPointerException）",
-                            line,
-                        )))
+                        Some(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                "null に対して Arrays.sort を呼び出しました（NullPointerException）",
+                                line,
+                            )
+                            .with_exception("NullPointerException"),
+                        ))
                     }
                     _ => None,
                 }
@@ -1487,7 +1520,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                self.stack.push(Value::Int(s.chars().count() as i32));
+                self.stack.push(Value::Int(utf16_len(&s) as i32));
                 None
             }
             BuiltinId::StrIsEmpty => {
@@ -1528,19 +1561,19 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let chars: Vec<char> = s.chars().collect();
-                if idx < 0 || (idx as usize) >= chars.len() {
+                let ulen = utf16_len(&s);
+                if idx < 0 || (idx as usize) >= ulen {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!(
-                            "charAt({}) が文字列の範囲外です（長さ: {}）",
-                            idx,
-                            chars.len()
-                        ),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("charAt({}) が文字列の範囲外です（長さ: {}）", idx, ulen),
+                            line,
+                        )
+                        .with_exception("StringIndexOutOfBoundsException"),
+                    ));
                 }
-                self.stack.push(Value::Char(chars[idx as usize]));
+                let ch = utf16_char_at(&s, idx as usize).unwrap_or('\0');
+                self.stack.push(Value::Char(ch));
                 None
             }
             BuiltinId::StrSubstring1 => {
@@ -1549,19 +1582,18 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let chars: Vec<char> = s.chars().collect();
-                if begin < 0 || (begin as usize) > chars.len() {
+                let ulen = utf16_len(&s);
+                if begin < 0 || (begin as usize) > ulen {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!(
-                            "substring({}) が文字列の範囲外です（長さ: {}）",
-                            begin,
-                            chars.len()
-                        ),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("substring({}) が文字列の範囲外です（長さ: {}）", begin, ulen),
+                            line,
+                        )
+                        .with_exception("StringIndexOutOfBoundsException"),
+                    ));
                 }
-                let sub: String = chars[begin as usize..].iter().collect();
+                let sub = utf16_substring(&s, begin as usize, ulen).unwrap_or_default();
                 self.stack.push(Value::Str(sub));
                 None
             }
@@ -1572,20 +1604,21 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let chars: Vec<char> = s.chars().collect();
-                if begin < 0 || end < begin || (end as usize) > chars.len() {
+                let ulen = utf16_len(&s);
+                if begin < 0 || end < begin || (end as usize) > ulen {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!(
-                            "substring({}, {}) が文字列の範囲外です（長さ: {}）",
-                            begin,
-                            end,
-                            chars.len()
-                        ),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!(
+                                "substring({}, {}) が文字列の範囲外です（長さ: {}）",
+                                begin, end, ulen
+                            ),
+                            line,
+                        )
+                        .with_exception("StringIndexOutOfBoundsException"),
+                    ));
                 }
-                let sub: String = chars[begin as usize..end as usize].iter().collect();
+                let sub = utf16_substring(&s, begin as usize, end as usize).unwrap_or_default();
                 self.stack.push(Value::Str(sub));
                 None
             }
@@ -1630,10 +1663,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let idx = match s.find(&sub) {
-                    Some(byte_idx) => s[..byte_idx].chars().count() as i32,
-                    None => -1,
-                };
+                let idx = utf16_index_of(&s, &sub, 0);
                 self.stack.push(Value::Int(idx));
                 None
             }
@@ -1783,10 +1813,13 @@ impl Vm {
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) > borrow.len() {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!("List.add({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("List.add({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
+                            line,
+                        )
+                        .with_exception("IndexOutOfBoundsException"),
+                    ));
                 }
                 borrow.insert(idx as usize, val);
                 None
@@ -1800,10 +1833,13 @@ impl Vm {
                 let borrow = list.borrow();
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!("List.get({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("List.get({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
+                            line,
+                        )
+                        .with_exception("IndexOutOfBoundsException"),
+                    ));
                 }
                 self.stack.push(borrow[idx as usize].clone());
                 None
@@ -1818,10 +1854,13 @@ impl Vm {
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!("List.set({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("List.set({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
+                            line,
+                        )
+                        .with_exception("IndexOutOfBoundsException"),
+                    ));
                 }
                 let old = std::mem::replace(&mut borrow[idx as usize], val);
                 self.stack.push(old);
@@ -1836,10 +1875,13 @@ impl Vm {
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!("List.remove({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
-                        line,
-                    )));
+                    return Some(VmOutcome::RuntimeError(
+                        Diagnostic::runtime(
+                            format!("List.remove({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
+                            line,
+                        )
+                        .with_exception("IndexOutOfBoundsException"),
+                    ));
                 }
                 let removed = borrow.remove(idx as usize);
                 self.stack.push(removed);
@@ -2149,7 +2191,7 @@ impl Vm {
             BuiltinId::SbLength => {
                 let sb = self.stack.pop().unwrap_or(Value::Null);
                 if let Value::StringBuilder(rc) = sb {
-                    let len = rc.borrow().chars().count() as i32;
+                    let len = utf16_len(&rc.borrow()) as i32;
                     self.stack.push(Value::Int(len));
                     None
                 } else {
@@ -3020,10 +3062,13 @@ impl Vm {
             Value::Set(rc) => Ok(rc),
             _ => {
                 self.finished = true;
-                Err(VmOutcome::RuntimeError(Diagnostic::runtime(
-                    format!("null に対して Set.{} を呼び出しました（NullPointerException）", ctx),
-                    line,
-                )))
+                Err(VmOutcome::RuntimeError(
+                    Diagnostic::runtime(
+                        format!("null に対して Set.{} を呼び出しました（NullPointerException）", ctx),
+                        line,
+                    )
+                    .with_exception("NullPointerException"),
+                ))
             }
         }
     }
@@ -3037,10 +3082,13 @@ impl Vm {
             Value::Map(rc) => Ok(rc),
             _ => {
                 self.finished = true;
-                Err(VmOutcome::RuntimeError(Diagnostic::runtime(
-                    format!("null に対して Map.{} を呼び出しました（NullPointerException）", ctx),
-                    line,
-                )))
+                Err(VmOutcome::RuntimeError(
+                    Diagnostic::runtime(
+                        format!("null に対して Map.{} を呼び出しました（NullPointerException）", ctx),
+                        line,
+                    )
+                    .with_exception("NullPointerException"),
+                ))
             }
         }
     }
@@ -3054,10 +3102,13 @@ impl Vm {
             Value::List(rc) => Ok(rc),
             _ => {
                 self.finished = true;
-                Err(VmOutcome::RuntimeError(Diagnostic::runtime(
-                    format!("null に対して List.{} を呼び出しました（NullPointerException）", ctx),
-                    line,
-                )))
+                Err(VmOutcome::RuntimeError(
+                    Diagnostic::runtime(
+                        format!("null に対して List.{} を呼び出しました（NullPointerException）", ctx),
+                        line,
+                    )
+                    .with_exception("NullPointerException"),
+                ))
             }
         }
     }
@@ -3067,10 +3118,13 @@ impl Vm {
             Value::Str(s) => Ok(s),
             _ => {
                 self.finished = true;
-                Err(VmOutcome::RuntimeError(Diagnostic::runtime(
-                    format!("null に対して {} を呼び出しました（NullPointerException）", ctx),
-                    line,
-                )))
+                Err(VmOutcome::RuntimeError(
+                    Diagnostic::runtime(
+                        format!("null に対して {} を呼び出しました（NullPointerException）", ctx),
+                        line,
+                    )
+                    .with_exception("NullPointerException"),
+                ))
             }
         }
     }
@@ -3961,4 +4015,88 @@ pub(crate) fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Orderin
         }
         _ => std::cmp::Ordering::Equal,
     }
+}
+
+#[inline]
+pub(crate) fn utf16_len(s: &str) -> usize {
+    if s.is_ascii() {
+        s.len()
+    } else {
+        s.encode_utf16().count()
+    }
+}
+
+pub(crate) fn utf16_char_at(s: &str, idx: usize) -> Option<char> {
+    if s.is_ascii() {
+        s.as_bytes().get(idx).map(|&b| b as char)
+    } else {
+        s.encode_utf16()
+            .nth(idx)
+            .map(|u| char::from_u32(u as u32).unwrap_or('\u{FFFD}'))
+    }
+}
+
+pub(crate) fn utf16_substring(s: &str, begin: usize, end: usize) -> Option<String> {
+    if begin > end {
+        return None;
+    }
+    if s.is_ascii() {
+        s.get(begin..end).map(|x| x.to_string())
+    } else {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        if end <= units.len() {
+            Some(String::from_utf16_lossy(&units[begin..end]))
+        } else {
+            None
+        }
+    }
+}
+
+pub(crate) fn utf16_index_of(haystack: &str, needle: &str, from: usize) -> i32 {
+    if haystack.is_ascii() && needle.is_ascii() {
+        if from > haystack.len() {
+            return -1;
+        }
+        return match haystack[from..].find(needle) {
+            Some(pos) => (from + pos) as i32,
+            None => -1,
+        };
+    }
+    let h: Vec<u16> = haystack.encode_utf16().collect();
+    let n: Vec<u16> = needle.encode_utf16().collect();
+    if n.is_empty() {
+        return from.min(h.len()) as i32;
+    }
+    if from > h.len() || n.len() > h.len() - from {
+        return -1;
+    }
+    for i in from..=(h.len() - n.len()) {
+        if h[i..i + n.len()] == n[..] {
+            return i as i32;
+        }
+    }
+    -1
+}
+
+pub(crate) fn utf16_last_index_of(haystack: &str, needle: &str, from: Option<i32>) -> i32 {
+    let h: Vec<u16> = haystack.encode_utf16().collect();
+    let n: Vec<u16> = needle.encode_utf16().collect();
+    let max_start = match from {
+        Some(f) if f < 0 => return -1,
+        Some(f) => (f as usize).min(h.len()),
+        None => h.len(),
+    };
+    if n.is_empty() {
+        return max_start as i32;
+    }
+    if n.len() > h.len() {
+        return -1;
+    }
+    let limit = max_start.min(h.len() - n.len());
+    for i in (0..=limit).rev() {
+        if h[i..i + n.len()] == n[..] {
+            return i as i32;
+        }
+    }
+    -1
 }

@@ -359,6 +359,7 @@ struct LocalVar {
     ty: Type,
     is_final: bool,
     initialized: bool,
+    boxed_int_group: Option<u32>,
 }
 
 pub struct Analyzer {
@@ -378,6 +379,7 @@ pub struct Analyzer {
     current_return_type: Type,
     loop_depth: u32,
     switch_depth: u32,
+    next_boxed_group: u32,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -400,6 +402,7 @@ impl Analyzer {
             current_return_type: Type::Void,
             loop_depth: 0,
             switch_depth: 0,
+            next_boxed_group: 1,
             diagnostics: Vec::new(),
         }
     }
@@ -1276,6 +1279,17 @@ impl Analyzer {
                     typed_init.is_some(),
                     stmt.span,
                 );
+                if ty.base == TypeAnn::BoxedInt && ty.dims == 0 {
+                    let group = match typed_init.as_ref().and_then(|e| self.boxed_int_group_of(e)) {
+                        Some(Some(g)) => g,
+                        _ => self.alloc_boxed_group(),
+                    };
+                    if let Some(scope) = self.scopes.last_mut() {
+                        if let Some(lv) = scope.get_mut(name) {
+                            lv.boxed_int_group = Some(group);
+                        }
+                    }
+                }
                 TypedStmtKind::VarDecl {
                     slot,
                     ty: resolved_ty,
@@ -1498,6 +1512,7 @@ impl Analyzer {
                                             ty: target,
                                             is_final: false,
                                             initialized: true,
+                                            boxed_int_group: None,
                                         },
                                     );
                                 }
@@ -1952,6 +1967,7 @@ impl Analyzer {
                                     ty: target,
                                     is_final: false,
                                     initialized: true,
+                                    boxed_int_group: None,
                                 },
                             );
                         }
@@ -3134,6 +3150,7 @@ impl Analyzer {
                                             ty: target,
                                             is_final: false,
                                             initialized: true,
+                                            boxed_int_group: None,
                                         },
                                     );
                                 }
@@ -3543,7 +3560,54 @@ impl Analyzer {
                 }
             }
             BinaryOp::Eq | BinaryOp::Ne => {
-                if tl.ty.is_numeric() && tr.ty.is_numeric() {
+                let boxed_l = self.boxed_int_group_of(&tl);
+                let boxed_r = self.boxed_int_group_of(&tr);
+                if let (Some(gl), Some(gr)) = (boxed_l, boxed_r) {
+                    if gl.is_some() && gl == gr {
+                        TypedExpr {
+                            kind: TypedExprKind::Binary {
+                                op,
+                                left: Box::new(tl),
+                                right: Box::new(tr),
+                            },
+                            ty: Type::Boolean,
+                            line,
+                        }
+                    } else {
+                        let call = TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "Integer::refEq".to_string(),
+                                args: vec![tl, tr],
+                            },
+                            ty: Type::Boolean,
+                            line,
+                        };
+                        if op == BinaryOp::Ne {
+                            TypedExpr {
+                                kind: TypedExprKind::Unary {
+                                    op: UnaryOp::Not,
+                                    operand: Box::new(call),
+                                },
+                                ty: Type::Boolean,
+                                line,
+                            }
+                        } else {
+                            call
+                        }
+                    }
+                } else if (boxed_l.is_some() && tr.ty == Type::Null)
+                    || (boxed_r.is_some() && tl.ty == Type::Null)
+                {
+                    TypedExpr {
+                        kind: TypedExprKind::Binary {
+                            op,
+                            left: Box::new(tl),
+                            right: Box::new(tr),
+                        },
+                        ty: Type::Boolean,
+                        line,
+                    }
+                } else if tl.ty.is_numeric() && tr.ty.is_numeric() {
                     let (_, tl, tr) = unify_numeric(tl, tr);
                     TypedExpr {
                         kind: TypedExprKind::Binary {
@@ -4424,15 +4488,14 @@ impl Analyzer {
             if let Type::Stream(elem) = tt.ty {
                 return self.analyze_stream_method(tt, elem, name, args, span);
             }
-            if matches!(tt.ty, Type::Array(_, _)) && name == "getClass" && args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::CallNative {
-                        name: "Object::getClass".to_string(),
-                        args: vec![tt],
-                    },
-                    ty: Type::String,
-                    line,
-                };
+            if let Type::Array(elem, dims) = tt.ty {
+                if name == "getClass" && args.is_empty() {
+                    return TypedExpr {
+                        kind: TypedExprKind::StringLit(self.format_array_simple_name(elem, dims)),
+                        ty: Type::String,
+                        line,
+                    };
+                }
             }
             if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
                 let ty = tt.ty;
@@ -4687,6 +4750,8 @@ impl Analyzer {
                     | Type::Object
                     | Type::Any
                     | Type::Int
+                    | Type::Long
+                    | Type::Float
                     | Type::Double
                     | Type::Boolean
                     | Type::Char
@@ -4699,6 +4764,33 @@ impl Analyzer {
                         args: vec![tt],
                     },
                     ty: Type::Int,
+                    line,
+                };
+            }
+            if matches!(
+                tt.ty,
+                Type::Int | Type::Long | Type::Float | Type::Double | Type::Boolean | Type::Char
+            ) && name == "equals"
+                && typed_args.len() == 1
+            {
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Objects::equals".to_string(),
+                        args: vec![tt, typed_args.into_iter().next().unwrap()],
+                    },
+                    ty: Type::Boolean,
+                    line,
+                };
+            }
+            if matches!(
+                tt.ty,
+                Type::Int | Type::Long | Type::Float | Type::Double | Type::Boolean | Type::Char
+            ) && name == "toString"
+                && typed_args.is_empty()
+            {
+                return TypedExpr {
+                    kind: TypedExprKind::ToString(Box::new(tt)),
+                    ty: Type::String,
                     line,
                 };
             }
@@ -4719,15 +4811,14 @@ impl Analyzer {
             if tt.ty == Type::String {
                 return self.analyze_string_method(tt, name, typed_args, args, span);
             }
-            if matches!(tt.ty, Type::Array(_, _)) && name == "getClass" && args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::CallNative {
-                        name: "Object::getClass".to_string(),
-                        args: vec![tt],
-                    },
-                    ty: Type::String,
-                    line,
-                };
+            if let Type::Array(elem, dims) = tt.ty {
+                if name == "getClass" && args.is_empty() {
+                    return TypedExpr {
+                        kind: TypedExprKind::StringLit(self.format_array_simple_name(elem, dims)),
+                        ty: Type::String,
+                        line,
+                    };
+                }
             }
             if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
                 let ty = tt.ty;
@@ -6664,6 +6755,18 @@ impl Analyzer {
                     line,
                 }
             }
+            "indexOf" | "lastIndexOf" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("StringBuilder::{}", name),
+                        args: call_args,
+                    },
+                    ty: Type::Int,
+                    line,
+                }
+            }
             _ => {
                 self.error(format!("StringBuilder 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
@@ -7980,9 +8083,55 @@ impl Analyzer {
         expr
     }
 
+    fn alloc_boxed_group(&mut self) -> u32 {
+        let g = self.next_boxed_group;
+        self.next_boxed_group = self.next_boxed_group.wrapping_add(1);
+        g
+    }
+
+    fn boxed_int_group_of(&self, expr: &TypedExpr) -> Option<Option<u32>> {
+        match &expr.kind {
+            TypedExprKind::LocalGet(slot) => {
+                for scope in self.scopes.iter().rev() {
+                    for lv in scope.values() {
+                        if lv.slot == *slot {
+                            return lv.boxed_int_group.map(Some);
+                        }
+                    }
+                }
+                None
+            }
+            TypedExprKind::CallNative { name, .. } if name == "Integer::valueOf" => Some(None),
+            _ => None,
+        }
+    }
+
+    fn format_array_simple_name(&self, elem: ElemType, dims: u8) -> String {
+        let mut s = match elem {
+            ElemType::Int => "int".to_string(),
+            ElemType::Long => "long".to_string(),
+            ElemType::Float => "float".to_string(),
+            ElemType::Double => "double".to_string(),
+            ElemType::Char => "char".to_string(),
+            ElemType::Boolean => "boolean".to_string(),
+            ElemType::String => "String".to_string(),
+            ElemType::Object => "Object".to_string(),
+            ElemType::Class(cid) => self
+                .classes
+                .get(cid as usize)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "Object".to_string()),
+            ElemType::Builtin(bc) => bc.display_name().to_string(),
+        };
+        for _ in 0..dims {
+            s.push_str("[]");
+        }
+        s
+    }
+
     fn resolve_elem_type(&mut self, ann: &TypeAnn, span: Span) -> Option<ElemType> {
         match ann {
-            TypeAnn::Int | TypeAnn::Short | TypeAnn::Byte => Some(ElemType::Int),
+            TypeAnn::Int | TypeAnn::BoxedInt | TypeAnn::Short | TypeAnn::Byte => Some(ElemType::Int),
             TypeAnn::Long => Some(ElemType::Long),
             TypeAnn::Float => Some(ElemType::Float),
             TypeAnn::Double => Some(ElemType::Double),
@@ -8153,7 +8302,7 @@ impl Analyzer {
         allow_var: bool,
     ) -> Type {
         match ann {
-            TypeAnn::Int | TypeAnn::Short | TypeAnn::Byte => Type::Int,
+            TypeAnn::Int | TypeAnn::BoxedInt | TypeAnn::Short | TypeAnn::Byte => Type::Int,
             TypeAnn::Long => Type::Long,
             TypeAnn::Float => Type::Float,
             TypeAnn::Double => Type::Double,
@@ -8271,6 +8420,7 @@ impl Analyzer {
                     ty,
                     is_final,
                     initialized,
+                    boxed_int_group: None,
                 },
             );
         }
@@ -9394,6 +9544,7 @@ impl Analyzer {
                                 ty: resolved_ty,
                                 is_final: false,
                                 initialized: true,
+                                boxed_int_group: None,
                             },
                         );
                     }
