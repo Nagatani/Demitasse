@@ -3254,6 +3254,18 @@ impl Parser {
             });
         }
 
+        if base == TypeAnn::Object && self.peek_kind() == &TokenKind::LParen {
+            let args = self.parse_arg_list()?;
+            let end = self.prev_span();
+            return Some(Expr {
+                kind: ExprKind::NewObject {
+                    class_name: "Object".to_string(),
+                    args,
+                },
+                span: start.merge(end),
+            });
+        }
+
         if base == TypeAnn::String && self.peek_kind() == &TokenKind::LParen {
             let args = self.parse_arg_list()?;
             let end = self.prev_span();
@@ -3860,28 +3872,32 @@ impl Parser {
             | TokenKind::KwBoolean
             | TokenKind::KwVar => true,
             TokenKind::Ident(_) => {
-                // `Type x`, `List<T> x`, `Type[] x`, `Type[][] x`
-                match self.peek_kind_at(1) {
+                // `Type x`, `List<T> x`, `Type[] x`, `java.util.Map<String, Integer> x`
+                let mut k = 1usize;
+                while matches!(self.peek_kind_at(k), TokenKind::Dot)
+                    && matches!(self.peek_kind_at(k + 1), TokenKind::Ident(_))
+                {
+                    k += 2;
+                }
+                match self.peek_kind_at(k) {
                     TokenKind::Ident(_) => true,
-                    TokenKind::Dot => {
-                        matches!(self.peek_kind_at(2), TokenKind::Ident(_))
-                            && matches!(
-                                self.peek_kind_at(3),
-                                TokenKind::Ident(_) | TokenKind::Lt | TokenKind::LBracket
-                            )
-                    }
                     TokenKind::Lt => {
                         // Look ahead past `<T>` or `<K, V>` for an identifier (disambiguate from `a < b`)
                         let mut depth = 0usize;
-                        let mut k = 1usize;
                         let mut found = false;
-                        while k < 16 {
+                        while k < 32 {
                             match self.peek_kind_at(k) {
                                 TokenKind::Lt => depth += 1,
                                 TokenKind::Gt => {
                                     depth -= 1;
                                     if depth == 0 {
-                                        found = matches!(self.peek_kind_at(k + 1), TokenKind::Ident(_));
+                                        let mut after = k + 1;
+                                        while matches!(self.peek_kind_at(after), TokenKind::LBracket)
+                                            && matches!(self.peek_kind_at(after + 1), TokenKind::RBracket)
+                                        {
+                                            after += 2;
+                                        }
+                                        found = matches!(self.peek_kind_at(after), TokenKind::Ident(_));
                                         break;
                                     }
                                 }
@@ -3894,7 +3910,7 @@ impl Parser {
                     }
                     TokenKind::LBracket => {
                         // `Type[] x` (not `arr[0] = 1`)
-                        matches!(self.peek_kind_at(2), TokenKind::RBracket)
+                        matches!(self.peek_kind_at(k + 1), TokenKind::RBracket)
                     }
                     _ => false,
                 }
@@ -4018,7 +4034,33 @@ impl Parser {
 
     fn parse_type_ann(&mut self) -> Option<TypeAnn> {
         let tok = self.advance().clone();
-        match tok.kind {
+        // Handle package-qualified FQN types like `java.util.List`, `java.util.HashMap`, `java.lang.Object`
+        let tok_kind = if let TokenKind::Ident(ref first) = tok.kind {
+            if first.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && self.peek_kind() == &TokenKind::Dot
+                && matches!(self.peek_kind_at(1), TokenKind::Ident(_))
+            {
+                let mut last = first.clone();
+                while self.peek_kind() == &TokenKind::Dot
+                    && matches!(self.peek_kind_at(1), TokenKind::Ident(_))
+                {
+                    // Stop before nested class suffix if we already reached an uppercase class name
+                    if last.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                        break;
+                    }
+                    self.advance(); // '.'
+                    if let TokenKind::Ident(seg) = self.advance().kind.clone() {
+                        last = seg;
+                    }
+                }
+                TokenKind::Ident(last)
+            } else {
+                tok.kind
+            }
+        } else {
+            tok.kind
+        };
+        match tok_kind {
             TokenKind::KwInt => Some(TypeAnn::Int),
             TokenKind::KwLong => Some(TypeAnn::Long),
             TokenKind::KwShort => Some(TypeAnn::Short),
