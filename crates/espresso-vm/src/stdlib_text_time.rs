@@ -389,18 +389,5 @@ fn days_in_month(y: i32, m: u8) -> u8 {
 }
 
 fn current_ymd() -> (i32, u8, u8) {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        use crate::value::civil_from_days;
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
-        civil_from_days(ms.div_euclid(86_400_000))
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        (2025, 1, 1)
-    }
+    crate::value::civil_from_days(crate::clock::now_millis().div_euclid(86_400_000))
 }

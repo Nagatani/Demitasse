@@ -2350,6 +2350,8 @@ impl Analyzer {
                                     }
                                     typed_labels.push(TypedSwitchLabel::Null);
                                 } else {
+                                    let qualified = Self::qualify_case_label(sel_ty, e);
+                                    let e = qualified.as_ref().unwrap_or(e);
                                     let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &e.kind) {
                                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
                                             coverage.enum_slots.insert(gvar.slot);
@@ -2366,6 +2368,9 @@ impl Analyzer {
                                     };
                                     let tl = self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル");
                                     if let Some(k) = switch_label_key(&tl) {
+                                        if matches!(sel_ty, Type::Builtin(_)) {
+                                            coverage.builtin_consts.insert(k.clone());
+                                        }
                                         if !seen_case_keys.insert(k) {
                                             self.error("switch の case ラベルが重複しています", e.span);
                                         }
@@ -3635,6 +3640,31 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if name == "BYTES" || name == "SIZE" {
+                        let bytes = match q.as_str() {
+                            "Byte" => Some(1),
+                            "Short" | "Character" => Some(2),
+                            "Integer" | "Float" => Some(4),
+                            "Long" | "Double" => Some(8),
+                            _ => None,
+                        };
+                        if let Some(n) = bytes {
+                            let n = if name == "SIZE" { n * 8 } else { n };
+                            return TypedExpr { kind: TypedExprKind::IntLit(n), ty: Type::Int, line };
+                        }
+                    }
+                    if q == "LocalTime" && matches!(name.as_str(), "NOON" | "MIDNIGHT") {
+                        let int = |n| TypedExpr { kind: TypedExprKind::IntLit(n), ty: Type::Int, line };
+                        let hour = if name == "NOON" { 12 } else { 0 };
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "LocalTime::of".to_string(),
+                                args: vec![int(hour), int(0)],
+                            },
+                            ty: Type::Builtin(BuiltinClass::LocalTime),
+                            line,
+                        };
+                    }
                     if q == "Integer" && name == "MAX_VALUE" {
                         return TypedExpr { kind: TypedExprKind::IntLit(i32::MAX), ty: Type::Int, line };
                     }
@@ -3726,6 +3756,8 @@ impl Analyzer {
                                 line,
                             };
                         }
+                        self.error(format!("DayOfWeek に定数 '{name}' は存在しません"), expr.span);
+                        return error_typed_expr(line);
                     }
                     if q == "Month" {
                         let m = match name.as_str() {
@@ -3753,6 +3785,8 @@ impl Analyzer {
                                 line,
                             };
                         }
+                        self.error(format!("Month に定数 '{name}' は存在しません"), expr.span);
+                        return error_typed_expr(line);
                     }
                     if q == "ChronoUnit"
                         && matches!(
@@ -4486,6 +4520,8 @@ impl Analyzer {
                                     }
                                     typed_labels.push(TypedSwitchLabel::Null);
                                 } else {
+                                    let qualified = Self::qualify_case_label(sel_ty, e);
+                                    let e = qualified.as_ref().unwrap_or(e);
                                     let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &e.kind) {
                                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
                                             coverage.enum_slots.insert(gvar.slot);
@@ -4505,6 +4541,9 @@ impl Analyzer {
                                         if b { coverage.bools.0 = true; } else { coverage.bools.1 = true; }
                                     }
                                     if let Some(k) = switch_label_key(&coerced_lbl) {
+                                        if matches!(sel_ty, Type::Builtin(_)) {
+                                            coverage.builtin_consts.insert(k.clone());
+                                        }
                                         if !seen_case_keys.insert(k) {
                                             self.error("switch の case ラベルが重複しています", e.span);
                                         }
@@ -5635,8 +5674,50 @@ impl Analyzer {
                     line,
                 };
             }
-            if (q == "IntStream" || q == "DoubleStream") && name == "of" {
-                let elem = if q == "IntStream" { ElemType::Int } else { ElemType::Double };
+            if q == "Stream" && name == "generate" && args.len() == 1 {
+                let elem = match expected {
+                    Some(Type::Stream(e)) => e,
+                    _ => ElemType::Object,
+                };
+                let supplier = self.analyze_expr_with_expected(&args[0], Some(Type::Supplier(elem)));
+                let elem = match supplier.ty {
+                    Type::Supplier(e) => e,
+                    _ => elem,
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "Stream::generate".to_string(), args: vec![supplier] },
+                    ty: Type::Stream(elem),
+                    line,
+                };
+            }
+            if let ("IntStream" | "LongStream" | "DoubleStream", "of", [arg]) = (q.as_str(), name, args) {
+                let elem = match q.as_str() {
+                    "IntStream" => ElemType::Int,
+                    "LongStream" => ElemType::Long,
+                    _ => ElemType::Double,
+                };
+                let value = self.analyze_expr(arg);
+                let items = if value.ty.is_array() {
+                    self.coerce_for_assignment(value, Type::Array(elem, 1), arg.span, &format!("{q}.of の引数"))
+                } else {
+                    let value = self.coerce_for_assignment(value, elem.to_type(), arg.span, &format!("{q}.of の引数"));
+                    TypedExpr { kind: TypedExprKind::BuildArray(vec![value]), ty: Type::Array(elem, 1), line }
+                };
+                return TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamFromCollection,
+                        args: vec![items],
+                    },
+                    ty: Type::Stream(elem),
+                    line,
+                };
+            }
+            if matches!(q.as_str(), "IntStream" | "LongStream" | "DoubleStream") && name == "of" {
+                let elem = match q.as_str() {
+                    "IntStream" => ElemType::Int,
+                    "LongStream" => ElemType::Long,
+                    _ => ElemType::Double,
+                };
                 let list_expr = self.analyze_list_of(args, Some(Type::List(elem)), span);
                 return TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
@@ -5894,12 +5975,26 @@ impl Analyzer {
                         | "clamp"
                         | "floorDiv"
                         | "floorMod"
+                        | "toIntExact"
                         | "rint"
                         | "toRadians"
                         | "toDegrees"
                 )
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if q == "System" && args.is_empty() {
+                let (kind, ty) = match name {
+                    "currentTimeMillis" | "nanoTime" => {
+                        (TypedExprKind::CallNative { name: format!("System::{name}"), args: Vec::new() }, Type::Long)
+                    }
+                    "lineSeparator" => (TypedExprKind::StringLit("\n".to_string()), Type::String),
+                    _ => {
+                        self.error(format!("未対応のメソッド呼び出し 'System.{name}' です"), span);
+                        return error_typed_expr(line);
+                    }
+                };
+                return TypedExpr { kind, ty, line };
             }
             if q == "System" && name == "exit" {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
@@ -6108,6 +6203,24 @@ impl Analyzer {
                     | "ZonedDateTime"
             ) {
                 return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if let ("Arrays", "setAll", [array, generator]) = (q.as_str(), name, args) {
+                let array = self.analyze_expr(array);
+                let elem = array.ty.array_element_type().and_then(ElemType::from_type);
+                let Some(elem) = elem else {
+                    self.error("Arrays.setAll の最初の引数は配列である必要があります", span);
+                    return error_typed_expr(line);
+                };
+                let expected = Type::Function(ElemType::Int, elem);
+                let generator = self.analyze_expr_with_expected(generator, Some(expected));
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Arrays::setAll".to_string(),
+                        args: vec![array, generator],
+                    },
+                    ty: Type::Void,
+                    line,
+                };
             }
             if q == "Arrays"
                 && matches!(
@@ -8135,6 +8248,18 @@ impl Analyzer {
                     line,
                 }
             }
+            "mapToLong" if raw_args.len() == 1 => {
+                let mapper =
+                    self.analyze_expr_with_expected(&raw_args[0], Some(Type::Function(elem, ElemType::Long)));
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Stream::mapToLong".to_string(),
+                        args: vec![receiver, mapper],
+                    },
+                    ty: Type::Stream(ElemType::Long),
+                    line,
+                }
+            }
             "mapToInt" => {
                 if raw_args.len() != 1 {
                     self.error("Stream.mapToInt の引数は 1個である必要があります", span);
@@ -8970,6 +9095,28 @@ impl Analyzer {
     ) -> TypedExpr {
         let line = span.line;
         match name {
+            "append" if typed_args.len() == 3 && matches!(typed_args[0].ty, Type::String | Type::StringBuilder) => {
+                let mut args = typed_args.into_iter();
+                let text = args.next().map(to_string_if_needed);
+                let bounds: Vec<TypedExpr> =
+                    args.map(|a| self.coerce_for_assignment(a, Type::Int, span, "append の位置")).collect();
+                let part = TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "CharSequence::range".to_string(),
+                        args: text.into_iter().chain(bounds).collect(),
+                    },
+                    ty: Type::String,
+                    line,
+                };
+                TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::SbAppend,
+                        args: vec![receiver, part],
+                    },
+                    ty: Type::StringBuilder,
+                    line,
+                }
+            }
             "append" => {
                 if typed_args.len() != 1 {
                     self.error("StringBuilder.append の引数は 1個である必要があります", span);
@@ -9707,7 +9854,7 @@ impl Analyzer {
                     line,
                 }
             }
-            "printf" => {
+            "printf" | "format" if name == "printf" || prefix != "IO" => {
                 if typed_args.is_empty() {
                     self.error(format!("{}.printf にはフォーマット文字列が必要です", prefix), span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
@@ -10963,7 +11110,7 @@ impl Analyzer {
             TypeAnn::Map => Some(ElemType::Map(SimpleElemType::Object, SimpleElemType::Object)),
             TypeAnn::Object | TypeAnn::Stream => Some(ElemType::Object),
             TypeAnn::Named(name) if name == "Number" => Some(ElemType::Object),
-            TypeAnn::Named(name) if name == "Locale" => Some(ElemType::String),
+            TypeAnn::Named(name) if matches!(name.as_str(), "Locale" | "CharSequence") => Some(ElemType::String),
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
                     Some(type_to_elem_opt(tp_ty).unwrap_or(ElemType::Object))
@@ -11179,7 +11326,7 @@ impl Analyzer {
             TypeAnn::StringBuilder => Type::StringBuilder,
             TypeAnn::Object => Type::Object,
             TypeAnn::Named(name) if name == "Number" => Type::Object,
-            TypeAnn::Named(name) if name == "Locale" => Type::String,
+            TypeAnn::Named(name) if matches!(name.as_str(), "Locale" | "CharSequence") => Type::String,
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
                     tp_ty
@@ -12323,7 +12470,7 @@ impl Analyzer {
             ("Duration", "ofDays" | "ofHours" | "ofMinutes" | "ofSeconds" | "ofMillis" | "between") => {
                 Type::Builtin(BuiltinClass::Duration)
             }
-            ("Period", "of" | "ofYears" | "ofMonths" | "ofDays" | "between") => {
+            ("Period", "of" | "ofYears" | "ofMonths" | "ofWeeks" | "ofDays" | "between") => {
                 Type::Builtin(BuiltinClass::Period)
             }
             ("DateTimeFormatter", "ofPattern") => Type::Builtin(BuiltinClass::DateTimeFormatter),
@@ -12352,7 +12499,7 @@ impl Analyzer {
 
             ("Character", "isDigit" | "isLetter" | "isAlphabetic" | "isLetterOrDigit" | "isWhitespace" | "isUpperCase" | "isLowerCase") => Type::Boolean,
             ("Character", "toUpperCase" | "toLowerCase") => Type::Char,
-            ("Character", "getNumericValue" | "hashCode") => Type::Int,
+            ("Character", "getNumericValue" | "hashCode" | "compare") => Type::Int,
             ("Character", "toString") => Type::String,
 
             ("Integer", "valueOf" | "compare" | "max" | "min" | "sum" | "signum" | "hashCode" | "bitCount" | "numberOfTrailingZeros" | "numberOfLeadingZeros") => Type::Int,
@@ -12401,6 +12548,13 @@ impl Analyzer {
             ("Double", "toString") => Type::String,
             ("Double", "isNaN" | "isInfinite" | "isFinite") => Type::Boolean,
             ("Double", "compare" | "hashCode") => Type::Int,
+
+            ("Math", "toIntExact") => {
+                if let Some(a) = typed_args.pop() {
+                    typed_args.push(self.coerce_for_assignment(a, Type::Long, args[0].span, "Math.toIntExact の引数"));
+                }
+                Type::Int
+            }
 
             ("Math", "floorDiv" | "floorMod") => {
                 // floorMod(long, int) だけは int を返す
@@ -12534,6 +12688,11 @@ impl Analyzer {
                 | "minusMonths" | "plusYears" | "minusYears" | "withYear" | "withMonth"
                 | "withDayOfMonth",
             ) => Type::Builtin(BuiltinClass::LocalDate),
+            (BuiltinClass::LocalDate, "plus" | "minus")
+                if matches!(call_args.get(1..), Some([a]) if a.ty == Type::Builtin(BuiltinClass::Period)) =>
+            {
+                Type::Builtin(BuiltinClass::LocalDate)
+            }
             (BuiltinClass::LocalDate, "atStartOfDay" | "atTime") => {
                 Type::Builtin(BuiltinClass::LocalDateTime)
             }
@@ -13205,6 +13364,9 @@ fn switch_label_key(expr: &TypedExpr) -> Option<String> {
         TypedExprKind::BoolLit(b) => Some(format!("bool:{}", b)),
         TypedExprKind::StringLit(s) => Some(format!("str:{}", s)),
         TypedExprKind::GlobalGet(slot) => Some(format!("global:{}", slot)),
+        TypedExprKind::CallNative { name, args } if name == "DayOfWeek::const" || name == "Month::const" => {
+            args.first().and_then(switch_label_key)
+        }
         _ => None,
     }
 }

@@ -268,6 +268,23 @@ pub(crate) fn dispatch_lang_stream(
             let c = arg_char(args.first());
             Some(Ok(Value::Char(c.to_lowercase().next().unwrap_or(c) as u32 as u16)))
         }
+        "Character::compare" => {
+            let (a, b) = (arg_char(args.first()) as i32, arg_char(args.get(1)) as i32);
+            Some(Ok(Value::Int(a - b)))
+        }
+        "CharSequence::range" => {
+            let units: Vec<u16> = args.first()?.to_java_string().encode_utf16().collect();
+            let (start, end) = (arg_i64(args.get(1)), arg_i64(args.get(2)));
+            if start < 0 || start > end || end > units.len() as i64 {
+                let msg = format!("Range [{start}, {end}) out of bounds for length {}", units.len());
+                return Some(match vm.raise_exception("IndexOutOfBoundsException", msg, line) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Null),
+                });
+            }
+            let part = String::from_utf16_lossy(&units[start as usize..end as usize]);
+            Some(Ok(Value::str(part)))
+        }
         "Character::getNumericValue" => {
             let c = arg_char(args.first());
             let v = c.to_digit(10).map(|d| d as i32).unwrap_or(-1);
@@ -972,6 +989,16 @@ pub(crate) fn dispatch_lang_stream(
         "Double::hashCode" => {
             let bits = arg_f64(args.first()).to_bits();
             Some(Ok(Value::Int((bits ^ (bits >> 32)) as i32)))
+        }
+        "Math::toIntExact" => {
+            let n = arg_i64(args.first());
+            Some(match i32::try_from(n) {
+                Ok(n) => Ok(Value::Int(n)),
+                Err(_) => match vm.raise_exception("ArithmeticException", "integer overflow".to_string(), line) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Null),
+                },
+            })
         }
         "Math::floorDiv" | "Math::floorMod" | "Math::floorDivLong" | "Math::floorModLong" => {
             let (a, b) = (arg_i64(args.first()), arg_i64(args.get(1)));

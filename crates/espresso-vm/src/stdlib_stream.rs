@@ -10,6 +10,8 @@ pub enum StreamSource {
     Items(Vec<Value>),
     /// `Stream.iterate(seed, next)`
     Iterate(Value, Rc<ClosureValue>),
+    /// `Stream.generate(supplier)`
+    Generate(Rc<ClosureValue>),
 }
 
 /// `mapToInt` などで、変換結果をそろえる数値型
@@ -93,6 +95,12 @@ impl Vm {
                     cur = self.call_closure_sync(&next, vec![cur], line)?;
                 }
             }
+            StreamSource::Generate(supplier) => loop {
+                let item = self.call_closure_sync(&supplier, Vec::new(), line)?;
+                if !self.feed_stream(&ops, &mut states, item, line, sink)? {
+                    break;
+                }
+            },
         }
         Ok(())
     }

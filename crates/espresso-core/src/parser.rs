@@ -4698,15 +4698,15 @@ impl Parser {
             {
                 Some(TypeAnn::List)
             }
-            TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" || s == "EnumSet" => Some(TypeAnn::Set),
+            TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" || s == "EnumSet" || s == "SortedSet" || s == "NavigableSet" => Some(TypeAnn::Set),
             TokenKind::Ident(ref s) if s == "Map" && self.peek_kind() == &TokenKind::Dot && matches!(self.peek_kind_at(1), TokenKind::Ident(inner) if inner == "Entry") => {
                 self.advance(); // '.'
                 self.advance(); // 'Entry'
                 Some(TypeAnn::Named("Map.Entry".to_string()))
             }
-            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" => Some(TypeAnn::Map),
+            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" || s == "SortedMap" || s == "NavigableMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),
-            TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" || s == "DoubleStream" => Some(TypeAnn::Stream),
+            TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" || s == "LongStream" || s == "DoubleStream" => Some(TypeAnn::Stream),
             TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
             TokenKind::Ident(ref s) if s == "Predicate" => Some(TypeAnn::Predicate),
             TokenKind::Ident(ref s) if s == "Function" => Some(TypeAnn::Function),
@@ -4893,6 +4893,10 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "HashMap"
         | "LinkedHashMap"
         | "TreeMap"
+        | "SortedMap"
+        | "NavigableMap"
+        | "SortedSet"
+        | "NavigableSet"
         | "EnumMap"
         | "Queue"
         | "Deque"
@@ -4924,7 +4928,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "MissingFormatArgumentException"
         | "UnknownFormatConversionException"
         | "Locale" => Some("java.util"),
-        "Stream" | "IntStream" | "DoubleStream" | "Collectors" => Some("java.util.stream"),
+        "Stream" | "IntStream" | "LongStream" | "DoubleStream" | "Collectors" => Some("java.util.stream"),
         "Predicate"
         | "Function"
         | "BiFunction"

@@ -4064,6 +4064,12 @@ impl Vm {
     /// 要素をまだ流さずに、中間操作を足すだけで済む Stream のメソッド
     fn lazy_stream_native(name: &str, args: &[Value]) -> Option<Value> {
         let stream = args.first()?.clone();
+        if let ("Stream::generate", Value::Closure(supplier)) = (name, &stream) {
+            return Some(Value::LazyStream(Rc::new(LazyStream {
+                source: StreamSource::Generate(supplier.clone()),
+                ops: Vec::new(),
+            })));
+        }
         if name == "Stream::boxed" {
             return Some(stream);
         }
@@ -4117,6 +4123,12 @@ impl Vm {
         }
         if name == "System::in" {
             return Ok(Value::str(self.remaining_stdin()));
+        }
+        if name == "System::currentTimeMillis" {
+            return Ok(Value::Long(crate::clock::now_millis()));
+        }
+        if name == "System::nanoTime" {
+            return Ok(Value::Long(crate::clock::now_nanos()));
         }
         if name == "System::exit" {
             let code = args.first().and_then(|v| v.as_int()).unwrap_or(0);
