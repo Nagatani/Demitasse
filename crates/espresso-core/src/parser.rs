@@ -200,6 +200,7 @@ impl Parser {
                     })
                     .collect(),
                 return_type: ret,
+                throws: Vec::new(),
                 body: vec![stmt],
                 is_static: false,
                 is_override: false,
@@ -396,6 +397,7 @@ impl Parser {
                     type_params: Vec::new(),
                     params: vec![],
                     return_type: ty,
+                    throws: Vec::new(),
                     body: vec![Stmt {
                         kind: StmtKind::Return(Some(Expr {
                             kind: ExprKind::FieldAccess {
@@ -565,6 +567,7 @@ impl Parser {
         if !has_explicit_canonical {
             constructors.push(ConstructorDecl {
                 params: ctor_params,
+                throws: Vec::new(),
                 body: full_ctor_body,
                 span: start.merge(name_span),
             });
@@ -988,6 +991,7 @@ impl Parser {
                     fields: cfields.clone(),
                     constructors: vec![ConstructorDecl {
                         params: ctor_params.clone(),
+                        throws: Vec::new(),
                         body: vec![Stmt {
                             kind: StmtKind::ExprStmt(Expr {
                                 kind: ExprKind::SuperCtorCall { args: super_args },
@@ -1010,6 +1014,7 @@ impl Parser {
             type_params: Vec::new(),
             params: vec![],
             return_type: TypeRef::scalar(TypeAnn::String),
+            throws: Vec::new(),
             body: vec![Stmt {
                 kind: StmtKind::Return(Some(Expr {
                     kind: ExprKind::FieldAccess {
@@ -1030,6 +1035,7 @@ impl Parser {
             type_params: Vec::new(),
             params: vec![],
             return_type: TypeRef::scalar(TypeAnn::Int),
+            throws: Vec::new(),
             body: vec![Stmt {
                 kind: StmtKind::Return(Some(Expr {
                     kind: ExprKind::FieldAccess {
@@ -1055,6 +1061,7 @@ impl Parser {
                 span: start,
             }],
             return_type: TypeRef::scalar(TypeAnn::Int),
+            throws: Vec::new(),
             body: vec![Stmt {
                 kind: StmtKind::Return(Some(Expr {
                     kind: ExprKind::Binary {
@@ -1089,6 +1096,7 @@ impl Parser {
                 type_params: Vec::new(),
                 params: vec![],
                 return_type: TypeRef::scalar(TypeAnn::String),
+                throws: Vec::new(),
                 body: vec![Stmt {
                     kind: StmtKind::Return(Some(Expr {
                         kind: ExprKind::FieldAccess {
@@ -1128,6 +1136,7 @@ impl Parser {
                 dims: 1,
                 type_args: Vec::new(),
             },
+            throws: Vec::new(),
             body: vec![Stmt {
                 kind: StmtKind::Return(Some(Expr {
                     kind: ExprKind::ArrayLiteral {
@@ -1158,6 +1167,7 @@ impl Parser {
                 span: start,
             }],
             return_type: TypeRef::scalar(TypeAnn::Named(enum_name.clone())),
+            throws: Vec::new(),
             body: vec![
                 Stmt {
                     kind: StmtKind::ForEach {
@@ -1249,6 +1259,7 @@ impl Parser {
             fields,
             constructors: vec![ConstructorDecl {
                 params: ctor_params,
+                throws: Vec::new(),
                 body: ctor_body,
                 span: start.merge(name_span),
             }],
@@ -1400,11 +1411,13 @@ impl Parser {
                     if inner_cls.constructors.is_empty() {
                         inner_cls.constructors.push(ConstructorDecl {
                             params: Vec::new(),
+                            throws: Vec::new(),
                             body: Vec::new(),
                             span,
                         });
                         inner_cls.constructors.push(ConstructorDecl {
                             params: vec![outer_param],
+                            throws: Vec::new(),
                             body: vec![set_outer],
                             span,
                         });
@@ -1419,6 +1432,7 @@ impl Parser {
                                 body.extend(c.body.clone());
                                 ConstructorDecl {
                                     params,
+                                    throws: c.throws.clone(),
                                     body,
                                     span: c.span,
                                 }
@@ -1629,10 +1643,11 @@ impl Parser {
         if !self.expect(&TokenKind::RParen, "')'") {
             return None;
         }
-        self.skip_throws_clause();
+        let throws = self.parse_throws_clause();
         let body = self.parse_block_stmts()?;
         Some(ConstructorDecl {
             params,
+            throws,
             body,
             span: start,
         })
@@ -1734,7 +1749,7 @@ impl Parser {
         if !self.expect(&TokenKind::RParen, "')'") {
             return None;
         }
-        self.skip_throws_clause();
+        let throws = self.parse_throws_clause();
         if allow_abstract && self.peek_kind() == &TokenKind::Semicolon {
             self.advance();
             return Some(MethodDecl {
@@ -1742,6 +1757,7 @@ impl Parser {
                 type_params: Vec::new(),
                 params,
                 return_type,
+                throws,
                 body: Vec::new(),
                 is_static,
                 is_override,
@@ -1755,6 +1771,7 @@ impl Parser {
             type_params: Vec::new(),
             params,
             return_type,
+            throws,
             body,
             is_static,
             is_override,
@@ -3749,12 +3766,23 @@ impl Parser {
         })
     }
 
-    fn skip_throws_clause(&mut self) {
+    fn parse_throws_clause(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
         if self.peek_kind() == &TokenKind::KwThrows {
             self.advance();
             loop {
-                if matches!(self.peek_kind(), TokenKind::Ident(_)) {
+                if let TokenKind::Ident(mut name) = self.peek_kind().clone() {
                     self.advance();
+                    while self.peek_kind() == &TokenKind::Dot {
+                        self.advance();
+                        if let TokenKind::Ident(seg) = self.peek_kind().clone() {
+                            name = seg;
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    out.push(name);
                 } else {
                     break;
                 }
@@ -3765,6 +3793,7 @@ impl Parser {
                 }
             }
         }
+        out
     }
 
     fn is_primitive_cast(&self) -> bool {

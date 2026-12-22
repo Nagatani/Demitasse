@@ -1552,7 +1552,7 @@ fn java_io_in_memory_and_charsets() {
         import java.io.*;
         import java.nio.charset.StandardCharsets;
 
-        void main() {
+        void main() throws IOException {
             var sw = new StringWriter();
             var pw = new PrintWriter(sw);
             pw.println("line1");
@@ -1788,7 +1788,7 @@ fn varargs_unnamed_variables_and_try_with_resources() {
             void close() { IO.println("close:" + label); }
         }
 
-        void main() {
+        void main() throws IOException {
             IO.println(sum());
             IO.println(sum(1, 2, 3, 4));
             int[] arr = {10, 20};
@@ -2442,8 +2442,9 @@ fn stdin_system_in_eof_and_crlf() {
         import java.util.Scanner;
         import java.io.BufferedReader;
         import java.io.InputStreamReader;
+        import java.io.IOException;
 
-        void main() {
+        void main() throws IOException {
             Scanner sc = new Scanner(System.in);
             int sum = 0;
             while (sc.hasNextInt()) {
@@ -2831,6 +2832,90 @@ fn issue19_integer_cache_utf16_getsimplename_sb_indexof_and_exception_field() {
         VmOutcome::RuntimeError(d) => assert_eq!(d.exception.as_deref(), Some("OutOfMemoryError")),
         other => panic!("expected OutOfMemoryError, got {:?}", other),
     }
+}
+
+#[test]
+fn checked_exceptions_compile_time_check() {
+    // 1. BufferedReader.readLine() without try-catch or throws -> compile error
+    let err1 = compile(
+        r#"
+        import java.io.*;
+        public class Main {
+            public static void main(String[] args) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
+                System.out.println(br.readLine());
+            }
+        }
+        "#,
+    );
+    assert!(err1.is_err(), "unreported IOException should fail to compile");
+
+    // 2. Method declaring `throws Exception` called without handling -> compile error
+    let err2 = compile(
+        r#"
+        void f() throws Exception {
+            throw new Exception("boom");
+        }
+        void main() {
+            f();
+        }
+        "#,
+    );
+    assert!(err2.is_err(), "unreported Exception from throws method should fail to compile");
+
+    // 3. Direct `throw new IOException(...)` without handling -> compile error
+    let err3 = compile(
+        r#"
+        void main() {
+            throw new IOException("disk");
+        }
+        "#,
+    );
+    assert!(err3.is_err(), "unreported throw new IOException should fail to compile");
+
+    // 4. Custom checked exception vs custom unchecked exception
+    let err4 = compile(
+        r#"
+        class MyChecked extends Exception {
+            MyChecked(String m) { super(m); }
+        }
+        void main() {
+            throw new MyChecked("nope");
+        }
+        "#,
+    );
+    assert!(err4.is_err(), "unreported custom checked exception should fail to compile");
+
+    // 5. Properly handled via try-catch, throws, and unchecked exceptions compile & run
+    let out = run_ok(
+        r#"
+        import java.io.*;
+        class MyChecked extends Exception {
+            MyChecked(String m) { super(m); }
+        }
+        class MyUnchecked extends RuntimeException {
+            MyUnchecked(String m) { super(m); }
+        }
+        void risky() throws MyChecked {
+            throw new MyChecked("ok-checked");
+        }
+        void main() throws IOException {
+            BufferedReader br = new BufferedReader(new StringReader("hi\n"));
+            IO.println(br.readLine());
+            try {
+                risky();
+            } catch (MyChecked e) {
+                IO.println("caught:" + e.getMessage());
+            }
+            try {
+                throw new MyUnchecked("ok-unchecked");
+            } catch (RuntimeException e) {
+                IO.println("caught-rt:" + e.getMessage());
+            }
+        }
+        "#,
+    );
+    assert_eq!(out, "hi\ncaught:ok-checked\ncaught-rt:ok-unchecked\n");
 }
 
 

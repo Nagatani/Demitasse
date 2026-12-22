@@ -310,6 +310,7 @@ struct ClassMethodInfo {
     params: Vec<Type>,
     is_varargs: bool,
     return_type: Type,
+    throws: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -324,6 +325,7 @@ struct CtorInfo {
     func_id: u16,
     params: Vec<Type>,
     is_varargs: bool,
+    throws: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -336,6 +338,7 @@ struct ClassInfo {
     is_interface: bool,
     is_abstract: bool,
     is_exception: bool,
+    super_exception: Option<String>,
     fields: Vec<FieldInfo>,
     static_fields: HashMap<String, GlobalVar>,
     constructors: Vec<CtorInfo>,
@@ -351,6 +354,7 @@ struct FuncSig {
     is_varargs: bool,
     return_type: Type,
     is_main_with_args: bool,
+    throws: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -380,6 +384,7 @@ pub struct Analyzer {
     loop_depth: u32,
     switch_depth: u32,
     next_boxed_group: u32,
+    handled_exceptions: Vec<Vec<String>>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -403,6 +408,7 @@ impl Analyzer {
             loop_depth: 0,
             switch_depth: 0,
             next_boxed_group: 1,
+            handled_exceptions: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -428,6 +434,7 @@ impl Analyzer {
                 is_interface: cls.is_interface,
                 is_abstract: cls.is_abstract,
                 is_exception: false,
+                super_exception: None,
                 fields: Vec::new(),
                 static_fields: HashMap::new(),
                 constructors: Vec::new(),
@@ -485,6 +492,7 @@ impl Analyzer {
                     None => {
                         if is_builtin_exception_name(sup_name) {
                             self.classes[i].is_exception = true;
+                            self.classes[i].super_exception = Some(sup_name.clone());
                         } else {
                             self.error(
                                 format!("親クラス '{}' が見つかりません", sup_name),
@@ -571,6 +579,7 @@ impl Analyzer {
                 is_varargs: method.params.last().is_some_and(|p| p.is_varargs),
                 return_type,
                 is_main_with_args,
+                throws: method.throws.clone(),
             };
             top_func_sigs.push(sig.clone());
 
@@ -630,6 +639,7 @@ impl Analyzer {
                     func_id: ctor_id,
                     params: Vec::new(),
                     is_varargs: false,
+                    throws: Vec::new(),
                 });
             } else {
                 for ctor in &cls.constructors {
@@ -643,6 +653,7 @@ impl Analyzer {
                         func_id: ctor_id,
                         params: cparams,
                         is_varargs: ctor.params.last().is_some_and(|p| p.is_varargs),
+                        throws: ctor.throws.clone(),
                     });
                 }
             }
@@ -682,6 +693,7 @@ impl Analyzer {
                     params: ptypes,
                     is_varargs: m.params.last().is_some_and(|p| p.is_varargs),
                     return_type: rty,
+                    throws: m.throws.clone(),
                 };
                 if m.is_static {
                     self.classes[i]
@@ -853,6 +865,7 @@ impl Analyzer {
                         is_varargs: minfo.is_varargs,
                         return_type: minfo.return_type,
                         is_main_with_args: false,
+                        throws: minfo.throws.clone(),
                     };
                     let tf = self.analyze_method(m, &sig);
                     typed_functions.push(tf);
@@ -964,8 +977,10 @@ impl Analyzer {
         self.loop_depth = 0;
         self.switch_depth = 0;
 
+        let ctor_throws = self.classes[cid as usize].constructors[ctor_idx].throws.clone();
+        self.handled_exceptions.push(ctor_throws);
+
         self.push_scope();
-        // Slot 0 = `this`
         let _this_slot = self.declare_var("this", Type::Class(cid), true, true, cls.span);
 
         let ctor_params = self.classes[cid as usize].constructors[ctor_idx].params.clone();
@@ -1069,6 +1084,7 @@ impl Analyzer {
         }
 
         self.pop_scope();
+        self.handled_exceptions.pop();
 
         TypedFunction {
             name: format!("{}::<init>#{}", cls.name, ctor_idx),
@@ -1093,6 +1109,7 @@ impl Analyzer {
         self.loop_depth = 0;
         self.switch_depth = 0;
 
+        self.handled_exceptions.push(minfo.throws.clone());
         self.push_scope();
         let cid = self.class_name_to_id[&cls.name];
         let _this_slot = self.declare_var("this", Type::Class(cid), true, true, method.span);
@@ -1115,6 +1132,7 @@ impl Analyzer {
         }
 
         self.pop_scope();
+        self.handled_exceptions.pop();
 
         if !method.is_abstract
             && minfo.return_type != Type::Void
@@ -1147,6 +1165,7 @@ impl Analyzer {
         self.loop_depth = 0;
         self.switch_depth = 0;
 
+        self.handled_exceptions.push(sig.throws.clone());
         self.push_scope();
         let param_count = if sig.is_main_with_args {
             0
@@ -1171,6 +1190,7 @@ impl Analyzer {
         }
 
         self.pop_scope();
+        self.handled_exceptions.pop();
 
         if sig.return_type != Type::Void
             && sig.return_type != Type::Error
@@ -1567,12 +1587,23 @@ impl Analyzer {
                 catches,
                 finally_body,
             } => {
+                let mut caught_types = Vec::new();
+                for c in catches {
+                    for part in c.exception_type.split('|') {
+                        let t = part.trim();
+                        if !t.is_empty() {
+                            caught_types.push(t.to_string());
+                        }
+                    }
+                }
+                self.handled_exceptions.push(caught_types);
                 self.push_scope();
                 let mut typed_try = Vec::with_capacity(try_body.len());
                 for s in try_body {
                     typed_try.push(self.analyze_stmt(s));
                 }
                 self.pop_scope();
+                self.handled_exceptions.pop();
 
                 let mut typed_catches = Vec::with_capacity(catches.len());
                 for c in catches {
@@ -1609,6 +1640,7 @@ impl Analyzer {
             StmtKind::Throw(expr) => {
                 let (exception_type, message) = match &expr.kind {
                     ExprKind::NewObject { class_name, args } => {
+                        self.check_thrown_exception(class_name, stmt.span);
                         let msg = if let Some(first) = args.first() {
                             let te = self.analyze_expr(first);
                             to_string_if_needed(te)
@@ -2893,6 +2925,9 @@ impl Analyzer {
                         };
                     }
                 };
+                for ex in &matched.throws {
+                    self.check_thrown_exception(ex, expr.span);
+                }
                 let mut checked_args = Vec::with_capacity(args.len());
                 for ((ta, &pty), raw) in typed_args.into_iter().zip(matched.params.iter()).zip(args.iter()) {
                     checked_args.push(self.coerce_for_assignment(
@@ -3809,7 +3844,10 @@ impl Analyzer {
                         if let Some(candidates) = self.classes[cid as usize].static_methods.get(name).cloned() {
                             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                             if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types) {
-                                let mut final_args = Vec::with_capacity(typed_args.len());
+                                for ex in &minfo.throws {
+                        self.check_thrown_exception(ex, span);
+                    }
+                    let mut final_args = Vec::with_capacity(typed_args.len());
                                 for (i, a) in typed_args.into_iter().enumerate() {
                                     let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
                                     let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
@@ -4286,6 +4324,9 @@ impl Analyzer {
                             return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                         }
                     };
+                    for ex in &minfo.throws {
+                        self.check_thrown_exception(ex, span);
+                    }
                     let checked = self.coerce_call_args(
                         typed_args,
                         args,
@@ -4379,6 +4420,9 @@ impl Analyzer {
                             return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                         }
                     };
+                    for ex in &minfo.throws {
+                        self.check_thrown_exception(ex, span);
+                    }
                     let checked = self.coerce_call_args(
                         typed_args,
                         args,
@@ -4915,6 +4959,9 @@ impl Analyzer {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                 if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types) {
+                    for ex in &minfo.throws {
+                        self.check_thrown_exception(ex, span);
+                    }
                     let mut final_args = Vec::with_capacity(typed_args.len());
                     for (i, a) in typed_args.into_iter().enumerate() {
                         let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
@@ -4968,6 +5015,9 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
             };
+            for ex in &minfo.throws {
+                self.check_thrown_exception(ex, span);
+            }
             let checked = self.coerce_call_args(
                 typed_args,
                 raw_args,
@@ -7722,6 +7772,10 @@ impl Analyzer {
             }
         };
 
+        for ex in &sig.throws {
+            self.check_thrown_exception(ex, span);
+        }
+
         let checked_args = self.coerce_call_args(
             typed_args,
             args,
@@ -8081,6 +8135,120 @@ impl Analyzer {
             span,
         );
         expr
+    }
+
+    fn is_unchecked_builtin_exception(name: &str) -> bool {
+        matches!(
+            name,
+            "RuntimeException"
+                | "Error"
+                | "NullPointerException"
+                | "IllegalArgumentException"
+                | "IllegalStateException"
+                | "IndexOutOfBoundsException"
+                | "ArrayIndexOutOfBoundsException"
+                | "StringIndexOutOfBoundsException"
+                | "ArithmeticException"
+                | "NumberFormatException"
+                | "ClassCastException"
+                | "UnsupportedOperationException"
+                | "NoSuchElementException"
+                | "InputMismatchException"
+                | "DateTimeException"
+                | "DateTimeParseException"
+                | "PatternSyntaxException"
+                | "ConcurrentModificationException"
+                | "EmptyStackException"
+                | "NegativeArraySizeException"
+                | "StackOverflowError"
+                | "OutOfMemoryError"
+                | "AssertionError"
+                | "SecurityException"
+                | "IllegalMonitorStateException"
+        )
+    }
+
+    fn is_checked_exception(&self, ex_name: &str) -> bool {
+        if Self::is_unchecked_builtin_exception(ex_name) {
+            return false;
+        }
+        if let Some(&cid) = self.class_name_to_id.get(ex_name) {
+            let mut cur = Some(cid);
+            let mut guard = 0;
+            while let Some(id) = cur {
+                if guard > 64 {
+                    break;
+                }
+                guard += 1;
+                let info = &self.classes[id as usize];
+                if let Some(ref sup) = info.super_exception {
+                    return !Self::is_unchecked_builtin_exception(sup);
+                }
+                cur = info.parent;
+            }
+        }
+        true
+    }
+
+    fn exception_is_subtype_of(&self, thrown: &str, handled: &str) -> bool {
+        if thrown == handled || handled == "Throwable" {
+            return true;
+        }
+        if handled == "Exception" && thrown != "Throwable" && thrown != "Error" {
+            return true;
+        }
+        if handled == "IOException"
+            && matches!(thrown, "IOException" | "FileNotFoundException" | "EOFException")
+        {
+            return true;
+        }
+        if let Some(&cid) = self.class_name_to_id.get(thrown) {
+            let mut cur = Some(cid);
+            let mut guard = 0;
+            while let Some(id) = cur {
+                if guard > 64 {
+                    break;
+                }
+                guard += 1;
+                let info = &self.classes[id as usize];
+                if info.name == handled {
+                    return true;
+                }
+                if let Some(ref sup) = info.super_exception {
+                    if self.exception_is_subtype_of(sup, handled) {
+                        return true;
+                    }
+                }
+                cur = info.parent;
+            }
+        }
+        false
+    }
+
+    fn is_exception_handled(&self, thrown: &str) -> bool {
+        if !self.is_checked_exception(thrown) {
+            return true;
+        }
+        for frame in self.handled_exceptions.iter().rev() {
+            for handled in frame {
+                if self.exception_is_subtype_of(thrown, handled) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn check_thrown_exception(&mut self, ex_name: &str, span: Span) {
+        if !self.is_exception_handled(ex_name) {
+            self.error(
+                format!(
+                    "未処理の検査例外 '{}' です。try-catch で捕捉するか、メソッドに throws {} を宣言してください",
+                    ex_name, ex_name
+                ),
+                span,
+            );
+        }
     }
 
     fn alloc_boxed_group(&mut self) -> u32 {
@@ -9492,6 +9660,16 @@ impl Analyzer {
                 return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
             }
         };
+        if matches!(
+            (bc, method),
+            (BuiltinClass::BufferedReader, "read" | "readLine" | "close")
+                | (BuiltinClass::StringReader, "read")
+                | (BuiltinClass::ByteArrayInputStream, "close")
+                | (BuiltinClass::ByteArrayOutputStream, "close")
+                | (BuiltinClass::StringWriter, "close")
+        ) {
+            self.check_thrown_exception("IOException", span);
+        }
         let native_method = if bc == BuiltinClass::Random && method == "nextLong" {
             "nextInt"
         } else if matches!(bc, BuiltinClass::BigDecimal | BuiltinClass::BigInteger) && method == "longValue" {
