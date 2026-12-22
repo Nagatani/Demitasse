@@ -350,6 +350,7 @@ pub struct FunctionChunk {
 #[derive(Debug, Clone)]
 pub struct ClassMeta {
     pub name: String,
+    pub jvm_name: String,
     pub parent: Option<u16>,
     pub interfaces: Vec<u16>,
     pub is_record: bool,

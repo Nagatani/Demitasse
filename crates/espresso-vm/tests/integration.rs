@@ -4303,6 +4303,142 @@ void main() {
     assert_eq!(out, "c1\nc2\nc3\n");
 }
 
+#[test]
+fn issue71_for_comma_func_collections_pq_tree_diamond_and_misc() {
+    // 1. Comma-separated init and update in for loops
+    let out = run_ok(r#"
+void main() {
+    int sum = 0;
+    for (int i = 0, j = 5; i < j; i++, j--) {
+        sum += i * 10 + j;
+    }
+    IO.println(sum);
+
+    int a, b;
+    int prod = 0;
+    for (a = 1, b = 4; a < b; a++, b--) {
+        prod += a * b;
+    }
+    IO.println(prod);
+}
+    "#);
+    assert_eq!(out, "42\n10\n");
+
+    // 2. Collections with functional interface type arguments
+    let out = run_ok(r#"
+import java.util.*;
+import java.util.function.*;
+void main() {
+    List<Runnable> rs = new ArrayList<>();
+    rs.add(() -> IO.println("a"));
+    rs.get(0).run();
+    for (Runnable r : rs) r.run();
+
+    List<Supplier<String>> l = new ArrayList<>();
+    l.add(() -> "s");
+    IO.println(l.get(0).get());
+
+    List<Function<Integer, Integer>> f = List.of(x -> x + 1);
+    IO.println(f.get(0).apply(1));
+}
+    "#);
+    assert_eq!(out, "a\na\ns\n2\n");
+
+    // 3. PriorityQueue element type, record/int[] comparators, comparingInt, addAll
+    let out = run_ok(r#"
+import java.util.*;
+record Item(String n) {}
+void main() {
+    PriorityQueue<String> pq = new PriorityQueue<>();
+    pq.add("b"); pq.add("a");
+    IO.println(pq.poll() + pq.poll());
+
+    PriorityQueue<Item> q = new PriorityQueue<>(Comparator.comparing(Item::n));
+    q.add(new Item("z")); q.add(new Item("m"));
+    IO.println(q.poll().n());
+
+    PriorityQueue<int[]> p = new PriorityQueue<>((a, b) -> a[0] - b[0]);
+    p.add(new int[]{5, 1}); p.add(new int[]{2, 9});
+    IO.println(p.poll()[0]);
+
+    PriorityQueue<int[]> p2 = new PriorityQueue<>(Comparator.comparingInt(a -> a[0]));
+    p2.add(new int[]{8, 1}); p2.add(new int[]{3, 7});
+    IO.println(p2.poll()[0]);
+
+    PriorityQueue<Integer> p3 = new PriorityQueue<>();
+    p3.addAll(List.of(3, 9, 1));
+    IO.println(p3.poll() + "," + p3.poll() + "," + p3.poll());
+}
+    "#);
+    assert_eq!(out, "ab\nm\n2\n3\n1,3,9\n");
+
+    // 4. TreeMap / TreeSet methods: pollFirstEntry, pollLastEntry, descendingMap, descendingSet, descendingIterator
+    let out = run_ok(r#"
+import java.util.*;
+void main() {
+    TreeMap<Integer, String> m = new TreeMap<>();
+    m.put(1, "a"); m.put(3, "c"); m.put(2, "b");
+    IO.println(m.descendingMap());
+    var e1 = m.pollFirstEntry();
+    IO.println(e1.getKey() + "=" + e1.getValue() + "," + m.size());
+    IO.println(m.lastEntry().getKey());
+
+    TreeSet<Integer> s = new TreeSet<>();
+    s.add(1); s.add(3); s.add(2);
+    IO.println(s.descendingSet());
+    var it = s.descendingIterator();
+    IO.println(it.next() + "," + it.next());
+    IO.println(s.pollLast() + "," + s.size());
+}
+    "#);
+    assert_eq!(out, "{3=c, 2=b, 1=a}\n1=a,2\n3\n[3, 2, 1]\n3,2\n3,2\n");
+
+    // 5. Diamond operator type inference from constructor arg: new Box<>(5).map(x -> x * 2).v
+    let out = run_ok(r#"
+import java.util.function.Function;
+class Box<T> {
+    T v;
+    Box(T v) { this.v = v; }
+    <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v)); }
+}
+void main() {
+    IO.println(new Box<>(5).map(x -> x * 2).v);
+}
+    "#);
+    assert_eq!(out, "10\n");
+
+    // 6a. IntStream.empty(), array.toString() & [I@hex format, compact getClass().getName()
+    let out = run_ok(r#"
+import java.util.stream.*;
+class P {}
+void main() {
+    IO.println(IntStream.empty().count());
+    int[] a = {1, 2};
+    IO.println(a.toString().startsWith("[I@"));
+    IO.println(("" + a).startsWith("[I@"));
+    IO.println(String.valueOf((Object) a).startsWith("[I@"));
+    P p = new P();
+    IO.println(p.getClass().getName());
+    IO.println(p.getClass().getSimpleName());
+    IO.println(p.toString().startsWith("Main$P@"));
+}
+    "#);
+    assert_eq!(out, "0\ntrue\ntrue\ntrue\nMain$P\nP\ntrue\n");
+
+    // 6b. Separate top-level class alongside public class Main: P@hex (NOT Main$P@hex)
+    let out = run_ok(r#"
+class P {}
+public class Main {
+    public static void main(String[] args) {
+        P p = new P();
+        System.out.println(p.getClass().getName());
+        System.out.println(p.toString().startsWith("P@"));
+    }
+}
+    "#);
+    assert_eq!(out, "P\ntrue\n");
+}
+
 
 
 

@@ -722,7 +722,20 @@ impl Value {
             Value::Char(c) => char::from_u32(*c as u32).unwrap_or('\u{FFFD}').to_string(),
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Value::Str(s) => (**s).clone(),
-            Value::Array(_) => "[Array]".to_string(),
+            Value::Array(rc) => {
+                let prefix = match rc.borrow().first() {
+                    Some(Value::Int(_)) => "[I",
+                    Some(Value::Long(_)) => "[J",
+                    Some(Value::Double(_)) => "[D",
+                    Some(Value::Float(_)) => "[F",
+                    Some(Value::Bool(_)) => "[Z",
+                    Some(Value::Char(_)) => "[C",
+                    Some(Value::Str(_)) => "[Ljava.lang.String;",
+                    Some(Value::Array(_)) => "[[",
+                    _ => "[Ljava.lang.Object;",
+                };
+                format!("{}@{:x}", prefix, Rc::as_ptr(rc) as usize)
+            }
             Value::List(rc) => {
                 let borrow = rc.borrow();
                 let mut out = String::from("[");

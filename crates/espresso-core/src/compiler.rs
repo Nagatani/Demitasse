@@ -173,7 +173,7 @@ impl Compiler {
                 update,
                 body,
             } => {
-                if let Some(init_stmt) = init {
+                for init_stmt in init {
                     self.compile_stmt(init_stmt);
                 }
 
@@ -195,7 +195,7 @@ impl Compiler {
                     self.patch_jump(cj);
                 }
 
-                if let Some(upd) = update {
+                for upd in update {
                     self.compile_expr_stmt(upd);
                 }
 

@@ -820,18 +820,70 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
-        "Map::firstEntry" | "Map::lastEntry" => {
+        "Set::descendingSet" => {
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(|a, b| compare_sortable_values(b, a));
+                let mut s = crate::hash_table::JavaHashSet::new_linked();
+                for it in items {
+                    s.add_with(it, |a, b| vm.values_equal(a, b));
+                }
+                return Some(Ok(Value::Set(Rc::new(RefCell::new(s)))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Set::descendingIterator" => {
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(|a, b| compare_sortable_values(b, a));
+                let state = crate::value::IteratorState {
+                    backing: Rc::new(RefCell::new(items)),
+                    index: 0,
+                    can_remove: false,
+                };
+                return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(RefCell::new(state))))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::firstEntry" | "Map::lastEntry" | "Map::pollFirstEntry" | "Map::pollLastEntry" => {
             if let Some(Value::Map(rc)) = args.first() {
                 let mut entries = rc.borrow().entries();
                 entries.sort_by(|a, b| compare_sortable_values(&a.0, &b.0));
-                let chosen = if name == "Map::firstEntry" {
+                let chosen = if name == "Map::firstEntry" || name == "Map::pollFirstEntry" {
                     entries.into_iter().next()
                 } else {
                     entries.into_iter().last()
                 };
                 if let Some((k, v)) = chosen {
+                    if name == "Map::pollFirstEntry" || name == "Map::pollLastEntry" {
+                        rc.borrow_mut().remove_with(&k, |a, b| vm.values_equal(a, b));
+                    }
                     return Some(Ok(Value::Native(NativeValue::MapEntry(Box::new((k, v))))));
                 }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::descendingMap" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let mut entries = rc.borrow().entries();
+                entries.sort_by(|a, b| compare_sortable_values(&b.0, &a.0));
+                let mut m = crate::hash_table::JavaHashMap::new_linked();
+                for (k, v) in entries {
+                    m.put_with(k, v, |a, b| vm.values_equal(a, b));
+                }
+                return Some(Ok(Value::Map(Rc::new(RefCell::new(m)))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::descendingKeySet" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let mut entries = rc.borrow().entries();
+                entries.sort_by(|a, b| compare_sortable_values(&b.0, &a.0));
+                let mut s = crate::hash_table::JavaHashSet::new_linked();
+                for (k, _) in entries {
+                    s.add_with(k, |a, b| vm.values_equal(a, b));
+                }
+                return Some(Ok(Value::Set(Rc::new(RefCell::new(s)))));
             }
             Some(Ok(Value::Null))
         }
@@ -914,11 +966,31 @@ pub(crate) fn dispatch_util(
                     if let Err(e) = vm.sort_values_with_comparator_value(&mut items, &comp_val, line) {
                         return Some(Err(e));
                     }
-                } else {
-                    items.sort_by(compare_sortable_values);
+                } else if let Err(e) = vm.sort_values_natural(&mut items, line) {
+                    return Some(Err(e));
                 }
                 rc.borrow_mut().items = items;
                 return Some(Ok(Value::Bool(true)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "PriorityQueue::addAll" => {
+            if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
+                let added = extract_collection(args.get(1));
+                let changed = !added.is_empty();
+                let comp = rc.borrow().comparator.clone();
+                let mut items = rc.borrow().items.clone();
+                items.extend(added);
+                if let Some(c) = comp {
+                    let comp_val = Value::Closure(c);
+                    if let Err(e) = vm.sort_values_with_comparator_value(&mut items, &comp_val, line) {
+                        return Some(Err(e));
+                    }
+                } else if let Err(e) = vm.sort_values_natural(&mut items, line) {
+                    return Some(Err(e));
+                }
+                rc.borrow_mut().items = items;
+                return Some(Ok(Value::Bool(changed)));
             }
             Some(Ok(Value::Bool(false)))
         }
@@ -1306,14 +1378,6 @@ pub(crate) fn dispatch_util(
                 return Some(Ok(Value::Bool(ok)));
             }
             Some(Ok(Value::Bool(false)))
-        }
-        "Map::descendingMap" => {
-            if let Some(Value::Map(rc)) = args.first() {
-                let mut entries = rc.borrow().entries();
-                entries.sort_by(|(k1, _), (k2, _)| compare_sortable_values(k2, k1));
-                return Some(Ok(Value::new_map(entries)));
-            }
-            Some(Ok(Value::new_map(Vec::new())))
         }
         "Map::firstKey" => {
             if let Some(Value::Map(rc)) = args.first() {

@@ -153,6 +153,42 @@ impl BuiltinClass {
     }
 }
 
+/// 関数型インターフェースの型引数に使える基本要素型（Copy 保持用）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SimpleElemType {
+    Int,
+    Long,
+    Float,
+    Double,
+    Char,
+    Boolean,
+    String,
+    Class(u16),
+    Builtin(BuiltinClass),
+    Object,
+}
+
+impl SimpleElemType {
+    pub fn to_elem(self) -> ElemType {
+        match self {
+            SimpleElemType::Int => ElemType::Int,
+            SimpleElemType::Long => ElemType::Long,
+            SimpleElemType::Float => ElemType::Float,
+            SimpleElemType::Double => ElemType::Double,
+            SimpleElemType::Char => ElemType::Char,
+            SimpleElemType::Boolean => ElemType::Boolean,
+            SimpleElemType::String => ElemType::String,
+            SimpleElemType::Class(id) => ElemType::Class(id),
+            SimpleElemType::Builtin(b) => ElemType::Builtin(b),
+            SimpleElemType::Object => ElemType::Object,
+        }
+    }
+
+    pub fn boxed_display_name(self) -> String {
+        self.to_elem().boxed_display_name()
+    }
+}
+
 /// 配列・リストの基本要素型
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ElemType {
@@ -166,9 +202,30 @@ pub enum ElemType {
     Class(u16),
     Builtin(BuiltinClass),
     Object,
+    Runnable,
+    Supplier(SimpleElemType),
+    Predicate(SimpleElemType),
+    Consumer(SimpleElemType),
+    Function(SimpleElemType, SimpleElemType),
+    Comparator(SimpleElemType),
 }
 
 impl ElemType {
+    pub fn to_simple(self) -> SimpleElemType {
+        match self {
+            ElemType::Int => SimpleElemType::Int,
+            ElemType::Long => SimpleElemType::Long,
+            ElemType::Float => SimpleElemType::Float,
+            ElemType::Double => SimpleElemType::Double,
+            ElemType::Char => SimpleElemType::Char,
+            ElemType::Boolean => SimpleElemType::Boolean,
+            ElemType::String => SimpleElemType::String,
+            ElemType::Class(id) => SimpleElemType::Class(id),
+            ElemType::Builtin(b) => SimpleElemType::Builtin(b),
+            _ => SimpleElemType::Object,
+        }
+    }
+
     pub fn to_type(self) -> Type {
         match self {
             ElemType::Int => Type::Int,
@@ -181,6 +238,12 @@ impl ElemType {
             ElemType::Class(id) => Type::Class(id),
             ElemType::Builtin(b) => Type::Builtin(b),
             ElemType::Object => Type::Object,
+            ElemType::Runnable => Type::Runnable,
+            ElemType::Supplier(r) => Type::Supplier(r.to_elem()),
+            ElemType::Predicate(a) => Type::Predicate(a.to_elem()),
+            ElemType::Consumer(a) => Type::Consumer(a.to_elem()),
+            ElemType::Function(a, r) => Type::Function(a.to_elem(), r.to_elem()),
+            ElemType::Comparator(a) => Type::Comparator(a.to_elem()),
         }
     }
 
@@ -196,6 +259,12 @@ impl ElemType {
             ElemType::Class(id) => format!("Class#{}", id),
             ElemType::Builtin(b) => b.display_name().to_string(),
             ElemType::Object => "Object".to_string(),
+            ElemType::Runnable => "Runnable".to_string(),
+            ElemType::Supplier(r) => format!("Supplier<{}>", r.boxed_display_name()),
+            ElemType::Predicate(a) => format!("Predicate<{}>", a.boxed_display_name()),
+            ElemType::Consumer(a) => format!("Consumer<{}>", a.boxed_display_name()),
+            ElemType::Function(a, r) => format!("Function<{}, {}>", a.boxed_display_name(), r.boxed_display_name()),
+            ElemType::Comparator(a) => format!("Comparator<{}>", a.boxed_display_name()),
         }
     }
 
