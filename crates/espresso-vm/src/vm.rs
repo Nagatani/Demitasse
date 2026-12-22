@@ -4923,6 +4923,13 @@ impl Vm {
                 };
                 Ok(Value::Int(ord))
             }
+            ClosureValue::ComparingWith(key_fn, key_comp) => {
+                let a = args.first().cloned().unwrap_or(Value::Null);
+                let b = args.get(1).cloned().unwrap_or(Value::Null);
+                let ka = self.call_closure_sync(key_fn, vec![a], line)?;
+                let kb = self.call_closure_sync(key_fn, vec![b], line)?;
+                self.call_closure_sync(key_comp, vec![ka, kb], line)
+            }
             ClosureValue::Reversed(inner) => {
                 let res = self.call_closure_sync(inner, args, line)?;
                 Ok(Value::Int(-res.as_int().unwrap_or(0)))

@@ -1,5 +1,6 @@
-use crate::value::Value;
+use crate::value::{ClosureValue, Value};
 use crate::vm::{Vm, VmOutcome};
+use std::rc::Rc;
 
 pub(crate) fn dispatch_lang_stream(
     vm: &mut Vm,
@@ -402,7 +403,9 @@ pub(crate) fn dispatch_lang_stream(
 
         // ===== java.lang.Character =====
         "Character::isDigit" => Some(Ok(Value::Bool(arg_char(args.first()).is_ascii_digit()))),
-        "Character::isLetter" => Some(Ok(Value::Bool(arg_char(args.first()).is_alphabetic()))),
+        "Character::isLetter" | "Character::isAlphabetic" => {
+            Some(Ok(Value::Bool(arg_char(args.first()).is_alphabetic())))
+        }
         "Character::isLetterOrDigit" => Some(Ok(Value::Bool(arg_char(args.first()).is_alphanumeric()))),
         "Character::isWhitespace" => Some(Ok(Value::Bool(arg_char(args.first()).is_whitespace()))),
         "Character::isUpperCase" => Some(Ok(Value::Bool(arg_char(args.first()).is_uppercase()))),
@@ -472,6 +475,179 @@ pub(crate) fn dispatch_lang_stream(
         "Integer::toOctalString" => {
             let a = args.first().and_then(|v| v.as_int()).unwrap_or(0) as u32;
             Some(Ok(Value::str(format!("{:o}", a))))
+        }
+        "Integer::toUnsignedString" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0) as u32;
+            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10);
+            let s = match radix {
+                2 => format!("{:b}", a),
+                8 => format!("{:o}", a),
+                16 => format!("{:x}", a),
+                10 => a.to_string(),
+                r if (2..=36).contains(&r) => {
+                    let mut n = a;
+                    if n == 0 {
+                        "0".to_string()
+                    } else {
+                        let mut chars = Vec::new();
+                        let base = r as u32;
+                        while n > 0 {
+                            let d = (n % base) as u8;
+                            chars.push(if d < 10 { (b'0' + d) as char } else { (b'a' + d - 10) as char });
+                            n /= base;
+                        }
+                        chars.into_iter().rev().collect()
+                    }
+                }
+                _ => a.to_string(),
+            };
+            Some(Ok(Value::str(s)))
+        }
+        "Long::toUnsignedString" => {
+            let a = match args.first() {
+                Some(Value::Long(n)) => *n as u64,
+                Some(Value::Int(n)) => (*n as i64) as u64,
+                _ => 0u64,
+            };
+            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10);
+            let s = match radix {
+                2 => format!("{:b}", a),
+                8 => format!("{:o}", a),
+                16 => format!("{:x}", a),
+                10 => a.to_string(),
+                r if (2..=36).contains(&r) => {
+                    let mut n = a;
+                    if n == 0 {
+                        "0".to_string()
+                    } else {
+                        let mut chars = Vec::new();
+                        let base = r as u64;
+                        while n > 0 {
+                            let d = (n % base) as u8;
+                            chars.push(if d < 10 { (b'0' + d) as char } else { (b'a' + d - 10) as char });
+                            n /= base;
+                        }
+                        chars.into_iter().rev().collect()
+                    }
+                }
+                _ => a.to_string(),
+            };
+            Some(Ok(Value::str(s)))
+        }
+        "Comparator::comparingWith" => {
+            if let (Some(Value::Closure(key_fn)), Some(Value::Closure(key_comp))) =
+                (args.first().cloned(), args.get(1).cloned())
+            {
+                return Some(Ok(Value::Closure(Rc::new(ClosureValue::ComparingWith(
+                    key_fn, key_comp,
+                )))));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Math::absLong" => {
+            let a = match args.first() {
+                Some(Value::Long(n)) => *n,
+                Some(Value::Int(n)) => *n as i64,
+                _ => 0,
+            };
+            Some(Ok(Value::Long(a.wrapping_abs())))
+        }
+        "Math::absFloat" => {
+            let a = match args.first() {
+                Some(Value::Float(f)) => *f,
+                Some(Value::Double(d)) => *d as f32,
+                Some(Value::Int(n)) => *n as f32,
+                _ => 0.0,
+            };
+            Some(Ok(Value::Float(a.abs())))
+        }
+        "Math::addExactInt" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            match a.checked_add(b) {
+                Some(res) => Some(Ok(Value::Int(res))),
+                None => {
+                    if let Some(o) = vm.raise_exception_jdk(
+                        "ArithmeticException",
+                        Some("integer overflow".to_string()),
+                        "int の加算でオーバーフローが発生しました（integer overflow）".to_string(),
+                        line,
+                    ) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Int(0)))
+                }
+            }
+        }
+        "Math::addExactLong" => {
+            let a = match args.first() {
+                Some(Value::Long(n)) => *n,
+                Some(Value::Int(n)) => *n as i64,
+                _ => 0,
+            };
+            let b = match args.get(1) {
+                Some(Value::Long(n)) => *n,
+                Some(Value::Int(n)) => *n as i64,
+                _ => 0,
+            };
+            match a.checked_add(b) {
+                Some(res) => Some(Ok(Value::Long(res))),
+                None => {
+                    if let Some(o) = vm.raise_exception_jdk(
+                        "ArithmeticException",
+                        Some("long overflow".to_string()),
+                        "long の加算でオーバーフローが発生しました（long overflow）".to_string(),
+                        line,
+                    ) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Long(0)))
+                }
+            }
+        }
+        "Math::multiplyExactInt" => {
+            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            match a.checked_mul(b) {
+                Some(res) => Some(Ok(Value::Int(res))),
+                None => {
+                    if let Some(o) = vm.raise_exception_jdk(
+                        "ArithmeticException",
+                        Some("integer overflow".to_string()),
+                        "int の乗算でオーバーフローが発生しました（integer overflow）".to_string(),
+                        line,
+                    ) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Int(0)))
+                }
+            }
+        }
+        "Math::multiplyExactLong" => {
+            let a = match args.first() {
+                Some(Value::Long(n)) => *n,
+                Some(Value::Int(n)) => *n as i64,
+                _ => 0,
+            };
+            let b = match args.get(1) {
+                Some(Value::Long(n)) => *n,
+                Some(Value::Int(n)) => *n as i64,
+                _ => 0,
+            };
+            match a.checked_mul(b) {
+                Some(res) => Some(Ok(Value::Long(res))),
+                None => {
+                    if let Some(o) = vm.raise_exception_jdk(
+                        "ArithmeticException",
+                        Some("long overflow".to_string()),
+                        "long の乗算でオーバーフローが発生しました（long overflow）".to_string(),
+                        line,
+                    ) {
+                        return Some(Err(o));
+                    }
+                    Some(Ok(Value::Long(0)))
+                }
+            }
         }
 
         "Double::valueOf" => match args.first() {
@@ -789,6 +965,44 @@ pub(crate) fn dispatch_lang_stream(
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let lines: Vec<Value> = s.lines().map(|l| Value::str(l.to_string())).collect();
             Some(Ok(Value::Stream(lines)))
+        }
+        "String::indent" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            if s.is_empty() {
+                return Some(Ok(Value::str(String::new())));
+            }
+            let normalized = s.replace("\r\n", "\n").replace('\r', "\n");
+            let mut lines: Vec<&str> = normalized.split('\n').collect();
+            if normalized.ends_with('\n') {
+                lines.pop();
+            }
+            let mut out = String::new();
+            for l in lines {
+                if n > 0 {
+                    for _ in 0..n {
+                        out.push(' ');
+                    }
+                    out.push_str(l);
+                } else if n < 0 {
+                    let remove_max = (-n) as usize;
+                    let mut removed = 0usize;
+                    let mut byte_idx = 0usize;
+                    for (idx, ch) in l.char_indices() {
+                        if removed < remove_max && ch.is_whitespace() {
+                            removed += 1;
+                            byte_idx = idx + ch.len_utf8();
+                        } else {
+                            break;
+                        }
+                    }
+                    out.push_str(&l[byte_idx..]);
+                } else {
+                    out.push_str(l);
+                }
+                out.push('\n');
+            }
+            Some(Ok(Value::str(out)))
         }
         "String::stripIndent" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
