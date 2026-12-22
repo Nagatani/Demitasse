@@ -3066,6 +3066,51 @@ fn issue28_new_string_ref_eq_surrogate_char_and_codepointcount() {
     );
 }
 
+#[test]
+fn issue31_string_runtime_concat_readln_intern_and_switch() {
+    let prog = compile(
+        r#"
+        void main() {
+            String a = "hi";
+            String c = "h";
+            String d = c + "i";
+            String sameD = d;
+            String folded = "h" + "i";
+            String sb = new StringBuilder("h").append("i").toString();
+            String sub = "xhiy".substring(1, 3);
+            String cat = c.concat("i");
+            String inp = IO.readln();
+
+            IO.println(a == d);                           // false (runtime concat)
+            IO.println(d == sameD);                       // true  (same ref)
+            IO.println(a == folded);                      // true  (compile-time constant fold)
+            IO.println(a == new String("hi").intern());   // true  (intern)
+            IO.println(a == d.intern());                  // true  (intern)
+            IO.println(a == sb);                          // false (StringBuilder.toString)
+            IO.println(a == sub);                         // false (substring)
+            IO.println(a == cat);                         // false (concat)
+            IO.println(inp == "yes");                     // false (IO.readln)
+            IO.println(inp.equals("yes"));                // true  (equals)
+            IO.println(inp.intern() == "yes");            // true  (intern)
+
+            // switch on non-interned runtime String still matches by value
+            switch (d) {
+                case "hi" -> IO.println("switch-ok");
+                default -> IO.println("switch-bad");
+            }
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm = Vm::new(prog, VmConfig::default());
+    vm.set_stdin("yes\n".to_string());
+    assert!(matches!(vm.run(), VmOutcome::Finished { .. }));
+    assert_eq!(
+        vm.take_output(),
+        "false\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\nswitch-ok\n"
+    );
+}
+
 
 
 

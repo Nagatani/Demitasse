@@ -19,13 +19,13 @@ pub(crate) fn dispatch_util_extra(
                     let arr = rc.borrow();
                     if arr.first().is_some_and(|v| matches!(v, Value::Char(_))) {
                         let units: Vec<u16> = arr.iter().filter_map(|v| v.as_char_u16()).collect();
-                        return Some(Ok(Value::Str(String::from_utf16_lossy(&units))));
+                        return Some(Ok(Value::str(String::from_utf16_lossy(&units))));
                     }
                     let bytes: Vec<u8> = arr.iter().map(|v| v.as_int().unwrap_or(0) as u8).collect();
-                    return Some(Ok(Value::Str(String::from_utf8_lossy(&bytes).into_owned())));
+                    return Some(Ok(Value::str(String::from_utf8_lossy(&bytes).into_owned())));
                 }
-                Some(Value::Str(s)) => return Some(Ok(Value::Str(s.clone()))),
-                _ => return Some(Ok(Value::Str(String::new()))),
+                Some(Value::Str(s)) => return Some(Ok(Value::str((**s).clone()))),
+                _ => return Some(Ok(Value::str(String::new()))),
             }
         }
         "String::getBytes" => {
@@ -63,13 +63,13 @@ pub(crate) fn dispatch_util_extra(
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
                 if let Some(tok) = next_token(&mut st) {
-                    return Some(Ok(Value::Str(tok)));
+                    return Some(Ok(Value::str(tok)));
                 }
                 if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
                     return Some(Err(o));
                 }
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "Scanner::hasNextLine" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
@@ -85,20 +85,20 @@ pub(crate) fn dispatch_util_extra(
                     if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次の行がありません".to_string(), line) {
                         return Some(Err(o));
                     }
-                    return Some(Ok(Value::Str(String::new())));
+                    return Some(Ok(Value::str(String::new())));
                 }
                 let rest = &st.text[st.pos..];
                 if let Some(nl) = rest.find('\n') {
                     let line_str = rest[..nl].trim_end_matches('\r').to_string();
                     st.pos += nl + 1;
-                    return Some(Ok(Value::Str(line_str)));
+                    return Some(Ok(Value::str(line_str)));
                 } else {
                     let line_str = rest.trim_end_matches('\r').to_string();
                     st.pos = st.text.len();
-                    return Some(Ok(Value::Str(line_str)));
+                    return Some(Ok(Value::str(line_str)));
                 }
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "Scanner::hasNextInt" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
@@ -273,9 +273,9 @@ pub(crate) fn dispatch_util_extra(
         "Base64.Encoder::encodeToString" => {
             if let Some(Value::Native(NativeValue::Base64Encoder { url_safe, padding })) = args.first() {
                 let bytes = extract_bytes(args.get(1));
-                return Some(Ok(Value::Str(base64_encode(&bytes, *url_safe, *padding))));
+                return Some(Ok(Value::str(base64_encode(&bytes, *url_safe, *padding))));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "Base64.Decoder::decode" => {
             if let Some(Value::Native(NativeValue::Base64Decoder { url_safe })) = args.first() {
@@ -330,9 +330,9 @@ pub(crate) fn dispatch_util_extra(
                     .iter()
                     .map(|b| if st.uppercase { format!("{:02X}", b) } else { format!("{:02x}", b) })
                     .collect();
-                return Some(Ok(Value::Str(parts.join(&st.delimiter))));
+                return Some(Ok(Value::str(parts.join(&st.delimiter))));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "HexFormat::parseHex" => {
             if let Some(Value::Native(NativeValue::HexFormat(st))) = args.first() {
@@ -360,9 +360,9 @@ pub(crate) fn dispatch_util_extra(
             if let Some(Value::Native(NativeValue::HexFormat(st))) = args.first() {
                 let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as u32;
                 let s = if st.uppercase { format!("{:08X}", n) } else { format!("{:08x}", n) };
-                return Some(Ok(Value::Str(s)));
+                return Some(Ok(Value::str(s)));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "HexFormat::fromHexDigits" => {
             let s = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();

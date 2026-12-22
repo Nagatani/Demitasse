@@ -1168,7 +1168,12 @@ impl Compiler {
                 TypedSwitchLabel::Expr(e) => {
                     self.emit(OpCode::LoadLocal(selector_slot), e.line);
                     self.compile_expr(e);
-                    self.emit(OpCode::Eq, e.line);
+                    if e.ty == Type::String {
+                        let name_idx = self.add_const(Constant::String("Objects::equals".to_string()));
+                        self.emit(OpCode::CallNative(name_idx, 2), e.line);
+                    } else {
+                        self.emit(OpCode::Eq, e.line);
+                    }
                     let j = self.emit_jump(OpCode::JumpIfTrue(0), e.line);
                     dispatch_jumps.push(j);
                 }

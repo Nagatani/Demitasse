@@ -71,9 +71,9 @@ pub(crate) fn dispatch_util(
                     .get(1)
                     .map(|v| vm.format_value(v))
                     .unwrap_or_else(|| "null".to_string());
-                Some(Ok(Value::Str(def)))
+                Some(Ok(Value::str(def)))
             } else {
-                Some(Ok(Value::Str(vm.format_value(a))))
+                Some(Ok(Value::str(vm.format_value(a))))
             }
         }
         "Objects::hashCode" => {
@@ -978,15 +978,15 @@ pub(crate) fn dispatch_util(
         }
         "Dynamic::toUpperCase" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Str(s.to_uppercase())))
+            Some(Ok(Value::str(s.to_uppercase())))
         }
         "Dynamic::toLowerCase" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Str(s.to_lowercase())))
+            Some(Ok(Value::str(s.to_lowercase())))
         }
         "Dynamic::trim" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Str(s.trim().to_string())))
+            Some(Ok(Value::str(s.trim().to_string())))
         }
         "Dynamic::name" => {
             if let Some(Value::Object { fields, .. }) = args.first() {
@@ -995,7 +995,7 @@ pub(crate) fn dispatch_util(
                 }
             }
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Str(s)))
+            Some(Ok(Value::str(s)))
         }
         "Dynamic::isEmpty" => match args.first() {
             Some(Value::Str(s)) => Some(Ok(Value::Bool(s.is_empty()))),
@@ -1172,9 +1172,9 @@ pub(crate) fn dispatch_util(
         }
         "StringJoiner::toString" => {
             if let Some(Value::Native(NativeValue::StringJoiner(rc))) = args.first() {
-                return Some(Ok(Value::Str(rc.borrow().render())));
+                return Some(Ok(Value::str(rc.borrow().render())));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
 
         _ => None,

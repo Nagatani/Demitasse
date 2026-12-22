@@ -364,7 +364,6 @@ struct LocalVar {
     is_final: bool,
     initialized: bool,
     boxed_int_group: Option<u32>,
-    new_string_group: Option<u32>,
 }
 
 pub struct Analyzer {
@@ -1310,18 +1309,6 @@ impl Analyzer {
                             lv.boxed_int_group = Some(group);
                         }
                     }
-                } else if resolved_ty == Type::String {
-                    if let Some(init_group) = typed_init.as_ref().and_then(|e| self.new_string_group_of(e)) {
-                        let group = match init_group {
-                            Some(g) => g,
-                            None => self.alloc_boxed_group(),
-                        };
-                        if let Some(scope) = self.scopes.last_mut() {
-                            if let Some(lv) = scope.get_mut(name) {
-                                lv.new_string_group = Some(group);
-                            }
-                        }
-                    }
                 }
                 TypedStmtKind::VarDecl {
                     slot,
@@ -1545,7 +1532,7 @@ impl Analyzer {
                                             ty: target,
                                             is_final: false,
                                             initialized: true,
-                                            boxed_int_group: None, new_string_group: None,
+                                            boxed_int_group: None,
                                         },
                                     );
                                 }
@@ -2012,7 +1999,7 @@ impl Analyzer {
                                     ty: target,
                                     is_final: false,
                                     initialized: true,
-                                    boxed_int_group: None, new_string_group: None,
+                                    boxed_int_group: None,
                                 },
                             );
                         }
@@ -3198,7 +3185,7 @@ impl Analyzer {
                                             ty: target,
                                             is_final: false,
                                             initialized: true,
-                                            boxed_int_group: None, new_string_group: None,
+                                            boxed_int_group: None,
                                         },
                                     );
                                 }
@@ -3491,6 +3478,15 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if let (TypedExprKind::StringLit(a), TypedExprKind::StringLit(b)) =
+                        (&tl.kind, &tr.kind)
+                    {
+                        return TypedExpr {
+                            kind: TypedExprKind::StringLit(format!("{}{}", a, b)),
+                            ty: Type::String,
+                            line,
+                        };
+                    }
                     let tl = to_string_if_needed(tl);
                     let tr = to_string_if_needed(tr);
                     TypedExpr {
@@ -3608,35 +3604,6 @@ impl Analyzer {
                 }
             }
             BinaryOp::Eq | BinaryOp::Ne => {
-                if tl.ty == Type::String && tr.ty == Type::String {
-                    let sg_l = self.new_string_group_of(&tl);
-                    let sg_r = self.new_string_group_of(&tr);
-                    if sg_l.is_some() || sg_r.is_some() {
-                        let same_ref = matches!((sg_l, sg_r), (Some(Some(gl)), Some(Some(gr))) if gl == gr);
-                        if !same_ref {
-                            let call = TypedExpr {
-                                kind: TypedExprKind::CallNative {
-                                    name: "String::distinctRefEq".to_string(),
-                                    args: vec![tl, tr],
-                                },
-                                ty: Type::Boolean,
-                                line,
-                            };
-                            return if op == BinaryOp::Ne {
-                                TypedExpr {
-                                    kind: TypedExprKind::Unary {
-                                        op: UnaryOp::Not,
-                                        operand: Box::new(call),
-                                    },
-                                    ty: Type::Boolean,
-                                    line,
-                                }
-                            } else {
-                                call
-                            };
-                        }
-                    }
-                }
                 let boxed_l = self.boxed_int_group_of(&tl);
                 let boxed_r = self.boxed_int_group_of(&tr);
                 if let (Some(gl), Some(gr)) = (boxed_l, boxed_r) {
@@ -7227,7 +7194,14 @@ impl Analyzer {
                     line,
                 }
             }
-            "intern" => receiver,
+            "intern" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "String::intern".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::String,
+                line,
+            },
             "toCharArray" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "String::toCharArray".to_string(),
@@ -8300,23 +8274,6 @@ impl Analyzer {
         g
     }
 
-    fn new_string_group_of(&self, expr: &TypedExpr) -> Option<Option<u32>> {
-        match &expr.kind {
-            TypedExprKind::LocalGet(slot) => {
-                for scope in self.scopes.iter().rev() {
-                    for lv in scope.values() {
-                        if lv.slot == *slot {
-                            return lv.new_string_group.map(Some);
-                        }
-                    }
-                }
-                None
-            }
-            TypedExprKind::CallNative { name, .. } if name == "String::fromBytesOrChars" => Some(None),
-            _ => None,
-        }
-    }
-
     fn boxed_int_group_of(&self, expr: &TypedExpr) -> Option<Option<u32>> {
         match &expr.kind {
             TypedExprKind::LocalGet(slot) => {
@@ -8648,7 +8605,7 @@ impl Analyzer {
                     ty,
                     is_final,
                     initialized,
-                    boxed_int_group: None, new_string_group: None,
+                    boxed_int_group: None,
                 },
             );
         }
@@ -9782,7 +9739,7 @@ impl Analyzer {
                                 ty: resolved_ty,
                                 is_final: false,
                                 initialized: true,
-                                boxed_int_group: None, new_string_group: None,
+                                boxed_int_group: None,
                             },
                         );
                     }

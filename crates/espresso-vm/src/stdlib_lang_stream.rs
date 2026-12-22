@@ -110,7 +110,7 @@ pub(crate) fn dispatch_lang_stream(
             let prefix = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
             let suffix = args.get(3).map(|v| vm.format_value(v)).unwrap_or_default();
             let parts: Vec<String> = items.iter().map(|v| vm.format_value(v)).collect();
-            Some(Ok(Value::Str(format!("{}{}{}", prefix, parts.join(&delim), suffix))))
+            Some(Ok(Value::str(format!("{}{}{}", prefix, parts.join(&delim), suffix))))
         }
         "Collectors::summingInt" => {
             let items = match args.first() {
@@ -336,7 +336,7 @@ pub(crate) fn dispatch_lang_stream(
             let v = c.to_digit(10).map(|d| d as i32).unwrap_or(-1);
             Some(Ok(Value::Int(v)))
         }
-        "Character::toString" => Some(Ok(Value::Str(arg_char(args.first()).to_string()))),
+        "Character::toString" => Some(Ok(Value::str(arg_char(args.first()).to_string()))),
 
         // ===== java.lang.Integer / Double extras =====
         "Integer::valueOf" => match args.first() {
@@ -352,7 +352,7 @@ pub(crate) fn dispatch_lang_stream(
             },
             _ => Some(Ok(Value::Int(0))),
         },
-        "Integer::toString" => Some(Ok(Value::Str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
+        "Integer::toString" => Some(Ok(Value::str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
         "Integer::compare" => {
             let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
             let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
@@ -379,15 +379,15 @@ pub(crate) fn dispatch_lang_stream(
         }
         "Integer::toBinaryString" => {
             let a = args.first().and_then(|v| v.as_int()).unwrap_or(0) as u32;
-            Some(Ok(Value::Str(format!("{:b}", a))))
+            Some(Ok(Value::str(format!("{:b}", a))))
         }
         "Integer::toHexString" => {
             let a = args.first().and_then(|v| v.as_int()).unwrap_or(0) as u32;
-            Some(Ok(Value::Str(format!("{:x}", a))))
+            Some(Ok(Value::str(format!("{:x}", a))))
         }
         "Integer::toOctalString" => {
             let a = args.first().and_then(|v| v.as_int()).unwrap_or(0) as u32;
-            Some(Ok(Value::Str(format!("{:o}", a))))
+            Some(Ok(Value::str(format!("{:o}", a))))
         }
 
         "Double::valueOf" => match args.first() {
@@ -404,7 +404,7 @@ pub(crate) fn dispatch_lang_stream(
             },
             _ => Some(Ok(Value::Double(0.0))),
         },
-        "Double::toString" => Some(Ok(Value::Str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
+        "Double::toString" => Some(Ok(Value::str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
         "Double::isNaN" => Some(Ok(Value::Bool(arg_f64(args.first()).is_nan()))),
         "Double::isInfinite" => Some(Ok(Value::Bool(arg_f64(args.first()).is_infinite()))),
         "Double::isFinite" => Some(Ok(Value::Bool(arg_f64(args.first()).is_finite()))),
@@ -466,7 +466,7 @@ pub(crate) fn dispatch_lang_stream(
             } else {
                 args[1..].iter().map(|v| vm.format_value(v)).collect()
             };
-            Some(Ok(Value::Str(parts.join(&delim))))
+            Some(Ok(Value::str(parts.join(&delim))))
         }
         "String::lastIndexOf" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
@@ -517,9 +517,9 @@ pub(crate) fn dispatch_lang_stream(
             }
             Some(Ok(Value::Int(u as i32)))
         }
-        "String::distinctRefEq" => {
-            let res = matches!((args.first(), args.get(1)), (Some(Value::Null), Some(Value::Null)));
-            Some(Ok(Value::Bool(res)))
+        "String::intern" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Str(vm.intern_string(&s))))
         }
         "String::toCharArray" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
@@ -539,7 +539,7 @@ pub(crate) fn dispatch_lang_stream(
         "String::concat" => {
             let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Str(format!("{}{}", a, b))))
+            Some(Ok(Value::str(format!("{}{}", a, b))))
         }
         "String::chars" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
@@ -625,10 +625,10 @@ pub(crate) fn dispatch_lang_stream(
                     ulen
                 };
                 if let Some(sub) = crate::vm::utf16_substring(&s, start, end) {
-                    return Some(Ok(Value::Str(sub)));
+                    return Some(Ok(Value::str(sub)));
                 }
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "StringBuilder::indexOf" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
@@ -666,7 +666,7 @@ pub(crate) fn dispatch_lang_stream(
         }
         "String::lines" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let lines: Vec<Value> = s.lines().map(|l| Value::Str(l.to_string())).collect();
+            let lines: Vec<Value> = s.lines().map(|l| Value::str(l.to_string())).collect();
             Some(Ok(Value::Stream(lines)))
         }
         "String::stripIndent" => {
@@ -688,7 +688,7 @@ pub(crate) fn dispatch_lang_stream(
                     }
                 })
                 .collect();
-            Some(Ok(Value::Str(stripped.join("\n"))))
+            Some(Ok(Value::str(stripped.join("\n"))))
         }
         "Number::doubleValue" => Some(Ok(Value::Double(arg_f64(args.first())))),
         "Number::intValue" => {
@@ -720,7 +720,7 @@ pub(crate) fn dispatch_lang_stream(
                 }),
             }
         }
-        "Long::toString" => Some(Ok(Value::Str(arg_i64(args.first()).to_string()))),
+        "Long::toString" => Some(Ok(Value::str(arg_i64(args.first()).to_string()))),
         "Long::compare" => Some(Ok(Value::Int(arg_i64(args.first()).cmp(&arg_i64(args.get(1))) as i32))),
         "Long::max" => Some(Ok(Value::Long(arg_i64(args.first()).max(arg_i64(args.get(1)))))),
         "Long::min" => Some(Ok(Value::Long(arg_i64(args.first()).min(arg_i64(args.get(1)))))),
@@ -749,7 +749,7 @@ pub(crate) fn dispatch_lang_stream(
         }
         "Float::toString" => {
             let f = args.first().and_then(|v| v.as_float()).unwrap_or(0.0);
-            Some(Ok(Value::Str(Value::Float(f).to_java_string())))
+            Some(Ok(Value::str(Value::Float(f).to_java_string())))
         }
         "Float::isNaN" => Some(Ok(Value::Bool(args.first().and_then(|v| v.as_float()).unwrap_or(0.0).is_nan()))),
         "Float::isInfinite" => Some(Ok(Value::Bool(args.first().and_then(|v| v.as_float()).unwrap_or(0.0).is_infinite()))),
