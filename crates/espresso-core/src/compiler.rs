@@ -228,24 +228,25 @@ impl Compiler {
                     self.emit(OpCode::StoreLocal(*mod_slot), line);
                 }
 
-                // cond: check modCount (for list), then idx < len(iter)
+                // cond: hasNext() -> for list: idx != size (matches JDK ArrayList.Itr.hasNext); for array: idx < len
                 let cond_start = self.code.len();
+                self.emit(OpCode::LoadLocal(*idx_slot), line);
+                self.emit(OpCode::LoadLocal(*iter_slot), line);
+                if *is_list {
+                    self.emit(OpCode::CallBuiltin(BuiltinId::ListSize, 1), line);
+                    self.emit(OpCode::Ne, line);
+                } else {
+                    self.emit(OpCode::ArrayLen, line);
+                    self.emit(OpCode::LtInt, line);
+                }
+                let exit_jump = self.emit_jump(OpCode::JumpIfFalse(0), line);
+
+                // next(): checkForComodification() then iter[idx]
                 if *is_list {
                     self.emit(OpCode::LoadLocal(*iter_slot), line);
                     self.emit(OpCode::LoadLocal(*mod_slot), line);
                     self.emit(OpCode::CallBuiltin(BuiltinId::ListCheckModCount, 2), line);
                 }
-                self.emit(OpCode::LoadLocal(*idx_slot), line);
-                self.emit(OpCode::LoadLocal(*iter_slot), line);
-                if *is_list {
-                    self.emit(OpCode::CallBuiltin(BuiltinId::ListSize, 1), line);
-                } else {
-                    self.emit(OpCode::ArrayLen, line);
-                }
-                self.emit(OpCode::LtInt, line);
-                let exit_jump = self.emit_jump(OpCode::JumpIfFalse(0), line);
-
-                // item_slot = iter[idx]
                 self.emit(OpCode::LoadLocal(*iter_slot), line);
                 self.emit(OpCode::LoadLocal(*idx_slot), line);
                 if *is_list {

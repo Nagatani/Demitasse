@@ -3634,6 +3634,41 @@ fn issue51_mutable_map_copy_constructor() {
     assert_eq!(out, "{b=2}\n3\n2,1,3\n2\norig-immutable\n");
 }
 
+#[test]
+fn issue52_foreach_remove_second_to_last_matches_jdk() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            // 1. Removing first element -> CME
+            List<Integer> l1 = new ArrayList<>(List.of(1, 2, 3));
+            try {
+                for (int v : l1) if (v == 1) l1.remove(Integer.valueOf(v));
+                IO.println("no-cme-1");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-1");
+            }
+
+            // 2. Removing second-to-last element -> NO CME (matches JDK ArrayList.Itr)
+            List<Integer> l2 = new ArrayList<>(List.of(1, 2, 3));
+            for (int v : l2) if (v == 2) l2.remove(Integer.valueOf(v));
+            IO.println(l2);
+
+            // 3. Removing last element -> CME (cursor=3 != size=2, next() checks modCount)
+            List<Integer> l3 = new ArrayList<>(List.of(1, 2, 3));
+            try {
+                for (int v : l3) if (v == 3) l3.remove(Integer.valueOf(v));
+                IO.println("no-cme-3");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-3");
+            }
+        }
+        "#,
+    );
+    assert_eq!(out, "cme-1\n[1, 3]\ncme-3\n");
+}
+
 
 
 
