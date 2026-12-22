@@ -80,6 +80,7 @@ pub struct JavaHashMap {
     buckets: Vec<Vec<(u32, Value, Value, u64)>>,
     len: usize,
     linked: bool,
+    sorted: bool,
     next_seq: u64,
     pub immutable: bool,
     pub mod_count: u64,
@@ -97,6 +98,7 @@ impl JavaHashMap {
             buckets: Vec::new(),
             len: 0,
             linked: false,
+            sorted: false,
             next_seq: 0,
             immutable: false,
             mod_count: 0,
@@ -108,6 +110,19 @@ impl JavaHashMap {
             buckets: Vec::new(),
             len: 0,
             linked: true,
+            sorted: false,
+            next_seq: 0,
+            immutable: false,
+            mod_count: 0,
+        }
+    }
+
+    pub fn new_sorted() -> Self {
+        Self {
+            buckets: Vec::new(),
+            len: 0,
+            linked: false,
+            sorted: true,
             next_seq: 0,
             immutable: false,
             mod_count: 0,
@@ -246,7 +261,16 @@ impl JavaHashMap {
     }
 
     pub fn iter(&self) -> std::vec::IntoIter<(&Value, &Value)> {
-        if self.linked {
+        if self.sorted {
+            let mut ordered: Vec<(&Value, &Value)> = Vec::with_capacity(self.len);
+            for b in &self.buckets {
+                for (_, k, v, _) in b {
+                    ordered.push((k, v));
+                }
+            }
+            ordered.sort_by(|(k1, _), (k2, _)| crate::vm::compare_sortable_values(k1, k2));
+            ordered.into_iter()
+        } else if self.linked {
             let mut items: Vec<(u64, &Value, &Value)> = Vec::with_capacity(self.len);
             for b in &self.buckets {
                 for (_, k, v, seq) in b {
@@ -287,6 +311,7 @@ pub struct JavaHashSet {
     buckets: Vec<Vec<(u32, Value, u64)>>,
     len: usize,
     linked: bool,
+    sorted: bool,
     next_seq: u64,
     pub backing_map: Option<Rc<RefCell<JavaHashMap>>>,
     pub immutable: bool,
@@ -305,6 +330,7 @@ impl JavaHashSet {
             buckets: Vec::new(),
             len: 0,
             linked: false,
+            sorted: false,
             next_seq: 0,
             backing_map: None,
             immutable: false,
@@ -317,6 +343,20 @@ impl JavaHashSet {
             buckets: Vec::new(),
             len: 0,
             linked: true,
+            sorted: false,
+            next_seq: 0,
+            backing_map: None,
+            immutable: false,
+            mod_count: 0,
+        }
+    }
+
+    pub fn new_sorted() -> Self {
+        Self {
+            buckets: Vec::new(),
+            len: 0,
+            linked: false,
+            sorted: true,
             next_seq: 0,
             backing_map: None,
             immutable: false,
@@ -489,7 +529,16 @@ impl JavaHashSet {
     }
 
     pub fn iter(&self) -> std::vec::IntoIter<&Value> {
-        if self.linked {
+        if self.sorted {
+            let mut ordered: Vec<&Value> = Vec::with_capacity(self.len);
+            for b in &self.buckets {
+                for (_, v, _) in b {
+                    ordered.push(v);
+                }
+            }
+            ordered.sort_by(|a, b| crate::vm::compare_sortable_values(a, b));
+            ordered.into_iter()
+        } else if self.linked {
             let mut items: Vec<(u64, &Value)> = Vec::with_capacity(self.len);
             for b in &self.buckets {
                 for (_, v, seq) in b {

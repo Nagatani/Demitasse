@@ -370,12 +370,14 @@ pub enum ExprKind {
         elem_ty: Option<TypeAnn>,
         init: Option<Box<Expr>>,
         linked: bool,
+        sorted: bool,
     },
     NewMap {
         key_ty: Option<TypeAnn>,
         val_ty: Option<TypeAnn>,
         init: Option<Box<Expr>>,
         linked: bool,
+        sorted: bool,
     },
     NewStringBuilder {
         init: Option<Box<Expr>>,

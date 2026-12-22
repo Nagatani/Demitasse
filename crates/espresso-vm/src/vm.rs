@@ -1427,7 +1427,10 @@ impl Vm {
                         return None;
                     }
                 }
-                let s = self.format_value(&v);
+                let s = match self.format_element_with_tostring(&v, line) {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(Value::str(s));
             }
             OpCode::ConcatStr => {
@@ -2123,13 +2126,19 @@ impl Vm {
             BuiltinId::IoPrintlnEmpty => self.append_output("\n", false, line),
             BuiltinId::IoPrintln => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                let mut s = self.format_value(&val);
+                let mut s = match self.format_element_with_tostring(&val, line) {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
                 s.push('\n');
                 self.append_output(&s, false, line)
             }
             BuiltinId::IoPrint => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                let s = self.format_value(&val);
+                let s = match self.format_element_with_tostring(&val, line) {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
                 self.append_output(&s, false, line)
             }
             BuiltinId::IoPrintf => {
@@ -2325,8 +2334,11 @@ impl Vm {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 match val {
                     Value::Array(rc) => {
-                        let mut borrow = rc.borrow_mut();
-                        borrow.sort_by(|a, b| compare_sortable_values(a, b));
+                        let mut elems = rc.borrow().clone();
+                        if let Err(e) = self.sort_values_natural(&mut elems, line) {
+                            return Some(e);
+                        }
+                        *rc.borrow_mut() = elems;
                         None
                     }
                     Value::Null => self.raise_exception(
@@ -3463,7 +3475,9 @@ impl Vm {
             }
             BuiltinId::StreamSorted => {
                 let mut st = self.pop_stream();
-                st.sort_by(|a, b| compare_sortable_values(a, b));
+                if let Err(e) = self.sort_values_natural(&mut st, line) {
+                    return Some(e);
+                }
                 self.stack.push(Value::Stream(st));
                 None
             }
@@ -4237,6 +4251,63 @@ impl Vm {
         }
     }
 
+    pub(crate) fn compare_values_natural(
+        &mut self,
+        a: &Value,
+        b: &Value,
+        line: u32,
+    ) -> Result<std::cmp::Ordering, VmOutcome> {
+        if let Value::Object { class_id, .. } = a {
+            if !matches!(b, Value::Null) {
+                let cid = *class_id as usize;
+                let func_id = self.program.classes.get(cid).and_then(|c| {
+                    c.vtable
+                        .iter()
+                        .find(|(k, _)| {
+                            k == "compareTo"
+                                || k.starts_with("compareTo(")
+                                || k.starts_with("compareTo#")
+                        })
+                        .map(|(_, fid)| *fid)
+                });
+                if let Some(fid) = func_id {
+                    let closure = ClosureValue::Function {
+                        func_id: fid,
+                        captures: Vec::new(),
+                    };
+                    let res = self.call_closure_sync(&closure, vec![a.clone(), b.clone()], line)?;
+                    return Ok(res.as_int().unwrap_or(0).cmp(&0));
+                }
+            }
+        }
+        Ok(compare_sortable_values(a, b))
+    }
+
+    pub(crate) fn sort_values_natural(
+        &mut self,
+        items: &mut [Value],
+        line: u32,
+    ) -> Result<(), VmOutcome> {
+        if !items.iter().any(|v| matches!(v, Value::Object { .. })) {
+            items.sort_by(compare_sortable_values);
+            return Ok(());
+        }
+        for i in 1..items.len() {
+            let mut j = i;
+            while j > 0 {
+                if self.compare_values_natural(&items[j - 1], &items[j], line)?
+                    == std::cmp::Ordering::Greater
+                {
+                    items.swap(j - 1, j);
+                    j -= 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn sort_values_with_comparator_value(
         &mut self,
         items: &mut [Value],
@@ -4244,6 +4315,7 @@ impl Vm {
         line: u32,
     ) -> Result<(), VmOutcome> {
         match comp {
+            Value::Null => self.sort_values_natural(items, line),
             Value::Closure(c) => self.sort_values_with_comparator(items, c, line),
             Value::Object { class_id, .. } => {
                 let cid = *class_id as usize;
@@ -4610,9 +4682,9 @@ impl Vm {
                 Ok(Value::Int(-res.as_int().unwrap_or(0)))
             }
             ClosureValue::ReverseNatural => {
-                let a = args.first().unwrap_or(&Value::Null);
-                let b = args.get(1).unwrap_or(&Value::Null);
-                let ord = compare_sortable_values(b, a);
+                let a = args.first().cloned().unwrap_or(Value::Null);
+                let b = args.get(1).cloned().unwrap_or(Value::Null);
+                let ord = self.compare_values_natural(&b, &a, line)?;
                 Ok(Value::Int(match ord {
                     std::cmp::Ordering::Less => -1,
                     std::cmp::Ordering::Equal => 0,
@@ -4620,9 +4692,9 @@ impl Vm {
                 }))
             }
             ClosureValue::Natural => {
-                let a = args.first().unwrap_or(&Value::Null);
-                let b = args.get(1).unwrap_or(&Value::Null);
-                let ord = compare_sortable_values(a, b);
+                let a = args.first().cloned().unwrap_or(Value::Null);
+                let b = args.get(1).cloned().unwrap_or(Value::Null);
+                let ord = self.compare_values_natural(&a, &b, line)?;
                 Ok(Value::Int(match ord {
                     std::cmp::Ordering::Less => -1,
                     std::cmp::Ordering::Equal => 0,
@@ -4729,17 +4801,74 @@ impl Vm {
     }
 
     fn format_element_with_tostring(&mut self, val: &Value, line: u32) -> Result<String, VmOutcome> {
-        if let Value::Object { class_id, .. } = val {
-            if let Some(fid) = self.find_vtable_method(*class_id, "toString()") {
-                let closure = ClosureValue::Function {
-                    func_id: fid,
-                    captures: Vec::new(),
-                };
-                let res = self.call_closure_sync(&closure, vec![val.clone()], line)?;
-                return Ok(self.format_value(&res));
+        match val {
+            Value::Object { class_id, .. } => {
+                if let Some(fid) = self.find_vtable_method(*class_id, "toString()") {
+                    let closure = ClosureValue::Function {
+                        func_id: fid,
+                        captures: Vec::new(),
+                    };
+                    let res = self.call_closure_sync(&closure, vec![val.clone()], line)?;
+                    return Ok(self.format_value(&res));
+                }
+                Ok(self.format_value(val))
             }
+            Value::List(rc) => {
+                let elems = rc.borrow().clone();
+                let mut out = String::from("[");
+                for (i, el) in elems.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&self.format_element_with_tostring(el, line)?);
+                }
+                out.push(']');
+                Ok(out)
+            }
+            Value::Set(rc) => {
+                let elems = rc.borrow().to_vec();
+                let mut out = String::from("[");
+                for (i, el) in elems.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&self.format_element_with_tostring(el, line)?);
+                }
+                out.push(']');
+                Ok(out)
+            }
+            Value::Map(rc) => {
+                let entries = rc.borrow().entries();
+                let mut out = String::from("{");
+                for (i, (k, v)) in entries.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&self.format_element_with_tostring(k, line)?);
+                    out.push('=');
+                    out.push_str(&self.format_element_with_tostring(v, line)?);
+                }
+                out.push('}');
+                Ok(out)
+            }
+            Value::Optional(opt) => match opt {
+                Some(v) => Ok(format!("Optional[{}]", self.format_element_with_tostring(v, line)?)),
+                None => Ok("Optional.empty".to_string()),
+            },
+            Value::Native(crate::value::NativeValue::PriorityQueue(pq)) => {
+                let elems = pq.borrow().items.clone();
+                let mut out = String::from("[");
+                for (i, el) in elems.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&self.format_element_with_tostring(el, line)?);
+                }
+                out.push(']');
+                Ok(out)
+            }
+            _ => Ok(self.format_value(val)),
         }
-        Ok(self.format_value(val))
     }
 
     fn format_array_to_string(&mut self, val: &Value, deep: bool, line: u32) -> Result<String, VmOutcome> {
@@ -5463,6 +5592,11 @@ fn format_float_sci_half_up(d: f64, prec: usize, upper: bool) -> String {
 }
 
 fn exception_matches(catch_type: &str, thrown_type: &str) -> bool {
+    if catch_type.contains('|') {
+        return catch_type
+            .split('|')
+            .any(|part| exception_matches(part.trim(), thrown_type));
+    }
     if catch_type == "Throwable" {
         return true;
     }
