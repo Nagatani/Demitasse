@@ -3,6 +3,7 @@ use crate::span::Span;
 #[derive(Debug, Clone)]
 pub struct Program {
     pub globals: Vec<FieldDecl>,
+    pub static_inits: Vec<Vec<Stmt>>,
     pub methods: Vec<MethodDecl>,
     pub classes: Vec<ClassDecl>,
     pub public_top_level_types: Vec<(String, Span)>,
@@ -20,12 +21,14 @@ pub struct ClassDecl {
     pub is_interface: bool,
     pub is_abstract: bool,
     pub is_final: bool,
+    pub is_static_nested: bool,
     pub is_sealed: bool,
     pub is_non_sealed: bool,
     pub permits: Vec<String>,
     pub fields: Vec<FieldDecl>,
     pub constructors: Vec<ConstructorDecl>,
     pub methods: Vec<MethodDecl>,
+    pub instance_inits: Vec<Vec<Stmt>>,
     pub private_fields: Vec<String>,
     pub private_methods: Vec<String>,
     pub enclosing_class: Option<String>,
@@ -443,6 +446,12 @@ pub enum AssignOp {
     MulAssign,
     DivAssign,
     ModAssign,
+    ShlAssign,
+    ShrAssign,
+    UShrAssign,
+    BitAndAssign,
+    BitOrAssign,
+    BitXorAssign,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

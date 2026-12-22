@@ -602,6 +602,43 @@ pub(crate) fn dispatch_lang_stream(
             }
             Some(Ok(Value::Null))
         }
+        "StringBuilder::setCharAt" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let idx = arg_i32(args.get(1)).max(0) as usize;
+                let ch = match args.get(2) {
+                    Some(Value::Char(c)) => char::from_u32(*c as u32).unwrap_or('\0'),
+                    Some(Value::Int(n)) => char::from_u32(*n as u32).unwrap_or('\0'),
+                    _ => '\0',
+                };
+                let mut chars: Vec<char> = rc.borrow().chars().collect();
+                if idx < chars.len() {
+                    chars[idx] = ch;
+                    *rc.borrow_mut() = chars.into_iter().collect();
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringBuilder::replace" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let start = arg_i32(args.get(1)).max(0) as usize;
+                let end = arg_i32(args.get(2)).max(0) as usize;
+                let rep = args.get(3).map(|v| v.to_java_string()).unwrap_or_default();
+                let chars: Vec<char> = rc.borrow().chars().collect();
+                let s = start.min(chars.len());
+                let e = end.min(chars.len()).max(s);
+                let mut out = String::new();
+                for &c in &chars[..s] {
+                    out.push(c);
+                }
+                out.push_str(&rep);
+                for &c in &chars[e..] {
+                    out.push(c);
+                }
+                *rc.borrow_mut() = out;
+                return Some(Ok(args[0].clone()));
+            }
+            Some(Ok(Value::Null))
+        }
         "StringBuilder::charAt" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
                 let idx = arg_i32(args.get(1));
@@ -765,6 +802,15 @@ pub(crate) fn dispatch_lang_stream(
         }
         "Integer::hashCode" => Some(Ok(Value::Int(arg_i32(args.first())))),
         "Integer::bitCount" => Some(Ok(Value::Int(arg_i32(args.first()).count_ones() as i32))),
+        "Integer::numberOfTrailingZeros" => Some(Ok(Value::Int(arg_i32(args.first()).trailing_zeros() as i32))),
+        "Integer::numberOfLeadingZeros" => Some(Ok(Value::Int(arg_i32(args.first()).leading_zeros() as i32))),
+        "Long::bitCount" => Some(Ok(Value::Int(arg_i64(args.first()).count_ones() as i32))),
+        "Long::numberOfTrailingZeros" => Some(Ok(Value::Int(arg_i64(args.first()).trailing_zeros() as i32))),
+        "Long::numberOfLeadingZeros" => Some(Ok(Value::Int(arg_i64(args.first()).leading_zeros() as i32))),
+        "Math::rint" => {
+            let x = args.first().and_then(|v| v.as_double()).unwrap_or(0.0);
+            Some(Ok(Value::Double(x.round_ties_even())))
+        }
         "Character::hashCode" => Some(Ok(Value::Int(arg_char(args.first()) as i32))),
         "Boolean::hashCode" => {
             let b = matches!(args.first(), Some(Value::Bool(true)));
