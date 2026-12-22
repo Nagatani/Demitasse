@@ -89,6 +89,12 @@ impl Analyzer {
             self.classes[i].is_comparable = self.ancestors(i as u16).into_iter().any(implements_comparable);
             self.check_overrides(program, i as u16, own_methods);
             self.check_duplicates(cls);
+            for m in &cls.methods {
+                self.check_throws(&m.throws, m.span);
+            }
+            for c in &cls.constructors {
+                self.check_throws(&c.throws, c.span);
+            }
             if is_anon_class_name(&cls.name) {
                 continue;
             }
@@ -111,19 +117,163 @@ impl Analyzer {
             }
             self.check_default_conflict(i as u16, cls, own_methods);
         }
+        for m in program.methods.iter().filter(|m| m.enclosing_class.is_none()) {
+            self.check_throws(&m.throws, m.span);
+        }
+    }
+
+    /// `throws` に書けるのは例外だけ
+    fn check_throws(&mut self, throws: &[String], span: Span) {
+        for name in throws {
+            let is_other_class = match self.class_name_to_id.get(name) {
+                Some(&cid) => self.exception_root(cid).is_none(),
+                None => matches!(
+                    name.as_str(),
+                    "String" | "Object" | "Integer" | "Long" | "Double" | "Boolean" | "Character" | "List" | "Map" | "Set"
+                ),
+            };
+            if is_other_class {
+                self.error(format!("throws には例外クラスを書いてください（'{name}' は例外ではありません）"), span);
+            }
+        }
+    }
+
+    /// 自分自身に戻ってくる `this(...)` の呼び出し
+    pub(super) fn check_ctor_cycles(&mut self) {
+        let calls = std::mem::take(&mut self.ctor_calls);
+        let mut reported = Vec::new();
+        for (&start, &(_, span)) in &calls {
+            let mut cur = start;
+            for _ in 0..calls.len() {
+                let Some(&(next, _)) = calls.get(&cur) else { break };
+                cur = next;
+                if cur == start {
+                    reported.push(span);
+                    break;
+                }
+            }
+        }
+        reported.sort_by_key(|s| s.start);
+        reported.dedup_by_key(|s| s.start);
+        for span in reported {
+            self.error("コンストラクタの this(...) が、互いに呼び出し合っています", span);
+        }
+    }
+
+    /// `this(...)`・`super(...)` を呼び終わるまで、自分のフィールドやメソッドは使えない
+    pub(super) fn check_prologue(&mut self, what: &str, span: Span) {
+        if self.prologue_of.is_some() && self.prologue_of == self.current_class {
+            self.error(format!("this(...) や super(...) を呼び終わるまで、{what} は使えません"), span);
+        }
+    }
+
+    /// `private` な static フィールドを、ほかのクラスから使っていないか
+    pub(super) fn check_static_access(&mut self, cid: u16, name: &str, span: Span) {
+        let owner = self.static_owners(cid).into_iter().find(|&c| self.classes[c as usize].static_fields.contains_key(name));
+        let Some(owner) = owner else { return };
+        let info = &self.classes[owner as usize];
+        if info.private_fields.iter().any(|f| f == name) && !self.can_access_private(owner) {
+            let message = format!("private フィールド '{}.{name}' にはクラス外からアクセスできません", info.name);
+            self.error(message, span);
+        }
+    }
+
+    /// ループの2回目以降にもう一度代入することになる、final 変数への代入
+    pub(super) fn check_final_in_loop(&mut self, before: &[HashMap<String, bool>], body: &TypedStmt, span: Span) {
+        if !flow::stmt_completes(body) {
+            return;
+        }
+        let mut names: Vec<String> = Vec::new();
+        for (scope, snap) in self.scopes.iter().zip(before) {
+            let assigned = scope.iter().filter(|(n, v)| v.is_final && v.initialized && snap.get(*n) == Some(&false));
+            names.extend(assigned.map(|(n, _)| n.trim_start_matches(BLANK_FIELD).to_string()));
+        }
+        names.sort();
+        for name in names {
+            self.error(format!("final 変数 '{name}' に、ループの中で繰り返し代入される可能性があります"), span);
+        }
+    }
+
+    /// `case` に書けるのは定数だけ
+    pub(super) fn check_case_constant(&mut self, label: &TypedExpr, span: Span) {
+        if self.is_not_constant(label) {
+            self.error("case には定数（リテラルや、定数で初期化した final 変数）を書いてください", span);
+        }
+    }
+
+    fn is_not_constant(&self, expr: &TypedExpr) -> bool {
+        match &expr.kind {
+            TypedExprKind::LocalGet(slot) => {
+                let var = self.scopes.iter().rev().flat_map(|s| s.values()).find(|v| v.slot == *slot);
+                // 値を計算していない定数式もあるので、final なら int と String だけを調べる
+                var.is_some_and(|v| !v.is_final || (v.constant.is_none() && matches!(v.ty, Type::Int | Type::String)))
+            }
+            TypedExprKind::GlobalGet(slot) => {
+                let mut fields = self.globals.values().chain(self.classes.iter().flat_map(|c| c.static_fields.values()));
+                fields.find(|g| g.slot == *slot).is_some_and(|g| !g.is_final)
+            }
+            TypedExprKind::CallUser { .. } => true,
+            TypedExprKind::Binary { left, right, .. } => self.is_not_constant(left) || self.is_not_constant(right),
+            TypedExprKind::Unary { operand, .. } => self.is_not_constant(operand),
+            _ => false,
+        }
+    }
+
+    /// ラムダ式やメソッド参照を代入できるのは、抽象メソッドが1つのインターフェースだけ
+    pub(super) fn check_functional_interface(&mut self, target: Option<Type>, span: Span) {
+        let Some(Type::Class(cid)) = target else { return };
+        if !self.classes[cid as usize].is_interface {
+            return;
+        }
+        // 標準のインターフェースを継承しているものは、そちらのメソッドを数えられない
+        if self.ancestors(cid).into_iter().any(|c| !self.classes[c as usize].builtin_interfaces.is_empty()) {
+            return;
+        }
+        let info = &self.classes[cid as usize];
+        let mut names = HashSet::new();
+        for (name, overloads) in &info.methods {
+            for m in overloads.iter().filter(|m| m.is_abstract) {
+                let of_object = matches!((name.as_str(), m.params.len()), ("toString" | "hashCode", 0) | ("equals", 1));
+                if !of_object {
+                    names.insert((name.clone(), m.params.len()));
+                }
+            }
+        }
+        if names.len() != 1 {
+            let message = format!(
+                "インターフェース '{}' は関数型インターフェースではないので、ラムダ式やメソッド参照は使えません（抽象メソッドが{}個あります）",
+                info.name,
+                names.len()
+            );
+            self.error(message, span);
+        }
+    }
+
+    /// `List<? extends Number>` 型の変数には、null 以外を追加できない
+    pub(super) fn check_read_only(&mut self, target: Option<&Expr>, method: &str, args: &[Expr], span: Span) {
+        let Some(ExprKind::Ident(name)) = target.map(|t| &t.kind) else { return };
+        let adds = matches!(method, "add" | "addFirst" | "addLast" | "offer" | "push" | "set");
+        let is_null = args.last().is_none_or(|a| matches!(a.kind, ExprKind::NullLit));
+        let is_read_only = self.lookup_var(name).is_some_and(|v| v.is_read_only && !matches!(v.ty, Type::Class(_)));
+        if adds && !is_null && is_read_only {
+            self.error(format!("'{name}' の型引数は ? なので、要素の型が決まらず {method} は使えません"), span);
+        }
     }
 
     /// 引数の型が同じメソッドやコンストラクタ（戻り値の型だけが違うものも含む）
     fn check_duplicates(&mut self, cls: &ClassDecl) {
-        let same = |a: &[Param], b: &[Param]| {
-            a.len() == b.len()
-                && a.iter().zip(b).all(|(p, q)| p.ty.base == q.ty.base && p.ty.dims == q.ty.dims)
-        };
-        // `List` と `ArrayList` のように、区別せずに扱っている型を含むものは調べない
-        let is_exact = |p: &Param| match &p.ty.base {
+        let is_named = |p: &Param| match &p.ty.base {
             TypeAnn::String | TypeAnn::Object => true,
             TypeAnn::Named(name) => self.class_name_to_id.contains_key(name),
             ty => ty.is_primitive() || ty.is_boxed_primitive(),
+        };
+        // `List` と `ArrayList` のように、区別せずに扱っている型は、書かれている名前で比べる。型引数の違いは区別されない
+        let is_exact = |p: &Param| is_named(p) || (!p.type_name.is_empty() && !matches!(p.ty.base, TypeAnn::Named(_)));
+        let same = |a: &[Param], b: &[Param]| {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(p, q)| {
+                    p.ty.base == q.ty.base && p.ty.dims == q.ty.dims && (is_named(p) || p.type_name == q.type_name)
+                })
         };
         let mut errors = Vec::new();
         // record の先頭には、自動で作ったアクセサが並んでいる
@@ -278,6 +428,7 @@ impl Analyzer {
                 maybe_assigned: false,
                 constant: None,
                 int_width: 0,
+                is_read_only: false,
             };
             scope.insert(format!("{BLANK_FIELD}{}", f.name), var);
         }

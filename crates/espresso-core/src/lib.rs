@@ -75,6 +75,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         public_top_level_types: Vec::new(),
         is_compact_source: false,
         local_classes: Vec::new(),
+        read_only_vars: Vec::new(),
         has_prelude: false,
     };
     let mut has_atomic = false;
@@ -120,6 +121,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
                 merged.classes.extend(prog.classes);
                 merged.is_compact_source |= prog.is_compact_source;
                 merged.local_classes.extend(prog.local_classes);
+                merged.read_only_vars.extend(prog.read_only_vars);
             }
             Err(errs) => {
                 for e in errs {
