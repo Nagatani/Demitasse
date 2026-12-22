@@ -52,9 +52,15 @@ Wasm バイナリを非同期に読み込み・初期化します。`EspressoSes
 
 > **注意**: コンストラクタ / `from_files` 自体は例外を投げません。コンパイルエラーが発生した場合もセッションオブジェクトを返し、最初の `run()` 呼び出し時に `status: "compile_error"` を返します。
 
-### `session.set_limits(max_steps, max_call_depth, max_array_length) : void`
+### `session.set_limits(max_steps, max_call_depth, max_array_length, max_output_bytes?) : void`
 
-VM の各種上限をホスト側から変更します（`0` を渡した項目は現在の設定を維持します）。デフォルトは `max_steps = 1_000_000`、`max_call_depth = 8_192`、`max_array_length = 10_000_000` です。
+VM の各種上限をホスト側から変更します（`0` または省略した項目は現在の設定を維持します）。デフォルトは `max_steps = 1_000_000`、`max_call_depth = 8_192`、`max_array_length = 10_000_000`、`max_output_bytes = 16_777_216`（16 MiB）です。
+
+出力サイズ（`stdout` + `stderr` の UTF-8 合計バイト数）が `max_output_bytes` を超えると、上限（UTF-8 文字境界）までの出力を保持した状態で実行を停止し、`status: "runtime_error"`（`error.exception: "OutputLimitExceeded"`）を返します。
+
+### `session.set_max_output_bytes(max_output_bytes) : void`
+
+出力サイズの上限（UTF-8 バイト数）のみを変更します。
 
 ### `session.run() : string`
 

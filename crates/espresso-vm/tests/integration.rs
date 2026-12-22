@@ -2662,7 +2662,7 @@ fn hashmap_o1_performance_jdk_order_limits_and_stackoverflow_catch() {
     )
     .expect("compile ok");
     let mut vm2 = Vm::new(prog2, VmConfig::default());
-    vm2.set_limits(None, Some(64), None);
+    vm2.set_limits(None, Some(64), None, None);
     assert!(matches!(vm2.run(), VmOutcome::Finished { .. }));
     assert_eq!(vm2.take_output(), "caught-so\n");
 }
@@ -2984,6 +2984,53 @@ fn superinstructions_loop_correctness_step_reduction_and_determinism() {
         other => panic!("expected Finished, got {:?}", other),
     };
     assert_eq!(steps1, steps2);
+}
+
+#[test]
+fn output_size_limit_stops_safely_with_output_limit_exceeded() {
+    // 1. Infinite spam loop stopped cleanly at 64KB limit even with huge max_steps
+    let prog = compile(
+        r#"
+        void main() {
+            while (true) {
+                IO.println("spam spam spam spam spam spam spam spam");
+            }
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm = Vm::new(prog, VmConfig::default());
+    vm.set_limits(Some(4_000_000_000), None, None, Some(65_536));
+    match vm.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert_eq!(diag.exception.as_deref(), Some("OutputLimitExceeded"));
+            let out = vm.take_output();
+            assert_eq!(out.len(), 65_536);
+            assert!(out.starts_with("spam spam"));
+        }
+        other => panic!("expected OutputLimitExceeded, got {:?}", other),
+    }
+
+    // 2. Multi-byte UTF-8 truncation respects char boundaries & counts stdout + stderr together
+    let prog2 = compile(
+        r#"
+        void main() {
+            IO.print("あいう");
+            System.err.print("えお");
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm2 = Vm::new(prog2, VmConfig::default());
+    vm2.set_max_output_bytes(11); // "あいう" = 9 bytes, "え" = 3 bytes -> 11 bytes leaves 2 bytes -> 0 chars of "えお"
+    match vm2.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert_eq!(diag.exception.as_deref(), Some("OutputLimitExceeded"));
+            assert_eq!(vm2.take_output(), "あいう");
+            assert_eq!(vm2.take_stderr(), "");
+        }
+        other => panic!("expected OutputLimitExceeded, got {:?}", other),
+    }
 }
 
 
