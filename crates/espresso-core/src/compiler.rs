@@ -502,19 +502,14 @@ impl Compiler {
                         self.compile_stmt(s);
                     }
                     self.emit(OpCode::LoadLocal(ex_slot), line);
-                    let rethrow_idx = self.add_const(Constant::String("Throwable".to_string()));
-                    self.emit(OpCode::Throw(rethrow_idx), line);
+                    self.emit(OpCode::Throw, line);
 
                     self.patch_jump(after_finally);
                 }
             }
-            TypedStmtKind::Throw {
-                exception_type,
-                message,
-            } => {
-                self.compile_expr(message);
-                let type_idx = self.add_const(Constant::String(exception_type.clone()));
-                self.emit(OpCode::Throw(type_idx), line);
+            TypedStmtKind::Throw(value) => {
+                self.compile_expr(value);
+                self.emit(OpCode::Throw, line);
             }
             TypedStmtKind::Labeled { label, stmt } => {
                 self.pending_label = Some(label.clone());

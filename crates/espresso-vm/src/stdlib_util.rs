@@ -632,16 +632,8 @@ pub(crate) fn dispatch_util(
                 _ => {
                     if let Some(Value::Closure(sup)) = args.get(1).cloned() {
                         match vm.call_closure_sync(&sup, vec![], line) {
-                            Ok(Value::Exception { ex_type, message, cause }) => {
-                                let jp = message.clone().unwrap_or_else(|| ex_type.clone());
-                                if let Some(o) = vm.raise_exception_with_cause(&ex_type, message, cause, jp, line) {
-                                    return Some(Err(o));
-                                }
-                                return Some(Ok(Value::Null));
-                            }
                             Ok(v) => {
-                                let msg = vm.format_value(&v);
-                                if let Some(o) = vm.raise_exception("NoSuchElementException", msg, line) {
+                                if let Some(o) = vm.raise_value(v, line) {
                                     return Some(Err(o));
                                 }
                                 return Some(Ok(Value::Null));

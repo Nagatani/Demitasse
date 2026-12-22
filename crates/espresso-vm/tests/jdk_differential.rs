@@ -805,6 +805,61 @@ void main() {
 "#,
         expected_output: "  a\n    b\na\nb\nc\njoin.line..\n..tab\tend\n\"q\".\"\"\"\nno.newline\nnpe1\nnpe2\nnull!\n",
     },
+    PositiveCase {
+        name: "issue94_custom_exception_classes",
+        source: r#"
+import java.util.Optional;
+
+class LackException extends Exception {
+    private final int lack;
+    LackException(int lack) { super("あと" + lack + "円足りません"); this.lack = lack; }
+    int getLack() { return lack; }
+}
+class EmptyBoxException extends RuntimeException { EmptyBoxException() { super("空です"); } }
+class WrapException extends RuntimeException {
+    WrapException(String m, Throwable c) { super(m, c); }
+    WrapException(Throwable c) { super(c); }
+}
+class My extends RuntimeException { My(String m) { super(m); } My() {} }
+class Sub extends My {
+    int code = 7;
+    Sub(String m) { super(m); }
+    @Override public String getMessage() { return "[" + code + "] " + super.getMessage(); }
+}
+class Quiet extends IllegalArgumentException { @Override public String toString() { return "Quiet!"; } }
+
+class Wallet {
+    int money = 100;
+    void pay(int price) throws LackException {
+        if (price > money) throw new LackException(price - money);
+        money -= price;
+    }
+}
+
+void main() {
+    try { new Wallet().pay(130); } catch (LackException e) { IO.println(e.getMessage() + " " + e.getLack()); }
+    try { throw new EmptyBoxException(); } catch (RuntimeException e) { IO.println(e.getMessage()); }
+    try {
+        try { Integer.parseInt("x1"); } catch (NumberFormatException e) { throw new WrapException("wrap", e); }
+    } catch (WrapException e) { IO.println(e.getMessage() + " / " + e.getCause().getMessage()); }
+    IO.println(new WrapException(new IllegalStateException("in")).getMessage());
+    IO.println(new RuntimeException(new IllegalStateException("in2")).getMessage());
+    try { throw new Sub("x"); } catch (My e) { IO.println("My: " + e.getMessage()); }
+    try { throw new My(); } catch (Sub e) { IO.println("no"); } catch (My e) { IO.println(e.getMessage()); }
+    try { throw new Quiet(); } catch (IllegalStateException | IllegalArgumentException e) { IO.println(e); }
+    try { throw new Sub("y"); } catch (Exception e) {
+        if (e instanceof Sub s) IO.println(s.code + " " + (e instanceof My) + " " + (e instanceof IllegalStateException));
+        Sub cast = (Sub) e;
+        IO.println(cast.getMessage());
+    }
+    // 組み込み例外の継承関係
+    try { Integer.parseInt("a"); } catch (IllegalArgumentException e) { IO.println("IAE " + (e instanceof NumberFormatException)); }
+    try { Optional.empty().orElseThrow(() -> new Sub("none")); } catch (Sub e) { IO.println(e.getMessage() + e.code); }
+    try { try { throw new Sub("f"); } finally { IO.println("finally"); } } catch (Sub e) { IO.println(e.getMessage()); }
+}
+"#,
+        expected_output: "あと30円足りません 30\n空です\nwrap / For input string: \"x1\"\njava.lang.IllegalStateException: in\njava.lang.IllegalStateException: in2\nMy: [7] x\nnull\nQuiet!\n7 true false\n[7] y\nIAE true\n[7] none7\nfinally\n[7] f\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -993,6 +1048,48 @@ void main() { String[] a = { "x" }; a[0]++; }
         name: "issue98_string_minus_assign",
         source: r#"
 void main() { String s = "a"; s -= "b"; }
+"#,
+    },
+    NegativeCase {
+        name: "issue94_catch_order_custom_parent",
+        source: r#"
+class My extends RuntimeException { } class Sub extends My { } void main() { try { throw new Sub(); } catch (My e) { } catch (Sub e) { } }
+"#,
+    },
+    NegativeCase {
+        name: "issue94_catch_unknown_type",
+        source: r#"
+void main() { try { IO.println(1); } catch (NoSuchThing e) { } }
+"#,
+    },
+    NegativeCase {
+        name: "issue94_override_typo",
+        source: r#"
+class E extends RuntimeException { @Override public String getMesage() { return "x"; } } void main() { }
+"#,
+    },
+    NegativeCase {
+        name: "issue94_super_message_not_string",
+        source: r#"
+class E extends RuntimeException { E(int n) { super(n); } } void main() { throw new E(1); }
+"#,
+    },
+    NegativeCase {
+        name: "issue94_throw_non_throwable",
+        source: r#"
+class NotEx { } void main() { throw new NotEx(); }
+"#,
+    },
+    NegativeCase {
+        name: "issue94_unhandled_custom_checked",
+        source: r#"
+class E extends Exception { } void f() { throw new E(); } void main() { try { f(); } catch (RuntimeException e) { } }
+"#,
+    },
+    NegativeCase {
+        name: "issue94_unknown_method_on_caught_exception",
+        source: r#"
+class E extends Exception { E(String m) { super(m); } } void main() { try { throw new E("a"); } catch (E e) { IO.println(e.getCode()); } }
 "#,
     },
 ];

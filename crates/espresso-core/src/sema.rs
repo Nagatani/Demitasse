@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::ast::*;
 use crate::bytecode::{BuiltinId, ClassMeta, TypeTag};
 use crate::diagnostic::Diagnostic;
+use crate::exceptions;
 use crate::span::Span;
 use crate::types::{BuiltinClass, ElemType, SimpleElemType, Type};
 
@@ -87,10 +88,7 @@ pub enum TypedStmtKind {
         catches: Vec<TypedCatch>,
         finally_body: Option<Vec<TypedStmt>>,
     },
-    Throw {
-        exception_type: String,
-        message: TypedExpr,
-    },
+    Throw(TypedExpr),
     Labeled {
         label: String,
         stmt: Box<TypedStmt>,
@@ -821,6 +819,11 @@ impl Analyzer {
                 }
             }
 
+            if self.classes[i].super_exception.is_some() {
+                // Throwable の状態。VM は、自作例外のフィールド 0・1 をメッセージと原因として扱う
+                own_fields_all[i].push(("__message".to_string(), Type::String, 0, false));
+                own_fields_all[i].push(("__cause".to_string(), Type::Exception, 0, false));
+            }
             for f in &cls.fields {
                 let fty = self.resolve_type_ref(&f.ty, f.span, false, false);
                 if f.is_static {
@@ -962,6 +965,7 @@ impl Analyzer {
                         && mname != "run"
                         && mname != "call"
                         && mname != "compareTo"
+                        && !(mname == "getMessage" && self.exception_root(cid as u16).is_some())
                     {
                         self.error(
                             format!(
@@ -1277,6 +1281,7 @@ impl Analyzer {
                     field_defaults,
                     vtable,
                     clinit_func_id: class_clinit_ids[i],
+                    super_exception: c.super_exception.clone(),
                 }
             })
             .collect();
@@ -2092,7 +2097,7 @@ impl Analyzer {
                             }
                             SwitchLabel::TypePattern { ty, var_name, guard } => {
                                 let target = self.resolve_type_ref(ty, arm.span, false, false);
-                                let tag = self.type_to_tag(target, arm.span);
+                                let tag = self.type_ref_to_tag(ty, target, arm.span);
                                 let binding_slot = self.next_slot;
                                 self.next_slot += 1;
                                 if self.next_slot > self.max_slot {
@@ -2228,8 +2233,20 @@ impl Analyzer {
                     for &p in &parts {
                         seen_catch_types.push(p.to_string());
                     }
+                    for &p in &parts {
+                        let is_user_exception =
+                            self.class_name_to_id.get(p).is_some_and(|&cid| self.exception_root(cid).is_some());
+                        if !is_user_exception && !is_builtin_exception_name(p) {
+                            self.error(format!("'{}' は例外クラスではないため catch できません", p), c.span);
+                        }
+                    }
+                    // 自作例外なら、そのクラスのメソッドやフィールドを使えるようにする
+                    let var_ty = match parts.as_slice() {
+                        [p] => self.class_name_to_id.get(*p).map_or(Type::Exception, |&cid| Type::Class(cid)),
+                        _ => Type::Exception,
+                    };
                     self.push_scope();
-                    let var_slot = self.declare_var(&c.var_name, Type::Exception, false, true, c.span);
+                    let var_slot = self.declare_var(&c.var_name, var_ty, false, true, c.span);
                     let mut typed_body = Vec::with_capacity(c.body.len());
                     for s in &c.body {
                         typed_body.push(self.analyze_stmt(s));
@@ -2259,47 +2276,23 @@ impl Analyzer {
                 }
             }
             StmtKind::Throw(expr) => {
-                let (exception_type, message) = match &expr.kind {
-                    ExprKind::NewObject { class_name, args } if args.len() <= 1 => {
-                        self.check_compact_static_new(class_name, expr.span);
-                        self.check_thrown_exception(class_name, stmt.span);
-                        if let Some(first) = args.first() {
-                            let te = self.analyze_expr(first);
-                            if te.ty == Type::Exception {
-                                let ex = self.analyze_expr(expr);
-                                (class_name.clone(), ex)
-                            } else {
-                                (class_name.clone(), to_string_if_needed(te))
-                            }
-                        } else {
-                            (
-                                class_name.clone(),
-                                TypedExpr {
-                                    kind: TypedExprKind::NullLit,
-                                    ty: Type::Null,
-                                    line,
-                                },
-                            )
-                        }
-                    }
-                    ExprKind::NewObject { class_name, .. } => {
-                        self.check_thrown_exception(class_name, stmt.span);
-                        let ex = self.analyze_expr(expr);
-                        (class_name.clone(), ex)
-                    }
-                    _ => {
-                        let te = self.analyze_expr(expr);
-                        if te.ty == Type::Exception {
-                            ("Exception".to_string(), te)
-                        } else {
-                            ("Exception".to_string(), to_string_if_needed(te))
-                        }
-                    }
-                };
-                TypedStmtKind::Throw {
-                    exception_type,
-                    message,
+                let value = self.analyze_expr(expr);
+                if let ExprKind::NewObject { class_name, .. } = &expr.kind {
+                    self.check_thrown_exception(class_name, stmt.span);
+                } else if let Type::Class(cid) = value.ty {
+                    let name = self.classes[cid as usize].name.clone();
+                    self.check_thrown_exception(&name, stmt.span);
                 }
+                if !self.is_throwable_type(value.ty) && !matches!(value.ty, Type::Null | Type::Any | Type::Error) {
+                    self.error(
+                        format!(
+                            "throw できるのは例外オブジェクトだけです（{} 型が指定されました）",
+                            self.format_type(value.ty)
+                        ),
+                        expr.span,
+                    );
+                }
+                TypedStmtKind::Throw(value)
             }
             StmtKind::Labeled { label, stmt } => {
                 let ts = self.analyze_stmt(stmt);
@@ -2589,7 +2582,18 @@ impl Analyzer {
                             ty: Type::String,
                             line,
                         },
-                        (Type::Object, Type::Class(cid)) | (Type::Class(_), Type::Class(cid)) => TypedExpr {
+                        (from, Type::Exception) if from == Type::Object || self.is_throwable_type(from) => {
+                            let written = TypeRef::scalar(target_ty.clone());
+                            TypedExpr {
+                                kind: TypedExprKind::CheckCast {
+                                    expr: Box::new(ti),
+                                    tag: self.type_ref_to_tag(&written, target, expr.span),
+                                },
+                                ty: Type::Exception,
+                                line,
+                            }
+                        }
+                        (Type::Object | Type::Exception, Type::Class(cid)) | (Type::Class(_), Type::Class(cid)) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
                                 tag: TypeTag::Class(cid),
@@ -2684,29 +2688,7 @@ impl Analyzer {
                     };
                 }
                 let target = self.resolve_type_ref(target_ty, expr.span, false, false);
-                if target == Type::Exception
-                    || (ti.ty == Type::Exception
-                        && matches!(&target_ty.base, TypeAnn::Named(_)))
-                {
-                    if let TypeAnn::Named(ref ex_name) = target_ty.base {
-                        return TypedExpr {
-                            kind: TypedExprKind::CallNative {
-                                name: "Exception::instanceOf".to_string(),
-                                args: vec![
-                                    ti,
-                                    TypedExpr {
-                                        kind: TypedExprKind::StringLit(ex_name.clone()),
-                                        ty: Type::String,
-                                        line,
-                                    },
-                                ],
-                            },
-                            ty: Type::Boolean,
-                            line,
-                        };
-                    }
-                }
-                let tag = self.type_to_tag(target, expr.span);
+                let tag = self.type_ref_to_tag(target_ty, target, expr.span);
                 let binding_slot = if let Some(var_name) = binding {
                     if var_name == "_" {
                         None
@@ -3615,10 +3597,7 @@ impl Analyzer {
                     Some(p) => p,
                     None => {
                         if self.classes[cid as usize].is_exception {
-                            for a in args {
-                                let _ = self.analyze_expr(a);
-                            }
-                            return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                            return self.analyze_exception_super_call(cid, args, expr.span);
                         }
                         self.error("親クラスが存在しないため super(...) を呼び出せません", expr.span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
@@ -3731,11 +3710,22 @@ impl Analyzer {
                         ),
                         1 => {
                             let te = self.analyze_expr(&args[0]);
-                            if te.ty == Type::Exception {
-                                (
-                                    TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
-                                    te,
-                                )
+                            if self.is_throwable_type(te.ty) {
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallNative {
+                                        name: "Exception::newFromCause".to_string(),
+                                        args: vec![
+                                            TypedExpr {
+                                                kind: TypedExprKind::StringLit(class_name.clone()),
+                                                ty: Type::String,
+                                                line,
+                                            },
+                                            te,
+                                        ],
+                                    },
+                                    ty: Type::Exception,
+                                    line,
+                                };
                             } else {
                                 (
                                     to_string_if_needed(te),
@@ -4105,7 +4095,7 @@ impl Analyzer {
                                         covered_type_names.insert(self.classes[tcid as usize].name.clone());
                                     }
                                 }
-                                let tag = self.type_to_tag(target, arm.span);
+                                let tag = self.type_ref_to_tag(ty, target, arm.span);
                                 let binding_slot = self.next_slot;
                                 self.next_slot += 1;
                                 if self.next_slot > self.max_slot {
@@ -5786,6 +5776,20 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
             };
+            let has_parent_method = self.classes[cid as usize]
+                .parent
+                .is_some_and(|p| self.classes[p as usize].methods.contains_key(name));
+            if !has_parent_method && args.is_empty() && self.exception_root(cid).is_some() {
+                let this_slot = self.resolve_this_slot(span);
+                let receiver = TypedExpr {
+                    kind: TypedExprKind::LocalGet(this_slot),
+                    ty: Type::Class(cid),
+                    line,
+                };
+                if let Some(call) = self.throwable_method_call(&receiver, name, true) {
+                    return call;
+                }
+            }
             let pid = match self.classes[cid as usize].parent {
                 Some(p) => p,
                 None => {
@@ -6302,42 +6306,10 @@ impl Analyzer {
                 }
             }
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
-            if tt.ty == Type::Exception && name == "getMessage" && typed_args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::CallNative {
-                        name: "Exception::getMessage".to_string(),
-                        args: vec![tt],
-                    },
-                    ty: Type::String,
-                    line,
-                };
-            }
-            if tt.ty == Type::Exception && name == "toString" && typed_args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::ToString(Box::new(tt)),
-                    ty: Type::String,
-                    line,
-                };
-            }
-            if tt.ty == Type::Exception && name == "getClass" && typed_args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::CallNative {
-                        name: "Object::getClass".to_string(),
-                        args: vec![tt],
-                    },
-                    ty: Type::String,
-                    line,
-                };
-            }
-            if tt.ty == Type::Exception && name == "getCause" && typed_args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::CallNative {
-                        name: "Exception::getCause".to_string(),
-                        args: vec![tt],
-                    },
-                    ty: Type::Exception,
-                    line,
-                };
+            if tt.ty == Type::Exception && typed_args.is_empty() {
+                if let Some(call) = self.throwable_method_call(&tt, name, false) {
+                    return call;
+                }
             }
             if matches!(
                 tt.ty,
@@ -6407,20 +6379,6 @@ impl Analyzer {
                         args: vec![tt],
                     },
                     ty: Type::String,
-                    line,
-                };
-            }
-            if tt.ty == Type::Exception && name == "printStackTrace" && typed_args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::CallNative {
-                        name: "System.err::println".to_string(),
-                        args: vec![TypedExpr {
-                            kind: TypedExprKind::ToString(Box::new(tt)),
-                            ty: Type::String,
-                            line,
-                        }],
-                    },
-                    ty: Type::Void,
                     line,
                 };
             }
@@ -6582,7 +6540,10 @@ impl Analyzer {
                     line,
                 };
             }
-            if self.classes[cid as usize].methods.contains_key(name) {
+            let is_throwable_method = args.is_empty()
+                && self.exception_root(cid).is_some()
+                && matches!(name, "getMessage" | "getLocalizedMessage" | "getCause" | "printStackTrace");
+            if self.classes[cid as usize].methods.contains_key(name) || is_throwable_method {
                 let this_slot = self.resolve_this_slot(span);
                 let receiver = TypedExpr {
                     kind: TypedExprKind::LocalGet(this_slot),
@@ -6702,6 +6663,12 @@ impl Analyzer {
                 ty: minfo.return_type,
                 line,
             };
+        }
+
+        if typed_args.is_empty() && self.exception_root(cid).is_some() {
+            if let Some(call) = self.throwable_method_call(&receiver, name, false) {
+                return call;
+            }
         }
 
         // Built-in fallback for Object.toString(), Object.equals(other), Object.hashCode()
@@ -10164,7 +10131,7 @@ impl Analyzer {
         if let (Type::Class(sub), Type::Class(sup)) = (from, to) {
             return self.is_subclass(sub, sup);
         }
-        false
+        to == Type::Exception && self.is_throwable_type(from)
     }
 
     fn format_type(&self, ty: Type) -> String {
@@ -10276,6 +10243,9 @@ impl Analyzer {
                 return expr;
             }
         }
+        if target == Type::Exception && self.is_throwable_type(expr.ty) {
+            return expr;
+        }
         if target == Type::Char {
             if let TypedExprKind::IntLit(n) = expr.kind {
                 if (0..=65535).contains(&n) {
@@ -10311,94 +10281,125 @@ impl Analyzer {
         expr
     }
 
-    fn is_unchecked_builtin_exception(name: &str) -> bool {
-        matches!(
-            name,
-            "RuntimeException"
-                | "Error"
-                | "NullPointerException"
-                | "IllegalArgumentException"
-                | "IllegalStateException"
-                | "IndexOutOfBoundsException"
-                | "ArrayIndexOutOfBoundsException"
-                | "StringIndexOutOfBoundsException"
-                | "ArithmeticException"
-                | "NumberFormatException"
-                | "ClassCastException"
-                | "UnsupportedOperationException"
-                | "NoSuchElementException"
-                | "InputMismatchException"
-                | "DateTimeException"
-                | "DateTimeParseException"
-                | "PatternSyntaxException"
-                | "ConcurrentModificationException"
-                | "EmptyStackException"
-                | "NegativeArraySizeException"
-                | "StackOverflowError"
-                | "OutOfMemoryError"
-                | "AssertionError"
-                | "SecurityException"
-                | "IllegalMonitorStateException"
-                | "IllegalFormatException"
-                | "IllegalFormatConversionException"
-                | "MissingFormatArgumentException"
-                | "UnknownFormatConversionException"
-        )
+    /// 自作例外が（間接的に）継承している組み込み例外の名前
+    fn exception_root(&self, cid: u16) -> Option<&str> {
+        let mut cur = Some(cid);
+        for _ in 0..64 {
+            let info = self.classes.get(cur? as usize)?;
+            if let Some(sup) = &info.super_exception {
+                return Some(sup);
+            }
+            cur = info.parent;
+        }
+        None
+    }
+
+    fn is_throwable_type(&self, ty: Type) -> bool {
+        match ty {
+            Type::Exception => true,
+            Type::Class(cid) => self.exception_root(cid).is_some(),
+            _ => false,
+        }
+    }
+
+    /// `Throwable` の引数なしメソッドの呼び出し（`is_super` なら、自作例外でのオーバーライドを無視する）
+    fn throwable_method_call(&self, receiver: &TypedExpr, name: &str, is_super: bool) -> Option<TypedExpr> {
+        let line = receiver.line;
+        let native = |native_name: &str, args: Vec<TypedExpr>, ty: Type| TypedExpr {
+            kind: TypedExprKind::CallNative {
+                name: native_name.to_string(),
+                args,
+            },
+            ty,
+            line,
+        };
+        let recv = receiver.clone();
+        Some(match name {
+            "getMessage" | "getLocalizedMessage" if is_super => {
+                native("Exception::superGetMessage", vec![recv], Type::String)
+            }
+            "getMessage" | "getLocalizedMessage" => native("Exception::getMessage", vec![recv], Type::String),
+            "getCause" => native("Exception::getCause", vec![recv], Type::Exception),
+            "getClass" => native("Object::getClass", vec![recv], Type::String),
+            "toString" if is_super => native("Exception::superToString", vec![recv], Type::String),
+            "toString" => TypedExpr {
+                kind: TypedExprKind::ToString(Box::new(recv)),
+                ty: Type::String,
+                line,
+            },
+            "printStackTrace" => {
+                let text = TypedExpr {
+                    kind: TypedExprKind::ToString(Box::new(recv)),
+                    ty: Type::String,
+                    line,
+                };
+                native("System.err::println", vec![text], Type::Void)
+            }
+            _ => return None,
+        })
+    }
+
+    /// 組み込み例外を直接継承するクラスの `super(...)`
+    fn analyze_exception_super_call(&mut self, cid: u16, args: &[Expr], span: Span) -> TypedExpr {
+        let line = span.line;
+        let mut typed: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+        if typed.iter().any(|a| a.ty == Type::Error) {
+            return error_typed_expr(line);
+        }
+        let takes_any = self.classes[cid as usize].super_exception.as_deref() == Some("AssertionError");
+        let is_message = |ty: Type| matches!(ty, Type::String | Type::Null | Type::Any) || takes_any;
+        let name = match typed.as_slice() {
+            [] => "Exception::init",
+            [cause] if self.is_throwable_type(cause.ty) => "Exception::initFromCause",
+            [m] if is_message(m.ty) => "Exception::init",
+            [m, c] if is_message(m.ty) && (self.is_throwable_type(c.ty) || c.ty == Type::Null) => "Exception::init",
+            _ => {
+                self.error("引数に一致する親クラスのコンストラクタ super(...) が見つかりません", span);
+                return error_typed_expr(line);
+            }
+        };
+        if name == "Exception::init" && !typed.is_empty() && typed[0].ty != Type::Null {
+            typed[0] = to_string_if_needed(typed[0].clone());
+        }
+        typed.insert(
+            0,
+            TypedExpr {
+                kind: TypedExprKind::LocalGet(0),
+                ty: Type::Class(cid),
+                line,
+            },
+        );
+        TypedExpr {
+            kind: TypedExprKind::CallNative {
+                name: name.to_string(),
+                args: typed,
+            },
+            ty: Type::Void,
+            line,
+        }
     }
 
     fn is_checked_exception(&self, ex_name: &str) -> bool {
-        if Self::is_unchecked_builtin_exception(ex_name) {
-            return false;
-        }
-        if let Some(&cid) = self.class_name_to_id.get(ex_name) {
-            let mut cur = Some(cid);
-            let mut guard = 0;
-            while let Some(id) = cur {
-                if guard > 64 {
-                    break;
-                }
-                guard += 1;
-                let info = &self.classes[id as usize];
-                if let Some(ref sup) = info.super_exception {
-                    return !Self::is_unchecked_builtin_exception(sup);
-                }
-                cur = info.parent;
-            }
-        }
-        true
+        let root = self.class_name_to_id.get(ex_name).and_then(|&cid| self.exception_root(cid));
+        exceptions::is_checked(root.unwrap_or(ex_name))
     }
 
     fn exception_is_subtype_of(&self, thrown: &str, handled: &str) -> bool {
-        if thrown == handled || handled == "Throwable" {
-            return true;
+        let mut cur = self.class_name_to_id.get(thrown).copied();
+        if cur.is_none() {
+            return exceptions::is_subtype(thrown, handled);
         }
-        if handled == "Exception" && thrown != "Throwable" && thrown != "Error" {
-            return true;
-        }
-        if handled == "IOException"
-            && matches!(thrown, "IOException" | "FileNotFoundException" | "EOFException")
-        {
-            return true;
-        }
-        if let Some(&cid) = self.class_name_to_id.get(thrown) {
-            let mut cur = Some(cid);
-            let mut guard = 0;
-            while let Some(id) = cur {
-                if guard > 64 {
-                    break;
-                }
-                guard += 1;
-                let info = &self.classes[id as usize];
-                if info.name == handled {
-                    return true;
-                }
-                if let Some(ref sup) = info.super_exception {
-                    if self.exception_is_subtype_of(sup, handled) {
-                        return true;
-                    }
-                }
-                cur = info.parent;
+        for _ in 0..64 {
+            let Some(info) = cur.and_then(|id| self.classes.get(id as usize)) else {
+                break;
+            };
+            if info.name == handled {
+                return true;
             }
+            if let Some(sup) = &info.super_exception {
+                return exceptions::is_subtype(sup, handled);
+            }
+            cur = info.parent;
         }
         false
     }
@@ -12363,7 +12364,7 @@ impl Analyzer {
                 };
                 let need_check = match (ty, expected_ty) {
                     (Some(tr), Some(exp)) if tr.base != TypeAnn::Var && resolved_ty != exp => {
-                        Some(self.type_to_tag(resolved_ty, span))
+                        Some(self.type_ref_to_tag(tr, resolved_ty, span))
                     }
                     _ => None,
                 };
@@ -12492,6 +12493,16 @@ impl Analyzer {
         None
     }
 
+    /// `type_to_tag` と同じだが、`Type` では区別しない組み込み例外の種類を、書かれた型名から補う
+    fn type_ref_to_tag(&mut self, written: &TypeRef, target: Type, span: Span) -> TypeTag {
+        if let (Type::Exception, TypeAnn::Named(name)) = (target, &written.base) {
+            if let Some(i) = exceptions::index_of(name) {
+                return TypeTag::Exception(i as u8);
+            }
+        }
+        self.type_to_tag(target, span)
+    }
+
     fn type_to_tag(&mut self, target: Type, span: Span) -> TypeTag {
         match target {
             Type::String => TypeTag::String,
@@ -12530,35 +12541,7 @@ impl Analyzer {
 }
 
 fn is_builtin_exception_name(name: &str) -> bool {
-    matches!(
-        name,
-        "Exception"
-            | "RuntimeException"
-            | "Throwable"
-            | "Error"
-            | "IllegalArgumentException"
-            | "IllegalStateException"
-            | "IOException"
-            | "NullPointerException"
-            | "IndexOutOfBoundsException"
-            | "ArrayIndexOutOfBoundsException"
-            | "ArithmeticException"
-            | "NumberFormatException"
-            | "NoSuchElementException"
-            | "EmptyStackException"
-            | "UnsupportedOperationException"
-            | "ClassCastException"
-            | "StackOverflowError"
-            | "OutOfMemoryError"
-            | "StringIndexOutOfBoundsException"
-            | "NegativeArraySizeException"
-            | "InputMismatchException"
-            | "ConcurrentModificationException"
-            | "IllegalFormatException"
-            | "IllegalFormatConversionException"
-            | "MissingFormatArgumentException"
-            | "UnknownFormatConversionException"
-    )
+    exceptions::index_of(name).is_some()
 }
 
 fn mangle_method_key(name: &str, params: &[Type]) -> String {
@@ -12769,7 +12752,7 @@ fn stmts_definitely_return(stmts: &[TypedStmt]) -> bool {
 
 fn stmt_definitely_return(stmt: &TypedStmt) -> bool {
     match &stmt.kind {
-        TypedStmtKind::Return(_) | TypedStmtKind::Throw { .. } => true,
+        TypedStmtKind::Return(_) | TypedStmtKind::Throw(_) => true,
         TypedStmtKind::Block(stmts) => stmts_definitely_return(stmts),
         TypedStmtKind::Labeled { stmt, .. } => stmt_definitely_return(stmt),
         TypedStmtKind::If {
@@ -12885,7 +12868,7 @@ fn is_close_typo(actual: &str, candidate: &str) -> bool {
 
 fn stmt_exits_abruptly(stmt: &TypedStmt) -> bool {
     match &stmt.kind {
-        TypedStmtKind::Return(_) | TypedStmtKind::Throw { .. } => true,
+        TypedStmtKind::Return(_) | TypedStmtKind::Throw(_) => true,
         TypedStmtKind::Block(stmts) => stmts.iter().any(stmt_exits_abruptly),
         TypedStmtKind::If {
             then_branch,
