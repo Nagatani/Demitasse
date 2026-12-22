@@ -283,6 +283,8 @@ impl Vm {
             OpCode::PushConst(idx) => {
                 let val = match &self.program.constants[idx as usize] {
                     Constant::Int(n) => Value::Int(*n),
+                    Constant::Long(n) => Value::Long(*n),
+                    Constant::Float(f) => Value::Float(*f),
                     Constant::Double(d) => Value::Double(*d),
                     Constant::String(s) => Value::Str(s.clone()),
                 };
@@ -402,6 +404,192 @@ impl Vm {
                 let b = self.pop_int();
                 let a = self.pop_int();
                 self.stack.push(Value::Int(((a as u32).wrapping_shr(b as u32)) as i32));
+            }
+            OpCode::AddLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a.wrapping_add(b)));
+            }
+            OpCode::SubLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a.wrapping_sub(b)));
+            }
+            OpCode::MulLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a.wrapping_mul(b)));
+            }
+            OpCode::DivLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                if b == 0 {
+                    return self.raise_exception(
+                        "ArithmeticException",
+                        "0 で割ることはできません（ArithmeticException: / by zero）".to_string(),
+                        line,
+                    );
+                }
+                self.stack.push(Value::Long(a.wrapping_div(b)));
+            }
+            OpCode::ModLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                if b == 0 {
+                    return self.raise_exception(
+                        "ArithmeticException",
+                        "0 で剰余（%）を求めることはできません".to_string(),
+                        line,
+                    );
+                }
+                self.stack.push(Value::Long(a.wrapping_rem(b)));
+            }
+            OpCode::NegLong => {
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a.wrapping_neg()));
+            }
+            OpCode::BitAndLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a & b));
+            }
+            OpCode::BitOrLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a | b));
+            }
+            OpCode::BitXorLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a ^ b));
+            }
+            OpCode::BitNotLong => {
+                let a = self.pop_long();
+                self.stack.push(Value::Long(!a));
+            }
+            OpCode::ShlLong => {
+                let b = self.pop_int() as u32;
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a.wrapping_shl(b & 63)));
+            }
+            OpCode::ShrLong => {
+                let b = self.pop_int() as u32;
+                let a = self.pop_long();
+                self.stack.push(Value::Long(a.wrapping_shr(b & 63)));
+            }
+            OpCode::UshrLong => {
+                let b = self.pop_int() as u32;
+                let a = self.pop_long() as u64;
+                self.stack.push(Value::Long(a.wrapping_shr(b & 63) as i64));
+            }
+            OpCode::AddFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Float(a + b));
+            }
+            OpCode::SubFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Float(a - b));
+            }
+            OpCode::MulFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Float(a * b));
+            }
+            OpCode::DivFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Float(a / b));
+            }
+            OpCode::ModFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Float(a % b));
+            }
+            OpCode::NegFloat => {
+                let a = self.pop_float();
+                self.stack.push(Value::Float(-a));
+            }
+            OpCode::IntToLong => {
+                let a = self.pop_int();
+                self.stack.push(Value::Long(a as i64));
+            }
+            OpCode::LongToInt => {
+                let a = self.pop_long();
+                self.stack.push(Value::Int(a as i32));
+            }
+            OpCode::IntToFloat => {
+                let a = self.pop_int();
+                self.stack.push(Value::Float(a as f32));
+            }
+            OpCode::LongToFloat => {
+                let a = self.pop_long();
+                self.stack.push(Value::Float(a as f32));
+            }
+            OpCode::LongToDouble => {
+                let a = self.pop_long();
+                self.stack.push(Value::Double(a as f64));
+            }
+            OpCode::FloatToDouble => {
+                let a = self.pop_float();
+                self.stack.push(Value::Double(a as f64));
+            }
+            OpCode::DoubleToFloat => {
+                let a = self.pop_double();
+                self.stack.push(Value::Float(a as f32));
+            }
+            OpCode::FloatToInt => {
+                let a = self.pop_float();
+                self.stack.push(Value::Int(a as i32));
+            }
+            OpCode::FloatToLong => {
+                let a = self.pop_float();
+                self.stack.push(Value::Long(a as i64));
+            }
+            OpCode::DoubleToLong => {
+                let a = self.pop_double();
+                self.stack.push(Value::Long(a as i64));
+            }
+            OpCode::LtLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Bool(a < b));
+            }
+            OpCode::LeLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Bool(a <= b));
+            }
+            OpCode::GtLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Bool(a > b));
+            }
+            OpCode::GeLong => {
+                let b = self.pop_long();
+                let a = self.pop_long();
+                self.stack.push(Value::Bool(a >= b));
+            }
+            OpCode::LtFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Bool(a < b));
+            }
+            OpCode::LeFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Bool(a <= b));
+            }
+            OpCode::GtFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Bool(a > b));
+            }
+            OpCode::GeFloat => {
+                let b = self.pop_float();
+                let a = self.pop_float();
+                self.stack.push(Value::Bool(a >= b));
             }
             OpCode::AddDouble => {
                 let b = self.pop_double();
@@ -2617,6 +2805,20 @@ impl Vm {
             .unwrap_or(0)
     }
 
+    fn pop_long(&mut self) -> i64 {
+        self.stack
+            .pop()
+            .and_then(|v| v.as_long())
+            .unwrap_or(0)
+    }
+
+    fn pop_float(&mut self) -> f32 {
+        self.stack
+            .pop()
+            .and_then(|v| v.as_float())
+            .unwrap_or(0.0)
+    }
+
     fn pop_double(&mut self) -> f64 {
         self.stack
             .pop()
@@ -2764,6 +2966,8 @@ impl Vm {
             TypeTag::Object => true,
             TypeTag::String => matches!(val, Value::Str(_)),
             TypeTag::Int => matches!(val, Value::Int(_)),
+            TypeTag::Long => matches!(val, Value::Long(_)),
+            TypeTag::Float => matches!(val, Value::Float(_)),
             TypeTag::Double => matches!(val, Value::Double(_)),
             TypeTag::Char => matches!(val, Value::Char(_)),
             TypeTag::Boolean => matches!(val, Value::Bool(_)),
@@ -3252,7 +3456,9 @@ where
             'd' => {
                 let mut s = match val {
                     Value::Int(n) => n.to_string(),
+                    Value::Long(n) => n.to_string(),
                     Value::Double(d) => (*d as i64).to_string(),
+                    Value::Float(f) => (*f as i64).to_string(),
                     other => format_val(other),
                 };
                 if !s.starts_with('-') {
@@ -3271,6 +3477,8 @@ where
             'f' => {
                 let d = match val {
                     Value::Double(d) => *d,
+                    Value::Float(f) => *f as f64,
+                    Value::Long(n) => *n as f64,
                     Value::Int(n) => *n as f64,
                     _ => 0.0,
                 };
@@ -3292,6 +3500,8 @@ where
             'e' | 'E' => {
                 let d = match val {
                     Value::Double(d) => *d,
+                    Value::Float(f) => *f as f64,
+                    Value::Long(n) => *n as f64,
                     Value::Int(n) => *n as f64,
                     _ => 0.0,
                 };
@@ -3308,14 +3518,17 @@ where
             }
             'o' => match val {
                 Value::Int(n) => format!("{:o}", n),
+                Value::Long(n) => format!("{:o}", n),
                 other => format_val(other),
             },
             'x' => match val {
                 Value::Int(n) => format!("{:x}", n),
+                Value::Long(n) => format!("{:x}", n),
                 other => format_val(other),
             },
             'X' => match val {
                 Value::Int(n) => format!("{:X}", n),
+                Value::Long(n) => format!("{:X}", n),
                 other => format_val(other),
             },
             's' | 'S' => {
@@ -3580,6 +3793,8 @@ fn exception_matches(catch_type: &str, thrown_type: &str) -> bool {
 fn default_value_for(elem: ElemType) -> Value {
     match elem {
         ElemType::Int => Value::Int(0),
+        ElemType::Long => Value::Long(0),
+        ElemType::Float => Value::Float(0.0),
         ElemType::Double => Value::Double(0.0),
         ElemType::Char => Value::Char('\0'),
         ElemType::Boolean => Value::Bool(false),
@@ -3590,6 +3805,8 @@ fn default_value_for(elem: ElemType) -> Value {
 pub(crate) fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Ordering {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => x.cmp(y),
+        (Value::Long(x), Value::Long(y)) => x.cmp(y),
+        (Value::Float(x), Value::Float(y)) => x.total_cmp(y),
         (Value::Double(x), Value::Double(y)) => x.total_cmp(y),
         (Value::Char(x), Value::Char(y)) => x.cmp(y),
         (Value::Str(x), Value::Str(y)) => x.cmp(y),

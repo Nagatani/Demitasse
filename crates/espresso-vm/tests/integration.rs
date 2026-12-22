@@ -2541,6 +2541,52 @@ fn javac_compat_labeled_loops_narrowing_fqn_unreachable_and_apis() {
     assert!(err.is_err(), "unreachable statement should be a compile error");
 }
 
+#[test]
+fn long_64bit_and_float_32bit_exact_semantics() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            long a = 3_000_000_000L;
+            IO.println(a);
+            long f = 1;
+            for (int i = 1; i <= 20; i++) f *= i;
+            IO.println(f);
+            IO.println(Long.MAX_VALUE);
+            IO.println(Long.MIN_VALUE);
+            IO.println(1L << 40);
+            IO.println(Long.parseLong("123456789012"));
+            IO.println(0.1f + 0.2f);
+            IO.println((float) 1 / 3);
+
+            // Summing ints into a long accumulator
+            long s = 0;
+            for (int x : List.of(2_000_000_000, 2_000_000_000)) {
+                s += x;
+            }
+            IO.println(s);
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "3000000000\n2432902008176640000\n9223372036854775807\n-9223372036854775808\n1099511627776\n123456789012\n0.3\n0.33333334\n4000000000\n"
+    );
+
+    // Lossy narrowing long -> int must fail to compile (javac parity)
+    let err = compile(
+        r#"
+        void main() {
+            long a = 5;
+            int b = a;
+            IO.println(b);
+        }
+        "#,
+    );
+    assert!(err.is_err(), "long -> int without cast should fail to compile");
+}
+
 
 
 

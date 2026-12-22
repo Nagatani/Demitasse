@@ -457,6 +457,14 @@ impl Compiler {
             TypedExprKind::IntLit(v) => {
                 self.emit(OpCode::PushInt(*v), line);
             }
+            TypedExprKind::LongLit(v) => {
+                let idx = self.add_const(Constant::Long(*v));
+                self.emit(OpCode::PushConst(idx), line);
+            }
+            TypedExprKind::FloatLit(v) => {
+                let idx = self.add_const(Constant::Float(*v));
+                self.emit(OpCode::PushConst(idx), line);
+            }
             TypedExprKind::DoubleLit(v) => {
                 let idx = self.add_const(Constant::Double(*v));
                 self.emit(OpCode::PushConst(idx), line);
@@ -480,14 +488,24 @@ impl Compiler {
                     match (op, expr.ty) {
                         (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
                         (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
+                        (AssignOp::AddAssign, Type::Float) => self.emit(OpCode::AddFloat, line),
+                        (AssignOp::AddAssign, Type::Long) => self.emit(OpCode::AddLong, line),
                         (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
                         (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
+                        (AssignOp::SubAssign, Type::Float) => self.emit(OpCode::SubFloat, line),
+                        (AssignOp::SubAssign, Type::Long) => self.emit(OpCode::SubLong, line),
                         (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
                         (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
+                        (AssignOp::MulAssign, Type::Float) => self.emit(OpCode::MulFloat, line),
+                        (AssignOp::MulAssign, Type::Long) => self.emit(OpCode::MulLong, line),
                         (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
                         (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
+                        (AssignOp::DivAssign, Type::Float) => self.emit(OpCode::DivFloat, line),
+                        (AssignOp::DivAssign, Type::Long) => self.emit(OpCode::DivLong, line),
                         (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
                         (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
+                        (AssignOp::ModAssign, Type::Float) => self.emit(OpCode::ModFloat, line),
+                        (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
                         (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
                         (AssignOp::Assign, _) => unreachable!(),
                     }
@@ -510,6 +528,20 @@ impl Compiler {
                     match op {
                         UpdateOp::Inc => self.emit(OpCode::AddDouble, line),
                         UpdateOp::Dec => self.emit(OpCode::SubDouble, line),
+                    }
+                } else if expr.ty == Type::Float {
+                    let one = self.add_const(Constant::Float(1.0));
+                    self.emit(OpCode::PushConst(one), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddFloat, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubFloat, line),
+                    }
+                } else if expr.ty == Type::Long {
+                    let one = self.add_const(Constant::Long(1));
+                    self.emit(OpCode::PushConst(one), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddLong, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubLong, line),
                     }
                 } else if expr.ty == Type::Char {
                     self.emit(OpCode::CharToInt, line);
@@ -538,6 +570,50 @@ impl Compiler {
             TypedExprKind::DoubleToInt(inner) => {
                 self.compile_expr(inner);
                 self.emit(OpCode::DoubleToInt, line);
+            }
+            TypedExprKind::ConvertNum { expr: inner, from, to } => {
+                self.compile_expr(inner);
+                match (from, to) {
+                    (Type::Char, Type::Int) => self.emit(OpCode::CharToInt, line),
+                    (Type::Char, Type::Long) => {
+                        self.emit(OpCode::CharToInt, line);
+                        self.emit(OpCode::IntToLong, line);
+                    }
+                    (Type::Char, Type::Float) => {
+                        self.emit(OpCode::CharToInt, line);
+                        self.emit(OpCode::IntToFloat, line);
+                    }
+                    (Type::Char, Type::Double) => {
+                        self.emit(OpCode::CharToInt, line);
+                        self.emit(OpCode::IntToDouble, line);
+                    }
+                    (Type::Int, Type::Long) => self.emit(OpCode::IntToLong, line),
+                    (Type::Int, Type::Float) => self.emit(OpCode::IntToFloat, line),
+                    (Type::Int, Type::Double) => self.emit(OpCode::IntToDouble, line),
+                    (Type::Int, Type::Char) => self.emit(OpCode::IntToChar, line),
+                    (Type::Long, Type::Int) => self.emit(OpCode::LongToInt, line),
+                    (Type::Long, Type::Float) => self.emit(OpCode::LongToFloat, line),
+                    (Type::Long, Type::Double) => self.emit(OpCode::LongToDouble, line),
+                    (Type::Long, Type::Char) => {
+                        self.emit(OpCode::LongToInt, line);
+                        self.emit(OpCode::IntToChar, line);
+                    }
+                    (Type::Float, Type::Int) => self.emit(OpCode::FloatToInt, line),
+                    (Type::Float, Type::Long) => self.emit(OpCode::FloatToLong, line),
+                    (Type::Float, Type::Double) => self.emit(OpCode::FloatToDouble, line),
+                    (Type::Float, Type::Char) => {
+                        self.emit(OpCode::FloatToInt, line);
+                        self.emit(OpCode::IntToChar, line);
+                    }
+                    (Type::Double, Type::Int) => self.emit(OpCode::DoubleToInt, line),
+                    (Type::Double, Type::Long) => self.emit(OpCode::DoubleToLong, line),
+                    (Type::Double, Type::Float) => self.emit(OpCode::DoubleToFloat, line),
+                    (Type::Double, Type::Char) => {
+                        self.emit(OpCode::DoubleToInt, line);
+                        self.emit(OpCode::IntToChar, line);
+                    }
+                    _ => {}
+                }
             }
             TypedExprKind::IntToByte(inner) => {
                 self.compile_expr(inner);
@@ -588,15 +664,20 @@ impl Compiler {
                 self.compile_expr(operand);
                 match op {
                     UnaryOp::Pos => {}
-                    UnaryOp::Neg => {
-                        if operand.ty == Type::Double {
-                            self.emit(OpCode::NegDouble, line);
+                    UnaryOp::Neg => match operand.ty {
+                        Type::Double => self.emit(OpCode::NegDouble, line),
+                        Type::Float => self.emit(OpCode::NegFloat, line),
+                        Type::Long => self.emit(OpCode::NegLong, line),
+                        _ => self.emit(OpCode::NegInt, line),
+                    },
+                    UnaryOp::Not => self.emit(OpCode::Not, line),
+                    UnaryOp::BitNot => {
+                        if operand.ty == Type::Long {
+                            self.emit(OpCode::BitNotLong, line);
                         } else {
-                            self.emit(OpCode::NegInt, line);
+                            self.emit(OpCode::BitNot, line);
                         }
                     }
-                    UnaryOp::Not => self.emit(OpCode::Not, line),
-                    UnaryOp::BitNot => self.emit(OpCode::BitNot, line),
                 }
             }
             TypedExprKind::Update {
@@ -615,6 +696,20 @@ impl Compiler {
                     match op {
                         UpdateOp::Inc => self.emit(OpCode::AddDouble, line),
                         UpdateOp::Dec => self.emit(OpCode::SubDouble, line),
+                    }
+                } else if expr.ty == Type::Float {
+                    let one = self.add_const(Constant::Float(1.0));
+                    self.emit(OpCode::PushConst(one), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddFloat, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubFloat, line),
+                    }
+                } else if expr.ty == Type::Long {
+                    let one = self.add_const(Constant::Long(1));
+                    self.emit(OpCode::PushConst(one), line);
+                    match op {
+                        UpdateOp::Inc => self.emit(OpCode::AddLong, line),
+                        UpdateOp::Dec => self.emit(OpCode::SubLong, line),
                     }
                 } else if expr.ty == Type::Char {
                     self.emit(OpCode::CharToInt, line);
@@ -645,14 +740,24 @@ impl Compiler {
                     match (op, expr.ty) {
                         (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
                         (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
+                        (AssignOp::AddAssign, Type::Float) => self.emit(OpCode::AddFloat, line),
+                        (AssignOp::AddAssign, Type::Long) => self.emit(OpCode::AddLong, line),
                         (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
                         (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
+                        (AssignOp::SubAssign, Type::Float) => self.emit(OpCode::SubFloat, line),
+                        (AssignOp::SubAssign, Type::Long) => self.emit(OpCode::SubLong, line),
                         (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
                         (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
+                        (AssignOp::MulAssign, Type::Float) => self.emit(OpCode::MulFloat, line),
+                        (AssignOp::MulAssign, Type::Long) => self.emit(OpCode::MulLong, line),
                         (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
                         (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
+                        (AssignOp::DivAssign, Type::Float) => self.emit(OpCode::DivFloat, line),
+                        (AssignOp::DivAssign, Type::Long) => self.emit(OpCode::DivLong, line),
                         (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
                         (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
+                        (AssignOp::ModAssign, Type::Float) => self.emit(OpCode::ModFloat, line),
+                        (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
                         (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
                         (AssignOp::Assign, _) => unreachable!(),
                     }
@@ -684,33 +789,59 @@ impl Compiler {
                     self.compile_expr(left);
                     self.compile_expr(right);
                     let is_double = left.ty == Type::Double || right.ty == Type::Double;
+                    let is_float = !is_double && (left.ty == Type::Float || right.ty == Type::Float);
+                    let is_long = !is_double && !is_float && (left.ty == Type::Long || right.ty == Type::Long);
                     let opcode = match op {
                         BinaryOp::Add if expr.ty == Type::String => OpCode::ConcatStr,
                         BinaryOp::Add if is_double => OpCode::AddDouble,
+                        BinaryOp::Add if is_float => OpCode::AddFloat,
+                        BinaryOp::Add if is_long => OpCode::AddLong,
                         BinaryOp::Add => OpCode::AddInt,
                         BinaryOp::Sub if is_double => OpCode::SubDouble,
+                        BinaryOp::Sub if is_float => OpCode::SubFloat,
+                        BinaryOp::Sub if is_long => OpCode::SubLong,
                         BinaryOp::Sub => OpCode::SubInt,
                         BinaryOp::Mul if is_double => OpCode::MulDouble,
+                        BinaryOp::Mul if is_float => OpCode::MulFloat,
+                        BinaryOp::Mul if is_long => OpCode::MulLong,
                         BinaryOp::Mul => OpCode::MulInt,
                         BinaryOp::Div if is_double => OpCode::DivDouble,
+                        BinaryOp::Div if is_float => OpCode::DivFloat,
+                        BinaryOp::Div if is_long => OpCode::DivLong,
                         BinaryOp::Div => OpCode::DivInt,
                         BinaryOp::Mod if is_double => OpCode::ModDouble,
+                        BinaryOp::Mod if is_float => OpCode::ModFloat,
+                        BinaryOp::Mod if is_long => OpCode::ModLong,
                         BinaryOp::Mod => OpCode::ModInt,
                         BinaryOp::Eq => OpCode::Eq,
                         BinaryOp::Ne => OpCode::Ne,
                         BinaryOp::Lt if is_double => OpCode::LtDouble,
+                        BinaryOp::Lt if is_float => OpCode::LtFloat,
+                        BinaryOp::Lt if is_long => OpCode::LtLong,
                         BinaryOp::Lt => OpCode::LtInt,
                         BinaryOp::Le if is_double => OpCode::LeDouble,
+                        BinaryOp::Le if is_float => OpCode::LeFloat,
+                        BinaryOp::Le if is_long => OpCode::LeLong,
                         BinaryOp::Le => OpCode::LeInt,
                         BinaryOp::Gt if is_double => OpCode::GtDouble,
+                        BinaryOp::Gt if is_float => OpCode::GtFloat,
+                        BinaryOp::Gt if is_long => OpCode::GtLong,
                         BinaryOp::Gt => OpCode::GtInt,
                         BinaryOp::Ge if is_double => OpCode::GeDouble,
+                        BinaryOp::Ge if is_float => OpCode::GeFloat,
+                        BinaryOp::Ge if is_long => OpCode::GeLong,
                         BinaryOp::Ge => OpCode::GeInt,
+                        BinaryOp::BitAnd if is_long => OpCode::BitAndLong,
                         BinaryOp::BitAnd => OpCode::BitAnd,
+                        BinaryOp::BitOr if is_long => OpCode::BitOrLong,
                         BinaryOp::BitOr => OpCode::BitOr,
+                        BinaryOp::BitXor if is_long => OpCode::BitXorLong,
                         BinaryOp::BitXor => OpCode::BitXor,
+                        BinaryOp::Shl if left.ty == Type::Long => OpCode::ShlLong,
                         BinaryOp::Shl => OpCode::ShlInt,
+                        BinaryOp::Shr if left.ty == Type::Long => OpCode::ShrLong,
                         BinaryOp::Shr => OpCode::ShrInt,
+                        BinaryOp::Ushr if left.ty == Type::Long => OpCode::UshrLong,
                         BinaryOp::Ushr => OpCode::UshrInt,
                         BinaryOp::And | BinaryOp::Or => unreachable!(),
                     };
@@ -812,14 +943,24 @@ impl Compiler {
                     match (op, expr.ty) {
                         (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
                         (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
+                        (AssignOp::AddAssign, Type::Float) => self.emit(OpCode::AddFloat, line),
+                        (AssignOp::AddAssign, Type::Long) => self.emit(OpCode::AddLong, line),
                         (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
                         (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
+                        (AssignOp::SubAssign, Type::Float) => self.emit(OpCode::SubFloat, line),
+                        (AssignOp::SubAssign, Type::Long) => self.emit(OpCode::SubLong, line),
                         (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
                         (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
+                        (AssignOp::MulAssign, Type::Float) => self.emit(OpCode::MulFloat, line),
+                        (AssignOp::MulAssign, Type::Long) => self.emit(OpCode::MulLong, line),
                         (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
                         (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
+                        (AssignOp::DivAssign, Type::Float) => self.emit(OpCode::DivFloat, line),
+                        (AssignOp::DivAssign, Type::Long) => self.emit(OpCode::DivLong, line),
                         (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
                         (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
+                        (AssignOp::ModAssign, Type::Float) => self.emit(OpCode::ModFloat, line),
+                        (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
                         (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
                         (AssignOp::Assign, _) => unreachable!(),
                     }
@@ -866,14 +1007,24 @@ impl Compiler {
                     match (op, expr.ty) {
                         (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
                         (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
+                        (AssignOp::AddAssign, Type::Float) => self.emit(OpCode::AddFloat, line),
+                        (AssignOp::AddAssign, Type::Long) => self.emit(OpCode::AddLong, line),
                         (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
                         (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
+                        (AssignOp::SubAssign, Type::Float) => self.emit(OpCode::SubFloat, line),
+                        (AssignOp::SubAssign, Type::Long) => self.emit(OpCode::SubLong, line),
                         (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
                         (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
+                        (AssignOp::MulAssign, Type::Float) => self.emit(OpCode::MulFloat, line),
+                        (AssignOp::MulAssign, Type::Long) => self.emit(OpCode::MulLong, line),
                         (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
                         (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
+                        (AssignOp::DivAssign, Type::Float) => self.emit(OpCode::DivFloat, line),
+                        (AssignOp::DivAssign, Type::Long) => self.emit(OpCode::DivLong, line),
                         (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
                         (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
+                        (AssignOp::ModAssign, Type::Float) => self.emit(OpCode::ModFloat, line),
+                        (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
                         (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
                         (AssignOp::Assign, _) => unreachable!(),
                     }

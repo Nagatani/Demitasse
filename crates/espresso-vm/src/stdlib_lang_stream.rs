@@ -611,7 +611,71 @@ pub(crate) fn dispatch_lang_stream(
             };
             Some(Ok(Value::Int(n)))
         }
-        "Integer::hashCode" | "Long::hashCode" => Some(Ok(Value::Int(arg_i32(args.first())))),
+        "Long::parseLong" | "Long::valueOf" => {
+            if let Some(Value::Long(n)) = args.first() {
+                return Some(Ok(Value::Long(*n)));
+            }
+            if let Some(Value::Int(n)) = args.first() {
+                return Some(Ok(Value::Long(*n as i64)));
+            }
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10) as u32;
+            match i64::from_str_radix(s.trim(), radix) {
+                Ok(n) => Some(Ok(Value::Long(n))),
+                Err(_) => Some(match vm.raise_exception(
+                    "NumberFormatException",
+                    format!("文字列 '{}' を long 型に変換できません（NumberFormatException）", s),
+                    line,
+                ) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Long(0)),
+                }),
+            }
+        }
+        "Long::toString" => Some(Ok(Value::Str(arg_i64(args.first()).to_string()))),
+        "Long::compare" => Some(Ok(Value::Int(arg_i64(args.first()).cmp(&arg_i64(args.get(1))) as i32))),
+        "Long::max" => Some(Ok(Value::Long(arg_i64(args.first()).max(arg_i64(args.get(1)))))),
+        "Long::min" => Some(Ok(Value::Long(arg_i64(args.first()).min(arg_i64(args.get(1)))))),
+        "Long::sum" => Some(Ok(Value::Long(arg_i64(args.first()).wrapping_add(arg_i64(args.get(1)))))),
+        "Long::signum" => Some(Ok(Value::Int(arg_i64(args.first()).signum() as i32))),
+        "Long::hashCode" => {
+            let n = arg_i64(args.first());
+            Some(Ok(Value::Int((n ^ ((n as u64) >> 32) as i64) as i32)))
+        }
+        "Float::parseFloat" | "Float::valueOf" => {
+            if let Some(Value::Float(f)) = args.first() {
+                return Some(Ok(Value::Float(*f)));
+            }
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            match s.trim().parse::<f32>() {
+                Ok(f) => Some(Ok(Value::Float(f))),
+                Err(_) => Some(match vm.raise_exception(
+                    "NumberFormatException",
+                    format!("文字列 '{}' を float 型に変換できません（NumberFormatException）", s),
+                    line,
+                ) {
+                    Some(o) => Err(o),
+                    None => Ok(Value::Float(0.0)),
+                }),
+            }
+        }
+        "Float::toString" => {
+            let f = args.first().and_then(|v| v.as_float()).unwrap_or(0.0);
+            Some(Ok(Value::Str(Value::Float(f).to_java_string())))
+        }
+        "Float::isNaN" => Some(Ok(Value::Bool(args.first().and_then(|v| v.as_float()).unwrap_or(0.0).is_nan()))),
+        "Float::isInfinite" => Some(Ok(Value::Bool(args.first().and_then(|v| v.as_float()).unwrap_or(0.0).is_infinite()))),
+        "Float::isFinite" => Some(Ok(Value::Bool(args.first().and_then(|v| v.as_float()).unwrap_or(0.0).is_finite()))),
+        "Float::compare" => {
+            let a = args.first().and_then(|v| v.as_float()).unwrap_or(0.0);
+            let b = args.get(1).and_then(|v| v.as_float()).unwrap_or(0.0);
+            Some(Ok(Value::Int(a.total_cmp(&b) as i32)))
+        }
+        "Float::hashCode" => {
+            let f = args.first().and_then(|v| v.as_float()).unwrap_or(0.0);
+            Some(Ok(Value::Int(f.to_bits() as i32)))
+        }
+        "Integer::hashCode" => Some(Ok(Value::Int(arg_i32(args.first())))),
         "Integer::bitCount" => Some(Ok(Value::Int(arg_i32(args.first()).count_ones() as i32))),
         "Character::hashCode" => Some(Ok(Value::Int(arg_char(args.first()) as i32))),
         "Boolean::hashCode" => {
@@ -646,6 +710,17 @@ pub(crate) fn dispatch_lang_stream(
         }
 
         _ => None,
+    }
+}
+
+fn arg_i64(v: Option<&Value>) -> i64 {
+    match v {
+        Some(Value::Long(n)) => *n,
+        Some(Value::Int(n)) => *n as i64,
+        Some(Value::Char(c)) => *c as i64,
+        Some(Value::Double(d)) => *d as i64,
+        Some(Value::Float(f)) => *f as i64,
+        _ => 0,
     }
 }
 

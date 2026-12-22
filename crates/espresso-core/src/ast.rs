@@ -243,6 +243,8 @@ pub struct Expr {
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     IntLit(i32),
+    LongLit(i64),
+    FloatLit(f32),
     DoubleLit(f64),
     CharLit(char),
     BoolLit(bool),

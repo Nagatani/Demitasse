@@ -3112,6 +3112,14 @@ impl Parser {
                 kind: ExprKind::IntLit(v),
                 span: tok.span,
             }),
+            TokenKind::LongLit(v) => Some(Expr {
+                kind: ExprKind::LongLit(v),
+                span: tok.span,
+            }),
+            TokenKind::FloatLit(v) => Some(Expr {
+                kind: ExprKind::FloatLit(v),
+                span: tok.span,
+            }),
             TokenKind::DoubleLit(v) => Some(Expr {
                 kind: ExprKind::DoubleLit(v),
                 span: tok.span,
