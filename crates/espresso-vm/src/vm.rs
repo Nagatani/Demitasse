@@ -4141,6 +4141,26 @@ impl Vm {
                 fields: Rc::new(RefCell::new(Vec::new())),
             });
         }
+        if name == "Functional::bind" {
+            return Ok(match (args.first(), args.get(1)) {
+                (Some(receiver @ Value::Object { class_id, .. }), Some(Value::Str(key))) => {
+                    match self.find_vtable_method(*class_id, key) {
+                        Some(func_id) => Value::Closure(Rc::new(ClosureValue::Method {
+                            receiver: receiver.clone(),
+                            func_id,
+                        })),
+                        None => Value::Null,
+                    }
+                }
+                _ => Value::Null,
+            });
+        }
+        if name == "Consumer::andThen" {
+            if let (Some(Value::Closure(a)), Some(Value::Closure(b))) = (args.first(), args.get(1)) {
+                return Ok(Value::Closure(Rc::new(ClosureValue::Sequence(a.clone(), b.clone()))));
+            }
+            return Ok(Value::Null);
+        }
         if name == "Comparator::reverseOrder" {
             return Ok(Value::Closure(Rc::new(ClosureValue::ReverseNatural)));
         }
@@ -5135,6 +5155,15 @@ impl Vm {
                 });
                 None
             }
+            ClosureValue::Method { receiver, func_id } => {
+                let mut call_args = vec![receiver.clone()];
+                call_args.extend(args);
+                let method = ClosureValue::Function {
+                    func_id: *func_id,
+                    captures: Vec::new(),
+                };
+                self.invoke_closure_on_stack(&method, call_args, line)
+            }
             _ => match self.call_closure_sync(closure, args, line) {
                 Ok(val) => {
                     self.stack.push(val);
@@ -5262,7 +5291,11 @@ impl Vm {
                     self.call_closure_sync(second, args, line)
                 }
             }
-            ClosureValue::Function { .. } => {
+            ClosureValue::Sequence(first, second) => {
+                self.call_closure_sync(first, args.clone(), line)?;
+                self.call_closure_sync(second, args, line)
+            }
+            ClosureValue::Function { .. } | ClosureValue::Method { .. } => {
                 let base_depth = self.frames.len();
                 let base_stack = self.stack.len();
                 if let Some(err) = self.invoke_closure_on_stack(closure, args, line) {

@@ -16,7 +16,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 
 ### オブジェクト指向・モダン Java 機能
 - **クラス・継承**: `class`, `abstract class`, `extends`, `super` / `this` コンストラクタチェーン、`@Override`、ポリモーフィズム、メソッド/コンストラクタのオーバーロード、可変長引数（`...`）、`static` フィールド/メソッド
-- **インターフェース**: `interface`, `implements`, `default` メソッド、`static` メソッド、`InterfaceName.super.method()`、匿名クラス
+- **インターフェース**: `interface`, `implements`, `default` メソッド、`static` メソッド、`InterfaceName.super.method()`、匿名クラス（外側のローカル変数の捕捉、親コンストラクタへの引数に対応）
 - **内部・ローカル型**: `static` ネストクラス、非 `static` メンバー内部クラス（`outer.new Inner()`）、ローカル `class` / ローカル `record`
 - **`record`**: コンパクトコンストラクタ、補助コンストラクタ、`static` フィールド、ネスト型、`implements`、値ベースの `equals` / `toString`
 - **`enum`**: フィールド・コンストラクタ・メソッド・`abstract` メソッド、定数ごとのクラス本体、`implements`、`values()` / `valueOf()` / `name()` / `ordinal()` / `compareTo()`

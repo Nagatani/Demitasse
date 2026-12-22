@@ -332,6 +332,7 @@ pub enum Type {
     Function(ElemType, ElemType),
     BiFunction(ElemType, ElemType, ElemType),
     Consumer(ElemType),
+    BiConsumer(ElemType, ElemType),
     Supplier(ElemType),
     Comparator(ElemType),
     /// 汎用クロージャ（型推論前や Runnable 等）
@@ -385,6 +386,7 @@ impl Type {
                 | Type::Function(_, _)
                 | Type::BiFunction(_, _, _)
                 | Type::Consumer(_)
+                | Type::BiConsumer(_, _)
                 | Type::Supplier(_)
                 | Type::Comparator(_)
                 | Type::Runnable
@@ -436,6 +438,7 @@ impl Type {
                 | (Type::Null, Type::Function(_, _))
                 | (Type::Null, Type::BiFunction(_, _, _))
                 | (Type::Null, Type::Consumer(_))
+                | (Type::Null, Type::BiConsumer(_, _))
                 | (Type::Null, Type::Supplier(_))
                 | (Type::Null, Type::Comparator(_))
                 | (Type::Null, Type::Runnable)
@@ -475,6 +478,7 @@ impl Type {
                 format!("BiFunction<{}, {}, {}>", a.display_name(), b.display_name(), r.display_name())
             }
             Type::Consumer(t) => format!("Consumer<{}>", t.display_name()),
+            Type::BiConsumer(a, b) => format!("BiConsumer<{}, {}>", a.display_name(), b.display_name()),
             Type::Supplier(t) => format!("Supplier<{}>", t.display_name()),
             Type::Comparator(t) => format!("Comparator<{}>", t.display_name()),
             Type::Runnable => "Runnable".to_string(),

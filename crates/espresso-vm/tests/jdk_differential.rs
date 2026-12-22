@@ -977,6 +977,410 @@ void main() {
 "#,
         expected_output: "[a, zz, bbb] abbbzzbbb[a, zz][bbb, zz, a]true\n{4=v4, 3=v3, 2=v2, 1=v1, 0=v0} 403{4=v4, 3=v3}{2=v2, 1=v1, 0=v0}v3{0=v0, 1=v1, 2=v2, 3=v3, 4=v4}\n{9=n9, 3=v3x, 2=v2, 1=v1, 0=v0}\n9=n9\n9 1 [1, 5][9]null1[5, 9]\n[R, G, B] [G, B][R, B][]\n{b=2}\n{}\n",
     },
+    PositiveCase {
+        name: "issue97_anon_capture",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+abstract class Shape { String n;
+int w;
+Shape(String n, int w) { this.n = n;
+this.w = w;
+} abstract double area();
+public String toString() { return n + ":" + area();
+} }
+interface Greeter { String greet(String x);
+default Greeter twice() { return x -> greet(greet(x));
+} }
+void main() {
+  double r = 2.5;
+int[] cnt = {0};
+List<String> log = new ArrayList<>();
+String pre = "Hi ";
+  Shape s = new Shape("circle", 3) { double area() { cnt[0]++;
+log.add(n);
+return r * w;
+} };
+  IO.println(s);
+IO.println(cnt[0] + " " + log);
+  Greeter g = new Greeter() { public String greet(String x) { return pre + x;
+} };
+  IO.println(g.twice().greet("Bob"));
+  for (int i = 0; i < 3; i++) { final int j = i;
+Greeter h = new Greeter() { public String greet(String x) { Function<String, String> f = y -> y + j + pre;
+return f.apply(x);
+} };
+IO.println(h.greet("a"));
+}
+  Greeter outer = new Greeter() { public String greet(String x) { Greeter in = new Greeter() { public String greet(String y) { return pre + x + y;
+} };
+return in.greet("z");
+} };
+  IO.println(outer.greet("q"));
+  Runnable run = () -> { Greeter k = new Greeter() { public String greet(String x) { return x + log.size();
+} };
+IO.println(k.greet("n"));
+};
+run.run();
+}
+"#,
+        expected_output: "circle:7.5\n1 [circle]\nHi Hi Bob\na0Hi \na1Hi \na2Hi \nHi qz\nn1\n",
+    },
+    PositiveCase {
+        name: "issue97_anon_field_init",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+interface V { double f(double x);
+} class Fn { static V of(double a) { return new V() { public double f(double x) { return a * x;
+} };
+} V fld = new V() { public double f(double x) { return x + c;
+} };
+double c = 3;
+Fn() {} Fn(double c) { this.c = c;
+} } void main() { IO.println(Fn.of(2).f(4));
+IO.println(new Fn().fld.f(1));
+IO.println(new Fn(10).fld.f(1));
+}
+"#,
+        expected_output: "8.0\n4.0\n11.0\n",
+    },
+    PositiveCase {
+        name: "issue97_anon_in_class",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class Counter { private int n = 10;
+private String name;
+Counter(String s) { name = s;
+}
+  private int next() { return ++n;
+} static int twice(int x) { return x * 2;
+}
+  Supplier<Integer> sup() { return new Supplier<Integer>() { public Integer get() { return next() + n;
+} };
+}
+  interface Act { int go(int a);
+}
+  Act act(int k) { int m = k * 2;
+return new Act() { int calls = 0;
+public int go(int a) { calls++;
+n += a;
+return calls * 100 + n + m + twice(k) + helper();
+} private int helper() { return name.length();
+} };
+}
+}
+void main() { Counter c = new Counter("ab");
+IO.println(c.sup().get());
+Counter.Act a = c.act(3);
+IO.println(a.go(1));
+IO.println(a.go(1));
+}
+"#,
+        expected_output: "22\n126\n227\n",
+    },
+    PositiveCase {
+        name: "issue97_anon_shadowing",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+interface G { int g();
+} class Base { int v = 7;
+int get() { return v;
+} } void main() { int v = 1;
+Base b = new Base() { int get() { return v * 2;
+} };
+IO.println(b.get());
+int k = 1;
+{ G g = new G() { public int g() { int k = 5;
+k++;
+return k;
+} };
+IO.println(g.g());
+} k = 9;
+IO.println(k);
+}
+"#,
+        expected_output: "14\n6\n9\n",
+    },
+    PositiveCase {
+        name: "issue97_enum_and_record",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+enum Op { ADD((a, b) -> a + b), MUL((a, b) -> a * b);
+private final IntBinaryOperator f;
+Op(IntBinaryOperator f) { this.f = f;
+} int ap(int a, int b) { return f.applyAsInt(a, b);
+} } record Btn(String l, Runnable r) { void click() { r.run();
+} } void main() { for (Op o : Op.values()) IO.println(o.ap(3, 4));
+new Btn("ok", () -> IO.println("clicked")).click();
+Btn b = new Btn("x", new Runnable() { public void run() { IO.println("anon"); } });
+b.click();
+ String pre = "p";
+Function<String, String> c = pre::concat;
+IO.println(c.apply("q"));
+Runnable rr = () -> { Function<String, String> d = pre::concat;
+IO.println(d.apply("z"));
+};
+rr.run();
+}
+"#,
+        expected_output: "7\n12\nclicked\nanon\npq\npz\n",
+    },
+    PositiveCase {
+        name: "issue97_functional_classes",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class ByLen implements Comparator<String> { @Override public int compare(String a, String b) { return a.length() - b.length();
+} }
+class Dbl implements Function<Integer, Integer> { @Override public Integer apply(Integer x) { return x * 2;
+} }
+class Even implements Predicate<Integer> { public boolean test(Integer x) { return x % 2 == 0;
+} }
+class Pr implements Consumer<String> { int c = 0;
+public void accept(String s) { c++;
+IO.println(c + s);
+} }
+class Task implements Runnable { String n;
+Task(String n) { this.n = n;
+} @Override public void run() { IO.println("task " + n);
+} }
+static void go(Runnable r) { r.run();
+}
+void main() {
+  List<String> l = new ArrayList<>(List.of("ccc", "a", "bb"));
+Collections.sort(l, new ByLen());
+IO.println(l);
+  l.sort(new ByLen().reversed());
+IO.println(l);
+  Comparator<String> c = new ByLen();
+IO.println(c.compare("a", "bbb"));
+l.sort(c.thenComparing(Comparator.naturalOrder()));
+IO.println(l);
+  IO.println(Stream.of(1, 2, 3, 4).filter(new Even()).map(new Dbl()).toList());
+  Pr p = new Pr();
+l.forEach(p);
+IO.println(p.c);
+  go(new Task("x"));
+List<Runnable> rs = new ArrayList<>();
+rs.add(new Task("y"));
+rs.add(() -> IO.println("lam"));
+for (Runnable r : rs) r.run();
+  TreeSet<String> ts = new TreeSet<>(new ByLen());
+ts.add("zz");
+ts.add("y");
+IO.println(ts);
+  PriorityQueue<String> pq = new PriorityQueue<>(new ByLen());
+pq.add("zzz");
+pq.add("y");
+IO.println(pq.poll());
+  Runnable[] arr = { new Task("a1"), new Task("a2") };
+for (Runnable r : arr) r.run();
+  IO.println(Collections.max(l, new ByLen()));
+}
+"#,
+        expected_output: "[a, bb, ccc]\n[ccc, bb, a]\n-2\n[a, bb, ccc]\n[4, 8]\n1a\n2bb\n3ccc\n3\ntask x\ntask y\nlam\n[y, zz]\ny\ntask a1\ntask a2\nccc\n",
+    },
+    PositiveCase {
+        name: "issue97_functional_interfaces",
+        source: r##"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+void main() {
+  IntBinaryOperator add = (a, b) -> a + b;
+IntUnaryOperator sq = x -> x * x;
+IntFunction<String> st = n -> "#" + n;
+ToIntFunction<String> len = String::length;
+  ToDoubleFunction<Integer> half = x -> x / 2.0;
+DoubleUnaryOperator dd = d -> d * 2;
+DoubleBinaryOperator db = Math::pow;
+IntSupplier is = () -> 7;
+BooleanSupplier bs = () -> true;
+DoubleSupplier ds = () -> 1.5;
+IntConsumer ic = i -> IO.println("c" + i);
+BiPredicate<String, Integer> bp = (s, n) -> s.length() == n;
+ToIntBiFunction<String, String> tb = (a, b) -> a.length() + b.length();
+  IO.println(add.applyAsInt(2, 3));
+IO.println(sq.applyAsInt(4));
+IO.println(st.apply(5));
+IO.println(len.applyAsInt("abc"));
+IO.println(half.applyAsDouble(3));
+IO.println(dd.applyAsDouble(1.5));
+IO.println(db.applyAsDouble(2, 3));
+IO.println(is.getAsInt());
+IO.println(bs.getAsBoolean());
+IO.println(ds.getAsDouble());
+ic.accept(3);
+IO.println(bp.test("ab", 2));
+IO.println(tb.applyAsInt("a", "bc"));
+  IntPredicate even = n -> n % 2 == 0;
+IO.println(IntStream.range(0, 6).filter(even.negate()).sum());
+IO.println(IntStream.range(0, 6).map(sq).filter(even).sum());
+  BiConsumer<String, Integer> pr = (k, v) -> IO.println(k + v);
+Map<String, Integer> m = new TreeMap<>(Map.of("a", 1, "b", 2));
+m.forEach(pr);
+pr.andThen((k, v) -> IO.println(v + k)).accept("z", 9);
+  BiFunction<Integer, Integer, Integer> mul = (a, b) -> a * b;
+IO.println(mul.andThen(x -> x + 1).apply(3, 4));
+IO.println(IntStream.rangeClosed(1, 4).reduce(1, (a, b) -> a * b));
+  IO.println(Stream.of("a", "", "b").filter(Predicate.not(String::isEmpty)).toList());
+  Predicate<String> e = String::isEmpty;
+IO.println(e.or(s -> s.length() > 2).test("abc"));
+IO.println(e.negate().and(s -> s.startsWith("a")).test("abc"));
+  Function<Integer, Integer> f = Function.identity();
+IO.println(f.apply(3));
+UnaryOperator<String> u = UnaryOperator.identity();
+IO.println(u.apply("u"));
+  IO.println(Stream.of("a", "b", "a").collect(Collectors.groupingBy(Function.identity(), TreeMap::new, Collectors.counting())));
+}
+"##,
+        expected_output: "5\n16\n#5\n3\n1.5\n3.0\n8.0\n7\ntrue\n1.5\nc3\ntrue\n3\n9\n20\na1\nb2\nz9\n9z\n13\n24\n[a, b]\ntrue\ntrue\n3\nu\n{a=2, b=1}\n",
+    },
+    PositiveCase {
+        name: "issue97_generic_lambda_args",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+static <T> List<T> filter(List<T> l, Predicate<T> p) { List<T> r = new ArrayList<>();
+for (T t : l) if (p.test(t)) r.add(t);
+return r;
+}
+static <T, R> List<R> map(List<T> l, Function<T, R> f) { List<R> r = new ArrayList<>();
+for (T t : l) r.add(f.apply(t));
+return r;
+}
+static <T> void each(List<T> l, Consumer<T> c) { for (T t : l) c.accept(t);
+}
+static <T> T make(Supplier<T> s) { return s.get();
+}
+void main() {
+  List<String> ws = List.of("apple", "fig", "banana");
+  IO.println(filter(ws, w -> w.length() > 3));
+  List<Integer> ls = map(ws, w -> w.length());
+  int sum = 0;
+for (int n : ls) sum += n;
+IO.println(sum);
+  IO.println(map(ws, String::toUpperCase));
+  each(ls, n -> IO.println(n * 2));
+  IO.println(make(() -> "made").length());
+  IO.println(map(ws, w -> { String s = w + "!"; return s; }).get(0).length());
+}
+"#,
+        expected_output: "[apple, banana]\n14\n[APPLE, FIG, BANANA]\n10\n6\n12\n4\n6\n",
+    },
+    PositiveCase {
+        name: "issue97_main_class",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class Main { static int cnt = 0;
+interface Shape { double area();
+} static class Sq implements Shape { double s;
+Sq(double s) { this.s = s;
+} public double area() { return s * s;
+} } static double total(List<? extends Shape> l, ToDoubleFunction<Shape> f) { double t = 0;
+for (Shape s : l) t += f.applyAsDouble(s);
+return t;
+} static int twice(IntUnaryOperator f, int x) { return f.applyAsInt(f.applyAsInt(x));
+} static void hello(String s) { cnt++;
+System.out.println("h" + s);
+} static <T extends Comparable<T>> T max(List<T> l, Comparator<T> c) { T m = l.get(0);
+for (T t : l) if (c.compare(t, m) > 0) m = t;
+return m;
+} public static void main(String[] args) { System.out.println(total(List.of(new Sq(2), new Sq(3)), s -> s.area()));
+System.out.println(twice(x -> x * 3, 2));
+Runnable r = new Runnable() { @Override public void run() { hello("x");
+cnt += 5;
+} };
+r.run();
+System.out.println(cnt);
+System.out.println(max(List.of("a", "ccc", "bb"), (a, b) -> a.length() - b.length()).length());
+System.out.println(max(List.of(3, 9, 4), Comparator.naturalOrder()) + 1);
+Shape s = new Shape() { int calls = 0;
+public double area() { calls++;
+hello("in" + calls);
+return calls;
+} };
+s.area();
+System.out.println(s.area());
+} }
+"#,
+        expected_output: "13.0\n18\nhx\n6\n3\n10\nhin1\nhin2\n2.0\n",
+    },
+    PositiveCase {
+        name: "issue97_overload_and_varargs",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class Node<T> { T v;
+Node(T v) { this.v = v;
+} <R> Node<R> map(Function<T, R> f) { return new Node<>(f.apply(v));
+} void with(Consumer<T> c) { c.accept(v);
+} } static void run(int n, Runnable r) { for (int i = 0; i < n; i++) r.run();
+} static void run(int n, IntConsumer c) { for (int i = 0; i < n; i++) c.accept(i);
+} static String fmt(String s, Object... xs) { return s + xs.length;
+} void main() { Node<String> n = new Node<>("abc");
+n.with(s -> IO.println(s.length()));
+IO.println(n.map(s -> s.length()).v);
+run(2, () -> IO.println("r"));
+run(2, i -> IO.println(i));
+IO.println(fmt("x", 1, "b"));
+int[] total = {0};
+List.of(1, 2, 3).forEach(x -> { if (x == 2) return; total[0] += x; });
+IO.println(total[0]);
+Map<String, Integer> m = new TreeMap<>();
+m.put("a", 1);
+m.put("b", 2);
+m.forEach((k, v) -> { if (v == 1) return; IO.println(k); });
+}
+"#,
+        expected_output: "3\n3\nr\nr\n0\n1\nx2\n4\nb\n",
+    },
+    PositiveCase {
+        name: "issue97_this_ref_and_assign",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+record P(String n, int a, double s) {}
+class Reg { private final List<Runnable> hs = new ArrayList<>();
+private Function<Integer, Integer> f;
+int base = 5;
+  void on(Runnable r) { hs.add(r);
+} void fire() { for (Runnable r : hs) r.run();
+} void set(Function<Integer, Integer> g) { this.f = g;
+} int use(int x) { return f.apply(x);
+}
+  void init() { f = x -> x + base;
+this.f = x -> x * base;
+on(this::hello);
+on(() -> hello());
+set(this::plus);
+}
+  void hello() { IO.println("hello " + base);
+} int plus(int x) { return x + base;
+} String join(List<Integer> l) { return l.stream().map(this::plus).map(String::valueOf).collect(Collectors.joining(","));
+} }
+void main() {
+  Reg r = new Reg();
+r.init();
+r.fire();
+IO.println(r.use(2));
+IO.println(r.join(List.of(1, 2)));
+  List<P> l = new ArrayList<>(List.of(new P("b", 2, 1.5), new P("b", 1, 2.5), new P("a", 9, 0.5)));
+  l.sort(Comparator.comparing(P::n).thenComparingInt(P::a));
+IO.println(l);
+l.sort(Comparator.comparingInt(P::a).reversed().thenComparing(P::n, Comparator.reverseOrder()));
+IO.println(l);
+l.sort(Comparator.comparing(P::n).thenComparingDouble(p -> -p.s()));
+IO.println(l);
+  Runnable t = new Runnable() { int n = 0;
+@Override public void run() { n++;
+IO.println("n" + n);
+} };
+t.run();
+t.run();
+  Supplier<Integer> s;
+if (l.size() > 1) s = () -> 1;
+else s = () -> 2;
+IO.println(s.get());
+  Function<Integer, Function<Integer, Integer>> add = x -> y -> x + y;
+IO.println(add.apply(1).apply(2));
+}
+"#,
+        expected_output: "hello 5\nhello 5\n7\n6,7\n[P[n=a, a=9, s=0.5], P[n=b, a=1, s=2.5], P[n=b, a=2, s=1.5]]\n[P[n=a, a=9, s=0.5], P[n=b, a=2, s=1.5], P[n=b, a=1, s=2.5]]\n[P[n=a, a=9, s=0.5], P[n=b, a=1, s=2.5], P[n=b, a=2, s=1.5]]\nn1\nn2\n1\n3\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -1225,6 +1629,136 @@ void main() { long big = 5L; int n = Math.max(big, 1); IO.println(n); }
         name: "issue96_round_long_to_int",
         source: r#"
 void main() { int n = Math.round(2.5); IO.println(n); }
+"#,
+    },
+    NegativeCase {
+        name: "issue97_anon_assign_inside",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+interface G { int g();
+} void main() { int k = 1;
+G g = new G() { public int g() { k = 3;
+return k;
+} };
+IO.println(g.g());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_anon_ctor_wrong_arg",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+abstract class H { H(String s) {} abstract int g();
+} void main() { H h = new H(1) { int g() { return 1;
+} };
+IO.println(h.g());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_anon_increment_inside",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+interface G { int g();
+} void main() { int k = 1;
+G g = new G() { public int g() { return ++k;
+} };
+IO.println(g.g());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_anon_reassigned_after",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+interface G { int g();
+} void main() { int k = 1;
+G g = new G() { public int g() { return k;
+} };
+k = 2;
+IO.println(g.g());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_anon_reassigned_before",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+interface G { int g();
+} void main() { int k = 1;
+k++;
+G g = new G() { public int g() { return k;
+} };
+IO.println(g.g());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_comparator_not_implemented",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class C implements Comparator<String> { public int cmp(String a, String b) { return 0;
+} } void main() { IO.println(new C().cmp("a", "b"));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_comparator_wrong_type",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class C implements Comparator<String> { public int compare(String a, String b) { return 0;
+} } void main() { List<Integer> l = new ArrayList<>(List.of(1));
+l.sort(new C());
+IO.println(l);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_lambda_arg_wrong_count",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+static int apply(Function<Integer, Integer> f) { return f.apply(1);
+} void main() { IO.println(apply((a, b) -> a + b));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_lambda_arg_wrong_return",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+static int apply(Function<Integer, Integer> f) { return f.apply(1);
+} void main() { IO.println(apply(x -> "a" + x));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_missing_import",
+        source: r#"
+class Main {
+    public static void main(String[] args) {
+        IntPredicate p = x -> x > 1;
+        System.out.println(p.test(1));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_not_implementing_runnable",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class R { public void run() {} } void main() { Runnable r = new R();
+r.run();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue97_unknown_this_method",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class A { void m() {} void go() { Runnable r = this::zz;
+r.run();
+} } void main() { new A().go();
+}
 "#,
     },
 ];

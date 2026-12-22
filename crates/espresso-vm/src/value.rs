@@ -672,6 +672,13 @@ pub enum ClosureValue {
         func_id: u16,
         captures: Vec<Value>,
     },
+    /// 関数型インターフェースを実装したオブジェクトのメソッド
+    Method {
+        receiver: Value,
+        func_id: u16,
+    },
+    /// 同じ引数で順に呼ぶ（`Consumer.andThen`）
+    Sequence(Rc<ClosureValue>, Rc<ClosureValue>),
     Negate(Rc<ClosureValue>),
     And(Rc<ClosureValue>, Rc<ClosureValue>),
     Or(Rc<ClosureValue>, Rc<ClosureValue>),

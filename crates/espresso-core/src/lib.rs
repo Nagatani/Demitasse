@@ -3,6 +3,7 @@ pub mod bytecode;
 pub mod compiler;
 pub mod diagnostic;
 pub mod exceptions;
+pub mod functional;
 pub mod lexer;
 pub mod parser;
 pub mod sema;
