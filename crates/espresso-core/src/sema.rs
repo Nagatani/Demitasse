@@ -1085,7 +1085,7 @@ impl Analyzer {
                 }
                 let minfo = ClassMethodInfo {
                     func_id: mid,
-                    key: self.method_key(&m.name, &ptypes),
+                    key: self.method_key(&m.name, &ptypes, mid),
                     returns_boxed: !m.return_type.base.is_primitive() || m.return_type.dims > 0,
                     params: ptypes,
                     is_varargs: m.params.last().is_some_and(|p| p.is_varargs),
@@ -1187,6 +1187,7 @@ impl Analyzer {
                             pn == mname
                                 && pinfo.params.len() == minfo.params.len()
                                 && pinfo.params.iter().any(|&t| t == Type::Any)
+                                && self.same_boxing(pinfo, minfo)
                         })
                         .map(|(k, _)| k.clone())
                         .collect();
@@ -1240,7 +1241,10 @@ impl Analyzer {
             // Check unimplemented abstract methods from ancestor classes and implemented interfaces
             let cls_decl = &program.classes[i];
             if !cls_decl.is_abstract && !cls_decl.is_interface && !cls_decl.is_enum {
-                let mut required_abstract: Vec<(String, usize)> = Vec::new();
+                // 名前と、それぞれの引数が基本型かどうか（標準のインターフェースでは調べない）
+                let is_primitive = |p: &Param| p.ty.dims == 0 && p.ty.base.is_primitive();
+                let shape = |m: &MethodDecl| -> Vec<Option<bool>> { m.params.iter().map(|p| Some(is_primitive(p))).collect() };
+                let mut required_abstract: Vec<(String, Vec<Option<bool>>)> = Vec::new();
                 // Collect abstract methods from ancestor classes
                 for &cid in &chain {
                     if cid == i {
@@ -1248,7 +1252,7 @@ impl Analyzer {
                     }
                     for m in &program.classes[cid].methods {
                         if m.is_abstract && !m.is_static {
-                            let key = (m.name.clone(), m.params.len());
+                            let key = (m.name.clone(), shape(m));
                             if !required_abstract.contains(&key) {
                                 required_abstract.push(key);
                             }
@@ -1258,7 +1262,7 @@ impl Analyzer {
                 for &cid in &chain {
                     for b in &self.classes[cid].builtin_interfaces {
                         if let Some((mname, arity)) = functional::method_of(b) {
-                            required_abstract.push((mname.to_string(), arity));
+                            required_abstract.push((mname.to_string(), vec![None; arity]));
                         }
                     }
                 }
@@ -1274,7 +1278,7 @@ impl Analyzer {
                     }
                     for m in &program.classes[iid as usize].methods {
                         if m.is_abstract && !m.is_static {
-                            let key = (m.name.clone(), m.params.len());
+                            let key = (m.name.clone(), shape(m));
                             if !required_abstract.contains(&key) {
                                 required_abstract.push(key);
                             }
@@ -1289,20 +1293,24 @@ impl Analyzer {
                         "AutoCloseable" | "Closeable" => ("close", 0),
                         _ => continue,
                     };
-                    let key = (method.0.to_string(), method.1);
+                    let key = (method.0.to_string(), vec![None; method.1]);
                     if !self.class_name_to_id.contains_key(name) && !required_abstract.contains(&key) {
                         required_abstract.push(key);
                     }
                 }
                 // Verify each required abstract method has a concrete implementation in `chain`
                 let implementors: Vec<usize> = supertypes.collect();
-                let has_concrete = |mname: &str, arity: usize| -> bool {
+                let has_concrete = |mname: &str, required: &[Option<bool>]| -> bool {
                     implementors.iter().flat_map(|&c| &program.classes[c].methods).any(|m| {
-                        !m.is_abstract && !m.is_static && m.name == mname && m.params.len() == arity
+                        !m.is_abstract
+                            && !m.is_static
+                            && m.name == mname
+                            && m.params.len() == required.len()
+                            && m.params.iter().zip(required).all(|(p, r)| r.is_none_or(|r| r == is_primitive(p)))
                     })
                 };
-                for (mname, arity) in required_abstract {
-                    if !has_concrete(&mname, arity) {
+                for (mname, required) in required_abstract {
+                    if !has_concrete(&mname, &required) {
                         self.error(
                             format!(
                                 "クラス '{}' は抽象メソッド '{}' を実装する必要があります",
@@ -1950,7 +1958,7 @@ impl Analyzer {
                         lv.is_boxed = true;
                     }
                 }
-            } else if p.ty.base.is_boxed_primitive() && p.ty.dims == 0 {
+            } else if p.ty.base.is_boxed_primitive() {
                 if let Some(scope) = self.scopes.last_mut() {
                     if let Some(lv) = scope.get_mut(&p.name) {
                         lv.is_boxed = true;
@@ -2254,7 +2262,7 @@ impl Analyzer {
                             lv.is_boxed = true;
                         }
                     }
-                } else if ty.base.is_boxed_primitive() && ty.dims == 0 {
+                } else if ty.base.is_boxed_primitive() {
                     if let Some(scope) = self.scopes.last_mut() {
                         if let Some(lv) = scope.get_mut(name) {
                             lv.is_boxed = true;
@@ -3262,6 +3270,26 @@ impl Analyzer {
                         ty: Type::Int,
                         line,
                     },
+                    // `(Integer) 5` は、`f(int)` より `f(Integer)` に合う
+                    ann if ann.is_boxed_primitive() && !matches!(converted.kind, TypedExprKind::CheckCast { .. }) => {
+                        TypedExpr {
+                            ty: converted.ty,
+                            kind: TypedExprKind::CheckCast {
+                                tag: self.type_to_tag(converted.ty, expr.span),
+                                expr: Box::new(converted),
+                            },
+                            line,
+                        }
+                    }
+                    ann if ann.is_primitive()
+                        && (matches!(converted.kind, TypedExprKind::CheckCast { .. }) || self.is_nullable_boxed(&converted)) =>
+                    {
+                        TypedExpr {
+                            ty: converted.ty,
+                            kind: TypedExprKind::UnboxCheck(Box::new(converted)),
+                            line,
+                        }
+                    }
                     _ => converted,
                 }
             }
@@ -11153,7 +11181,7 @@ impl Analyzer {
         if !is_varargs || params.is_empty() {
             let mut out = Vec::with_capacity(typed_args.len());
             for ((arg, &pty), raw) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()) {
-                out.push(self.coerce_for_assignment(arg, pty, raw.span, ctx));
+                out.push(self.coerce_argument(arg, pty, raw.span, ctx));
             }
             return out;
         }
@@ -11165,7 +11193,7 @@ impl Analyzer {
         {
             let mut out = Vec::with_capacity(typed_args.len());
             for ((arg, &pty), raw) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()) {
-                out.push(self.coerce_for_assignment(arg, pty, raw.span, ctx));
+                out.push(self.coerce_argument(arg, pty, raw.span, ctx));
             }
             return out;
         }
@@ -11174,9 +11202,9 @@ impl Analyzer {
         let mut rest = Vec::new();
         for (idx, (arg, raw)) in typed_args.into_iter().zip(raw_args.iter()).enumerate() {
             if idx < fixed {
-                out.push(self.coerce_for_assignment(arg, params[idx], raw.span, ctx));
+                out.push(self.coerce_argument(arg, params[idx], raw.span, ctx));
             } else {
-                rest.push(self.coerce_for_assignment(arg, elem_ty, raw.span, ctx));
+                rest.push(self.coerce_argument(arg, elem_ty, raw.span, ctx));
             }
         }
         out.push(TypedExpr {
@@ -11185,6 +11213,14 @@ impl Analyzer {
             line,
         });
         out
+    }
+
+    /// `Integer` の引数には `null` も渡せる（`int` の引数に渡せないことは、オーバーロードを選ぶときに調べている）
+    fn coerce_argument(&mut self, arg: TypedExpr, param: Type, span: Span, ctx: &str) -> TypedExpr {
+        if arg.ty == Type::Null {
+            return arg;
+        }
+        self.coerce_for_assignment(arg, param, span, ctx)
     }
 
     fn matches_varargs(&self, params: &[Type], arg_types: &[Type]) -> bool {
@@ -11210,7 +11246,14 @@ impl Analyzer {
 
     /// `Integer` のように、箱に入った基本型の引数か
     fn boxed_args(&self, args: &[TypedExpr]) -> Vec<bool> {
-        args.iter().map(|a| self.is_nullable_boxed(a) || Self::is_boxed_int_element(a)).collect()
+        let is_boxed = |a: &TypedExpr| match &a.kind {
+            // `(Integer) x`
+            TypedExprKind::CheckCast { .. } => true,
+            TypedExprKind::CallNative { name, .. } if name.ends_with("::valueOf") => true,
+            TypedExprKind::ArrayGet { target, .. } => self.is_boxed_var_expr(target),
+            _ => self.is_nullable_boxed(a) || Self::is_boxed_int_element(a),
+        };
+        args.iter().map(is_boxed).collect()
     }
 
     /// JDK と同じ順でオーバーロードを選ぶ。
@@ -11263,7 +11306,7 @@ impl Analyzer {
         if arg == Type::Error {
             return true;
         }
-        if arg != param && !self.is_assignable(arg, param) {
+        if arg != param && !self.is_assignable(arg, param) && !(arg == Type::Null && reference) {
             return false;
         }
         if allow_boxing {

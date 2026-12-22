@@ -8635,6 +8635,584 @@ class Main {
 "#,
         expected_output: "1-a\nx\n2.5\nauto\n007\nhi!\n",
     },
+    PositiveCase {
+        name: "issue124_anon",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.io.*;
+
+interface I{
+    void m(int a);
+    void m(Integer a);
+}
+class Box<T>{
+    T v;
+    void set(T t){
+        v=t;
+    }
+}
+interface Op{
+    int apply(int a,int b);
+}
+enum EN implements Op{
+    A{
+        public int apply(int a,int b){
+            return a+b;
+        }
+    };
+    void g(int a){
+        System.out.println("e.int");
+    }
+    void g(Integer a){
+        System.out.println("e.Integer");
+    }
+}
+record RR(int v){
+    void g(int a){
+        System.out.println("r.int");
+    }
+    void g(Integer a){
+        System.out.println("r.Integer");
+    }
+}
+class IB implements IntBinaryOperator{
+    @Override public int applyAsInt(int a,int b){
+        return a*b;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        I i=new I(){
+            public void m(int a){
+                System.out.println("i");
+            }
+            public void m(Integer a){
+                System.out.println("I");
+            }
+        };
+        Integer b=1;
+        i.m(1);
+        i.m(b);
+        Box<Integer> x=new Box<>();
+        x.set(5);
+        x.set(b);
+        System.out.println(x.v);
+        EN.A.g(1);
+        EN.A.g(b);
+        new RR(1).g(b);
+        new RR(1).g(2);
+        Op s=EN.A;
+        System.out.println(s.apply(1,2));
+        IntBinaryOperator io=new IB();
+        System.out.println(io.applyAsInt(1,2));
+        Comparator<Integer> cc=new Comparator<>(){
+            @Override public int compare(Integer p,Integer q){
+                return q-p;
+            }
+        };
+        System.out.println(cc.compare(1,2));
+
+    }
+
+}
+"#,
+        expected_output: "i\nI\n1\ne.int\ne.Integer\nr.Integer\nr.int\n3\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue124_casts",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object o=5;
+        int a=(int)o;
+        Integer b=(Integer)o;
+        System.out.println(a+b);
+        Integer n=null;
+        Integer m=(Integer)n;
+        System.out.println(m);
+        long c=(long)(Integer)7;
+        double d=(Double)2.5;
+        System.out.println(c+d);
+        System.out.println((Integer)5+1);
+        char ch=(Character)'x';
+        System.out.println(ch);
+        boolean z=(Boolean)true;
+        System.out.println(z);
+        Object q=null;
+        try{
+            int w=(int)q;
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            String s=(String)o;
+        } catch(ClassCastException e){
+            System.out.println("cce");
+        }
+        byte by=(byte)(int)o;
+        System.out.println(by);
+        System.out.println((Integer)1==(Integer)1);
+        switch((Integer)3){
+            case 3 -> System.out.println("3");
+            default -> {}
+        }
+
+    }
+
+}
+"#,
+        expected_output: "10\nnull\n9.5\n6\nx\ntrue\nnpe\ncce\n5\ntrue\n3\n",
+    },
+    PositiveCase {
+        name: "issue124_ctor",
+        source: r#"
+import java.io.*;
+
+class A{
+    A(int a){
+        System.out.println("int");
+    }
+    A(Integer a){
+        System.out.println("Integer");
+    }
+}
+class B extends A{
+    B(){
+        super(Integer.valueOf(1));
+    }
+}
+class D{
+    D(Integer x){
+        this(x.intValue());
+        System.out.println("D");
+    }
+    D(int x){
+        System.out.println("d");
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Integer b=2;
+        new A(1);
+        new A(b);
+        new A(Integer.valueOf(3));
+        new B();
+        new D(b);
+
+    }
+
+}
+"#,
+        expected_output: "int\nInteger\nInteger\nInteger\nd\nD\n",
+    },
+    PositiveCase {
+        name: "issue124_inst",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class A{
+    void g(int a){
+        System.out.println("int"+a);
+    }
+    void g(Integer a){
+        System.out.println("Integer"+a);
+    }
+    void h(){
+        g(1);
+        Integer q=9;
+        g(q);
+        this.g(8);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A a=new A();
+        Integer b=2;
+        a.g(3);
+        a.g(b);
+        a.g(Integer.valueOf(4));
+        a.g((Integer)5);
+        a.g((int)b);
+        List<Integer> l=List.of(7);
+        a.g(l.get(0));
+        for(Integer x:l) a.g(x);
+        for(int x:l) a.g(x);
+        a.h();
+
+    }
+
+}
+"#,
+        expected_output: "int3\nInteger2\nInteger4\nInteger5\nint2\nInteger7\nInteger7\nint7\nint1\nInteger9\nint8\n",
+    },
+    PositiveCase {
+        name: "issue124_mref",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.io.*;
+
+class A{
+    void g(int a){
+        System.out.println("int"+a);
+    }
+    void g(Integer a){
+        System.out.println("Integer"+a);
+    }
+    int r(){
+        return 1;
+    }
+    Integer s(){
+        return 2;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A a=new A();
+        Consumer<Integer> c=a::g;
+        c.accept(1);
+        List.of(5).forEach(a::g);
+        Runnable r=()->a.g(3);
+        r.run();
+        record P2(Integer n){}
+        a.g(new P2(3).n());
+        int[] z={1};
+        a.g(z[0]);
+        Integer[] y={1};
+        a.g(y[0]);
+        Map<String,Integer> m=Map.of("a",1);
+        a.g(m.get("a"));
+        a.g(a.r());
+        a.g(a.s());
+        a.g(1+Integer.valueOf(2));
+        Integer t=1;
+        a.g(true?t:t);
+        a.g(null);
+
+    }
+
+}
+"#,
+        expected_output: "Integer1\nInteger5\nint3\nInteger3\nint1\nInteger1\nInteger1\nint1\nInteger2\nint3\nInteger1\nIntegernull\n",
+    },
+    PositiveCase {
+        name: "issue124_nulls",
+        source: r#"
+import java.io.*;
+
+class A{
+    A(Integer x){
+        System.out.println(x);
+    }
+    static void g(Integer a){
+        System.out.println(a==null);
+    }
+    void h(Integer a,String b){
+        System.out.println(a+b);
+    }
+    void s(String s){
+        System.out.println(s);
+    }
+    void p(int x){
+        System.out.println("p");
+    }
+}
+
+class Main {
+
+    static void t(Double d){
+        System.out.println(d);
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        A.g(null);
+        A a=new A(null);
+        a.h(null,"x");
+        t(null);
+        a.s(null);
+        Integer n=null;
+        A.g(n);
+
+    }
+
+}
+"#,
+        expected_output: "true\nnull\nnullx\nnull\nnull\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue124_override",
+        source: r#"
+import java.io.*;
+
+class A{
+    void g(int a){
+        System.out.println("A.int");
+    }
+    void g(Integer a){
+        System.out.println("A.Integer");
+    }
+}
+class B extends A{
+    @Override void g(Integer a){
+        System.out.println("B.Integer");
+        super.g(a);
+        super.g(1);
+    }
+}
+interface I{
+    void m(int a);
+    void m(Integer a);
+}
+class J implements I{
+    public void m(int a){
+        System.out.println("J.int");
+    }
+    public void m(Integer a){
+        System.out.println("J.Integer");
+    }
+}
+class K implements Comparable<K>{
+    public int compareTo(K o){
+        return 7;
+    }
+}
+abstract class C2<T>{
+    abstract void p(T t);
+}
+class E extends C2<Integer>{
+    @Override void p(Integer t){
+        System.out.println("E"+t);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A a=new B();
+        Integer b=2;
+        a.g(1);
+        a.g(b);
+        I i=new J();
+        i.m(1);
+        i.m(b);
+        K k=new K();
+        System.out.println(k.compareTo(new K()));
+        C2<Integer> c=new E();
+        c.p(5);
+        new B().g(3);
+        new B().g(b);
+
+    }
+
+}
+"#,
+        expected_output: "A.int\nB.Integer\nA.Integer\nA.int\nJ.int\nJ.Integer\n7\nE5\nA.int\nB.Integer\nA.Integer\nA.int\n",
+    },
+    PositiveCase {
+        name: "issue124_override2",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class F implements Consumer<Integer>{
+    public void accept(Integer a){
+        System.out.println("F"+a);
+    }
+}
+class G implements Function<Integer,Integer>{
+    public Integer apply(Integer a){
+        return a*2;
+    }
+}
+class R implements Comparator<Integer>{
+    public int compare(Integer a,Integer b){
+        return b-a;
+    }
+}
+interface X<T>{
+    T id(T t);
+}
+class Y implements X<Integer>{
+    public Integer id(Integer t){
+        return t+1;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        F f=new F();
+        f.accept(3);
+        Consumer<Integer> c=f;
+        c.accept(4);
+        G g=new G();
+        System.out.println(g.apply(2));
+        Function<Integer,Integer> h=g;
+        System.out.println(h.apply(3));
+        Comparator<Integer> r=new R();
+        System.out.println(r.compare(1,2));
+        System.out.println(Stream.of(3,1,2).sorted(new R()).toList());
+        X<Integer> x=new Y();
+        System.out.println(x.id(4));
+
+    }
+
+}
+"#,
+        expected_output: "F3\nF4\n4\n6\n1\n[3, 2, 1]\n5\n",
+    },
+    PositiveCase {
+        name: "issue124_single",
+        source: r#"
+import java.io.*;
+
+class A{
+    void g(Integer a){
+        System.out.println("only"+a);
+    }
+    void w(long a){
+        System.out.println("long");
+    }
+    void w(Integer a){
+        System.out.println("Integer");
+    }
+    void k(int a,Integer b){
+        System.out.println("iI");
+    }
+    void k(Integer a,int b){
+        System.out.println("Ii");
+    }
+    void o(Object x){
+        System.out.println("Object");
+    }
+    void o(int x){
+        System.out.println("int");
+    }
+    void v(int... x){
+        System.out.println("var");
+    }
+    void v(Integer x){
+        System.out.println("Integer");
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A a=new A();
+        Integer b=2;
+        a.g(1);
+        a.g(b);
+        a.w(1);
+        a.k(1,b);
+        a.k(b,1);
+        Object o=1;
+        a.o(1);
+        a.o(b);
+        a.v(1);
+        a.v(1,2);
+
+    }
+
+}
+"#,
+        expected_output: "only1\nonly2\nlong\niI\nIi\nint\nObject\nInteger\nvar\n",
+    },
+    PositiveCase {
+        name: "issue124_stat",
+        source: r#"
+import java.io.*;
+
+class A{
+    static void f(int a){
+        System.out.println("int");
+    }
+    static void f(Integer a){
+        System.out.println("Integer");
+    }
+    static void d(double a){
+        System.out.println("double");
+    }
+    static void d(Double a){
+        System.out.println("Double");
+    }
+    static void c(char a){
+        System.out.println("char");
+    }
+    static void c(Character a){
+        System.out.println("Character");
+    }
+    static void z(boolean a){
+        System.out.println("boolean");
+    }
+    static void z(Boolean a){
+        System.out.println("Boolean");
+    }
+}
+
+class Main {
+
+    static void t(int a){
+        System.out.println("int");
+    }
+    static void t(Integer a){
+        System.out.println("Integer");
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Integer b=2;
+        A.f(1);
+        A.f(b);
+        A.f(Integer.valueOf(2));
+        t(1);
+        t(b);
+        t(Integer.valueOf(3));
+        A.d(1.5);
+        A.d(Double.valueOf(1.5));
+        A.c('a');
+        A.c(Character.valueOf('b'));
+        A.z(true);
+        A.z(Boolean.valueOf(true));
+
+    }
+
+}
+"#,
+        expected_output: "int\nInteger\nInteger\nint\nInteger\nInteger\ndouble\nDouble\nchar\nCharacter\nboolean\nBoolean\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -12163,6 +12741,110 @@ class A{
         try(R r=new R()){
         }
     }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue124_iface_missing",
+        source: r#"
+import java.io.*;
+
+interface I{
+    void m(int a);
+}
+class J implements I{
+    public void m(Integer a){}
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue124_null_prim",
+        source: r#"
+import java.io.*;
+
+class A{
+    static void g(int a){}
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A.g(null);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue124_null_vararg",
+        source: r#"
+import java.io.*;
+
+class A{
+    void g(String s,int a){}
+    void g(int s,int b){}
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        new A().g("s",null);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue124_ov_prim",
+        source: r#"
+import java.io.*;
+
+class A{
+    void g(int a){}
+}
+class B extends A{
+    @Override void g(Integer a){}
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue124_prim_generic",
+        source: r#"
+import java.io.*;
+
+abstract class C2<T>{
+    abstract void p(T t);
+}
+class E extends C2<Integer>{
+    void p(int t){}
 }
 
 class Main {

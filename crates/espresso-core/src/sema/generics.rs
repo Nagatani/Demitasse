@@ -242,9 +242,16 @@ impl Analyzer {
         self.instantiate(cid, args)
     }
 
-    /// 仮想呼び出しの表で使う名前。オーバーライドの対応が取れるように、型引数を消す
-    pub(super) fn method_key(&self, name: &str, params: &[Type]) -> String {
-        let shown: Vec<String> = params.iter().map(|&p| self.erase(p).display_name()).collect();
+    /// 仮想呼び出しの表で使う名前。オーバーライドの対応が取れるように、型引数を消す。
+    /// `g(int)` と `g(Integer)` は、別のメソッドとして扱う
+    pub(super) fn method_key(&self, name: &str, params: &[Type], func_id: u16) -> String {
+        let show = |(i, &p): (usize, &Type)| match self.erase(p) {
+            p if self.reference_params.contains(&(func_id, i)) => {
+                ElemType::from_type(p).map_or_else(|| p.display_name(), ElemType::boxed_display_name)
+            }
+            p => p.display_name(),
+        };
+        let shown: Vec<String> = params.iter().enumerate().map(show).collect();
         format!("{}({})", name, shown.join(","))
     }
 
