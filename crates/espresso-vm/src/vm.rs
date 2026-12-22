@@ -2213,6 +2213,30 @@ impl Vm {
     }
 
     fn exec_builtin(&mut self, builtin: BuiltinId, argc: u8, line: u32) -> Option<VmOutcome> {
+        // `Queue<Integer> q = new PriorityQueue<>()` のように、List の操作の対象が PriorityQueue のことがある
+        let receiver = self.stack.len().checked_sub(argc as usize);
+        if let Some(Value::Native(crate::value::NativeValue::PriorityQueue(rc))) =
+            receiver.and_then(|i| self.stack.get(i)).cloned()
+        {
+            let method = match builtin {
+                BuiltinId::ListAdd => "PriorityQueue::add",
+                BuiltinId::ListRemove | BuiltinId::ListRemoveValue => "PriorityQueue::remove",
+                BuiltinId::ListClear => "PriorityQueue::clear",
+                _ => "",
+            };
+            if !method.is_empty() {
+                let args: Vec<Value> = self.stack.drain(self.stack.len() - argc as usize..).collect();
+                match self.exec_native(method, &args, line) {
+                    Ok(_) if builtin == BuiltinId::ListClear => {}
+                    Ok(v) => self.stack.push(v),
+                    Err(outcome) => return Some(outcome),
+                }
+                return None;
+            }
+            if let Some(slot) = receiver.and_then(|i| self.stack.get_mut(i)) {
+                *slot = Value::new_list(rc.borrow().items.clone());
+            }
+        }
         match builtin {
             BuiltinId::IoPrintlnEmpty => self.append_output("\n", false, line),
             BuiltinId::IoPrintln => {
@@ -4064,6 +4088,19 @@ impl Vm {
     }
 
     fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if let (Some(Value::Native(crate::value::NativeValue::PriorityQueue(rc))), Some(op)) =
+            (args.first(), name.strip_prefix("List::"))
+        {
+            if matches!(op, "offer" | "poll" | "peek" | "addAll") {
+                return self.exec_native(&format!("PriorityQueue::{}", op), args, line);
+            }
+            if op == "removeFirst" {
+                return self.exec_native("PriorityQueue::remove", args, line);
+            }
+            let mut as_list = args.to_vec();
+            as_list[0] = Value::new_list(rc.borrow().items.clone());
+            return self.exec_native(name, &as_list, line);
+        }
         if let Some(op) = Self::lazy_stream_native(name, args) {
             return Ok(op);
         }
