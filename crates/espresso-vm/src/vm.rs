@@ -6,6 +6,7 @@ use espresso_core::bytecode::{
     BuiltinId, BytecodeProgram, Constant, OpCode, TypeTag, NO_DEFAULT_METHOD,
 };
 use espresso_core::diagnostic::Diagnostic;
+use espresso_core::exceptions;
 use espresso_core::types::ElemType;
 
 use crate::value::{ClosureValue, Value};
@@ -1595,30 +1596,16 @@ impl Vm {
                     self.handlers.pop();
                 }
             }
-            OpCode::Throw(type_const_idx) => {
-                let ex_type = match &self.program.constants[type_const_idx as usize] {
-                    Constant::String(s) => s.clone(),
-                    _ => "Exception".to_string(),
-                };
-                let msg = self.stack.pop().unwrap_or(Value::Null);
-                match msg {
-                    Value::Exception {
-                        ex_type: inner_type,
-                        message,
-                        cause,
-                    } => {
-                        let jp = message.clone().unwrap_or_else(|| inner_type.clone());
-                        return self.raise_exception_with_cause(&inner_type, message, cause, jp, line);
-                    }
-                    Value::Null => {
-                        return self.raise_exception_jdk(&ex_type, None, ex_type.clone(), line);
-                    }
-                    other => {
-                        let msg_str = self.format_value(&other);
-                        return self.raise_exception_jdk(&ex_type, Some(msg_str.clone()), msg_str, line);
-                    }
+            OpCode::Throw => match self.stack.pop().unwrap_or(Value::Null) {
+                Value::Null => {
+                    return self.raise_exception(
+                        "NullPointerException",
+                        "null を throw することはできません（NullPointerException）".to_string(),
+                        line,
+                    );
                 }
-            }
+                value => return self.raise_value(value, line),
+            },
             OpCode::InstanceOf(tag) => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 let matched = self.value_matches_tag(&val, tag, false);
@@ -4301,17 +4288,6 @@ impl Vm {
                 Some(v) => Ok(Value::Int(crate::hash_table::java_hash_code(v))),
             };
         }
-        if name == "Exception::instanceOf" {
-            let target = match args.get(1) {
-                Some(Value::Str(s)) => s.as_str(),
-                _ => "",
-            };
-            let matched = match args.first() {
-                Some(Value::Exception { ex_type, .. }) => exception_matches(target, ex_type),
-                _ => false,
-            };
-            return Ok(Value::Bool(matched));
-        }
         if name == "Exception::new" {
             let ex_type = match args.first() {
                 Some(Value::Str(s)) => (**s).clone(),
@@ -4327,8 +4303,44 @@ impl Vm {
             };
             return Ok(Value::Exception { ex_type, message, cause });
         }
+        if name == "Exception::newFromCause" {
+            // `new X(cause)` のメッセージは cause.toString() になる
+            let ex_type = args.first().map(|v| v.to_java_string()).unwrap_or_default();
+            let cause = args.get(1).cloned().filter(|v| !matches!(v, Value::Null));
+            let message = match &cause {
+                Some(c) => Some(self.format_element_with_tostring(c, line)?),
+                None => None,
+            };
+            return Ok(Value::Exception {
+                ex_type,
+                message,
+                cause: cause.map(Box::new),
+            });
+        }
+        if name == "Exception::init" || name == "Exception::initFromCause" {
+            // 自作例外の super(...)：Throwable の状態（メッセージと原因）を設定する
+            let (message, cause) = if name == "Exception::init" {
+                (args.get(1).cloned(), args.get(2).cloned())
+            } else {
+                let cause = args.get(1).cloned();
+                let message = match &cause {
+                    Some(c) if !matches!(c, Value::Null) => {
+                        Some(Value::str(self.format_element_with_tostring(c, line)?))
+                    }
+                    _ => None,
+                };
+                (message, cause)
+            };
+            if let Some(Value::Object { fields, .. }) = args.first() {
+                let mut fields = fields.borrow_mut();
+                fields[0] = message.unwrap_or(Value::Null);
+                fields[1] = cause.unwrap_or(Value::Null);
+            }
+            return Ok(Value::Null);
+        }
         if name == "Exception::getCause" {
             return match args.first() {
+                Some(Value::Object { fields, .. }) => Ok(fields.borrow().get(1).cloned().unwrap_or(Value::Null)),
                 Some(Value::Exception { cause: Some(c), .. }) => Ok((**c).clone()),
                 _ => Ok(Value::Null),
             };
@@ -4348,7 +4360,17 @@ impl Vm {
             };
         }
         if name == "Exception::getMessage" {
+            return self.throwable_message(args.first().unwrap_or(&Value::Null), line);
+        }
+        if name == "Exception::superToString" {
             return match args.first() {
+                Some(v) => Ok(Value::str(self.throwable_to_string(v, line)?)),
+                None => Ok(Value::Null),
+            };
+        }
+        if name == "Exception::superGetMessage" {
+            return match args.first() {
+                Some(Value::Object { fields, .. }) => Ok(fields.borrow().first().cloned().unwrap_or(Value::Null)),
                 Some(Value::Exception { message, .. }) => match message {
                     Some(m) => Ok(Value::str(m.clone())),
                     None => Ok(Value::Null),
@@ -4729,6 +4751,7 @@ impl Vm {
                 }
                 _ => false,
             },
+            TypeTag::Exception(idx) => self.is_throwable_of(val, exceptions::BUILTIN_EXCEPTIONS[idx as usize].name),
             TypeTag::Builtin(bc) => matches!(val, Value::Native(n) if n.builtin_class() == bc),
         }
     }
@@ -4760,10 +4783,29 @@ impl Vm {
         jp_diag_message: String,
         line: u32,
     ) -> Option<VmOutcome> {
+        let value = Value::Exception {
+            ex_type: ex_type.to_string(),
+            message: jdk_message,
+            cause,
+        };
+        self.raise_value_with_diag(value, Some(jp_diag_message), line)
+    }
+
+    /// 例外オブジェクトを送出する
+    pub(crate) fn raise_value(&mut self, value: Value, line: u32) -> Option<VmOutcome> {
+        self.raise_value_with_diag(value, None, line)
+    }
+
+    fn raise_value_with_diag(
+        &mut self,
+        value: Value,
+        diag_message: Option<String>,
+        line: u32,
+    ) -> Option<VmOutcome> {
         let matched_idx = self
             .handlers
             .iter()
-            .rposition(|h| exception_matches(&h.exception_type, ex_type));
+            .rposition(|h| h.exception_type == "__finally__" || self.is_throwable_of(&value, &h.exception_type));
         if let Some(idx) = matched_idx {
             let handler = self.handlers[idx].clone();
             self.handlers.truncate(idx);
@@ -4772,75 +4814,99 @@ impl Vm {
             if let Some(frame) = self.frames.last_mut() {
                 frame.ip = handler.catch_ip;
             }
-            self.stack.push(Value::Exception {
-                ex_type: ex_type.to_string(),
-                message: jdk_message,
-                cause,
-            });
+            self.stack.push(value);
             let _ = handler.group_id;
             None
         } else {
+            let ex_type = match &value {
+                Value::Exception { ex_type, .. } => ex_type.clone(),
+                Value::Object { class_id, .. } => self.program.classes[*class_id as usize].name.clone(),
+                _ => "Exception".to_string(),
+            };
+            let message = match diag_message {
+                Some(m) => m,
+                None => match self.throwable_message(&value, line) {
+                    Ok(Value::Null) => ex_type.clone(),
+                    Ok(m) => m.to_java_string(),
+                    Err(outcome) => return Some(outcome),
+                },
+            };
             self.finished = true;
             Some(VmOutcome::RuntimeError(
-                Diagnostic::runtime(jp_diag_message, line).with_exception(ex_type),
+                Diagnostic::runtime(message, line).with_exception(ex_type),
             ))
         }
+    }
+
+    /// 例外 `val` が、catch 節などに書かれた型 `type_name`（`A|B` 形式も可）に当てはまるか
+    fn is_throwable_of(&self, val: &Value, type_name: &str) -> bool {
+        type_name.split('|').map(str::trim).any(|t| match val {
+            Value::Exception { ex_type, .. } => exceptions::is_subtype(ex_type, t),
+            Value::Object { class_id, .. } => {
+                let mut cur = Some(*class_id);
+                while let Some(meta) = cur.and_then(|c| self.program.classes.get(c as usize)) {
+                    if meta.name == t {
+                        return true;
+                    }
+                    if let Some(sup) = &meta.super_exception {
+                        return exceptions::is_subtype(sup, t);
+                    }
+                    cur = meta.parent;
+                }
+                false
+            }
+            _ => false,
+        })
+    }
+
+    fn is_user_exception(&self, class_id: u16) -> bool {
+        let mut cur = Some(class_id);
+        while let Some(meta) = cur.and_then(|c| self.program.classes.get(c as usize)) {
+            if meta.super_exception.is_some() {
+                return true;
+            }
+            cur = meta.parent;
+        }
+        false
+    }
+
+    /// `getMessage()`（自作例外でのオーバーライドを含む）
+    fn throwable_message(&mut self, val: &Value, line: u32) -> Result<Value, VmOutcome> {
+        match val {
+            Value::Exception { message: Some(m), .. } => Ok(Value::str(m.clone())),
+            Value::Object { class_id, fields } => {
+                if let Some(func_id) = self.find_vtable_method(*class_id, "getMessage()") {
+                    let closure = ClosureValue::Function {
+                        func_id,
+                        captures: Vec::new(),
+                    };
+                    return self.call_closure_sync(&closure, vec![val.clone()], line);
+                }
+                Ok(fields.borrow().first().cloned().unwrap_or(Value::Null))
+            }
+            _ => Ok(Value::Null),
+        }
+    }
+
+    /// `Throwable.toString()`：「クラス名: メッセージ」
+    fn throwable_to_string(&mut self, val: &Value, line: u32) -> Result<String, VmOutcome> {
+        let Value::Object { class_id, .. } = val else {
+            return Ok(self.format_value(val));
+        };
+        let name = self.program.classes[*class_id as usize].jvm_name.clone();
+        Ok(match self.throwable_message(val, line)? {
+            Value::Null => name,
+            m => format!("{}: {}", name, m.to_java_string()),
+        })
     }
 
     fn format_exception_fqn(&self, ex_type: &str) -> String {
         if ex_type.contains('.') || ex_type.contains('$') {
             return ex_type.to_string();
         }
-        match ex_type {
-            "Throwable"
-            | "Error"
-            | "Exception"
-            | "RuntimeException"
-            | "ArithmeticException"
-            | "NullPointerException"
-            | "ArrayIndexOutOfBoundsException"
-            | "IndexOutOfBoundsException"
-            | "StringIndexOutOfBoundsException"
-            | "NumberFormatException"
-            | "IllegalArgumentException"
-            | "IllegalStateException"
-            | "ClassCastException"
-            | "UnsupportedOperationException"
-            | "NegativeArraySizeException"
-            | "SecurityException"
-            | "IllegalMonitorStateException"
-            | "InterruptedException"
-            | "CloneNotSupportedException"
-            | "AssertionError"
-            | "StackOverflowError"
-            | "OutOfMemoryError" => format!("java.lang.{}", ex_type),
-            "NoSuchElementException"
-            | "InputMismatchException"
-            | "ConcurrentModificationException"
-            | "EmptyStackException"
-            | "IllegalFormatException"
-            | "IllegalFormatConversionException"
-            | "MissingFormatArgumentException"
-            | "UnknownFormatConversionException" => format!("java.util.{}", ex_type),
-            "PatternSyntaxException" => "java.util.regex.PatternSyntaxException".to_string(),
-            "IOException" | "FileNotFoundException" | "EOFException" | "UncheckedIOException" => {
-                format!("java.io.{}", ex_type)
-            }
-            "DateTimeException" => "java.time.DateTimeException".to_string(),
-            "DateTimeParseException" => "java.time.format.DateTimeParseException".to_string(),
-            other => {
-                let is_compact = self
-                    .program
-                    .functions
-                    .get(self.program.entry_function as usize)
-                    .map(|f| f.name == "main")
-                    .unwrap_or(false);
-                if is_compact {
-                    format!("Main${}", other)
-                } else {
-                    other.to_string()
-                }
-            }
+        match exceptions::index_of(ex_type) {
+            Some(i) => format!("{}.{}", exceptions::BUILTIN_EXCEPTIONS[i].package, ex_type),
+            None => ex_type.to_string(),
         }
     }
 
@@ -5083,6 +5149,9 @@ impl Vm {
                     let res = self.call_closure_sync(&closure, vec![val.clone()], line)?;
                     return Ok(self.format_value(&res));
                 }
+                if self.is_user_exception(*class_id) {
+                    return self.throwable_to_string(val, line);
+                }
                 Ok(self.format_value(val))
             }
             Value::List(rc) => {
@@ -5199,6 +5268,11 @@ impl Vm {
                         }
                         out.push(']');
                         out
+                    } else if self.is_user_exception(*class_id) {
+                        match fields.borrow().first() {
+                            None | Some(Value::Null) => meta.jvm_name.clone(),
+                            Some(m) => format!("{}: {}", meta.jvm_name, m.to_java_string()),
+                        }
                     } else {
                         format!("{}@{:x}", meta.jvm_name, Rc::as_ptr(fields) as usize)
                     }
@@ -5903,33 +5977,6 @@ fn format_float_sci_half_up(d: f64, prec: usize, upper: bool) -> String {
         out.push_str(&format!("{:02}", -exp));
     }
     out
-}
-
-fn exception_matches(catch_type: &str, thrown_type: &str) -> bool {
-    if catch_type.contains('|') {
-        return catch_type
-            .split('|')
-            .any(|part| exception_matches(part.trim(), thrown_type));
-    }
-    if catch_type == "__finally__" || catch_type == "Throwable" {
-        return true;
-    }
-    if catch_type == "Error" {
-        return thrown_type.ends_with("Error");
-    }
-    if catch_type == "Exception" || catch_type == "RuntimeException" {
-        return !thrown_type.ends_with("Error");
-    }
-    if catch_type == thrown_type {
-        return true;
-    }
-    if catch_type == "IndexOutOfBoundsException"
-        && (thrown_type == "ArrayIndexOutOfBoundsException"
-            || thrown_type == "StringIndexOutOfBoundsException")
-    {
-        return true;
-    }
-    false
 }
 
 fn default_value_for(elem: ElemType) -> Value {

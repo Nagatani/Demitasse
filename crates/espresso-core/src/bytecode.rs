@@ -167,6 +167,8 @@ pub enum TypeTag {
     Boolean,
     Class(u16),
     Builtin(BuiltinClass),
+    /// 組み込み例外（`exceptions::BUILTIN_EXCEPTIONS` での位置）
+    Exception(u8),
     Array,
     List,
     Set,
@@ -285,8 +287,8 @@ pub enum OpCode {
     EnterTry(u16, i32),
     /// 直近の例外ハンドラを解除（pop する個数）
     LeaveTry(u8),
-    /// 例外を送出（例外型名の定数インデックス; スタックトップにメッセージ文字列）
-    Throw(u16),
+    /// スタックトップの例外オブジェクトを送出する
+    Throw,
     /// 実行時型チェック（instanceof）
     InstanceOf(TypeTag),
     /// 参照型キャストの実行時チェック（失敗時 ClassCastException）
@@ -399,6 +401,9 @@ pub struct ClassMeta {
     pub vtable: Vec<(String, u16)>,
     /// クラス固有の遅延 <clinit> 関数 ID（JLS 12.4.1）
     pub clinit_func_id: Option<u16>,
+    /// 組み込み例外を直接継承する自作例外なら、その親の名前。
+    /// 自作例外のフィールド 0・1 は、メッセージと原因（`Throwable` の状態）になる
+    pub super_exception: Option<String>,
 }
 
 /// コンパイル済みプログラム全体
