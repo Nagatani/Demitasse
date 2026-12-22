@@ -910,20 +910,40 @@ void main() {
         name: "issue96_math_format_regex_time",
         source: r#"
 void main() {
- IO.println(Math.floorMod(7, -3) + " " + Math.floorMod(-7, 3) + " " + Math.floorDiv(-7, 2) + " " + Math.floorDiv(7L, -2) + " " + Math.min(3L, 2) + " " + Math.round(2.5) + " " + Math.round(-2.5) + " " + Math.round(2.4f) + " " + Math.min(1f, 2f) + Math.clamp(15L, 0, 10));
+ IO.println(Math.floorMod(7, -3));
+ IO.println(Math.floorMod(-7, 3));
+ IO.println(Math.floorDiv(-7, 2));
+ IO.println(Math.floorDiv(7L, -2));
+ IO.println(Math.min(3L, 2));
+ IO.println(Math.round(2.5));
+ IO.println(Math.round(-2.5));
+ IO.println(Math.round(2.4f));
+ IO.println(Math.min(1f, 2f) + Math.clamp(15L, 0, 10));
  int r = Math.round(2.5f); long q = Math.round(3.7); int z = (int) Math.round(1.2); IO.println(r + q + z);
- IO.println(new BigDecimal(0.1).toString().length() + " " + BigDecimal.valueOf(0.1) + " " + BigDecimal.valueOf(100.0) + " " + BigDecimal.valueOf(5) + " " + new BigDecimal(2.5));
+ IO.println(new BigDecimal(0.1).toString().length());
+ IO.println(BigDecimal.valueOf(0.1));
+ IO.println(BigDecimal.valueOf(100.0));
+ IO.println(BigDecimal.valueOf(5));
+ IO.println(new BigDecimal(2.5));
  IO.println(String.format("%05d|%-5s|%1$s|%,.1f|%08.3f|%.1f", 42, "ab", new BigDecimal("12345.65"), new BigDecimal("-3.14159"), new BigDecimal("0.05")));
- IO.println("a-b_c".replaceAll("(?<x>[a-z])-(?<y>[a-z])", "${y}-${x}") + " " + "price: $5".replaceAll("\\$(\\d)", "\\$$1$1") + " " + "foobar".replaceAll("(?<=foo)bar", "X") + " " + "foobaz".matches("foo(?!bar).*") + " " + "aXbxc".split("(?i)x").length);
+ IO.println("a-b_c".replaceAll("(?<x>[a-z])-(?<y>[a-z])", "${y}-${x}"));
+ IO.println("price: $5".replaceAll("\\$(\\d)", "\\$$1$1"));
+ IO.println("foobar".replaceAll("(?<=foo)bar", "X"));
+ IO.println("foobaz".matches("foo(?!bar).*"));
+ IO.println("aXbxc".split("(?i)x").length);
  try { IO.println("a".matches("(a")); } catch (PatternSyntaxException e) { IO.println("pse"); }
- IO.println(LocalDate.parse("2025/04/01", DateTimeFormatter.ofPattern("yyyy/MM/dd")) + " " + LocalDate.parse("1/2/2025", DateTimeFormatter.ofPattern("d/M/yyyy")) + " " + LocalTime.parse("09:05") + " " + LocalDateTime.parse("2025-04-01T10:20:30") + " " + LocalDateTime.parse("2025-04-01 10:20", DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+ IO.println(LocalDate.parse("2025/04/01", DateTimeFormatter.ofPattern("yyyy/MM/dd")));
+ IO.println(LocalDate.parse("1/2/2025", DateTimeFormatter.ofPattern("d/M/yyyy")));
+ IO.println(LocalTime.parse("09:05"));
+ IO.println(LocalDateTime.parse("2025-04-01T10:20:30"));
+ IO.println(LocalDateTime.parse("2025-04-01 10:20", DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
  for (String s : List.of("2025-02-30", "2025-13-01", "abc", "2025-04-01x")) try { LocalDate.parse(s); IO.println("ok"); } catch (DateTimeParseException e) { IO.print("ng "); }
  IO.println(LocalTime.of(0, 5).format(DateTimeFormatter.ofPattern("h:mm")) + LocalTime.of(12, 5).format(DateTimeFormatter.ofPattern("hh:mm")));
  Long a = 5L; Integer b = 5; Object o = 5; IO.println(a.equals(5L) + " " + b.equals(5) + " " + o.equals(5L) + " " + (a == 5) + " " + new HashSet<>(List.of(1, 2)).contains(1) + List.of(1L, 2L).contains(1L));
  Stack<String> st = new Stack<>(); st.push("a"); st.push("b"); IO.println(st.peek() + st.pop() + st.size() + st.isEmpty() + st); Deque<Integer> dq = new ArrayDeque<>(); dq.push(1); dq.push(2); IO.println(dq + " " + dq.pop());
 }
 "#,
-        expected_output: "-2 2 -4 -4 2 3 -2 2 1.010\n8\n57 0.1 100.0 5 2.5\n00042|ab   |42|12,345.7|-003.142|0.1\nb-a_c price: $55 fooX true 3\npse\n2025-04-01 2025-02-01 09:05 2025-04-01T10:20:30 2025-04-01T10:20\nng ng ng ng 12:0512:05\ntrue true false true truetrue\nbb1false[a]\n[2, 1] 2\n",
+        expected_output: "-2\n2\n-4\n-4\n2\n3\n-2\n2\n11.0\n8\n57\n0.1\n100.0\n5\n2.5\n00042|ab   |42|12,345.7|-003.142|0.1\nb-a_c\nprice: $55\nfooX\ntrue\n3\npse\n2025-04-01\n2025-02-01\n09:05\n2025-04-01T10:20:30\n2025-04-01T10:20\nng ng ng ng 12:0512:05\ntrue true false true truetrue\nbb1false[a]\n[2, 1] 2\n",
     },
     PositiveCase {
         name: "issue96_streams",
