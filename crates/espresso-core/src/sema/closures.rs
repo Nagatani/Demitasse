@@ -331,8 +331,19 @@ impl Analyzer {
         values
     }
 
-    /// `List` や `list.iterator()` を、`prelude.java` の `Iterable`・`Iterator` として使えるか
+    /// `List` や `list.iterator()` を、`Collection` や、`prelude.java` の `Iterable`・`Iterator` として使えるか
     pub(super) fn fits_prelude(&self, from: Type, to: Type) -> bool {
+        if let Type::Collection(target) = to {
+            return match from {
+                Type::List(elem) | Type::Set(elem) | Type::Collection(elem) => {
+                    elem == ElemType::Object
+                        || self.same_generic(Type::List(elem), Type::List(target))
+                        || matches!((elem, target), (ElemType::Class(a), ElemType::Class(b)) if self.is_subclass(a, b))
+                }
+                Type::Builtin(BuiltinClass::PriorityQueue) => true,
+                _ => false,
+            };
+        }
         let Type::Class(cid) = to else { return false };
         if !self.has_prelude {
             return false;
@@ -343,7 +354,7 @@ impl Analyzer {
             _ => true,
         };
         match from {
-            Type::List(elem) | Type::Set(elem) => name == "Iterable" && accepts(elem),
+            Type::List(elem) | Type::Set(elem) | Type::Collection(elem) => name == "Iterable" && accepts(elem),
             Type::Builtin(BuiltinClass::Iterator) => name == "Iterator",
             _ => false,
         }
@@ -416,6 +427,52 @@ impl Analyzer {
             let outer_cid = s.current_class.filter(|_| s.has_this())?;
             Some((s.this_expr(outer_cid, span), 0, false))
         }, "__outer")
+    }
+
+    /// `Outer.this`
+    pub(super) fn qualified_this(&mut self, class: u16, span: Span) -> TypedExpr {
+        let mut current = match self.current_class.filter(|_| self.has_this()) {
+            Some(cid) => self.this_expr(cid, span),
+            None => {
+                self.error("this はインスタンスメソッドまたはコンストラクタ内でのみ使用できます", span);
+                return error_typed_expr(span.line);
+            }
+        };
+        while let Type::Class(cid) = current.ty {
+            if self.origin(cid) == class {
+                return current;
+            }
+            let outer = match self.lookup_class_field(cid, "__outer") {
+                Some(field) => Some(field),
+                None => self.capture_outer_this(cid, span),
+            };
+            let Some(outer) = outer else { break };
+            current = TypedExpr {
+                kind: TypedExprKind::GetField { target: Box::new(current), field_idx: outer.idx },
+                ty: outer.ty,
+                line: span.line,
+            };
+        }
+        let name = self.classes[class as usize].name.clone();
+        self.error(format!("ここでは '{name}.this' を使用できません（{name} のインスタンスの中ではありません）"), span);
+        error_typed_expr(span.line)
+    }
+
+    /// `Collection` のメソッド。List と同じように解析し、実行時に Set などへ振り分ける
+    pub(super) fn collection_as_list(&mut self, receiver: TypedExpr, name: &str, args: &[Expr], span: Span) -> Option<TypedExpr> {
+        let Type::Collection(elem) = receiver.ty else { return Some(receiver) };
+        let is_collection_method = match (name, args.len()) {
+            ("size" | "isEmpty" | "clear" | "iterator" | "stream" | "toString" | "hashCode" | "getClass", 0) => true,
+            ("add" | "remove" | "contains" | "equals" | "forEach" | "removeIf", 1) => true,
+            ("addAll" | "removeAll" | "retainAll" | "containsAll", 1) => true,
+            ("toArray", 0 | 1) => true,
+            _ => false,
+        };
+        if !is_collection_method {
+            self.error(format!("Collection 型にメソッド '.{name}' は存在しません"), span);
+            return None;
+        }
+        Some(TypedExpr { ty: Type::List(elem), ..receiver })
     }
 
     fn this_expr(&mut self, cid: u16, span: Span) -> TypedExpr {
@@ -724,6 +781,9 @@ impl Analyzer {
                 if d == r.dims {
                     self.infer_from_ann(g, &r.base, e.to_type(), b);
                 }
+            } else if r.dims == 1 {
+                // 可変長引数に、要素を1つずつ渡したとき
+                self.infer_from_ann(g, &r.base, ty, b);
             }
             return;
         }
@@ -768,7 +828,7 @@ impl Analyzer {
         };
         for (i, a) in args.iter().enumerate() {
             let part = match (ty, i) {
-                (Type::List(e) | Type::Set(e) | Type::Optional(e) | Type::Stream(e), 0) => Some(e),
+                (Type::List(e) | Type::Collection(e) | Type::Set(e) | Type::Optional(e) | Type::Stream(e), 0) => Some(e),
                 (Type::Map(k, _), 0) => Some(k),
                 (Type::Map(_, v), 1) => Some(v),
                 (Type::MapEntry(k, _), 0) => Some(k.to_elem()),

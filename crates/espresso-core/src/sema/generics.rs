@@ -114,7 +114,7 @@ impl Analyzer {
             Type::Class(c) => {
                 1 + self.classes[c as usize].type_args.iter().map(|&a| self.type_depth(a)).max().unwrap_or(0)
             }
-            Type::List(e) | Type::Set(e) | Type::Optional(e) | Type::Array(e, _) => 1 + self.type_depth(e.to_type()),
+            Type::List(e) | Type::Collection(e) | Type::Set(e) | Type::Optional(e) | Type::Array(e, _) => 1 + self.type_depth(e.to_type()),
             Type::Map(k, v) => 1 + self.type_depth(k.to_type()).max(self.type_depth(v.to_type())),
             _ => 0,
         }
@@ -253,6 +253,7 @@ impl Analyzer {
             Type::Class(c) => Type::Class(self.origin(c)),
             Type::Array(e, d) => Type::Array(ElemType::from_type(self.erase(e.to_type())).unwrap_or(any), d),
             Type::List(_) => Type::List(any),
+            Type::Collection(_) => Type::Collection(any),
             Type::Set(_) => Type::Set(any),
             Type::Map(_, _) => Type::Map(any, any),
             Type::Optional(_) => Type::Optional(any),
@@ -270,6 +271,7 @@ impl Analyzer {
         match (a, b) {
             (Type::Class(x), Type::Class(y)) => self.origin(x) == self.origin(y),
             (Type::List(x), Type::List(y))
+            | (Type::Collection(x), Type::Collection(y))
             | (Type::Set(x), Type::Set(y))
             | (Type::Optional(x), Type::Optional(y))
             | (Type::Stream(x), Type::Stream(y)) => is_raw(x) || is_raw(y) || same(x, y),

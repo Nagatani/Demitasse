@@ -150,6 +150,7 @@ pub enum TypeAnn {
     String,
     Object,
     List,
+    Collection,
     Set,
     Map,
     Optional,
@@ -425,6 +426,8 @@ pub enum ExprKind {
         sorted: bool,
     },
     NewMap {
+        /// `new LinkedHashMap<>(16, 0.75f, true)` の3番目の引数
+        access_order: Option<Box<Expr>>,
         key_ty: Option<TypeAnn>,
         val_ty: Option<TypeAnn>,
         init: Option<Box<Expr>>,

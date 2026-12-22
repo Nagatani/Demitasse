@@ -122,6 +122,8 @@ pub struct JavaHashMap {
     pub mod_count: u64,
     /// 最初に作る表の大きさ（0 なら 16）
     initial_cap: usize,
+    /// 使った順に並べる（`new LinkedHashMap<>(16, 0.75f, true)`）
+    pub access_order: bool,
 }
 
 impl Default for JavaHashMap {
@@ -141,6 +143,7 @@ impl JavaHashMap {
             immutable: false,
             mod_count: 0,
             initial_cap: 0,
+            access_order: false,
         }
     }
 
@@ -154,6 +157,7 @@ impl JavaHashMap {
             immutable: false,
             mod_count: 0,
             initial_cap: 0,
+            access_order: false,
         }
     }
 
@@ -167,6 +171,7 @@ impl JavaHashMap {
             immutable: false,
             mod_count: 0,
             initial_cap: 0,
+            access_order: false,
         }
     }
 
@@ -284,9 +289,14 @@ impl JavaHashMap {
         }
         let mask = self.buckets.len() - 1;
         let idx = (h as usize) & mask;
-        for (eh, ek, ev, _) in &mut self.buckets[idx] {
+        for (eh, ek, ev, seq) in &mut self.buckets[idx] {
             if *eh == h && eq(ek, &key)? {
                 let prev = std::mem::replace(ev, value);
+                if self.access_order {
+                    *seq = self.next_seq;
+                    self.next_seq += 1;
+                    self.mod_count += 1;
+                }
                 return Ok(Some(prev));
             }
         }
@@ -334,6 +344,26 @@ impl JavaHashMap {
         self.next_seq += 1;
         self.len += 1;
         self.mod_count += 1;
+    }
+
+    /// アクセス順の Map で、使われたキーを最後へ移す
+    pub fn touch<E, F>(&mut self, h: u32, key: &Value, mut eq: F) -> Result<(), E>
+    where
+        F: FnMut(&Value, &Value) -> Result<bool, E>,
+    {
+        if !self.access_order || self.buckets.is_empty() {
+            return Ok(());
+        }
+        let idx = (h as usize) & (self.buckets.len() - 1);
+        for (eh, ek, _, seq) in &mut self.buckets[idx] {
+            if *eh == h && eq(ek, key)? {
+                *seq = self.next_seq;
+                self.next_seq += 1;
+                self.mod_count += 1;
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub fn get_with_hash<E, F>(&self, h: u32, key: &Value, mut eq: F) -> Result<Option<Value>, E>

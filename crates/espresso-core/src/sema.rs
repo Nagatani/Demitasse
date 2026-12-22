@@ -1643,7 +1643,14 @@ impl Analyzer {
         let instance_fields: Vec<&FieldDecl> = cls.fields.iter().filter(|f| !f.is_static).collect();
         let own_field_offset = self.classes[cid as usize].fields.len() - instance_fields.len();
         let mut field_init_stmts = Vec::new();
+        // `super(16, 0.75f, true)` で作った Map を、フィールドの初期化で上書きしない
+        let sets_backing = ctor_opt.and_then(|c| c.body.first()).is_some_and(|s| {
+            matches!(&s.kind, StmtKind::ExprStmt(Expr { kind: ExprKind::SuperCtorCall { args }, .. }) if !args.is_empty())
+        });
         for (idx_in_cls, f) in instance_fields.iter().enumerate() {
+            if f.name == "__backing" && sets_backing {
+                continue;
+            }
             if let Some(ref init_expr) = f.init {
                 let field_idx = (own_field_offset + idx_in_cls) as u16;
                 let fty = self.classes[cid as usize].fields[field_idx as usize].ty;
@@ -2347,7 +2354,7 @@ impl Analyzer {
                         let elem = self.priority_queue_elem(&ti);
                         (TypedExpr { ty: Type::List(elem), ..ti }, true, elem.to_type())
                     }
-                    Type::Set(elem) => {
+                    Type::Set(elem) | Type::Collection(elem) => {
                         let l = ti.line;
                         let as_list = TypedExpr {
                             kind: TypedExprKind::CallBuiltin {
@@ -2934,13 +2941,15 @@ impl Analyzer {
                     }
                 }
             },
+            // 文法上、ここに来るのは `super.フィールド` のとき
             ExprKind::Super => {
-                self.error("super は super(...) または super.メソッド名(...) の形で使用してください", expr.span);
-                TypedExpr {
-                    kind: TypedExprKind::NullLit,
-                    ty: Type::Error,
-                    line,
-                }
+                let parent = self.current_class.filter(|_| self.has_this()).and_then(|cid| self.classes[cid as usize].parent);
+                let Some(parent) = parent else {
+                    self.error("super は、親クラスを持つクラスのメソッドまたはコンストラクタ内でのみ使用できます", expr.span);
+                    return error_typed_expr(line);
+                };
+                let slot = self.resolve_this_slot(expr.span);
+                TypedExpr { kind: TypedExprKind::LocalGet(slot), ty: Type::Class(parent), line }
             }
             ExprKind::Ident(name) => {
                 if let Some(var) = self.lookup_var(name) {
@@ -3060,6 +3069,15 @@ impl Analyzer {
                             ty: Type::Boolean,
                             line,
                         },
+                        (Type::Object | Type::Any, Type::Collection(_))
+                        | (Type::Collection(_), Type::List(_) | Type::Set(_)) => TypedExpr {
+                            kind: TypedExprKind::CheckCast { expr: Box::new(ti), tag: self.type_to_tag(target, expr.span) },
+                            ty: target,
+                            line,
+                        },
+                        (from, Type::Collection(_)) if self.fits_prelude(from, target) => {
+                            TypedExpr { kind: ti.kind, ty: target, line }
+                        }
                         (Type::Object | Type::Any, Type::Set(e)) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
@@ -3722,6 +3740,13 @@ impl Analyzer {
                     line,
                 }
             }
+            ExprKind::FieldAccess { target, name } if name == "this" => match self.class_of_path(target) {
+                Some(cid) => self.qualified_this(cid, expr.span),
+                None => {
+                    self.error("'.this' の前には、囲んでいるクラスの名前が必要です", expr.span);
+                    error_typed_expr(line)
+                }
+            },
             ExprKind::FieldAccess { target, name } => {
                 if self.is_compact_this(target) {
                     if let Some(&gvar) = self.globals.get(name) {
@@ -4180,6 +4205,15 @@ impl Analyzer {
                         if self.classes[cid as usize].is_exception {
                             return self.analyze_exception_super_call(cid, args, expr.span);
                         }
+                        let backing = self.lookup_class_field(cid, "__backing").map(|f| f.ty);
+                        if let (Some(Type::Map(_, _)), [capacity, rest @ ..]) = (backing, &args[..]) {
+                            if rest.len() <= 2 {
+                                return self.reset_backing_map(capacity, rest.get(1), expr.span);
+                            }
+                        }
+                        if backing.is_some() && args.is_empty() {
+                            return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line };
+                        }
                         self.error("親クラスが存在しないため super(...) を呼び出せません", expr.span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                     }
@@ -4441,7 +4475,7 @@ impl Analyzer {
                     Some(e)
                 } else if let Some(ref ti) = typed_init {
                     match ti.ty {
-                        Type::List(e) | Type::Set(e) => Some(e),
+                        Type::List(e) | Type::Collection(e) | Type::Set(e) => Some(e),
                         Type::Builtin(BuiltinClass::PriorityQueue) => Some(ElemType::Object),
                         _ => None,
                     }
@@ -4500,7 +4534,7 @@ impl Analyzer {
                     Some(e)
                 } else if let Some(ref ti) = typed_init {
                     match ti.ty {
-                        Type::List(e) | Type::Set(e) | Type::Comparator(e) => Some(e),
+                        Type::List(e) | Type::Collection(e) | Type::Set(e) | Type::Comparator(e) => Some(e),
                         Type::Class(_) | Type::Builtin(BuiltinClass::PriorityQueue) => Some(ElemType::Object),
                         _ => None,
                     }
@@ -4551,7 +4585,7 @@ impl Analyzer {
                     }
                 }
             }
-            ExprKind::NewMap { key_ty, val_ty, init, linked, sorted } => {
+            ExprKind::NewMap { key_ty, val_ty, init, access_order, linked, sorted } => {
                 // TreeMap の引数は、Map のほかに Comparator のこともある
                 let init_expected = if *sorted {
                     let key = match (key_ty, expected) {
@@ -4597,8 +4631,13 @@ impl Analyzer {
                         line,
                     }
                 } else if *linked {
-                    let args = match typed_init {
-                        Some(ti) if matches!(ti.ty, Type::Map(_, _)) => vec![ti],
+                    let args = match (typed_init, access_order) {
+                        (_, Some(order)) => {
+                            let order_span = order.span;
+                            let order = self.analyze_expr(order);
+                            vec![self.coerce_for_assignment(order, Type::Boolean, order_span, "accessOrder の引数")]
+                        }
+                        (Some(ti), None) if matches!(ti.ty, Type::Map(_, _)) => vec![ti],
                         _ => vec![],
                     };
                     TypedExpr {
@@ -5718,7 +5757,7 @@ impl Analyzer {
                 if name == "copyOf" && args.len() == 1 {
                     let arg = self.analyze_expr(&args[0]);
                     let elem = match arg.ty {
-                        Type::Set(e) | Type::List(e) => e,
+                        Type::Set(e) | Type::Collection(e) | Type::List(e) => e,
                         _ => ElemType::Object,
                     };
                     return TypedExpr {
@@ -6329,7 +6368,7 @@ impl Analyzer {
             if q == "List" && name == "copyOf" && args.len() == 1 {
                 let a = self.analyze_expr(&args[0]);
                 let elem = match a.ty {
-                    Type::List(e) | Type::Set(e) => e,
+                    Type::List(e) | Type::Collection(e) | Type::Set(e) => e,
                     _ => ElemType::Object,
                 };
                 return TypedExpr {
@@ -6344,7 +6383,7 @@ impl Analyzer {
             if q == "Set" && name == "copyOf" && args.len() == 1 {
                 let a = self.analyze_expr(&args[0]);
                 let elem = match a.ty {
-                    Type::List(e) | Type::Set(e) => e,
+                    Type::List(e) | Type::Collection(e) | Type::Set(e) => e,
                     _ => ElemType::Object,
                 };
                 return TypedExpr {
@@ -6672,7 +6711,19 @@ impl Analyzer {
                     return error_typed_expr(line);
                 }
             }
-            let mut tt = self.analyze_expr(target_expr);
+            let tt = self.analyze_expr(target_expr);
+            let is_collection = matches!(tt.ty, Type::Collection(_));
+            let Some(mut tt) = self.collection_as_list(tt, name, args, span) else {
+                return error_typed_expr(line);
+            };
+            if is_collection && name == "remove" {
+                let value = self.analyze_expr(&args[0]);
+                return TypedExpr {
+                    kind: TypedExprKind::CallBuiltin { builtin: BuiltinId::ListRemoveValue, args: vec![tt, value] },
+                    ty: Type::Boolean,
+                    line,
+                };
+            }
             if let Type::Class(cid) = tt.ty {
                 if !self.classes[cid as usize].methods.contains_key(name)
                     && !matches!(name, "equals" | "hashCode" | "toString" | "getClass")
@@ -6838,6 +6889,8 @@ impl Analyzer {
                         | "isBlank"
                         | "test"
                         | "apply"
+                        | "getKey"
+                        | "getValue"
                 )
             {
                 let mut call_args = vec![tt];
@@ -7724,7 +7777,7 @@ impl Analyzer {
                 let arg = typed_args.into_iter().next().unwrap();
                 let context = format!("Set.{} の引数", name);
                 let val = if name == "add" {
-                    self.coerce_for_assignment(arg, elem_ty, raw_args[0].span, &context)
+                    self.coerce_element(arg, elem_ty, raw_args[0].span, &context)
                 } else {
                     self.coerce_lookup_arg(arg, elem_ty, raw_args[0].span, &context)
                 };
@@ -7861,8 +7914,8 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: v_ty, line };
                 }
                 let mut it = typed_args.into_iter();
-                let ka = self.coerce_for_assignment(it.next().unwrap(), k_ty, raw_args[0].span, "Map.put のキー");
-                let va = self.coerce_for_assignment(it.next().unwrap(), v_ty, raw_args[1].span, "Map.put の値");
+                let ka = self.coerce_element(it.next().unwrap(), k_ty, raw_args[0].span, "Map.put のキー");
+                let va = self.coerce_element(it.next().unwrap(), v_ty, raw_args[1].span, "Map.put の値");
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::MapPut,
@@ -7901,7 +7954,7 @@ impl Analyzer {
                 }
                 let mut it = typed_args.into_iter();
                 let ka = self.coerce_lookup_arg(it.next().unwrap(), k_ty, raw_args[0].span, "Map.getOrDefault のキー");
-                let da = self.coerce_for_assignment(it.next().unwrap(), v_ty, raw_args[1].span, "Map.getOrDefault のデフォルト値");
+                let da = self.coerce_element(it.next().unwrap(), v_ty, raw_args[1].span, "Map.getOrDefault のデフォルト値");
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::MapGetOrDefault,
@@ -7936,7 +7989,7 @@ impl Analyzer {
                     self.error("Map.containsValue の引数は 1個である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
                 }
-                let va = self.coerce_for_assignment(
+                let va = self.coerce_element(
                     typed_args.into_iter().next().unwrap(),
                     v_ty,
                     raw_args[0].span,
@@ -8027,6 +8080,19 @@ impl Analyzer {
                     line,
                 }
             }
+            "floorEntry" | "ceilingEntry" | "higherEntry" | "lowerEntry" if typed_args.len() == 1 => {
+                let key = self.coerce_lookup_arg(
+                    typed_args.into_iter().next().unwrap(),
+                    k_ty,
+                    raw_args[0].span,
+                    &format!("Map.{name} の引数"),
+                );
+                TypedExpr {
+                    kind: TypedExprKind::CallNative { name: format!("Map::{name}"), args: vec![receiver, key] },
+                    ty: Type::MapEntry(k.to_simple(), v.to_simple()),
+                    line,
+                }
+            }
             "floorKey" | "ceilingKey" | "higherKey" | "lowerKey" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
@@ -8045,6 +8111,11 @@ impl Analyzer {
                     args: vec![receiver],
                 },
                 ty: Type::MapEntry(k.to_simple(), v.to_simple()),
+                line,
+            },
+            "navigableKeySet" => TypedExpr {
+                kind: TypedExprKind::CallBuiltin { builtin: BuiltinId::MapKeySet, args: vec![receiver] },
+                ty: Type::Set(k),
                 line,
             },
             "descendingKeySet" => TypedExpr {
@@ -8100,7 +8171,7 @@ impl Analyzer {
         match name {
             "add" => match typed_args.len() {
                 1 => {
-                    let val = self.coerce_for_assignment(
+                    let val = self.coerce_element(
                         typed_args.into_iter().next().unwrap(),
                         elem_ty,
                         raw_args[0].span,
@@ -8123,7 +8194,7 @@ impl Analyzer {
                         raw_args[0].span,
                         "List.add のインデックス",
                     );
-                    let val = self.coerce_for_assignment(
+                    let val = self.coerce_element(
                         it.next().unwrap(),
                         elem_ty,
                         raw_args[1].span,
@@ -8175,7 +8246,7 @@ impl Analyzer {
                     raw_args[0].span,
                     "List.set のインデックス",
                 );
-                let val = self.coerce_for_assignment(
+                let val = self.coerce_element(
                     it.next().unwrap(),
                     elem_ty,
                     raw_args[1].span,
@@ -8214,7 +8285,7 @@ impl Analyzer {
                         line,
                     }
                 } else {
-                    let coerced = self.coerce_for_assignment(
+                    let coerced = self.coerce_element(
                         arg,
                         elem_ty,
                         raw_args[0].span,
@@ -8228,6 +8299,20 @@ impl Analyzer {
                         ty: Type::Boolean,
                         line,
                     }
+                }
+            }
+            "empty" if typed_args.is_empty() => TypedExpr {
+                kind: TypedExprKind::CallBuiltin { builtin: BuiltinId::ListIsEmpty, args: vec![receiver] },
+                ty: Type::Boolean,
+                line,
+            },
+            "search" if typed_args.len() == 1 => {
+                let arg = typed_args.into_iter().next().unwrap();
+                let value = self.coerce_lookup_arg(arg, elem_ty, raw_args[0].span, "Stack.search の引数");
+                TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "Stack::search".to_string(), args: vec![receiver, value] },
+                    ty: Type::Int,
+                    line,
                 }
             }
             "size" => {
@@ -11010,6 +11095,14 @@ impl Analyzer {
         if arg.ty.is_numeric() && elem_ty.is_numeric() {
             return arg;
         }
+        self.coerce_element(arg, elem_ty, span, context)
+    }
+
+    /// コレクションの要素への代入。要素は `Integer` などの参照型なので、null も入る
+    fn coerce_element(&mut self, arg: TypedExpr, elem_ty: Type, span: Span, context: &str) -> TypedExpr {
+        if arg.ty == Type::Null {
+            return arg;
+        }
         self.coerce_for_assignment(arg, elem_ty, span, context)
     }
 
@@ -11337,6 +11430,28 @@ impl Analyzer {
         }
     }
 
+    /// `LinkedHashMap` を継承したクラスの `super(16, 0.75f, true)`。内部に持つ Map を作り直す
+    fn reset_backing_map(&mut self, init: &Expr, access_order: Option<&Expr>, span: Span) -> TypedExpr {
+        let this = Box::new(Expr { kind: ExprKind::This, span });
+        let map = ExprKind::NewMap {
+            key_ty: None,
+            val_ty: None,
+            init: Some(Box::new(init.clone())),
+            access_order: access_order.cloned().map(Box::new),
+            linked: true,
+            sorted: false,
+        };
+        let assign = ExprKind::FieldAssign {
+            target: this,
+            name: "__backing".to_string(),
+            op: AssignOp::Assign,
+            value: Box::new(Expr { kind: map, span }),
+        };
+        let mut assigned = self.analyze_expr(&Expr { kind: assign, span });
+        assigned.line = span.line;
+        assigned
+    }
+
     /// `Map.entry(k, v)` と `new AbstractMap.SimpleEntry<>(k, v)`
     fn analyze_new_entry(
         &mut self,
@@ -11503,6 +11618,7 @@ impl Analyzer {
                 ElemType::from_type(ty)
             }
             TypeAnn::List => Some(ElemType::List(SimpleElemType::Object)),
+            TypeAnn::Collection => ElemType::from_type(Type::Collection(ElemType::Object)),
             TypeAnn::Set => Some(ElemType::Set(SimpleElemType::Object)),
             TypeAnn::Map => Some(ElemType::Map(SimpleElemType::Object, SimpleElemType::Object)),
             TypeAnn::Object | TypeAnn::Stream => Some(ElemType::Object),
@@ -11564,7 +11680,13 @@ impl Analyzer {
             };
             return elem.map_or(Type::Error, |e| Type::Array(e, tr.dims));
         }
-        if tr.base == TypeAnn::List {
+        if tr.base == TypeAnn::Collection {
+            let elem = match tr.type_args.first() {
+                Some(inner) => self.resolve_elem_type(inner, span),
+                None => Some(ElemType::Object),
+            };
+            elem.map_or(Type::Error, Type::Collection)
+        } else if tr.base == TypeAnn::List {
             if tr.dims > 0 {
                 self.error("List の配列型は未対応です", span);
                 return Type::Error;
@@ -11748,6 +11870,7 @@ impl Analyzer {
                 }
             }
             TypeAnn::List => Type::List(ElemType::Object),
+            TypeAnn::Collection => Type::Collection(ElemType::Object),
             TypeAnn::Set => Type::Set(ElemType::Object),
             TypeAnn::Map => Type::Map(ElemType::Object, ElemType::Object),
             TypeAnn::Optional => Type::Optional(ElemType::Object),
@@ -12357,6 +12480,7 @@ impl Analyzer {
                         key_ty: None,
                         val_ty: None,
                         init: None,
+                        access_order: None,
                         linked: class_name == "LinkedHashMap",
                         sorted: class_name == "TreeMap",
                     },
@@ -12762,19 +12886,19 @@ impl Analyzer {
             let first = self.analyze_expr(&args[0]);
             compare_ty = type_to_elem_opt(first.ty).map(Type::Comparator);
         }
-        if class_name == "Collections" && method == "sort" && args.len() == 2 {
+        if class_name == "Collections" && matches!(method, "sort" | "min" | "max") && args.len() == 2 {
             let list = self.analyze_expr(&args[0]);
             let elem = match list.ty {
-                Type::List(e) => e,
+                Type::List(e) | Type::Collection(e) | Type::Set(e) => e,
                 _ => ElemType::Object,
             };
             let comp = self.analyze_expr_with_expected(&args[1], Some(Type::Comparator(elem)));
             return TypedExpr {
                 kind: TypedExprKind::CallNative {
-                    name: "Collections::sort".to_string(),
+                    name: format!("Collections::{method}"),
                     args: vec![list, comp],
                 },
-                ty: Type::Void,
+                ty: if method == "sort" { Type::Void } else { elem.to_type() },
                 line,
             };
         }
@@ -12818,7 +12942,7 @@ impl Analyzer {
             ("Collections", "reverseOrder") => Type::Comparator(ElemType::Object),
             ("Collections", "sort" | "reverse" | "shuffle" | "swap" | "fill" | "copy") => Type::Void,
             ("Collections", "min" | "max") => match typed_args.first().map(|a| a.ty) {
-                Some(Type::List(e)) | Some(Type::Set(e)) => e.to_type(),
+                Some(Type::List(e) | Type::Collection(e) | Type::Set(e)) => e.to_type(),
                 _ => Type::Object,
             },
             ("Collections", "frequency" | "binarySearch") => Type::Int,
@@ -13547,6 +13671,7 @@ impl Analyzer {
             Type::Builtin(bc) => TypeTag::Builtin(bc),
             Type::Array(_, _) => TypeTag::Array,
             Type::List(_) => TypeTag::List,
+            Type::Collection(_) => TypeTag::Collection,
             Type::Set(_) => TypeTag::Set,
             Type::Map(_, _) => TypeTag::Map,
             Type::Optional(_) => TypeTag::Optional,
