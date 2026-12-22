@@ -3173,6 +3173,79 @@ fn issue39_printf_format_exceptions_and_negative_zero_padding() {
     }
 }
 
+#[test]
+fn issue37_catchable_exceptions_and_null_unboxing_npe() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            // 1. Array write out of bounds is catchable
+            try {
+                int[] a = new int[1];
+                a[2] = 1;
+            } catch (ArrayIndexOutOfBoundsException e) {
+                IO.println("caught-array-set");
+            }
+
+            // 2. String.charAt out of bounds is catchable
+            try {
+                "abc".charAt(5);
+            } catch (StringIndexOutOfBoundsException e) {
+                IO.println("caught-charat");
+            }
+
+            // 3. String.substring and List.get out of bounds are catchable
+            try {
+                "abc".substring(5);
+            } catch (StringIndexOutOfBoundsException e) {
+                IO.println("caught-substr");
+            }
+            try {
+                List<Integer> l = new ArrayList<>();
+                l.get(0);
+            } catch (IndexOutOfBoundsException e) {
+                IO.println("caught-list-get");
+            }
+
+            // 4. Null string / array / list NPE is catchable
+            try {
+                String s = null;
+                s.length();
+            } catch (NullPointerException e) {
+                IO.println("caught-null-str");
+            }
+
+            // 5. Map.get unboxing to primitive int throws catchable NPE
+            Map<String, Integer> m = new HashMap<>();
+            try {
+                int v = m.get("x");
+                IO.println(v);
+            } catch (NullPointerException e) {
+                IO.println("caught-map-unbox");
+            }
+
+            // 6. Boxed Integer variable stays null when not unboxed, throws NPE when unboxed
+            Integer boxed = m.get("x");
+            IO.println(boxed);
+            IO.println(boxed == null);
+
+            Integer x = null;
+            try {
+                int y = x + 1;
+                IO.println(y);
+            } catch (NullPointerException e) {
+                IO.println("caught-arith-unbox");
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "caught-array-set\ncaught-charat\ncaught-substr\ncaught-list-get\ncaught-null-str\ncaught-map-unbox\nnull\ntrue\ncaught-arith-unbox\n"
+    );
+}
+
 
 
 

@@ -89,12 +89,19 @@ pub enum TypeAnn {
     Int,
     BoxedInt,
     Long,
+    BoxedLong,
     Short,
+    BoxedShort,
     Byte,
+    BoxedByte,
     Double,
+    BoxedDouble,
     Float,
+    BoxedFloat,
     Char,
+    BoxedChar,
     Boolean,
+    BoxedBoolean,
     String,
     Object,
     List,
@@ -115,6 +122,36 @@ pub enum TypeAnn {
     Named(String),
     Void,
     Var,
+}
+
+impl TypeAnn {
+    pub fn is_boxed_primitive(&self) -> bool {
+        matches!(
+            self,
+            TypeAnn::BoxedInt
+                | TypeAnn::BoxedLong
+                | TypeAnn::BoxedShort
+                | TypeAnn::BoxedByte
+                | TypeAnn::BoxedDouble
+                | TypeAnn::BoxedFloat
+                | TypeAnn::BoxedChar
+                | TypeAnn::BoxedBoolean
+        )
+    }
+
+    pub fn is_primitive(&self) -> bool {
+        matches!(
+            self,
+            TypeAnn::Int
+                | TypeAnn::Long
+                | TypeAnn::Short
+                | TypeAnn::Byte
+                | TypeAnn::Double
+                | TypeAnn::Float
+                | TypeAnn::Char
+                | TypeAnn::Boolean
+        )
+    }
 }
 
 #[derive(Debug, Clone)]

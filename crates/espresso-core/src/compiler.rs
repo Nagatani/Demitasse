@@ -624,6 +624,10 @@ impl Compiler {
                 self.compile_expr(expr);
                 self.emit(OpCode::CheckCast(*tag), line);
             }
+            TypedExprKind::UnboxCheck(expr) => {
+                self.compile_expr(expr);
+                self.emit(OpCode::UnboxCheck, line);
+            }
             TypedExprKind::InstanceOf { expr, tag, binding_slot } => {
                 self.compile_expr(expr);
                 if let Some(slot) = binding_slot {
