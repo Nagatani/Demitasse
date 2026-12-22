@@ -7,7 +7,7 @@ use espresso_core::bytecode::{
 };
 use espresso_core::diagnostic::Diagnostic;
 use espresso_core::exceptions;
-use espresso_core::types::{qualified_name, ElemType};
+use espresso_core::types::{qualified_name, BuiltinClass, ElemType};
 
 use crate::stdlib_stream::{LazyStream, StreamNumber, StreamOp, StreamSource};
 use crate::value::{ClosureValue, Value};
@@ -5564,6 +5564,20 @@ impl Vm {
         let val = contents.as_ref().unwrap_or(val);
         match tag {
             TypeTag::Object => true,
+            TypeTag::Number => match val {
+                Value::Int(_) | Value::Long(_) | Value::Float(_) | Value::Double(_) => true,
+                Value::Native(n) => matches!(n.builtin_class(), BuiltinClass::BigDecimal | BuiltinClass::BigInteger),
+                _ => false,
+            },
+            TypeTag::CharSequence => matches!(val, Value::Str(_) | Value::StringBuilder(_)),
+            TypeTag::Comparable => match val {
+                Value::Array(_) | Value::List(_) | Value::Set(_) | Value::Map(_) | Value::Optional(_) => false,
+                Value::Object { class_id, .. } => {
+                    self.program.classes.get(*class_id as usize).is_some_and(|c| c.is_comparable)
+                }
+                Value::Native(n) => !matches!(n.builtin_class(), BuiltinClass::PriorityQueue | BuiltinClass::Random),
+                _ => true,
+            },
             TypeTag::String => matches!(val, Value::Str(_)),
             TypeTag::Int => matches!(val, Value::Int(_)),
             TypeTag::Long => matches!(val, Value::Long(_)),
@@ -5681,6 +5695,9 @@ impl Vm {
             TypeTag::Map => qualified_name("Map"),
             TypeTag::Optional => qualified_name("Optional"),
             TypeTag::Object => qualified_name("Object"),
+            TypeTag::Number => qualified_name("Number"),
+            TypeTag::Comparable => qualified_name("Comparable"),
+            TypeTag::CharSequence => qualified_name("CharSequence"),
         };
         const BASE: &str = "in module java.base of loader 'bootstrap'";
         const APP: &str = "in unnamed module of loader 'app'";

@@ -513,16 +513,24 @@ impl<'a> Lexer<'a> {
         self.advance_char();
         self.advance_char();
         self.advance_char();
+        let mut has_newline = false;
         // Skip trailing whitespace and first newline after opening """
         while let Some(ch) = self.peek_char() {
             if ch == '\n' {
                 self.advance_char();
+                has_newline = true;
                 break;
             } else if ch.is_whitespace() {
                 self.advance_char();
             } else {
                 break;
             }
+        }
+        if !has_newline {
+            self.diagnostics.push(Diagnostic::lex(
+                "テキストブロックの開始の \"\"\" の後ろでは、改行する必要があります",
+                Span::new(start, self.pos, line, col),
+            ));
         }
         let mut raw = String::new();
         let mut closed = false;

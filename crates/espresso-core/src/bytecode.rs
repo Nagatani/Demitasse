@@ -176,6 +176,9 @@ pub enum TypeTag {
     Map,
     Optional,
     Object,
+    Number,
+    Comparable,
+    CharSequence,
 }
 
 /// スタックマシン VM 命令セット
@@ -398,6 +401,7 @@ pub struct ClassMeta {
     pub is_record: bool,
     pub is_enum: bool,
     pub is_interface: bool,
+    pub is_comparable: bool,
     pub field_names: Vec<String>,
     pub field_defaults: Vec<ElemType>,
     /// メソッド名 -> func_id の vtable（親クラスのメソッドも継承済み）

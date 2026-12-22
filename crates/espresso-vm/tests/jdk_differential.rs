@@ -13438,6 +13438,775 @@ class Main {
 "#,
         expected_output: "1.5\n2\n2\n[1, 4, 9]\n[bbb]\nPQ\naa\nwan\n[z]\n4\n[1]\nwan\n6\n",
     },
+    PositiveCase {
+        name: "issue135_generic_args",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<Object> a=new ArrayList<Object>();
+        a.add(1);
+        List<?> b=new ArrayList<String>();
+        List<? extends Object> d=new ArrayList<String>(List.of("x"));
+        List<Object> e=new ArrayList<>(List.of("p","q"));
+        List<Object> f=new ArrayList();
+        Map<String,Object> m=new HashMap<String,Object>();
+        Map<?,?> g=new HashMap<String,Integer>();
+        Map<String,?> h=new TreeMap<String,Integer>();
+        List<? super Integer> i=new ArrayList<Object>();
+        List<List<Object>> j=new ArrayList<List<Object>>();
+        Collection<Object> k=new HashSet<Object>();
+        Set<Object> l=new TreeSet<Object>();
+        List<Number> n=new ArrayList<Number>();
+        n.add(1);
+        List<Map.Entry<String,Integer>> q=new ArrayList<Map.Entry<String,Integer>>();
+        System.out.println(a+""+b+d+e+f+m+g+h+i+j+k+l+n+q);
+
+    }
+
+}
+"#,
+        expected_output: "[1][][x][p, q][]{}{}{}[][][][][1][]\n",
+    },
+    PositiveCase {
+        name: "issue135_inner_from_anon",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Oa{
+    int g=5;
+    class Mi{
+        int m=9;
+        int s(){
+            return m+g;
+        }
+        class De{
+            int t(){
+                return s()+1;
+            }
+            De same(){
+                return new De();
+            }
+            Mi up(){
+                return new Mi();
+            }
+        }
+    }
+    class Sub extends Mi{
+        int s(){
+            return super.s()*2;
+        }
+    }
+    void run(){
+        new Object(){
+            void f(){
+                System.out.println(new Mi().s()+new Sub().s());
+                Runnable r=()->System.out.println(new Mi().s());
+                r.run();
+            }
+        }.f();
+        System.out.println(new Mi().new De().same().up().s());
+        Comparator<Integer> c=new Comparator<>(){
+            public int compare(Integer a,Integer b){
+                return new Mi().s()+a-b;
+            }
+        };
+        System.out.println(c.compare(3,1));
+        class Lo{
+            int z(){
+                return new Mi().s()+g;
+            }
+        }
+        System.out.println(new Lo().z());
+    }
+}
+
+class Main {
+
+    int g=5;
+    class Mine{
+        int s(){
+            return g;
+        }
+    }
+    void go(){
+        new Object(){
+            void f(){
+                System.out.println(new Mine().s());
+            }
+        }.f();
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        new Main().go();
+        new Oa().run();
+
+    }
+
+}
+"#,
+        expected_output: "5\n42\n14\n14\n16\n19\n",
+    },
+    PositiveCase {
+        name: "issue135_inner_with_outer",
+        source: r#"
+import java.util.function.*;
+
+import java.io.*;
+
+class Outer{
+    int k=2;
+    class In{
+        int v(){
+            return k;
+        }
+        class Deep{
+            int w(){
+                return k+1;
+            }
+        }
+        Deep dp(){
+            return new Deep();
+        }
+        In again(){
+            return new In();
+        }
+    }
+    static class St{
+        int z=1;
+        In viaOuter(Outer o){
+            return o.new In();
+        }
+    }
+    In mk(){
+        return new Outer.In();
+    }
+    In lam(){
+        java.util.function.Supplier<In> s=()->new In();
+        java.util.function.Supplier<In> t=In::new;
+        return s.get().again();
+    }
+    static In stat(Outer o){
+        return o.new In();
+    }
+}
+
+class Main {
+
+    class Mine{
+        int m=9;
+    }
+    void go(){
+        System.out.println(new Mine().m);
+        Runnable r=()->System.out.println(new Mine().m);
+        r.run();
+        new Object(){
+            void f(){
+                System.out.println(new Mine().m);
+            }
+        }.f();
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Outer u=new Outer();
+        Outer.In a=u.new In();
+        Outer.In b=u.mk();
+        Outer.In d=new Outer().new In();
+        System.out.println(a.v()+b.v()+d.v()+new Outer.St().z+u.lam().v()+Outer.stat(u).v());
+
+        new Main().go();
+        class Loc{
+            int q=4;
+        }
+        System.out.println(new Loc().q);
+
+    }
+
+}
+"#,
+        expected_output: "11\n9\n9\n9\n4\n",
+    },
+    PositiveCase {
+        name: "issue135_number_big",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Number[] ns={new java.math.BigDecimal("12.75"),java.math.BigInteger.TWO.pow(40),7,2.5f};
+        double s=0;
+        for(Number n:ns){
+            s+=n.doubleValue();
+            System.out.println(n.intValue()+" "+n.longValue()+" "+n.floatValue()+" "+n.doubleValue());
+        }
+        System.out.println(s);
+        String q="abc";
+        System.out.println(q.toString()+q.toString().length());
+        CharSequence cs="xyz";
+        System.out.println(cs.toString().toUpperCase());
+        String nu=null;
+        try{
+            nu.toString();
+        }catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        System.out.println(Stream.of("a","b").map(String::toString).toList());
+
+    }
+
+}
+"#,
+        expected_output: "12 12 12.75 12.75\n0 1099511627776 1.0995116E12 1.099511627776E12\n7 7 7.0 7.0\n2 2 2.5 2.5\n1.09951162779825E12\nabc3\nXYZ\nnpe\n[a, b]\n",
+    },
+    PositiveCase {
+        name: "issue135_number_patterns",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Dg implements Comparable<Dg>{
+    public int compareTo(Dg d){
+        return 0;
+    }
+}
+class Ct{}
+enum E{
+    X}
+record Rn(Number n,CharSequence s){}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object[] os={1,2L,1.5,2f,(char)99,true,"s",new StringBuilder("b"),new Dg(),new Ct(),E.X,List.of(1),Map.of(),new java.math.BigDecimal("1"),java.math.BigInteger.ONE,new int[]{1},(byte)1,(short)2};
+        for(Object ob:os){
+            System.out.print((ob instanceof Number)+" "+(ob instanceof CharSequence)+" "+(ob instanceof Comparable)+"; ");
+            if(ob instanceof Number n) System.out.print(n.intValue());
+            if(ob instanceof CharSequence c && c.length()>0) System.out.print(c.length()+c.toString().toUpperCase()+c.charAt(0));
+            if(!(ob instanceof Number)) System.out.print("not");
+            System.out.println(switch(ob){
+                case Number n->"num"+n.intValue();
+                case CharSequence c->"cs"+c.length()+c;
+                case Comparable<?> c->"cmp";
+                default->"d";
+            });
+            try{
+                Number q=(Number)ob;
+                System.out.println(q.doubleValue());
+            }catch(ClassCastException e){
+                System.out.println("cce");
+            }
+        }
+        Object s="x";
+        try{
+            Number q=(Number)s;
+        }catch(ClassCastException e){
+            System.out.println(e.getMessage());
+        }
+        Number nn=5;
+        System.out.println(switch(nn){
+            case Integer i when i>9->"big";
+            case Number z->"n"+z;
+        });
+        Object r=new Rn(3,"a");
+        System.out.println(switch(r){
+            case Rn(Integer i,CharSequence c)->"i"+i+c.length();
+            case Rn(Number i,var c)->"n";
+            default->"d";
+        });
+        Object r2=new Rn(2.5,"b");
+        if(r2 instanceof Rn(Number i,CharSequence c)) System.out.println(i.intValue()+c.length());
+        Object nul=null;
+        System.out.println((nul instanceof Number)+""+(Number)nul);
+
+    }
+
+}
+"#,
+        expected_output: "true false true; 1num1\n1.0\ntrue false true; 2num2\n2.0\ntrue false true; 1num1\n1.5\ntrue false true; 2num2\n2.0\nfalse false true; notcmp\ncce\nfalse false true; notcmp\ncce\nfalse true true; 1Ssnotcs1s\ncce\nfalse true true; 1Bbnotcs1b\ncce\nfalse false true; notcmp\ncce\nfalse false false; notd\ncce\nfalse false true; notcmp\ncce\nfalse false false; notd\ncce\nfalse false false; notd\ncce\ntrue false true; 1num1\n1.0\ntrue false true; 1num1\n1.0\nfalse false false; notd\ncce\ntrue false true; 1num1\n1.0\ntrue false true; 2num2\n2.0\nclass java.lang.String cannot be cast to class java.lang.Number (java.lang.String and java.lang.Number are in module java.base of loader 'bootstrap')\nn5\ni31\n3\nfalsenull\n",
+    },
+    PositiveCase {
+        name: "issue135_private_super_nested",
+        source: r#"
+import java.io.*;
+
+class Out{
+    static class A2{
+        private A2(){
+            System.out.println("A2");
+        }
+        private A2(int x){
+            System.out.println("A2 "+x);
+        }
+    }
+    static class B2 extends A2{}
+    static class C2 extends A2{
+        C2(int q){
+            super(q);
+        }
+    }
+    static String make(){
+        return new A2(){
+            public String toString(){
+                return "anon";
+            }
+        }.toString();
+    }
+}
+class Pub{
+    protected Pub(){}
+    private Pub(int x){}
+}
+class Q2 extends Pub{}
+enum Op{
+    P{
+        int f(){
+            return 1;
+        }
+    };
+    private Op(){}
+    abstract int f();
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        new Out.B2();
+        new Out.C2(3);
+        System.out.println(Out.make());
+
+    }
+
+}
+"#,
+        expected_output: "A2\nA2 3\nA2\nanon\n",
+    },
+    PositiveCase {
+        name: "issue135_record_primitive",
+        source: r#"
+import java.io.*;
+
+record R(int a,double b){}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object x=new R(1,2.5);
+        {
+            Object r=switch(x){
+                case R(int a,double b) when a>5->"big";
+                case R(int a,double b)->a+b;
+                default->"d";
+            };
+            System.out.println(r);
+        }
+
+        if(x instanceof R(int a,var b)) System.out.println(a+b);
+        int[] arr={1};
+        Object z=arr;
+        {
+            Object r=switch(z){
+                case int[] q->q.length;
+                default->0;
+            };
+            System.out.println(r);
+        }
+
+        if(z instanceof int[] w) System.out.println(w[0]);
+
+    }
+
+}
+"#,
+        expected_output: "3.5\n3.5\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue135_switch_expr_ends",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int k=2;
+        System.out.println(switch(k){
+            case 1->{
+                yield 1;
+            }
+            case 2->{
+                if(k>1) yield 5;
+                else yield 6;
+            }
+            default->{
+                throw new IllegalStateException();
+            }
+        });
+
+        System.out.println(switch(k){
+            case 1: yield 1;
+            case 2: System.out.println("two");
+            case 3: yield 3;
+            default: yield 0;
+        });
+
+        System.out.println(switch(k){
+            case 1->0;
+            default->{
+                while(true){
+                    if(k>5) yield k;
+                    k++;
+                }
+            }
+        });
+
+        System.out.println(switch(k){
+            default->{
+                try{
+                    yield Integer.parseInt("x");
+                }catch(NumberFormatException e){
+                    yield -1;
+                }
+            }
+        });
+
+        System.out.println(switch(k){
+            case 1->0;
+            default->{
+                switch(k){
+                    case 6: yield 60;
+                    default: yield 7;
+                }
+            }
+        });
+
+        System.out.println(switch(k){
+            default->{
+                synchronized(new Object()){
+                    yield 8;
+                }
+            }
+        });
+
+        System.out.println(switch(k){
+            default->{
+                for(int i=0;;i++){
+                    if(i>3) yield i;
+                }
+            }
+        });
+
+    }
+
+}
+"#,
+        expected_output: "5\ntwo\n3\n6\n-1\n60\n8\n4\n",
+    },
+    PositiveCase {
+        name: "issue135_switch_order",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object[] os={1,2L,"s",new Dog(),new Cat(),new Ci(3),new Sq(4),new StringBuilder("b"),List.of(1),E.X,1.5};
+        for(Object ob:os){
+            {
+                Object r=switch(ob){
+                    case Integer i when i>5->"big";
+                    case Integer i->"int";
+                    case Number n->"num";
+                    case String s when s.isEmpty()->"e";
+                    case String s->"str";
+                    case CharSequence cs->"cs";
+                    case Dog d->"dog";
+                    case Pet p->"pet";
+                    case Animal a->"ani";
+                    case Ci(int r1) when r1>5->"ci5";
+                    case Ci(var r1)->"ci";
+                    case Ci c2->"never";
+                    case Sh s->"sh";
+                    case E e->"enum";
+                    case Object x->"obj";
+                };
+                System.out.println(r);
+            }
+
+        }
+        Integer n0=1;
+        {
+            Object r=switch(n0){
+                case 1->"one";
+                case Integer i when i>3->"gt";
+                case 2->"two";
+                case Integer i->"rest";
+            };
+            System.out.println(r);
+        }
+
+        String s0="b";
+        {
+            Object r=switch(s0){
+                case "a"->1;
+                case String s when s.length()>1->2;
+                case "b"->3;
+                case String s->4;
+            };
+            System.out.println(r);
+        }
+
+        Number nn=2;
+        {
+            Object r=switch(nn){
+                case Number n when n.intValue()>5->"n";
+                case Integer i->"i";
+                default->"d";
+            };
+            System.out.println(r);
+        }
+
+        Object nu=null;
+        {
+            Object r=switch(nu){
+                case null->"null";
+                case String s->"s";
+                default->"d";
+            };
+            System.out.println(r);
+        }
+
+        {
+            Object r=switch(nu){
+                case String s->"s";
+                case null,default->"nd";
+            };
+            System.out.println(r);
+        }
+
+        int k=3;
+        {
+            Object r=switch(k){
+                default->"d";
+                case 3->"three";
+            };
+            System.out.println(r);
+        }
+
+        String t="q";
+        {
+            Object r=switch(t){
+                default->"d";
+                case "q"->"Q";
+            };
+            System.out.println(r);
+        }
+
+        E ee=E.Y;
+        {
+            Object r=switch(ee){
+                default->"d";
+                case Y->"y";
+            };
+            System.out.println(r);
+        }
+
+        Animal an=new Dog();
+        switch(an){
+            case Dog d: System.out.println("D");
+            break;
+            case Cat q: System.out.println("C");
+            break;
+            case Animal a: System.out.println("A");
+        }
+        try{
+            throw new IllegalArgumentException("x");
+        }catch(RuntimeException ex){
+            {
+                Object r=switch(ex){
+                    case IllegalArgumentException i->"iae";
+                    case RuntimeException q->"re";
+                };
+                System.out.println(r);
+            }
+
+        }
+
+    }
+
+}
+"#,
+        expected_output: "int\nnum\nstr\ndog\nani\nci\nsh\ncs\nobj\nenum\nnum\none\n3\ni\nnull\nnd\nthree\nQ\ny\nD\niae\n",
+    },
+    PositiveCase {
+        name: "issue135_text_blocks",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        String a="""
+abc""";
+        System.out.println(a);
+
+        String b="""   
+  x "y" ""
+    z\
+ w
+  """;
+        System.out.println(b+"|");
+
+        String d="""
+  """;
+        System.out.println(d.isEmpty()+"" + "");
+
+        System.out.println("""
+  a\tb
+  """.length());
+
+    }
+
+}
+"#,
+        expected_output: "abc\n x \"y\" \"\"\n   zw\n|\ntrue\n4\n",
+    },
+    PositiveCase {
+        name: "issue135_type_bounds",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class A<T extends Number>{
+    T t;
+    A(T t){
+        this.t=t;
+    }
+    double d(){
+        return t.doubleValue();
+    }
+}
+class Sub<U extends Number> extends A<U>{
+    Sub(U u){
+        super(u);
+    }
+}
+class Animal{
+    String n(){
+        return "an";
+    }
+}
+class Dog extends Animal{
+    String n(){
+        return "dog";
+    }
+}
+class B<T extends Animal>{
+    T t;
+    B(T t){
+        this.t=t;
+    }
+}
+class C1<T extends Comparable<T>>{
+    T a,b;
+    C1(T a,T b){
+        this.a=a;
+        this.b=b;
+    }
+    T max(){
+        return a.compareTo(b)>0?a:b;
+    }
+}
+class Ver implements Comparable<Ver>{
+    int v;
+    Ver(int v){
+        this.v=v;
+    }
+    public int compareTo(Ver o){
+        return v-o.v;
+    }
+}
+class D1<T extends Dog>{
+    T t;
+    D1(T t){
+        this.t=t;
+    }
+}
+enum E{
+    X}
+class F1<T extends Enum<T>>{
+    T t;
+    F1(T t){
+        this.t=t;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A<Integer> a=new A<>(3);
+        A<Double> b=new A<Double>(1.5);
+        A<?> w=a;
+        System.out.println(a.d()+b.d());
+
+        B<Dog> x=new B<Dog>(new Dog());
+        B<? extends Animal> y=x;
+        C1<String> z=new C1<>("b","a");
+        C1<Integer> z2=new C1<Integer>(2,1);
+        C1<Ver> z3=new C1<>(new Ver(2),new Ver(1));
+        System.out.println(x.t.n()+z.max()+z2.max()+z3.max().v);
+
+        D1<Dog> q=new D1<>(new Dog());
+        System.out.println(q.t.n());
+
+        F1<E> e=new F1<>(E.X);
+        System.out.println(e.t);
+
+        A<Number> num=new A<>(5);
+        System.out.println(num.d());
+
+        System.out.println(new Sub<Integer>(4).d());
+
+    }
+
+}
+"#,
+        expected_output: "4.5\ndogb22\ndog\nX\n5.0\n4.0\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -17633,6 +18402,1306 @@ class Main {
     public static void main(String[] args) throws Exception {
 
         conv(List.of("a"),x->x*2);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_class",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        B<String> a=null;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_class2",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        var a=new B<Pet>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_cmp",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        C1<Dog> a=null;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_field",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+class Q{
+    A<String> a;
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_local",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A<String> a=null;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_new",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        var a=new A<String>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_param",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+class Q{
+    void f(A<Boolean> a){}
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_ret",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+class Q{
+    A<String> f(){
+        return null;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_bound_super",
+        source: r#"
+import java.io.*;
+
+class A<T extends Number>{}
+class B<T extends Animal>{}
+class C1<T extends Comparable<T>>{}
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+class Q extends A<String>{}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated00",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case Object x->1;
+                case String s->2;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated01",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case Number n->1;
+                case Integer i->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated02",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case CharSequence n->1;
+                case String i->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated03",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Animal v=new Dog();
+        {
+            Object r=switch(v){
+                case Animal n->1;
+                case Dog i->2;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated04",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Integer v=1;
+        {
+            Object r=switch(v){
+                case Integer n->1;
+                case 1->2;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated05",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        String v="";
+        {
+            Object r=switch(v){
+                case String n->1;
+                case "a"->2;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated06",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        E v=E.X;
+        {
+            Object r=switch(v){
+                case E n->1;
+                case X->2;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated07",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case Number n->1;
+                case Integer i when i>1->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated08",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case Ci q->1;
+                case Ci(int r)->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated09",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case String s->1;
+                case String t->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated10",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                default->1;
+                case String s->2;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated11",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        RuntimeException v=null;
+        {
+            Object r=switch(v){
+                case RuntimeException q->1;
+                case IllegalArgumentException s->2;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated12",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case Pet p->1;
+                case Dog q->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated13",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case Comparable<?> p->1;
+                case String q->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated14",
+        source: r#"
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case Integer i when true->1;
+                case Integer j->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated15",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case Collection<?> i->1;
+                case List<?> j->2;
+                default->3;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_dominated_stmt",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        switch(v){
+            case Number n: break;
+            case Integer i: break;
+            default: }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_geninv_cls",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+interface Pet{}
+class Animal{}
+class Dog extends Animal implements Pet{}
+class Cat extends Animal{}
+sealed interface Sh permits Ci,Sq{}
+record Ci(int r) implements Sh{}
+record Sq(int s) implements Sh{}
+enum E{
+    X,Y}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<Animal> l=new ArrayList<Dog>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_geninv_field",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class F{
+    List<Object> l=new ArrayList<String>();
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_geninv_list",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<Object> l=new ArrayList<String>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_geninv_map",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Map<String,Object> l=new HashMap<String,Integer>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_geninv_nested",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<List<Object>> l=new ArrayList<List<String>>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_geninv_num",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<Number> l=new ArrayList<Integer>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_geninv_set",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Set<Object> l=new HashSet<String>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_inner_no_outer",
+        source: r#"
+import java.io.*;
+
+class Outer{
+    class In{}
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        new Outer.In();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_inner_no_outer_main",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    class Mine{}
+
+    public static void main(String[] args) throws Exception {
+
+        new Mine();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_inner_no_outer_other",
+        source: r#"
+import java.io.*;
+
+class Outer{
+    class In{}
+}
+class Z{
+    Object f(){
+        return new Outer.In();
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_inner_no_outer_static",
+        source: r#"
+import java.io.*;
+
+class Outer{
+    class In{}
+    static In f(){
+        return new In();
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_number_not_exhaustive",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        int x=switch(v){
+            case Number n->1;
+        };
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_primitive_case",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        {
+            Object r=switch(v){
+                case int i->1;
+                default->2;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_primitive_case_int",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int v=1;
+        {
+            Object r=switch(v){
+                case int i->1;
+            };
+            System.out.println(r);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_primitive_instanceof",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        if(v instanceof int i) System.out.println(i);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_primitive_instanceof2",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object v=1;
+        System.out.println(v instanceof int);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_private_super",
+        source: r#"
+import java.io.*;
+
+class A{
+    private A(){}
+}
+class B extends A{}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_private_super_ctor",
+        source: r#"
+import java.io.*;
+
+class A{
+    private A(){}
+}
+class B extends A{
+    B(){
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_private_super_explicit",
+        source: r#"
+import java.io.*;
+
+class A{
+    private A(int x){}
+}
+class B extends A{
+    B(){
+        super(1);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_switch_no_yield",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int x=switch(1){
+            default->{
+            }
+        };
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_switch_no_yield_if",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int k=1;
+        int x=switch(k){
+            case 1->1;
+            default->{
+                if(k>1) yield 2;
+            }
+        };
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_switch_no_yield_old",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int k=1;
+        int x=switch(k){
+            case 1: yield 1;
+            default: System.out.println();
+        };
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_text_block_one_line",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        String s="""abc""";
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue135_text_block_one_line2",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        String s="""  abc
+  """;
 
     }
 

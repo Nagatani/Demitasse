@@ -30,6 +30,8 @@ impl Modifiers {
 pub struct Parser {
     /// 直前に読んだ型に `?` があった
     saw_wildcard: bool,
+    /// 直前に読んだ型の型引数に、`?` があった
+    type_has_wildcard: bool,
     tokens: Vec<Token>,
     pos: usize,
     diagnostics: Vec<Diagnostic>,
@@ -119,6 +121,7 @@ impl Parser {
             pos: 0,
             diagnostics: annotation_errors,
             saw_wildcard: false,
+            type_has_wildcard: false,
             type_scope: Vec::new(),
             class_scope_len: 0,
             visible_from: 0,
@@ -2198,6 +2201,7 @@ impl Parser {
         is_final: bool,
         out: &mut Vec<FieldDecl>,
     ) {
+        let has_wildcard = self.type_has_wildcard;
         let mut next = Some((name, span));
         while let Some((name, name_span)) = next.take() {
             let mut var_ty = ty.clone();
@@ -2209,8 +2213,11 @@ impl Parser {
             let init = if self.peek_kind() == &TokenKind::Eq {
                 self.advance();
                 self.declared_args = ty.type_args.clone();
-                let init = self.parse_expr_or_array_lit();
+                let mut init = self.parse_expr_or_array_lit();
                 self.declared_args.clear();
+                if let Some(init) = &mut init {
+                    self.check_type_args(&var_ty, has_wildcard, init);
+                }
                 init
             } else {
                 None
@@ -2609,6 +2616,26 @@ impl Parser {
         }
     }
 
+    /// `List<Object> l = new ArrayList<String>();` のように、宣言と型引数が違うもの
+    fn check_type_args(&mut self, declared: &TypeRef, has_wildcard: bool, init: &mut Expr) {
+        if has_wildcard {
+            // `Map<String, ?> m = new HashMap<String, Integer>()` の要素の型は、宣言のほうに合わせる
+            if let ExprKind::NewMap { key_ty, val_ty, .. } = &mut init.kind {
+                (*key_ty, *val_ty) = (None, None);
+            }
+            return;
+        }
+        let given: Vec<&TypeAnn> = match &init.kind {
+            ExprKind::NewList { elem_ty: Some(e), .. } | ExprKind::NewSet { elem_ty: Some(e), .. } => vec![e],
+            ExprKind::NewMap { key_ty: Some(k), val_ty: Some(v), .. } => vec![k, v],
+            _ => return,
+        };
+        let is_same = given.iter().zip(&declared.type_args).all(|(a, b)| same_type_arg(a, b));
+        if declared.dims == 0 && given.len() == declared.type_args.len() && !is_same {
+            self.error("宣言と new の型引数が違います（new の型引数は <> と書くと省略できます）", init.span);
+        }
+    }
+
     fn parse_var_decl(&mut self, expect_semi: bool) -> Option<Stmt> {
         let start = self.current_span();
         let is_final = if self.peek_kind() == &TokenKind::KwFinal {
@@ -2622,6 +2649,7 @@ impl Parser {
             _ => String::new(),
         };
         let base_ty = self.parse_type_ref()?;
+        let has_wildcard = self.type_has_wildcard;
         let mut ty = base_ty.clone();
         let (name, name_span) = self.expect_ident("変数名")?;
         while self.peek_kind() == &TokenKind::LBracket {
@@ -2629,7 +2657,7 @@ impl Parser {
             self.expect(&TokenKind::RBracket, "']'");
             ty.dims += 1;
         }
-        let init = if self.peek_kind() == &TokenKind::Eq {
+        let mut init = if self.peek_kind() == &TokenKind::Eq {
             self.advance();
             let outer_args = std::mem::replace(&mut self.declared_args, base_ty.type_args.clone());
             let init = self.parse_expr_or_array_lit();
@@ -2638,8 +2666,9 @@ impl Parser {
         } else {
             None
         };
-        if let Some(init) = &init {
+        if let Some(init) = &mut init {
             self.check_collection_init(&declared, init);
+            self.check_type_args(&ty, has_wildcard, init);
         }
         let mut end_span = init.as_ref().map(|e| e.span).unwrap_or(name_span);
         let first_stmt = Stmt {
@@ -5169,6 +5198,7 @@ impl Parser {
     fn parse_type_ref(&mut self) -> Option<TypeRef> {
         let base = self.parse_type_ann()?;
         let mut type_args = Vec::new();
+        let outer_wildcard = std::mem::replace(&mut self.saw_wildcard, false);
         if self.peek_kind() == &TokenKind::Lt {
             self.advance(); // '<'
             if self.peek_kind() != &TokenKind::Gt {
@@ -5190,6 +5220,8 @@ impl Parser {
             self.expect(&TokenKind::RBracket, "']'");
             dims += 1;
         }
+        self.type_has_wildcard = self.saw_wildcard;
+        self.saw_wildcard |= outer_wildcard;
         Some(TypeRef {
             base,
             dims,
@@ -5727,6 +5759,17 @@ fn has_static_member(class: &str, name: &str, is_call: bool) -> bool {
                 && matches!(name, "DAYS" | "HOURS" | "MINUTES" | "SECONDS" | "MILLIS" | "WEEKS" | "MONTHS" | "YEARS")
         }
         _ => false,
+    }
+}
+
+/// 型引数として同じ型か（`Outer.In` と `In` は同じものとみなす）
+fn same_type_arg(a: &TypeAnn, b: &TypeAnn) -> bool {
+    match (a, b) {
+        (TypeAnn::Named(a), TypeAnn::Named(b)) => a.rsplit('.').next() == b.rsplit('.').next(),
+        (TypeAnn::Parameterized(a, x), TypeAnn::Parameterized(b, y)) => {
+            same_type_arg(a, b) && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_type_arg(p, q))
+        }
+        _ => a == b,
     }
 }
 
