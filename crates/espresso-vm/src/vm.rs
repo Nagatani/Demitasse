@@ -1280,15 +1280,10 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let mut parts: Vec<Value> = if sep.is_empty() {
-                    s.chars().map(|c| Value::Str(c.to_string())).collect()
-                } else {
-                    s.split(&sep).map(|p| Value::Str(p.to_string())).collect()
-                };
-                // Java String.split(regex) drops trailing empty strings
-                while matches!(parts.last(), Some(Value::Str(last)) if last.is_empty()) {
-                    parts.pop();
-                }
+                let parts: Vec<Value> = crate::stdlib_regex::regex_split_limit(&sep, 0, &s, 0)
+                    .into_iter()
+                    .map(Value::Str)
+                    .collect();
                 self.stack.push(Value::new_array(parts));
                 None
             }
@@ -3122,14 +3117,20 @@ where
             continue;
         }
 
-        // Parse optional flags: '-', '0', '+', ','
+        // Parse optional flags: '-', '0', '+', ' ', ','
         let mut left_align = false;
         let mut zero_pad = false;
+        let mut plus_sign = false;
+        let mut space_sign = false;
+        let mut comma_group = false;
         while i < chars.len() && matches!(chars[i], '-' | '0' | '+' | ' ' | ',') {
-            if chars[i] == '-' {
-                left_align = true;
-            } else if chars[i] == '0' {
-                zero_pad = true;
+            match chars[i] {
+                '-' => left_align = true,
+                '0' => zero_pad = true,
+                '+' => plus_sign = true,
+                ' ' => space_sign = true,
+                ',' => comma_group = true,
+                _ => {}
             }
             i += 1;
         }
@@ -3169,11 +3170,25 @@ where
         arg_idx += 1;
 
         let raw = match spec {
-            'd' => match val {
-                Value::Int(n) => n.to_string(),
-                Value::Double(d) => (*d as i64).to_string(),
-                other => format_val(other),
-            },
+            'd' => {
+                let mut s = match val {
+                    Value::Int(n) => n.to_string(),
+                    Value::Double(d) => (*d as i64).to_string(),
+                    other => format_val(other),
+                };
+                if !s.starts_with('-') {
+                    if plus_sign {
+                        s.insert(0, '+');
+                    } else if space_sign {
+                        s.insert(0, ' ');
+                    }
+                }
+                if comma_group {
+                    insert_thousands_commas(&s)
+                } else {
+                    s
+                }
+            }
             'f' => {
                 let d = match val {
                     Value::Double(d) => *d,
@@ -3181,8 +3196,41 @@ where
                     _ => 0.0,
                 };
                 let p = precision.unwrap_or(6);
-                format!("{:.*}", p, d)
+                let mut s = format_float_fixed_half_up(d, p);
+                if !s.starts_with('-') && d.is_finite() {
+                    if plus_sign {
+                        s.insert(0, '+');
+                    } else if space_sign {
+                        s.insert(0, ' ');
+                    }
+                }
+                if comma_group && d.is_finite() {
+                    insert_thousands_commas(&s)
+                } else {
+                    s
+                }
             }
+            'e' | 'E' => {
+                let d = match val {
+                    Value::Double(d) => *d,
+                    Value::Int(n) => *n as f64,
+                    _ => 0.0,
+                };
+                let p = precision.unwrap_or(6);
+                let mut s = format_float_sci_half_up(d, p, spec == 'E');
+                if !s.starts_with('-') && d.is_finite() {
+                    if plus_sign {
+                        s.insert(0, '+');
+                    } else if space_sign {
+                        s.insert(0, ' ');
+                    }
+                }
+                s
+            }
+            'o' => match val {
+                Value::Int(n) => format!("{:o}", n),
+                other => format_val(other),
+            },
             'x' => match val {
                 Value::Int(n) => format!("{:x}", n),
                 other => format_val(other),
@@ -3222,6 +3270,214 @@ where
         } else {
             out.push_str(&raw);
         }
+    }
+    out
+}
+
+fn insert_thousands_commas(s: &str) -> String {
+    let (sign, rest) = if let Some(r) = s.strip_prefix('-') {
+        ("-", r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        ("+", r)
+    } else if let Some(r) = s.strip_prefix(' ') {
+        (" ", r)
+    } else {
+        ("", s)
+    };
+    let (int_part, frac_part) = match rest.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (rest, None),
+    };
+    let mut grouped = String::with_capacity(s.len() + int_part.len() / 3);
+    grouped.push_str(sign);
+    let len = int_part.len();
+    for (idx, ch) in int_part.chars().enumerate() {
+        if idx > 0 && (len - idx) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    if let Some(f) = frac_part {
+        grouped.push('.');
+        grouped.push_str(f);
+    }
+    grouped
+}
+
+/// Round a non-empty slice of decimal digits (`0..=9`) to `keep` significant digits using HALF_UP.
+/// Returns `(rounded_digits, carry_out)` where `rounded_digits.len() == keep`.
+fn round_digits_half_up(digits: &[u8], keep: usize) -> (Vec<u8>, bool) {
+    let mut out = vec![0u8; keep];
+    for i in 0..keep {
+        if i < digits.len() {
+            out[i] = digits[i];
+        }
+    }
+    let round_up = digits.get(keep).copied().unwrap_or(0) >= 5;
+    if !round_up {
+        return (out, false);
+    }
+    let mut carry = true;
+    for i in (0..keep).rev() {
+        if carry {
+            if out[i] == 9 {
+                out[i] = 0;
+            } else {
+                out[i] += 1;
+                carry = false;
+                break;
+            }
+        }
+    }
+    (out, carry)
+}
+
+fn f64_to_decimal_sci(abs: f64) -> (Vec<u8>, i32) {
+    let sci = format!("{:e}", abs);
+    let (mantissa, exp_str) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exp: i32 = exp_str.parse().unwrap_or(0);
+    let digits: Vec<u8> = mantissa
+        .bytes()
+        .filter(|b| b.is_ascii_digit())
+        .map(|b| b - b'0')
+        .collect();
+    (digits, exp)
+}
+
+fn format_float_fixed_half_up(d: f64, prec: usize) -> String {
+    if d.is_nan() {
+        return "NaN".to_string();
+    }
+    if d.is_infinite() {
+        return if d.is_sign_positive() {
+            "Infinity".to_string()
+        } else {
+            "-Infinity".to_string()
+        };
+    }
+    let neg = d.is_sign_negative();
+    let abs = d.abs();
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if abs == 0.0 {
+        out.push('0');
+        if prec > 0 {
+            out.push('.');
+            for _ in 0..prec {
+                out.push('0');
+            }
+        }
+        return out;
+    }
+    let (digits, exp) = f64_to_decimal_sci(abs);
+    // Total decimal digits needed to represent up to 10^(-prec):
+    // Position of first digit is 10^exp. We need digits from 10^exp down to 10^(-prec),
+    // which is (exp + prec as i32 + 1) digits.
+    let needed = exp as isize + prec as isize + 1;
+    if needed <= 0 {
+        // Check if rounding at 10^(-prec) bumps from 0.00..0 to 0.00..1
+        let bump = needed == 0 && digits.first().copied().unwrap_or(0) >= 5;
+        if prec == 0 {
+            out.push(if bump { '1' } else { '0' });
+        } else {
+            out.push_str("0.");
+            for _ in 0..(prec - 1) {
+                out.push('0');
+            }
+            out.push(if bump { '1' } else { '0' });
+        }
+        return out;
+    }
+    let keep = needed as usize;
+    let (mut rounded, carry) = round_digits_half_up(&digits, keep);
+    let total_int = if carry {
+        rounded.insert(0, 1);
+        (exp + 2).max(1) as usize
+    } else if exp >= 0 {
+        (exp + 1) as usize
+    } else {
+        0
+    };
+    if total_int == 0 {
+        out.push('0');
+        if prec > 0 {
+            out.push('.');
+            let leading_zeros = (-exp - 1) as usize;
+            for _ in 0..leading_zeros {
+                out.push('0');
+            }
+            for &dg in &rounded {
+                out.push((b'0' + dg) as char);
+            }
+        }
+    } else {
+        for &dg in &rounded[..total_int] {
+            out.push((b'0' + dg) as char);
+        }
+        if prec > 0 {
+            out.push('.');
+            for &dg in &rounded[total_int..total_int + prec] {
+                out.push((b'0' + dg) as char);
+            }
+        }
+    }
+    out
+}
+
+fn format_float_sci_half_up(d: f64, prec: usize, upper: bool) -> String {
+    if d.is_nan() {
+        return "NaN".to_string();
+    }
+    if d.is_infinite() {
+        return if d.is_sign_positive() {
+            "Infinity".to_string()
+        } else {
+            "-Infinity".to_string()
+        };
+    }
+    let e_ch = if upper { 'E' } else { 'e' };
+    let neg = d.is_sign_negative();
+    let abs = d.abs();
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if abs == 0.0 {
+        out.push('0');
+        if prec > 0 {
+            out.push('.');
+            for _ in 0..prec {
+                out.push('0');
+            }
+        }
+        out.push(e_ch);
+        out.push_str("+00");
+        return out;
+    }
+    let (digits, mut exp) = f64_to_decimal_sci(abs);
+    let keep = 1 + prec;
+    let (mut rounded, carry) = round_digits_half_up(&digits, keep);
+    if carry {
+        rounded.insert(0, 1);
+        rounded.truncate(keep);
+        exp += 1;
+    }
+    out.push((b'0' + rounded[0]) as char);
+    if prec > 0 {
+        out.push('.');
+        for &dg in &rounded[1..keep] {
+            out.push((b'0' + dg) as char);
+        }
+    }
+    out.push(e_ch);
+    if exp >= 0 {
+        out.push('+');
+        out.push_str(&format!("{:02}", exp));
+    } else {
+        out.push('-');
+        out.push_str(&format!("{:02}", -exp));
     }
     out
 }

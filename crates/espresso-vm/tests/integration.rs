@@ -2295,6 +2295,68 @@ fn exercises_coverage_arrays_records_iterator_enums_and_stdlib() {
 }
 
 #[test]
+fn string_split_uses_regex_and_java_semantics() {
+    let out = run_ok(
+        r#"
+        void main() {
+            String[] a = "1 2   3\t4".split("\\s+");
+            IO.println(a.length + ":" + Arrays.toString(a));
+
+            String[] b = "".split(",");
+            IO.println(b.length + ":" + Arrays.toString(b));
+
+            String[] c = "".split("");
+            IO.println(c.length + ":" + Arrays.toString(c));
+
+            String[] d = "abc".split("");
+            IO.println(d.length + ":" + Arrays.toString(d));
+
+            String[] e = "a,b,,".split(",");
+            IO.println(e.length + ":" + Arrays.toString(e));
+
+            String[] f = ",,,".split(",");
+            IO.println(f.length + ":" + Arrays.toString(f));
+
+            String[] g = "a,b,,".split(",", -1);
+            IO.println(g.length + ":" + Arrays.toString(g));
+
+            String[] h = "a,b,c".split(",", 2);
+            IO.println(h.length + ":" + Arrays.toString(h));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "4:[1, 2, 3, 4]\n1:[]\n1:[]\n3:[a, b, c]\n2:[a, b]\n0:[]\n4:[a, b, , ]\n2:[a, b,c]\n"
+    );
+}
+
+#[test]
+fn java_double_tostring_and_string_format_spec() {
+    let out = run_ok(
+        r#"
+        void main() {
+            IO.println(1e10);
+            IO.println(1.0E-5);
+            IO.println(12345678.0);
+            IO.println(123456789012.345);
+            IO.println(1e21);
+            IO.println(Double.MAX_VALUE);
+            IO.println(Double.MIN_VALUE);
+            IO.println(0.001);
+            IO.println(0.0009);
+            IO.println(-0.0);
+            IO.println(String.format("%,d|%e|%E|%.0f %.0f|%,.2f", 1234567, 12345.678, 0.00123, 0.5, 1.5, 1234567.895));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "1.0E10\n1.0E-5\n1.2345678E7\n1.23456789012345E11\n1.0E21\n1.7976931348623157E308\n4.9E-324\n0.001\n9.0E-4\n-0.0\n1,234,567|1.234568e+04|1.230000E-03|1 2|1,234,567.90\n"
+    );
+}
+
+#[test]
 fn stderr_separation_system_exit_and_exception_field() {
     let prog = compile(
         r#"
