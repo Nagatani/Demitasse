@@ -3947,6 +3947,27 @@ impl Analyzer {
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
+            if q == "System" && name == "exit" {
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                if typed_args.len() != 1 {
+                    self.error("System.exit の引数は 1個（int）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let code = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::Int,
+                    args[0].span,
+                    "System.exit の引数",
+                );
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "System::exit".to_string(),
+                        args: vec![code],
+                    },
+                    ty: Type::Void,
+                    line,
+                };
+            }
             if q == "String" && (name == "valueOf" || name == "format") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 if name == "valueOf" {
@@ -4482,8 +4503,8 @@ impl Analyzer {
             }
             if tt.ty == Type::Exception && name == "printStackTrace" && typed_args.is_empty() {
                 return TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::IoPrintln,
+                    kind: TypedExprKind::CallNative {
+                        name: "System.err::println".to_string(),
                         args: vec![TypedExpr {
                             kind: TypedExprKind::ToString(Box::new(tt)),
                             ty: Type::String,
@@ -6841,12 +6862,20 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
+        let is_err = prefix == "System.err";
         match name {
             "println" => match typed_args.len() {
                 0 => TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::IoPrintlnEmpty,
-                        args: vec![],
+                    kind: if is_err {
+                        TypedExprKind::CallNative {
+                            name: "System.err::printlnEmpty".to_string(),
+                            args: vec![],
+                        }
+                    } else {
+                        TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::IoPrintlnEmpty,
+                            args: vec![],
+                        }
                     },
                     ty: Type::Void,
                     line,
@@ -6865,9 +6894,16 @@ impl Analyzer {
                         arg
                     };
                     TypedExpr {
-                        kind: TypedExprKind::CallBuiltin {
-                            builtin: BuiltinId::IoPrintln,
-                            args: vec![arg],
+                        kind: if is_err {
+                            TypedExprKind::CallNative {
+                                name: "System.err::println".to_string(),
+                                args: vec![arg],
+                            }
+                        } else {
+                            TypedExprKind::CallBuiltin {
+                                builtin: BuiltinId::IoPrintln,
+                                args: vec![arg],
+                            }
                         },
                         ty: Type::Void,
                         line,
@@ -6918,9 +6954,16 @@ impl Analyzer {
                     arg
                 };
                 TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::IoPrint,
-                        args: vec![arg],
+                    kind: if is_err {
+                        TypedExprKind::CallNative {
+                            name: "System.err::print".to_string(),
+                            args: vec![arg],
+                        }
+                    } else {
+                        TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::IoPrint,
+                            args: vec![arg],
+                        }
                     },
                     ty: Type::Void,
                     line,
@@ -6932,9 +6975,16 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                 }
                 TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::IoPrintf,
-                        args: typed_args,
+                    kind: if is_err {
+                        TypedExprKind::CallNative {
+                            name: "System.err::printf".to_string(),
+                            args: typed_args,
+                        }
+                    } else {
+                        TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::IoPrintf,
+                            args: typed_args,
+                        }
                     },
                     ty: Type::Void,
                     line,

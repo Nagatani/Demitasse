@@ -73,12 +73,13 @@ impl EspressoSession {
         }
         let vm = match self.vm.as_mut() {
             Some(v) => v,
-            None => return r#"{"status":"finished","output":"","steps":0}"#.to_string(),
+            None => return r#"{"status":"finished","output":"","stderr":"","steps":0,"exit_code":0}"#.to_string(),
         };
 
         let outcome = vm.run();
         let output = vm.take_output();
-        format_outcome(outcome, &output)
+        let stderr = vm.take_stderr();
+        format_outcome(outcome, &output, &stderr)
     }
 
     /// IO.readln() の入力待ち状態に対して1行渡し、実行を再開する
@@ -90,13 +91,14 @@ impl EspressoSession {
     }
 }
 
-fn format_outcome(outcome: VmOutcome, output: &str) -> String {
+fn format_outcome(outcome: VmOutcome, output: &str, stderr: &str) -> String {
     let out_esc = escape_json(output);
+    let err_esc = escape_json(stderr);
     match outcome {
-        VmOutcome::Finished { steps } => {
+        VmOutcome::Finished { steps, exit_code } => {
             format!(
-                r#"{{"status":"finished","output":"{}","steps":{}}}"#,
-                out_esc, steps
+                r#"{{"status":"finished","output":"{}","stderr":"{}","steps":{},"exit_code":{}}}"#,
+                out_esc, err_esc, steps, exit_code
             )
         }
         VmOutcome::WaitingForInput { prompt } => {
@@ -105,14 +107,15 @@ fn format_outcome(outcome: VmOutcome, output: &str) -> String {
                 None => "null".to_string(),
             };
             format!(
-                r#"{{"status":"waiting_input","output":"{}","prompt":{}}}"#,
-                out_esc, prompt_json
+                r#"{{"status":"waiting_input","output":"{}","stderr":"{}","prompt":{}}}"#,
+                out_esc, err_esc, prompt_json
             )
         }
         VmOutcome::RuntimeError(diag) => {
             format!(
-                r#"{{"status":"runtime_error","output":"{}","error":{}}}"#,
+                r#"{{"status":"runtime_error","output":"{}","stderr":"{}","error":{}}}"#,
                 out_esc,
+                err_esc,
                 diag.to_json()
             )
         }

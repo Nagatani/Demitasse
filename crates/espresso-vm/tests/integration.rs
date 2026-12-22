@@ -733,7 +733,7 @@ fn numeric_types_formatting_string_extras_and_list_remove_value() {
     );
     assert_eq!(
         out,
-        "-126\n100\nint=10, f=3.14\npad=0007\nerr-ok\nhi\n42!\ntrue\n[A, C]\n"
+        "-126\n100\nint=10, f=3.14\npad=0007\nhi\n42!\ntrue\n[A, C]\n"
     );
 }
 
@@ -1916,7 +1916,7 @@ fn custom_exceptions_and_print_stack_trace() {
     );
     assert_eq!(
         out,
-        "caught:残高不足: 500\n残高不足: 500\nopt:missing value\n"
+        "caught:残高不足: 500\nopt:missing value\n"
     );
 }
 
@@ -2354,6 +2354,48 @@ fn java_double_tostring_and_string_format_spec() {
         out,
         "1.0E10\n1.0E-5\n1.2345678E7\n1.23456789012345E11\n1.0E21\n1.7976931348623157E308\n4.9E-324\n0.001\n9.0E-4\n-0.0\n1,234,567|1.234568e+04|1.230000E-03|1 2|1,234,567.90\n"
     );
+}
+
+#[test]
+fn stderr_separation_system_exit_and_exception_field() {
+    let prog = compile(
+        r#"
+        void main() {
+            System.err.println("warn");
+            IO.println("out");
+            System.err.printf("code=%d%n", 7);
+            System.exit(42);
+            IO.println("never");
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm = Vm::new(prog, VmConfig::default());
+    let outcome = vm.run();
+    assert_eq!(vm.take_output(), "out\n");
+    assert_eq!(vm.take_stderr(), "warn\ncode=7\n");
+    match outcome {
+        VmOutcome::Finished { exit_code, .. } => assert_eq!(exit_code, 42),
+        other => panic!("expected Finished(42), got {:?}", other),
+    }
+
+    let prog2 = compile(
+        r#"
+        void main() {
+            int x = 1 / 0;
+            IO.println(x);
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm2 = Vm::new(prog2, VmConfig::default());
+    match vm2.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert_eq!(diag.exception.as_deref(), Some("ArithmeticException"));
+            assert!(diag.to_json().contains("\"exception\":\"ArithmeticException\""));
+        }
+        other => panic!("expected RuntimeError, got {:?}", other),
+    }
 }
 
 
