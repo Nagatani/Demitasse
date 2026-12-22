@@ -965,10 +965,18 @@ impl Compiler {
                 class_id,
                 ctor_func_id,
                 args,
+                captures,
             } => {
                 // Push newly allocated object, duplicate it so constructor consumes one as `this`
                 // and the other remains as the expression value.
                 self.emit(OpCode::NewObject(*class_id), line);
+                // 匿名クラスが捕捉した値は、コンストラクタより先に入れておく
+                for (field_idx, value) in captures {
+                    self.emit(OpCode::Dup, line);
+                    self.compile_expr(value);
+                    self.emit(OpCode::SetField(*field_idx), line);
+                    self.emit(OpCode::Pop, line);
+                }
                 self.emit(OpCode::Dup, line);
                 for a in args {
                     self.compile_expr(a);

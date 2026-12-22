@@ -3702,7 +3702,22 @@ impl Parser {
                 let _ = self.parse_arg_list()?;
             }
             if self.peek_kind() == &TokenKind::LBrace {
-                let (_fields, methods) = self.parse_anon_body()?;
+                let (fields, methods) = self.parse_anon_body()?;
+                // フィールドや補助メソッドを持つものは、ラムダにはできない
+                if !fields.is_empty() || methods.len() != 1 {
+                    let name = match base {
+                        TypeAnn::Runnable => "Runnable",
+                        TypeAnn::Comparator => "Comparator",
+                        TypeAnn::Predicate => "Predicate",
+                        TypeAnn::Function => "Function",
+                        TypeAnn::BiFunction => "BiFunction",
+                        TypeAnn::UnaryOperator => "UnaryOperator",
+                        TypeAnn::BinaryOperator => "BinaryOperator",
+                        TypeAnn::Consumer => "Consumer",
+                        _ => "Supplier",
+                    };
+                    return Some(self.push_anon_class(name, Vec::new(), fields, methods, start));
+                }
                 let end = self.prev_span();
                 if let Some(m) = methods.into_iter().next() {
                     let param_types: Vec<Option<TypeRef>> = m.params.iter().map(|p| Some(p.ty.clone())).collect();
@@ -3736,39 +3751,7 @@ impl Parser {
                 let args = self.parse_arg_list()?;
                 if self.peek_kind() == &TokenKind::LBrace {
                     let (fields, methods) = self.parse_anon_body()?;
-                    let end = self.prev_span();
-                    let anon_name = format!("__Anon_{}", self.anon_classes.len());
-                    self.anon_classes.push(ClassDecl {
-                        name: anon_name.clone(),
-                        type_params: Vec::new(),
-                        super_class: Some(class_name.clone()),
-                        interfaces: Vec::new(),
-                        is_record: false,
-                        is_enum: false,
-                        is_interface: false,
-                        is_abstract: false,
-                        is_final: true,
-                        is_static_nested: true,
-                        is_sealed: false,
-                        is_non_sealed: false,
-                        permits: Vec::new(),
-                        fields,
-                        constructors: Vec::new(),
-                        methods,
-                        static_inits: Vec::new(),
-            instance_inits: Vec::new(),
-                        private_fields: Vec::new(),
-                        private_methods: Vec::new(),
-            enclosing_class: None,
-                        span: start.merge(end),
-                    });
-                    return Some(Expr {
-                        kind: ExprKind::NewObject {
-                            class_name: anon_name,
-                            args,
-                        },
-                        span: start.merge(end),
-                    });
+                    return Some(self.push_anon_class(class_name, args, fields, methods, start));
                 }
                 let end = self.prev_span();
                 return Some(Expr {
@@ -3820,6 +3803,46 @@ impl Parser {
             },
             span: start.merge(end),
         })
+    }
+
+    fn push_anon_class(
+        &mut self,
+        base: &str,
+        args: Vec<Expr>,
+        fields: Vec<FieldDecl>,
+        methods: Vec<MethodDecl>,
+        start: Span,
+    ) -> Expr {
+        let span = start.merge(self.prev_span());
+        let name = format!("__Anon_{}", self.anon_classes.len());
+        self.anon_classes.push(ClassDecl {
+            name: name.clone(),
+            type_params: Vec::new(),
+            super_class: Some(base.to_string()),
+            interfaces: Vec::new(),
+            is_record: false,
+            is_enum: false,
+            is_interface: false,
+            is_abstract: false,
+            is_final: true,
+            is_static_nested: true,
+            is_sealed: false,
+            is_non_sealed: false,
+            permits: Vec::new(),
+            fields,
+            constructors: Vec::new(),
+            methods,
+            static_inits: Vec::new(),
+            instance_inits: Vec::new(),
+            private_fields: Vec::new(),
+            private_methods: Vec::new(),
+            enclosing_class: None,
+            span,
+        });
+        Expr {
+            kind: ExprKind::NewObject { class_name: name, args },
+            span,
+        }
     }
 
     fn parse_anon_body(&mut self) -> Option<(Vec<FieldDecl>, Vec<MethodDecl>)> {
@@ -4700,6 +4723,8 @@ impl Parser {
 fn collect_method_ref_target(expr: &Expr, out: &mut Vec<String>) {
     match &expr.kind {
         ExprKind::Ident(name) => out.push(name.clone()),
+        ExprKind::This => out.push("this".to_string()),
+        ExprKind::Super => out.push("super".to_string()),
         ExprKind::FieldAccess { target, name } => {
             collect_method_ref_target(target, out);
             out.push(name.clone());
@@ -4762,6 +4787,11 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "BinaryOperator"
         | "Consumer"
         | "Supplier" => Some("java.util.function"),
+        name if name != "Comparator" && name != "Runnable" && name != "Callable"
+            && crate::functional::method_of(name).is_some() =>
+        {
+            Some("java.util.function")
+        }
         "Pattern" | "Matcher" | "PatternSyntaxException" => Some("java.util.regex"),
         "BufferedReader"
         | "InputStreamReader"
