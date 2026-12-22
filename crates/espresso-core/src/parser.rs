@@ -4,6 +4,7 @@ use crate::lexer::{Token, TokenKind};
 use crate::span::Span;
 
 struct Modifiers {
+    is_public: bool,
     is_static: bool,
     is_final: bool,
     is_abstract: bool,
@@ -17,6 +18,7 @@ pub struct Parser {
     pos: usize,
     diagnostics: Vec<Diagnostic>,
     anon_classes: Vec<ClassDecl>,
+    unqualified_stdlib_refs: Vec<(String, Span)>,
 }
 
 impl Parser {
@@ -26,6 +28,7 @@ impl Parser {
             pos: 0,
             diagnostics: Vec::new(),
             anon_classes: Vec::new(),
+            unqualified_stdlib_refs: Vec::new(),
         }
     }
 
@@ -33,10 +36,41 @@ impl Parser {
         let mut globals = Vec::new();
         let mut methods = Vec::new();
         let mut classes = Vec::new();
+        let mut public_top_level_types = Vec::new();
+        let mut imports: Vec<String> = Vec::new();
+        let mut has_compact_member = false;
+        let mut declared_top_level_names: Vec<String> = Vec::new();
 
-        // Skip optional package / import declarations
+        // Parse optional package / import declarations
         while matches!(self.peek_kind(), TokenKind::KwPackage | TokenKind::KwImport) {
-            self.skip_until_semicolon();
+            if self.peek_kind() == &TokenKind::KwImport {
+                self.advance(); // 'import'
+                if self.peek_kind() == &TokenKind::KwStatic {
+                    self.advance();
+                }
+                let mut path = String::new();
+                while !self.is_eof() && self.peek_kind() != &TokenKind::Semicolon {
+                    match self.advance().kind.clone() {
+                        TokenKind::Ident(s) => {
+                            if !path.is_empty() && !path.ends_with('.') {
+                                path.push(' ');
+                            }
+                            path.push_str(&s);
+                        }
+                        TokenKind::Dot => path.push('.'),
+                        TokenKind::Star => path.push('*'),
+                        _ => {}
+                    }
+                }
+                if self.peek_kind() == &TokenKind::Semicolon {
+                    self.advance();
+                }
+                if !path.is_empty() {
+                    imports.push(path);
+                }
+            } else {
+                self.skip_until_semicolon();
+            }
         }
 
         while !self.is_eof() {
@@ -48,26 +82,55 @@ impl Parser {
             let is_override = mods.is_override;
 
             if self.peek_kind() == &TokenKind::KwClass {
+                if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
+                    declared_top_level_names.push(name.clone());
+                    if mods.is_public {
+                        let span = self.tokens.get(self.pos + 1).map(|t| t.span).unwrap_or_else(|| self.current_span());
+                        public_top_level_types.push((name, span));
+                    }
+                }
                 self.parse_class(is_abstract, is_final, mods.is_sealed, mods.is_non_sealed, &mut methods, &mut classes);
             } else if self.peek_kind() == &TokenKind::KwInterface {
+                if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
+                    declared_top_level_names.push(name.clone());
+                    if mods.is_public {
+                        let span = self.tokens.get(self.pos + 1).map(|t| t.span).unwrap_or_else(|| self.current_span());
+                        public_top_level_types.push((name, span));
+                    }
+                }
                 if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, &mut methods, &mut classes) {
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::KwRecord {
+                if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
+                    declared_top_level_names.push(name.clone());
+                    if mods.is_public {
+                        let span = self.tokens.get(self.pos + 1).map(|t| t.span).unwrap_or_else(|| self.current_span());
+                        public_top_level_types.push((name, span));
+                    }
+                }
                 if let Some(cls) = self.parse_record() {
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::KwEnum {
+                if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
+                    declared_top_level_names.push(name.clone());
+                    if mods.is_public {
+                        let span = self.tokens.get(self.pos + 1).map(|t| t.span).unwrap_or_else(|| self.current_span());
+                        public_top_level_types.push((name, span));
+                    }
+                }
                 if let Some(cls) = self.parse_enum() {
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::Lt || self.is_type_start() {
+                has_compact_member = true;
                 let decl_start = self.current_span();
                 let m_type_params = if self.peek_kind() == &TokenKind::Lt {
                     self.parse_type_param_list()
@@ -134,11 +197,45 @@ impl Parser {
         }
 
         classes.extend(self.anon_classes);
+
+        // In class-based (non-compact) source files, require explicit imports for non-java.lang stdlib classes
+        if !has_compact_member && !declared_top_level_names.is_empty() {
+            let has_module_java_base = imports.iter().any(|im| im == "module java.base");
+            if !has_module_java_base {
+                let mut reported = std::collections::HashSet::new();
+                for (ref_name, span) in &self.unqualified_stdlib_refs {
+                    if declared_top_level_names.iter().any(|d| d == ref_name)
+                        || classes.iter().any(|c| &c.name == ref_name)
+                    {
+                        continue;
+                    }
+                    if let Some(pkg) = stdlib_package_for(ref_name) {
+                        let exact = format!("{}.{}", pkg, ref_name);
+                        let wildcard = format!("{}.*", pkg);
+                        let static_star = format!("{}.{}.*", pkg, ref_name);
+                        let is_imported = imports
+                            .iter()
+                            .any(|im| im == &exact || im == &wildcard || im == &static_star);
+                        if !is_imported && reported.insert(ref_name.clone()) {
+                            self.diagnostics.push(Diagnostic::type_err(
+                                format!(
+                                    "'{}' を使用するには 'import {}.{};'（または 'import {}.*;'）が必要です",
+                                    ref_name, pkg, ref_name, pkg
+                                ),
+                                *span,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
         if self.diagnostics.is_empty() {
             Ok(Program {
                 globals,
                 methods,
                 classes,
+                public_top_level_types,
             })
         } else {
             Err(self.diagnostics)
@@ -1655,6 +1752,7 @@ impl Parser {
 
     fn consume_modifiers_and_annotations(&mut self) -> Modifiers {
         let mut mods = Modifiers {
+            is_public: false,
             is_static: false,
             is_final: false,
             is_abstract: false,
@@ -1685,8 +1783,11 @@ impl Parser {
                         break;
                     }
                 }
-                TokenKind::KwPublic
-                | TokenKind::KwPrivate
+                TokenKind::KwPublic => {
+                    mods.is_public = true;
+                    self.advance();
+                }
+                TokenKind::KwPrivate
                 | TokenKind::KwProtected
                 | TokenKind::KwDefault => {
                     self.advance();
@@ -3171,10 +3272,15 @@ impl Parser {
                 kind: ExprKind::Super,
                 span: tok.span,
             }),
-            TokenKind::Ident(name) => Some(Expr {
-                kind: ExprKind::Ident(name),
-                span: tok.span,
-            }),
+            TokenKind::Ident(name) => {
+                if self.peek_kind() == &TokenKind::Dot && stdlib_package_for(&name).is_some() {
+                    self.unqualified_stdlib_refs.push((name.clone(), tok.span));
+                }
+                Some(Expr {
+                    kind: ExprKind::Ident(name),
+                    span: tok.span,
+                })
+            }
             TokenKind::KwRecord => Some(Expr {
                 kind: ExprKind::Ident("record".to_string()),
                 span: tok.span,
@@ -3211,11 +3317,20 @@ impl Parser {
                     self.advance(); // '>' (diamond operator)
                     None
                 } else {
+                    let arg_span = self.current_span();
                     let inner = self.parse_type_ann()?;
                     self.skip_type_args();
+                    let mut is_arr = false;
                     while self.peek_kind() == &TokenKind::LBracket {
+                        is_arr = true;
                         self.advance();
                         self.expect(&TokenKind::RBracket, "']'");
+                    }
+                    if inner.is_primitive() && !is_arr {
+                        self.error(
+                            "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
+                            arg_span,
+                        );
                     }
                     self.expect(&TokenKind::Gt, "'>'");
                     Some(inner)
@@ -3300,18 +3415,36 @@ impl Parser {
                     self.advance(); // '>'
                     (None, None)
                 } else {
+                    let k_span = self.current_span();
                     let k = self.parse_type_ann()?;
                     self.skip_type_args();
+                    let mut k_arr = false;
                     while self.peek_kind() == &TokenKind::LBracket {
+                        k_arr = true;
                         self.advance();
                         self.expect(&TokenKind::RBracket, "']'");
                     }
+                    if k.is_primitive() && !k_arr {
+                        self.error(
+                            "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
+                            k_span,
+                        );
+                    }
                     self.expect(&TokenKind::Comma, "','");
+                    let v_span = self.current_span();
                     let v = self.parse_type_ann()?;
                     self.skip_type_args();
+                    let mut v_arr = false;
                     while self.peek_kind() == &TokenKind::LBracket {
+                        v_arr = true;
                         self.advance();
                         self.expect(&TokenKind::RBracket, "']'");
+                    }
+                    if v.is_primitive() && !v_arr {
+                        self.error(
+                            "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
+                            v_span,
+                        );
                     }
                     self.expect(&TokenKind::Gt, "'>'");
                     (Some(k), Some(v))
@@ -4002,11 +4135,20 @@ impl Parser {
                             type_args.push(TypeAnn::Object);
                         }
                     } else {
+                        let arg_span = self.current_span();
                         let arg_ann = self.parse_type_ann()?;
                         self.skip_type_args();
+                        let mut is_arr = false;
                         while self.peek_kind() == &TokenKind::LBracket {
+                            is_arr = true;
                             self.advance();
                             self.expect(&TokenKind::RBracket, "']'");
+                        }
+                        if arg_ann.is_primitive() && !is_arr {
+                            self.error(
+                                "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
+                                arg_span,
+                            );
                         }
                         type_args.push(arg_ann);
                     }
@@ -4035,11 +4177,13 @@ impl Parser {
     fn parse_type_ann(&mut self) -> Option<TypeAnn> {
         let tok = self.advance().clone();
         // Handle package-qualified FQN types like `java.util.List`, `java.util.HashMap`, `java.lang.Object`
+        let mut was_fqn = false;
         let tok_kind = if let TokenKind::Ident(ref first) = tok.kind {
             if first.chars().next().is_some_and(|c| c.is_ascii_lowercase())
                 && self.peek_kind() == &TokenKind::Dot
                 && matches!(self.peek_kind_at(1), TokenKind::Ident(_))
             {
+                was_fqn = true;
                 let mut last = first.clone();
                 while self.peek_kind() == &TokenKind::Dot
                     && matches!(self.peek_kind_at(1), TokenKind::Ident(_))
@@ -4060,6 +4204,13 @@ impl Parser {
         } else {
             tok.kind
         };
+        if !was_fqn {
+            if let TokenKind::Ident(ref name) = tok_kind {
+                if stdlib_package_for(name).is_some() {
+                    self.unqualified_stdlib_refs.push((name.clone(), tok.span));
+                }
+            }
+        }
         match tok_kind {
             TokenKind::KwInt => Some(TypeAnn::Int),
             TokenKind::KwLong => Some(TypeAnn::Long),
@@ -4258,5 +4409,84 @@ fn collect_method_ref_target(expr: &Expr, out: &mut Vec<String>) {
             out.push(name.clone());
         }
         _ => {}
+    }
+}
+
+fn stdlib_package_for(name: &str) -> Option<&'static str> {
+    match name {
+        "Scanner"
+        | "List"
+        | "ArrayList"
+        | "LinkedList"
+        | "Set"
+        | "HashSet"
+        | "LinkedHashSet"
+        | "TreeSet"
+        | "EnumSet"
+        | "Map"
+        | "HashMap"
+        | "LinkedHashMap"
+        | "TreeMap"
+        | "EnumMap"
+        | "Queue"
+        | "Deque"
+        | "ArrayDeque"
+        | "Stack"
+        | "Collection"
+        | "Arrays"
+        | "Collections"
+        | "Objects"
+        | "Optional"
+        | "Comparator"
+        | "Random"
+        | "UUID"
+        | "StringJoiner"
+        | "BitSet"
+        | "Base64"
+        | "HexFormat"
+        | "IntSummaryStatistics"
+        | "Iterator"
+        | "NoSuchElementException"
+        | "InputMismatchException"
+        | "ConcurrentModificationException"
+        | "EmptyStackException"
+        | "IllegalFormatException"
+        | "IllegalFormatConversionException"
+        | "MissingFormatArgumentException"
+        | "UnknownFormatConversionException"
+        | "Locale" => Some("java.util"),
+        "Stream" | "IntStream" | "DoubleStream" | "Collectors" => Some("java.util.stream"),
+        "Predicate"
+        | "Function"
+        | "BiFunction"
+        | "UnaryOperator"
+        | "BinaryOperator"
+        | "Consumer"
+        | "Supplier" => Some("java.util.function"),
+        "Pattern" | "Matcher" | "PatternSyntaxException" => Some("java.util.regex"),
+        "BufferedReader"
+        | "InputStreamReader"
+        | "StringReader"
+        | "StringWriter"
+        | "PrintWriter"
+        | "ByteArrayInputStream"
+        | "ByteArrayOutputStream"
+        | "IOException"
+        | "FileNotFoundException"
+        | "EOFException"
+        | "UncheckedIOException" => Some("java.io"),
+        "StandardCharsets" | "Charset" => Some("java.nio.charset"),
+        "BigDecimal" | "BigInteger" | "RoundingMode" => Some("java.math"),
+        "LocalDate"
+        | "LocalTime"
+        | "LocalDateTime"
+        | "Period"
+        | "Duration"
+        | "DayOfWeek"
+        | "Month"
+        | "DateTimeException" => Some("java.time"),
+        "DateTimeFormatter" | "DateTimeParseException" => Some("java.time.format"),
+        "DecimalFormat" | "NumberFormat" => Some("java.text"),
+        _ => None,
     }
 }
