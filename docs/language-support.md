@@ -52,4 +52,3 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等
 - **リフレクション・アノテーション処理**: `java.lang.reflect.*`, `Class.forName`, カスタムアノテーションの実行時取得
 - **GUI**: Swing, AWT, JavaFX
-- **検査例外の強制チェック**: `throws` 宣言は受理しますが、コンパイル時の検査例外未捕捉チェックは行いません
