@@ -573,7 +573,11 @@ pub(crate) fn dispatch_util(
         }
         "List::copyOf" => {
             let items = extract_collection(args.first());
-            Some(Ok(Value::new_list(items)))
+            let list = Value::new_list(items);
+            if let Value::List(ref rc) = list {
+                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+            }
+            Some(Ok(list))
         }
         "List::replaceAll" => {
             if let (Some(Value::List(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
@@ -668,6 +672,7 @@ pub(crate) fn dispatch_util(
             for item in items {
                 out.add_with(item, |a, b| vm.values_equal(a, b));
             }
+            out.immutable = true;
             Some(Ok(Value::Set(Rc::new(RefCell::new(out)))))
         }
         "Set::forEach" => {
@@ -683,6 +688,17 @@ pub(crate) fn dispatch_util(
         }
 
         // ===== Map extras =====
+        "Map::copyOf" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let mut cloned = rc.borrow().clone();
+                cloned.immutable = true;
+                Some(Ok(Value::Map(Rc::new(RefCell::new(cloned)))))
+            } else {
+                let mut m = crate::hash_table::JavaHashMap::new();
+                m.immutable = true;
+                Some(Ok(Value::Map(Rc::new(RefCell::new(m)))))
+            }
+        }
         "Map::copy" => {
             if let Some(Value::Map(rc)) = args.first() {
                 let mut cloned = rc.borrow().clone();

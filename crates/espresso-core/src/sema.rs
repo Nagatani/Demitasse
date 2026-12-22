@@ -4529,7 +4529,7 @@ impl Analyzer {
                 let ty = a.ty;
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
-                        name: "Map::copy".to_string(),
+                        name: "Map::copyOf".to_string(),
                         args: vec![a],
                     },
                     ty,
