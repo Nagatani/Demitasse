@@ -215,36 +215,80 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
-        "Collections::emptyList" => Some(Ok(Value::new_list(Vec::new()))),
-        "Collections::emptySet" => Some(Ok(Value::new_set(Vec::new()))),
-        "Collections::emptyMap" => Some(Ok(Value::new_map(Vec::new()))),
+        "Collections::emptyList" => {
+            let v = Value::new_list(Vec::new());
+            if let Value::List(ref rc) = v {
+                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+            }
+            Some(Ok(v))
+        }
+        "Collections::emptySet" => {
+            let v = Value::new_set(Vec::new());
+            if let Value::Set(ref rc) = v {
+                rc.borrow_mut().immutable = true;
+            }
+            Some(Ok(v))
+        }
+        "Collections::emptyMap" => {
+            let v = Value::new_map(Vec::new());
+            if let Value::Map(ref rc) = v {
+                rc.borrow_mut().immutable = true;
+            }
+            Some(Ok(v))
+        }
         "Collections::singletonList" => {
             let v = args.first().cloned().unwrap_or(Value::Null);
-            Some(Ok(Value::new_list(vec![v])))
+            let list = Value::new_list(vec![v]);
+            if let Value::List(ref rc) = list {
+                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+            }
+            Some(Ok(list))
         }
         "Collections::singleton" => {
             let v = args.first().cloned().unwrap_or(Value::Null);
-            Some(Ok(Value::new_set(vec![v])))
+            let set = Value::new_set(vec![v]);
+            if let Value::Set(ref rc) = set {
+                rc.borrow_mut().immutable = true;
+            }
+            Some(Ok(set))
         }
         "Collections::unmodifiableList" => {
             let items = extract_collection(args.first());
-            Some(Ok(Value::new_list(items)))
+            let list = Value::new_list(items);
+            if let Value::List(ref rc) = list {
+                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+            }
+            Some(Ok(list))
         }
         "Collections::unmodifiableSet" => {
             let items = extract_collection(args.first());
-            Some(Ok(Value::new_set(items)))
+            let set = Value::new_set(items);
+            if let Value::Set(ref rc) = set {
+                rc.borrow_mut().immutable = true;
+            }
+            Some(Ok(set))
         }
         "Collections::unmodifiableMap" => {
             if let Some(Value::Map(rc)) = args.first() {
-                Some(Ok(Value::Map(Rc::new(RefCell::new(rc.borrow().clone())))))
+                let mut cloned = rc.borrow().clone();
+                cloned.immutable = true;
+                Some(Ok(Value::Map(Rc::new(RefCell::new(cloned)))))
             } else {
-                Some(Ok(Value::new_map(Vec::new())))
+                let v = Value::new_map(Vec::new());
+                if let Value::Map(ref rc) = v {
+                    rc.borrow_mut().immutable = true;
+                }
+                Some(Ok(v))
             }
         }
         "Collections::nCopies" => {
             let n = args.first().and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
             let o = args.get(1).cloned().unwrap_or(Value::Null);
-            Some(Ok(Value::new_list(vec![o; n])))
+            let list = Value::new_list(vec![o; n]);
+            if let Value::List(ref rc) = list {
+                vm.mark_list_mutability(rc, crate::vm::ListMutability::Immutable);
+            }
+            Some(Ok(list))
         }
         "Collections::binarySearch" => {
             let items = extract_collection(args.first());
@@ -345,12 +389,19 @@ pub(crate) fn dispatch_util(
             Some(Ok(Value::Bool(eq)))
         }
         "Arrays::asList" => {
-            if args.len() == 1 {
+            let list = if args.len() == 1 {
                 if let Value::Array(rc) = &args[0] {
-                    return Some(Ok(Value::new_list(rc.borrow().clone())));
+                    Value::new_list(rc.borrow().clone())
+                } else {
+                    Value::new_list(args.to_vec())
                 }
+            } else {
+                Value::new_list(args.to_vec())
+            };
+            if let Value::List(ref rc) = list {
+                vm.mark_list_mutability(rc, crate::vm::ListMutability::FixedSize);
             }
-            Some(Ok(Value::new_list(args.to_vec())))
+            Some(Ok(list))
         }
         "Arrays::binarySearch" => {
             let key = args.get(1).unwrap_or(&Value::Null);

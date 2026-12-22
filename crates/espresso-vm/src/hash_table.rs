@@ -81,6 +81,7 @@ pub struct JavaHashMap {
     len: usize,
     linked: bool,
     next_seq: u64,
+    pub immutable: bool,
 }
 
 impl Default for JavaHashMap {
@@ -96,6 +97,7 @@ impl JavaHashMap {
             len: 0,
             linked: false,
             next_seq: 0,
+            immutable: false,
         }
     }
 
@@ -105,6 +107,7 @@ impl JavaHashMap {
             len: 0,
             linked: true,
             next_seq: 0,
+            immutable: false,
         }
     }
 
@@ -278,6 +281,7 @@ pub struct JavaHashSet {
     linked: bool,
     next_seq: u64,
     pub backing_map: Option<Rc<RefCell<JavaHashMap>>>,
+    pub immutable: bool,
 }
 
 impl Default for JavaHashSet {
@@ -294,6 +298,7 @@ impl JavaHashSet {
             linked: false,
             next_seq: 0,
             backing_map: None,
+            immutable: false,
         }
     }
 
@@ -304,6 +309,7 @@ impl JavaHashSet {
             linked: true,
             next_seq: 0,
             backing_map: None,
+            immutable: false,
         }
     }
 

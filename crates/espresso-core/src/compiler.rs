@@ -213,6 +213,7 @@ impl Compiler {
                 is_list,
                 iter_slot,
                 idx_slot,
+                mod_slot,
                 item_slot,
                 body,
             } => {
@@ -221,9 +222,19 @@ impl Compiler {
                 self.emit(OpCode::StoreLocal(*iter_slot), line);
                 self.emit(OpCode::PushInt(0), line);
                 self.emit(OpCode::StoreLocal(*idx_slot), line);
+                if *is_list {
+                    self.emit(OpCode::LoadLocal(*iter_slot), line);
+                    self.emit(OpCode::CallBuiltin(BuiltinId::ListModCount, 1), line);
+                    self.emit(OpCode::StoreLocal(*mod_slot), line);
+                }
 
-                // cond: idx < len(iter)
+                // cond: check modCount (for list), then idx < len(iter)
                 let cond_start = self.code.len();
+                if *is_list {
+                    self.emit(OpCode::LoadLocal(*iter_slot), line);
+                    self.emit(OpCode::LoadLocal(*mod_slot), line);
+                    self.emit(OpCode::CallBuiltin(BuiltinId::ListCheckModCount, 2), line);
+                }
                 self.emit(OpCode::LoadLocal(*idx_slot), line);
                 self.emit(OpCode::LoadLocal(*iter_slot), line);
                 if *is_list {
