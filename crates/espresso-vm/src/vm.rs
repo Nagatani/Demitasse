@@ -14,6 +14,8 @@ pub struct VmConfig {
     pub max_stack_size: usize,
     /// 配列の最大要素数
     pub max_array_length: usize,
+    /// 標準出力・標準エラー出力の合計最大バイト数（UTF-8）
+    pub max_output_bytes: usize,
     /// Math.random() 用の初期シード値（0 の場合はデフォルトシード）
     pub rng_seed: u64,
 }
@@ -25,6 +27,7 @@ impl Default for VmConfig {
             max_call_depth: 8_192,
             max_stack_size: 16_384,
             max_array_length: 10_000_000,
+            max_output_bytes: 16 * 1024 * 1024,
             rng_seed: 0x9E37_79B9_7F4A_7C15,
         }
     }
@@ -65,6 +68,7 @@ pub struct Vm {
     steps: u64,
     output: String,
     stderr: String,
+    total_output_bytes: usize,
     stdin_buffer: Option<String>,
     stdin_pos: usize,
     waiting_for_input: bool,
@@ -108,6 +112,7 @@ impl Vm {
             steps: 0,
             output: String::new(),
             stderr: String::new(),
+            total_output_bytes: 0,
             stdin_buffer: None,
             stdin_pos: 0,
             waiting_for_input: false,
@@ -125,6 +130,7 @@ impl Vm {
         max_steps: Option<u64>,
         max_call_depth: Option<usize>,
         max_array_length: Option<usize>,
+        max_output_bytes: Option<usize>,
     ) {
         if let Some(s) = max_steps {
             self.config.max_steps = s;
@@ -135,6 +141,47 @@ impl Vm {
         if let Some(a) = max_array_length {
             self.config.max_array_length = a;
         }
+        if let Some(o) = max_output_bytes {
+            self.config.max_output_bytes = o;
+        }
+    }
+
+    pub fn set_max_output_bytes(&mut self, max_output_bytes: usize) {
+        self.config.max_output_bytes = max_output_bytes;
+    }
+
+    fn append_output(&mut self, s: &str, to_stderr: bool, line: u32) -> Option<VmOutcome> {
+        let limit = self.config.max_output_bytes;
+        if self.total_output_bytes.saturating_add(s.len()) > limit {
+            let remain = limit.saturating_sub(self.total_output_bytes);
+            let mut cut = remain.min(s.len());
+            while cut > 0 && !s.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            if cut > 0 {
+                if to_stderr {
+                    self.stderr.push_str(&s[..cut]);
+                } else {
+                    self.output.push_str(&s[..cut]);
+                }
+                self.total_output_bytes += cut;
+            }
+            self.finished = true;
+            return Some(VmOutcome::RuntimeError(
+                Diagnostic::runtime(
+                    format!("出力サイズが上限（{} バイト）を超えました", limit),
+                    line,
+                )
+                .with_exception("OutputLimitExceeded"),
+            ));
+        }
+        if to_stderr {
+            self.stderr.push_str(s);
+        } else {
+            self.output.push_str(s);
+        }
+        self.total_output_bytes += s.len();
+        None
     }
 
     /// 溜まった標準出力を取り出す（内部バッファはクリアされる）
@@ -1769,22 +1816,17 @@ impl Vm {
 
     fn exec_builtin(&mut self, builtin: BuiltinId, argc: u8, line: u32) -> Option<VmOutcome> {
         match builtin {
-            BuiltinId::IoPrintlnEmpty => {
-                self.output.push('\n');
-                None
-            }
+            BuiltinId::IoPrintlnEmpty => self.append_output("\n", false, line),
             BuiltinId::IoPrintln => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                let s = self.format_value(&val);
-                self.output.push_str(&s);
-                self.output.push('\n');
-                None
+                let mut s = self.format_value(&val);
+                s.push('\n');
+                self.append_output(&s, false, line)
             }
             BuiltinId::IoPrint => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 let s = self.format_value(&val);
-                self.output.push_str(&s);
-                None
+                self.append_output(&s, false, line)
             }
             BuiltinId::IoPrintf => {
                 let count = argc as usize;
@@ -1792,8 +1834,7 @@ impl Vm {
                 let args: Vec<Value> = self.stack.drain(start..).collect();
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
                 let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
-                self.output.push_str(&formatted);
-                None
+                self.append_output(&formatted, false, line)
             }
             BuiltinId::IoReadln => {
                 if let Some(maybe_line) = self.read_line_from_stdin_buffer() {
@@ -1810,7 +1851,9 @@ impl Vm {
             BuiltinId::IoReadlnPrompt => {
                 let prompt = self.stack.pop().unwrap_or(Value::Null).to_java_string();
                 if let Some(maybe_line) = self.read_line_from_stdin_buffer() {
-                    self.output.push_str(&prompt);
+                    if let Some(outcome) = self.append_output(&prompt, false, line) {
+                        return Some(outcome);
+                    }
                     match maybe_line {
                         Some(s) => self.stack.push(Value::Str(s)),
                         None => self.stack.push(Value::Null),
@@ -3321,24 +3364,32 @@ impl Vm {
             });
         }
         if name == "System.err::printlnEmpty" {
-            self.stderr.push('\n');
+            if let Some(outcome) = self.append_output("\n", true, line) {
+                return Err(outcome);
+            }
             return Ok(Value::Null);
         }
         if name == "System.err::println" {
-            let s = args.first().map(|v| self.format_value(v)).unwrap_or_default();
-            self.stderr.push_str(&s);
-            self.stderr.push('\n');
+            let mut s = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            s.push('\n');
+            if let Some(outcome) = self.append_output(&s, true, line) {
+                return Err(outcome);
+            }
             return Ok(Value::Null);
         }
         if name == "System.err::print" {
             let s = args.first().map(|v| self.format_value(v)).unwrap_or_default();
-            self.stderr.push_str(&s);
+            if let Some(outcome) = self.append_output(&s, true, line) {
+                return Err(outcome);
+            }
             return Ok(Value::Null);
         }
         if name == "System.err::printf" {
             let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
             let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
-            self.stderr.push_str(&formatted);
+            if let Some(outcome) = self.append_output(&formatted, true, line) {
+                return Err(outcome);
+            }
             return Ok(Value::Null);
         }
         if name == "Object::getClass" {

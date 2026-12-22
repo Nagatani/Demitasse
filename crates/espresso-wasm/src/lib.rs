@@ -66,14 +66,30 @@ impl EspressoSession {
         }
     }
 
-    /// VM の安全上限（最大ステップ数・最大再帰深さ・最大配列長）を変更する（0 を指定した項目は変更しない）
-    pub fn set_limits(&mut self, max_steps: u64, max_call_depth: u32, max_array_length: u32) {
+    /// VM の安全上限（最大ステップ数・最大再帰深さ・最大配列長・最大出力バイト数）を変更する（0 または省略した項目は変更しない）
+    pub fn set_limits(
+        &mut self,
+        max_steps: u64,
+        max_call_depth: u32,
+        max_array_length: u32,
+        max_output_bytes: Option<u32>,
+    ) {
         if let Some(vm) = self.vm.as_mut() {
             vm.set_limits(
                 if max_steps > 0 { Some(max_steps) } else { None },
                 if max_call_depth > 0 { Some(max_call_depth as usize) } else { None },
                 if max_array_length > 0 { Some(max_array_length as usize) } else { None },
+                max_output_bytes.filter(|&b| b > 0).map(|b| b as usize),
             );
+        }
+    }
+
+    /// 標準出力・標準エラー出力の合計最大バイト数（UTF-8）を変更する（0 の場合は変更しない）
+    pub fn set_max_output_bytes(&mut self, max_output_bytes: u32) {
+        if max_output_bytes > 0 {
+            if let Some(vm) = self.vm.as_mut() {
+                vm.set_max_output_bytes(max_output_bytes as usize);
+            }
         }
     }
 
