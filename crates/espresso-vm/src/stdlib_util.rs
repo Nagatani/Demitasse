@@ -685,13 +685,26 @@ pub(crate) fn dispatch_util(
         // ===== Map extras =====
         "Map::copy" => {
             if let Some(Value::Map(rc)) = args.first() {
-                Some(Ok(Value::Map(Rc::new(RefCell::new(rc.borrow().clone())))))
+                let mut cloned = rc.borrow().clone();
+                cloned.immutable = false;
+                Some(Ok(Value::Map(Rc::new(RefCell::new(cloned)))))
             } else {
                 Some(Ok(Value::new_map(Vec::new())))
             }
         }
         "Map::putAll" => {
             if let (Some(Value::Map(dest)), Some(Value::Map(src))) = (args.first(), args.get(1)) {
+                if dest.borrow().immutable {
+                    if let Some(o) = vm.raise_exception_jdk(
+                        "UnsupportedOperationException",
+                        None,
+                        "不変の Map に対して putAll はできません（UnsupportedOperationException）".to_string(),
+                        line,
+                    ) {
+                        return Some(Err(o));
+                    }
+                    return Some(Ok(Value::Null));
+                }
                 let entries = src.borrow().entries();
                 let mut d = dest.borrow_mut();
                 for (k, v) in entries {
