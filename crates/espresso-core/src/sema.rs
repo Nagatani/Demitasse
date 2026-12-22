@@ -7,11 +7,13 @@ use crate::diagnostic::Diagnostic;
 use crate::exceptions;
 use crate::functional;
 use crate::span::Span;
-use crate::types::{BuiltinClass, ElemType, SimpleElemType, Type};
+use crate::types::{push_class_name, reset_tables, BuiltinClass, ElemType, SimpleElemType, Type};
 
 mod closures;
 mod flow;
+mod generics;
 use flow::{const_int, pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
+use generics::{type_params_in_scope, GenericDecl, SuperArgs};
 use closures::{is_anon_class_name, AnonClass, AnonFrame, GenericSig};
 
 #[derive(Debug, Clone)]
@@ -354,6 +356,10 @@ struct ClassMethodInfo {
     params: Vec<Type>,
     is_varargs: bool,
     return_type: Type,
+    /// 仮想呼び出しの表で使う名前（型引数を消した引数の型を含む）
+    key: String,
+    /// `Integer` などのラッパー型か型パラメータを返す（null になりうる）
+    returns_boxed: bool,
     throws: Vec<String>,
     is_abstract: bool,
     is_final: bool,
@@ -379,6 +385,11 @@ struct CtorInfo {
 #[derive(Debug, Clone)]
 struct ClassInfo {
     name: String,
+    /// `Box<String>` のように型引数を当てはめたクラスの、元のクラスの番号（元のクラスなら自分）
+    origin: u16,
+    type_args: Vec<Type>,
+    /// `extends` / `implements` に書かれた型引数を当てはめた親
+    super_instances: Vec<u16>,
     parent: Option<u16>,
     interfaces: Vec<u16>,
     is_record: bool,
@@ -516,6 +527,20 @@ pub struct Analyzer {
     static_init_class: Option<u16>,
     /// 解析中の switch 式の値の型（外側から順に積む）
     yield_types: Vec<Option<Type>>,
+    /// 型パラメータを持つクラスの宣言（元のクラスの番号 → 宣言）
+    generic_decls: HashMap<u16, Rc<GenericDecl>>,
+    /// `extends` / `implements` に型引数を書いているクラスの、その内容
+    super_args: HashMap<u16, Rc<SuperArgs>>,
+    /// 型引数を当てはめたクラス
+    instances: HashMap<(u16, Vec<Type>), u16>,
+    /// メンバーをまだ当てはめていないクラス（宣言の登録が終わるまでの間だけ使う）
+    pending_instances: Option<Vec<u16>>,
+    /// `PriorityQueue<T>` 型のフィールドの要素型
+    queue_fields: HashMap<(u16, String), ElemType>,
+    /// 解析中のメソッドが null を返せるか（`Integer` などを返す）
+    returns_boxed: bool,
+    /// 戻り値が基本型の関数
+    primitive_funcs: std::collections::HashSet<u16>,
     /// 解析済みの匿名クラスのメソッド本体
     anon_results: HashMap<u16, TypedFunction>,
     diagnostics: Vec<Diagnostic>,
@@ -552,6 +577,13 @@ impl Analyzer {
             anon_stack: Vec::new(),
             anon_super_ctor: None,
             anon_results: HashMap::new(),
+            generic_decls: HashMap::new(),
+            super_args: HashMap::new(),
+            instances: HashMap::new(),
+            pending_instances: Some(Vec::new()),
+            queue_fields: HashMap::new(),
+            returns_boxed: false,
+            primitive_funcs: std::collections::HashSet::new(),
             blank_statics: HashMap::new(),
             static_init_class: None,
             yield_types: Vec::new(),
@@ -561,6 +593,7 @@ impl Analyzer {
 
     pub fn analyze(mut self, program: &Program) -> Result<TypedProgram, Vec<Diagnostic>> {
         self.is_compact_source = program.is_compact_source;
+        reset_tables();
         // 0. Register class names first so types can reference any class in any order
         for (i, cls) in program.classes.iter().enumerate() {
             let id = i as u16;
@@ -572,8 +605,12 @@ impl Analyzer {
             } else {
                 self.class_name_to_id.insert(cls.name.clone(), id);
             }
+            push_class_name(cls.name.clone());
             self.classes.push(ClassInfo {
                 name: cls.name.clone(),
+                origin: id,
+                type_args: Vec::new(),
+                super_instances: Vec::new(),
                 parent: None,
                 interfaces: Vec::new(),
                 is_record: cls.is_record,
@@ -772,6 +809,9 @@ impl Analyzer {
                 }
             }
             self.pop_type_params();
+            if method.return_type.dims == 0 && method.return_type.base.is_primitive() {
+                self.primitive_funcs.insert(func_id);
+            }
 
             let param_boxed: Vec<bool> = method
                 .params
@@ -852,7 +892,7 @@ impl Analyzer {
             vec![Vec::new(); program.classes.len()];
 
         for (i, cls) in program.classes.iter().enumerate() {
-            self.push_type_params(&cls.type_params);
+            self.push_type_params(&type_params_in_scope(program, cls));
             if cls.constructors.is_empty() {
                 let ctor_id = next_func_id;
                 next_func_id += 1;
@@ -910,6 +950,11 @@ impl Analyzer {
                     }
                 } else {
                     let is_boxed = f.ty.dims == 0 && f.ty.base.is_boxed_primitive();
+                    if let (Type::Builtin(BuiltinClass::PriorityQueue), Some(arg)) = (fty, f.ty.type_args.first()) {
+                        if let Some(e) = self.resolve_elem_type(arg, f.span) {
+                            self.queue_fields.insert((i as u16, f.name.clone()), e);
+                        }
+                    }
                     own_fields_all[i].push((f.name.clone(), fty, narrow_bits_of(&f.ty), is_boxed));
                 }
             }
@@ -925,8 +970,13 @@ impl Analyzer {
                     ptypes.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                 }
                 self.pop_type_params();
+                if m.return_type.dims == 0 && m.return_type.base.is_primitive() {
+                    self.primitive_funcs.insert(mid);
+                }
                 let minfo = ClassMethodInfo {
                     func_id: mid,
+                    key: self.method_key(&m.name, &ptypes),
+                    returns_boxed: !m.return_type.base.is_primitive() || m.return_type.dims > 0,
                     params: ptypes,
                     is_varargs: m.params.last().is_some_and(|p| p.is_varargs),
                     return_type: rty,
@@ -986,7 +1036,7 @@ impl Analyzer {
             for &iid in all_ifaces.iter().rev() {
                 for (mname, minfo, is_static, _, _) in &own_methods_all[iid] {
                     if !*is_static {
-                        let key = mangle_method_key(mname, &minfo.params);
+                        let key = minfo.key.clone();
                         vtable_by_key.insert(key, (mname.clone(), minfo.clone()));
                     }
                 }
@@ -1007,7 +1057,7 @@ impl Analyzer {
                     if *is_static {
                         continue;
                     }
-                    let key = mangle_method_key(mname, &minfo.params);
+                    let key = minfo.key.clone();
                     if cid == i && vtable_by_key.get(&key).is_some_and(|(_, m)| m.is_final) {
                         self.error(format!("final メソッド '{}' はオーバーライドできません", mname), *span);
                     }
@@ -1155,6 +1205,22 @@ impl Analyzer {
             }
         }
 
+        for (i, cls) in program.classes.iter().enumerate() {
+            if !cls.type_params.is_empty() {
+                self.generic_decls
+                    .insert(i as u16, Rc::new(GenericDecl::new(cls, class_method_func_ids[i].clone())));
+            }
+            let supers: Vec<(u16, Vec<TypeAnn>)> = cls
+                .super_args
+                .iter()
+                .filter_map(|(name, args)| Some((*self.class_name_to_id.get(name)?, args.clone())))
+                .collect();
+            if !supers.is_empty() {
+                self.super_args.insert(i as u16, Rc::new((type_params_in_scope(program, cls), supers)));
+            }
+        }
+        self.fill_pending_instances();
+
         // 3. Analyze top-level methods (set next_func_id for any lambdas compiled during analysis)
         self.next_func_id = next_func_id;
         let mut typed_functions = Vec::with_capacity(next_func_id as usize + 8);
@@ -1191,7 +1257,7 @@ impl Analyzer {
             }
             self.current_class = Some(cid);
             self.current_nest_host = Some(self.classes[i].nest_host.clone());
-            self.push_type_params(&cls.type_params);
+            self.push_type_params(&type_params_in_scope(program, cls));
             if cls.constructors.is_empty() {
                 let ctor_tf = self.analyze_constructor(cls, cid, None, 0);
                 typed_functions.push(ctor_tf);
@@ -1374,6 +1440,7 @@ impl Analyzer {
         let class_metas: Vec<ClassMeta> = self
             .classes
             .iter()
+            .take(program.classes.len())
             .enumerate()
             .map(|(i, c)| {
                 let field_names = c.fields.iter().map(|f| f.name.clone()).collect();
@@ -1473,7 +1540,10 @@ impl Analyzer {
             if let Some(ref init_expr) = f.init {
                 let field_idx = (own_field_offset + idx_in_cls) as u16;
                 let fty = self.classes[cid as usize].fields[field_idx as usize].ty;
+                let queue_elem = self.queue_fields.get(&(cid, f.name.clone())).map(|e| e.to_type());
+                let saved = std::mem::replace(&mut self.comparator_lambda_param, queue_elem);
                 let te = self.analyze_expr_with_expected(init_expr, Some(fty));
+                self.comparator_lambda_param = saved;
                 let coerced =
                     self.coerce_for_assignment(te, fty, init_expr.span, &format!("フィールド '{}'", f.name));
                 field_init_stmts.push(TypedStmt {
@@ -1681,6 +1751,7 @@ impl Analyzer {
         self.next_slot = 0;
         self.max_slot = 0;
         self.current_return_type = minfo.return_type;
+        self.returns_boxed = minfo.returns_boxed;
         self.loop_depth = 0;
         self.switch_depth = 0;
         self.in_static_method = false;
@@ -1743,6 +1814,7 @@ impl Analyzer {
         self.next_slot = 0;
         self.max_slot = 0;
         self.current_return_type = sig.return_type;
+        self.returns_boxed = !self.primitive_funcs.contains(&sig.id);
         self.loop_depth = 0;
         self.switch_depth = 0;
         self.in_static_method = method.is_static;
@@ -2092,6 +2164,10 @@ impl Analyzer {
                         (ti, false, elem)
                     }
                     Type::List(elem) => (ti, true, elem.to_type()),
+                    Type::Builtin(BuiltinClass::PriorityQueue) => {
+                        let elem = self.priority_queue_elem(&ti);
+                        (TypedExpr { ty: Type::List(elem), ..ti }, true, elem.to_type())
+                    }
                     Type::Set(elem) => {
                         let l = ti.line;
                         let as_list = TypedExpr {
@@ -2500,7 +2576,17 @@ impl Analyzer {
                             _ => Some(te.ty),
                         };
                     }
-                    let coerced = self.coerce_for_assignment(te, expected, expr.span, "return 文");
+                    let coerced = if te.ty == Type::Null && self.returns_boxed {
+                        te
+                    } else {
+                        let te = self.coerce_for_assignment(te, expected, expr.span, "return 文");
+                        if !self.returns_boxed && self.is_nullable_boxed(&te) {
+                            let (ty, line) = (te.ty, te.line);
+                            TypedExpr { kind: TypedExprKind::UnboxCheck(Box::new(te)), ty, line }
+                        } else {
+                            te
+                        }
+                    };
                     TypedStmtKind::Return(Some(coerced))
                 }
             },
@@ -2528,7 +2614,14 @@ impl Analyzer {
     }
 
     fn analyze_expr_with_expected(&mut self, expr: &Expr, expected: Option<Type>) -> TypedExpr {
-        let te = self.analyze_expr_inner(expr, expected);
+        // 深く入れ子になりやすい式は、スタックを多く使う analyze_expr_inner を通さない
+        let te = match &expr.kind {
+            ExprKind::MethodCall { target, name, args } => {
+                self.analyze_method_call(target.as_deref(), name, args, expected, expr.span)
+            }
+            ExprKind::Binary { op, left, right } => self.analyze_binary(*op, left, right, expr.span),
+            _ => self.analyze_expr_inner(expr, expected),
+        };
         match expected {
             Some(target) if matches!(te.ty, Type::Class(_)) => self.to_expected_functional(te, target, expr.span),
             _ => te,
@@ -2764,7 +2857,7 @@ impl Analyzer {
                         (Type::Object | Type::Exception, Type::Class(cid)) | (Type::Class(_), Type::Class(cid)) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
-                                tag: TypeTag::Class(cid),
+                                tag: TypeTag::Class(self.origin(cid)),
                             },
                             ty: Type::Class(cid),
                             line,
@@ -3265,7 +3358,6 @@ impl Analyzer {
                     line,
                 }
             }
-            ExprKind::Binary { op, left, right } => self.analyze_binary(*op, left, right, expr.span),
             ExprKind::Ternary {
                 cond,
                 then_expr,
@@ -3339,6 +3431,10 @@ impl Analyzer {
                 } else if tt.ty.is_reference() && te.ty == Type::Null {
                     (tt.ty, tt, te)
                 } else if tt.ty == Type::Null && te.ty.is_reference() {
+                    (te.ty, tt, te)
+                } else if te.ty == Type::Null && tt.ty != Type::Void {
+                    (tt.ty, tt, te)
+                } else if tt.ty == Type::Null && te.ty != Type::Void {
                     (te.ty, tt, te)
                 } else if tt.ty != Type::Void && te.ty != Type::Void {
                     (self.common_type(tt.ty, te.ty, expected), tt, te)
@@ -3878,7 +3974,7 @@ impl Analyzer {
                     line,
                 }
             }
-            ExprKind::NewObject { class_name, args } => {
+            ExprKind::NewObject { class_name, args, type_args } => {
                 if class_name == "String" {
                     let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                     return TypedExpr {
@@ -3892,7 +3988,7 @@ impl Analyzer {
                 }
                 if !self.class_name_to_id.contains_key(class_name) {
                     if let Some(bc) = BuiltinClass::from_name(class_name) {
-                        return self.analyze_builtin_new(bc, args, expr.span);
+                        return self.analyze_builtin_new(bc, args, type_args, expected, expr.span);
                     }
                 }
                 if class_name == "Object" && args.is_empty() {
@@ -3976,6 +4072,15 @@ impl Analyzer {
                     return self.analyze_new_anon(cid, args, expr.span);
                 }
                 self.check_compact_static_new(class_name, expr.span);
+                let mut cid = cid;
+                if !type_args.is_empty() {
+                    let args = type_args.iter().map(|a| self.resolve_type_arg(a, expr.span)).collect();
+                    cid = self.instantiate(cid, args);
+                } else if let Some(Type::Class(e)) = expected.filter(|_| self.is_generic(cid)) {
+                    if self.origin(e) == cid {
+                        cid = e;
+                    }
+                }
                 let ctors = self.classes[cid as usize].constructors.clone();
                 let has_outer = self.lookup_class_field(cid, "__outer").is_some();
                 // 外側のメソッドの中の `new Inner(...)` は `this.new Inner(...)` と同じ
@@ -4008,6 +4113,9 @@ impl Analyzer {
                 for ex in &matched.throws {
                     self.check_thrown_exception(ex, expr.span);
                 }
+                if self.is_generic(cid) && self.origin(cid) == cid {
+                    cid = self.infer_instance(cid, matched.func_id, &arg_types, expr.span);
+                }
                 let mut checked_args = Vec::with_capacity(args.len());
                 for ((ta, &pty), arg_span) in typed_args.into_iter().zip(matched.params.iter()).zip(arg_spans) {
                     checked_args.push(self.coerce_for_assignment(
@@ -4019,7 +4127,7 @@ impl Analyzer {
                 }
                 TypedExpr {
                     kind: TypedExprKind::NewObject {
-                        class_id: cid,
+                        class_id: self.origin(cid),
                         ctor_func_id: matched.func_id,
                         args: checked_args,
                         captures: Vec::new(),
@@ -4028,8 +4136,8 @@ impl Analyzer {
                     line,
                 }
             }
-            ExprKind::MethodCall { target, name, args } => {
-                self.analyze_method_call(target.as_deref(), name, args, expected, expr.span)
+            ExprKind::MethodCall { .. } | ExprKind::Binary { .. } => {
+                unreachable!("analyze_expr_with_expected で処理済み")
             }
             ExprKind::NewList { elem_ty, init, stack } => {
                 let typed_init = init.as_ref().map(|e| self.analyze_expr_with_expected(e, expected));
@@ -4786,11 +4894,24 @@ impl Analyzer {
         }
     }
 
+    /// `a + b + c + ...` の左側をループでたどり、長い式でも再帰が深くならないようにする
     fn analyze_binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr, span: Span) -> TypedExpr {
-        let line = span.line;
-        let tl = self.analyze_expr(left);
-        let tr = self.analyze_expr(right);
+        let mut pending = vec![(op, right, span)];
+        let mut first = left;
+        while let ExprKind::Binary { op, left, right } = &first.kind {
+            pending.push((*op, right, first.span));
+            first = left;
+        }
+        let mut acc = self.analyze_expr(first);
+        while let Some((op, right, span)) = pending.pop() {
+            let tr = self.analyze_expr(right);
+            acc = self.combine_binary(op, acc, tr, span);
+        }
+        acc
+    }
 
+    fn combine_binary(&mut self, op: BinaryOp, tl: TypedExpr, tr: TypedExpr, span: Span) -> TypedExpr {
+        let line = span.line;
         if tl.ty == Type::Error || tr.ty == Type::Error {
             let res_ty = match op {
                 BinaryOp::Eq
@@ -4986,8 +5107,8 @@ impl Analyzer {
                             call
                         }
                     }
-                } else if ((boxed_l.is_some() || self.is_boxed_var_expr(&tl)) && tr.ty == Type::Null)
-                    || ((boxed_r.is_some() || self.is_boxed_var_expr(&tr)) && tl.ty == Type::Null)
+                } else if ((boxed_l.is_some() || self.is_nullable_boxed(&tl)) && tr.ty == Type::Null)
+                    || ((boxed_r.is_some() || self.is_nullable_boxed(&tr)) && tl.ty == Type::Null)
                 {
                     TypedExpr {
                         kind: TypedExprKind::Binary {
@@ -5478,8 +5599,8 @@ impl Analyzer {
                         Type::Array(e, 1) => e,
                         other => type_to_elem_opt(other).unwrap_or(ElemType::Object),
                     }
-                } else if let Some(first) = typed_args.first() {
-                    type_to_elem_opt(first.ty).unwrap_or(ElemType::Object)
+                } else if !typed_args.is_empty() {
+                    type_to_elem_opt(self.common_elem_type(&typed_args)).unwrap_or(ElemType::Object)
                 } else {
                     ElemType::Object
                 };
@@ -5919,7 +6040,15 @@ impl Analyzer {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
             if matches!(q.as_str(), "IO" | "Integer" | "Double" | "Math" | "Arrays") {
-                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let mut typed_args: Vec<TypedExpr> = Vec::with_capacity(args.len());
+                for a in args {
+                    let expected = typed_args
+                        .first()
+                        .filter(|_| q == "Arrays" && name == "sort")
+                        .and_then(|t| ElemType::from_type(t.ty.array_element_type()?))
+                        .map(Type::Comparator);
+                    typed_args.push(self.analyze_expr_with_expected(a, expected));
+                }
                 return self.analyze_static_builtin(q, name, typed_args, args, span);
             }
             if let Some(&cid) = self.class_name_to_id.get(q) {
@@ -6090,6 +6219,25 @@ impl Analyzer {
             if let Some(call) = self.analyze_functional_combinator(&tt, name, args, span) {
                 return call;
             }
+            if tt.ty == Type::Builtin(BuiltinClass::PriorityQueue)
+                && matches!(name, "stream" | "forEach" | "iterator" | "toArray" | "removeIf" | "containsAll")
+            {
+                let elem = self.priority_queue_elem(&tt);
+                tt.ty = Type::List(elem);
+            }
+            if let Type::Builtin(bc @ (BuiltinClass::OptionalInt | BuiltinClass::OptionalDouble)) = tt.ty {
+                if !matches!(name, "isPresent" | "isEmpty" | "getAsInt" | "getAsDouble" | "orElse") {
+                    let elem = if bc == BuiltinClass::OptionalInt { ElemType::Int } else { ElemType::Double };
+                    tt = TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "OptionalInt::toOptional".to_string(),
+                            args: vec![tt],
+                        },
+                        ty: Type::Optional(elem),
+                        line,
+                    };
+                }
+            }
             if let Type::Optional(elem) = tt.ty {
                 return self.analyze_optional_method(tt, elem, name, args, span);
             }
@@ -6212,6 +6360,28 @@ impl Analyzer {
                     line,
                 };
             }
+            let wrapper = match tt.ty {
+                Type::Int => "Integer",
+                Type::Long => "Long",
+                Type::Float => "Float",
+                Type::Double => "Double",
+                Type::Char => "Character",
+                Type::Boolean => "Boolean",
+                _ => "",
+            };
+            if name == "compareTo" && args.len() == 1 && !wrapper.is_empty() && self.may_be_null_boxed(&tt) {
+                let ty = tt.ty;
+                let other = self.analyze_expr(&args[0]);
+                let other = self.coerce_for_assignment(other, ty, args[0].span, "compareTo の引数");
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Boxed::compareTo".to_string(),
+                        args: vec![tt, other],
+                    },
+                    ty: Type::Int,
+                    line,
+                };
+            }
             if matches!(tt.ty, Type::Int | Type::Double | Type::Any | Type::Object)
                 && matches!(name, "doubleValue" | "intValue" | "longValue")
             {
@@ -6296,6 +6466,15 @@ impl Analyzer {
                 }
             }
             if let Type::Map(k, v) = tt.ty {
+                let takes_value = match name {
+                    "put" | "putIfAbsent" | "getOrDefault" | "replace" => args.len() == 2,
+                    _ => false,
+                };
+                if takes_value {
+                    let key = self.analyze_expr_with_expected(&args[0], Some(k.to_type()));
+                    let value = self.analyze_expr_with_expected(&args[1], Some(v.to_type()));
+                    return self.analyze_map_method(tt, k, v, name, vec![key, value], args, span);
+                }
                 if name == "forEach" && args.len() == 1 {
                     let consumer = self.analyze_expr_with_expected(&args[0], Some(Type::BiConsumer(k, v)));
                     return TypedExpr {
@@ -6378,6 +6557,7 @@ impl Analyzer {
             }
             if let Type::Class(cid) = tt.ty {
                 let recv_generic_arg0 = match &tt.kind {
+                    _ if !self.classes[cid as usize].type_args.is_empty() => None,
                     TypedExprKind::LocalGet(slot) => self.lookup_local_generic_arg0(*slot),
                     TypedExprKind::NewObject { args: ctor_args, .. } => {
                         ctor_args.first().map(|a| a.ty).filter(|&t| t != Type::Object && t != Type::Null)
@@ -6736,7 +6916,7 @@ impl Analyzer {
                 &format!("メソッド '{}' の引数", name),
                 line,
             );
-            let vtable_key = mangle_method_key(name, &minfo.params);
+            let vtable_key = minfo.key.clone();
             return TypedExpr {
                 kind: TypedExprKind::CallVirtual {
                     receiver: Box::new(receiver),
@@ -6833,13 +7013,7 @@ impl Analyzer {
         if args.is_empty() {
             let ty = match expected {
                 Some(Type::List(e)) => Type::List(e),
-                _ => {
-                    self.error(
-                        "空の List.of() は型を推論できません（List<String> list = List.of(); のように型を明示してください）",
-                        span,
-                    );
-                    Type::Error
-                }
+                _ => Type::List(ElemType::Object),
             };
             return TypedExpr {
                 kind: TypedExprKind::BuildList(vec![]),
@@ -6879,51 +7053,19 @@ impl Analyzer {
             }
             exp
         } else {
-            let mut common = first.ty;
             pre_analyzed.push(first);
             for a in &args[1..] {
-                let ta = self.analyze_expr(a);
-                if ta.ty != common && common != Type::Object && common != Type::Error && ta.ty != Type::Error {
-                    if common.is_numeric() && ta.ty.is_numeric() {
-                        common = Type::Object;
-                    } else if common.is_reference() && ta.ty.is_reference() {
-                        common = Type::Object;
-                    }
-                }
-                pre_analyzed.push(ta);
+                pre_analyzed.push(self.analyze_expr(a));
             }
-            common
+            self.common_elem_type(&pre_analyzed)
         };
-        let elem = match inferred_ty {
-            Type::Int => Some(ElemType::Int),
-            Type::Long => Some(ElemType::Long),
-            Type::Float => Some(ElemType::Float),
-            Type::Double => Some(ElemType::Double),
-            Type::Char => Some(ElemType::Char),
-            Type::Boolean => Some(ElemType::Boolean),
-            Type::String => Some(ElemType::String),
-            Type::Class(cid) => Some(ElemType::Class(cid)),
-            Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
-            Type::Runnable => Some(ElemType::Runnable),
-            Type::Supplier(r) => Some(ElemType::Supplier(r.to_simple())),
-            Type::Predicate(a) => Some(ElemType::Predicate(a.to_simple())),
-            Type::Consumer(a) => Some(ElemType::Consumer(a.to_simple())),
-            Type::Function(a, r) => Some(ElemType::Function(a.to_simple(), r.to_simple())),
-            Type::Comparator(a) => Some(ElemType::Comparator(a.to_simple())),
-            Type::List(e) => Some(ElemType::List(e.to_simple())),
-            Type::Set(e) => Some(ElemType::Set(e.to_simple())),
-            Type::Map(k, v) => Some(ElemType::Map(k.to_simple(), v.to_simple())),
-            Type::MapEntry(k, v) => Some(ElemType::MapEntry(k, v)),
-            Type::Object | Type::Any => Some(ElemType::Object),
-            Type::Error => None,
-            other => {
-                self.error(
-                    format!("List.of の要素型 '{}' はサポートされていません", other),
-                    args[0].span,
-                );
-                None
-            }
-        };
+        let elem = ElemType::from_type(inferred_ty);
+        if elem.is_none() && inferred_ty != Type::Error {
+            self.error(
+                format!("List.of の要素型 '{}' はサポートされていません", inferred_ty),
+                args[0].span,
+            );
+        }
         for (ta, a) in pre_analyzed.into_iter().zip(args.iter()) {
             let ta = self.coerce_for_assignment(ta, inferred_ty, a.span, "List.of の要素");
             typed_args.push(ta);
@@ -6944,10 +7086,7 @@ impl Analyzer {
         if args.is_empty() {
             let ty = match expected {
                 Some(Type::Set(e)) => Type::Set(e),
-                _ => {
-                    self.error("空の Set.of() は型を推論できません", span);
-                    Type::Error
-                }
+                _ => Type::Set(ElemType::Object),
             };
             return TypedExpr {
                 kind: TypedExprKind::BuildSet(vec![]),
@@ -6977,11 +7116,14 @@ impl Analyzer {
                 }
             }
         }
-        let inferred_ty = elem_expected.unwrap_or(first.ty);
-        let elem = type_to_elem_opt(inferred_ty);
-        let mut typed_args = vec![self.coerce_for_assignment(first, inferred_ty, args[0].span, "Set.of の要素")];
+        let mut analyzed = vec![first];
         for a in &args[1..] {
-            let ta = self.analyze_expr_with_expected(a, Some(inferred_ty));
+            analyzed.push(self.analyze_expr_with_expected(a, elem_expected));
+        }
+        let inferred_ty = elem_expected.unwrap_or_else(|| self.common_elem_type(&analyzed));
+        let elem = type_to_elem_opt(inferred_ty);
+        let mut typed_args = Vec::with_capacity(args.len());
+        for (ta, a) in analyzed.into_iter().zip(args) {
             typed_args.push(self.coerce_for_assignment(ta, inferred_ty, a.span, "Set.of の要素"));
         }
         TypedExpr {
@@ -7000,10 +7142,7 @@ impl Analyzer {
         if args.is_empty() {
             let ty = match expected {
                 Some(Type::Map(k, v)) => Type::Map(k, v),
-                _ => {
-                    self.error("空の Map.of() は型を推論できません", span);
-                    Type::Error
-                }
+                _ => Type::Map(ElemType::Object, ElemType::Object),
             };
             return TypedExpr { kind: TypedExprKind::BuildMap(vec![]), ty, line };
         }
@@ -7013,15 +7152,15 @@ impl Analyzer {
         };
         let fk = self.analyze_expr_with_expected(&args[0], k_exp);
         let fv = self.analyze_expr_with_expected(&args[1], v_exp);
-        let k_ty = k_exp.unwrap_or(fk.ty);
-        let v_ty = v_exp.unwrap_or(fv.ty);
-        let mut typed_args = vec![
-            self.coerce_for_assignment(fk, k_ty, args[0].span, "Map.of のキー"),
-            self.coerce_for_assignment(fv, v_ty, args[1].span, "Map.of の値"),
-        ];
+        let (mut keys, mut values) = (vec![fk], vec![fv]);
         for pair in args[2..].chunks(2) {
-            let tk = self.analyze_expr_with_expected(&pair[0], Some(k_ty));
-            let tv = self.analyze_expr_with_expected(&pair[1], Some(v_ty));
+            keys.push(self.analyze_expr_with_expected(&pair[0], k_exp));
+            values.push(self.analyze_expr_with_expected(&pair[1], v_exp));
+        }
+        let k_ty = k_exp.unwrap_or_else(|| self.common_elem_type(&keys));
+        let v_ty = v_exp.unwrap_or_else(|| self.common_elem_type(&values));
+        let mut typed_args = Vec::with_capacity(args.len());
+        for ((tk, tv), pair) in keys.into_iter().zip(values).zip(args.chunks(2)) {
             typed_args.push(self.coerce_for_assignment(tk, k_ty, pair[0].span, "Map.of のキー"));
             typed_args.push(self.coerce_for_assignment(tv, v_ty, pair[1].span, "Map.of の値"));
         }
@@ -7522,6 +7661,14 @@ impl Analyzer {
                     line,
                 }
             }
+            "remove" | "element" if typed_args.is_empty() => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: if name == "remove" { "List::removeFirst" } else { "List::getFirst" }.to_string(),
+                    args: vec![receiver],
+                },
+                ty: elem_ty,
+                line,
+            },
             "remove" => {
                 if typed_args.len() != 1 {
                     self.error("List.remove の引数は 1個である必要があります", span);
@@ -8082,7 +8229,7 @@ impl Analyzer {
                                 };
                             }
                             "counting" => {
-                                return TypedExpr {
+                                let count = TypedExpr {
                                     kind: TypedExprKind::CallBuiltin {
                                         builtin: BuiltinId::StreamCount,
                                         args: vec![receiver],
@@ -8090,6 +8237,7 @@ impl Analyzer {
                                     ty: Type::Int,
                                     line,
                                 };
+                                return convert_numeric(count, Type::Long);
                             }
                             "summingInt" if col_args.len() == 1 => {
                                 let func = self.analyze_expr_with_expected(&col_args[0], Some(Type::Function(elem, ElemType::Int)));
@@ -8134,123 +8282,65 @@ impl Analyzer {
                                     Type::Function(_, r) => r,
                                     _ => ElemType::Object,
                                 };
-                                let (map_supplier, downstream_expr) = if col_args.len() == 3 {
-                                    let sup = self.analyze_expr_with_expected(
+                                let supplier = if col_args.len() == 3 {
+                                    self.analyze_expr_with_expected(
                                         &col_args[1],
                                         Some(Type::Supplier(ElemType::Object)),
-                                    );
-                                    (Some(sup), Some(&col_args[2]))
-                                } else if col_args.len() == 2 {
-                                    (None, Some(&col_args[1]))
+                                    )
                                 } else {
-                                    (None, None)
+                                    TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line }
                                 };
-                                if let Some(dexpr) = downstream_expr {
-                                    if let ExprKind::MethodCall { target: Some(dt), name: dname, args: dargs } = &dexpr.kind {
-                                        if matches!(&dt.kind, ExprKind::Ident(dq) if dq == "Collectors") {
-                                            if dname == "counting" {
-                                                let mut call_args = vec![receiver, classifier];
-                                                if let Some(sup) = map_supplier {
-                                                    call_args.push(sup);
-                                                }
-                                                return TypedExpr {
-                                                    kind: TypedExprKind::CallNative {
-                                                        name: "Collectors::groupingByCounting".to_string(),
-                                                        args: call_args,
-                                                    },
-                                                    ty: Type::Map(key_elem, ElemType::Long),
-                                                    line,
-                                                };
-                                            }
-                                            if dname == "summingInt" && dargs.len() == 1 {
-                                                let mapper = self.analyze_expr_with_expected(
-                                                    &dargs[0],
-                                                    Some(Type::Function(elem, ElemType::Int)),
-                                                );
-                                                let mut call_args = vec![receiver, classifier, mapper];
-                                                if let Some(sup) = map_supplier {
-                                                    call_args.push(sup);
-                                                }
-                                                return TypedExpr {
-                                                    kind: TypedExprKind::CallNative {
-                                                        name: "Collectors::groupingBySummingInt".to_string(),
-                                                        args: call_args,
-                                                    },
-                                                    ty: Type::Map(key_elem, ElemType::Int),
-                                                    line,
-                                                };
-                                            }
-                                            if dname == "mapping" && dargs.len() == 2 {
-                                                let mapper = self.analyze_expr_with_expected(
-                                                    &dargs[0],
-                                                    Some(Type::Function(elem, ElemType::Object)),
-                                                );
-                                                let to_set = matches!(
-                                                    &dargs[1].kind,
-                                                    ExprKind::MethodCall { name, .. } if name == "toSet"
-                                                );
-                                                let mut call_args = vec![
-                                                    receiver,
-                                                    classifier,
-                                                    mapper,
-                                                    TypedExpr {
-                                                        kind: TypedExprKind::BoolLit(to_set),
-                                                        ty: Type::Boolean,
-                                                        line,
-                                                    },
-                                                ];
-                                                if let Some(sup) = map_supplier {
-                                                    call_args.push(sup);
-                                                }
-                                                return TypedExpr {
-                                                    kind: TypedExprKind::CallNative {
-                                                        name: "Collectors::groupingByMapping".to_string(),
-                                                        args: call_args,
-                                                    },
-                                                    ty: Type::Map(key_elem, ElemType::Object),
-                                                    line,
-                                                };
-                                            }
-                                            if dname == "toList" {
-                                                let mut call_args = vec![receiver, classifier];
-                                                if let Some(sup) = map_supplier {
-                                                    call_args.push(sup);
-                                                }
-                                                return TypedExpr {
-                                                    kind: TypedExprKind::CallNative {
-                                                        name: "Collectors::groupingBy".to_string(),
-                                                        args: call_args,
-                                                    },
-                                                    ty: Type::Map(key_elem, ElemType::Object),
-                                                    line,
-                                                };
-                                            }
-                                        }
-                                    }
-                                }
-                                let mut call_args = vec![receiver, classifier];
-                                if let Some(sup) = map_supplier {
-                                    call_args.push(sup);
+                                let mut cargs = vec![receiver, classifier, supplier];
+                                let mut value = Type::List(elem);
+                                if let Some(d) = col_args.get(1..).and_then(|r| r.last()) {
+                                    let (f, ty) = self.analyze_downstream(d, elem);
+                                    value = ty;
+                                    cargs.push(f);
                                 }
                                 return TypedExpr {
                                     kind: TypedExprKind::CallNative {
                                         name: "Collectors::groupingBy".to_string(),
-                                        args: call_args,
+                                        args: cargs,
                                     },
-                                    ty: Type::Map(key_elem, ElemType::Object),
+                                    ty: Type::Map(key_elem, type_to_elem_opt(value).unwrap_or(ElemType::Object)),
                                     line,
                                 };
                             }
-                            "partitioningBy" if col_args.len() == 1 => {
+                            "partitioningBy" if matches!(col_args.len(), 1 | 2) => {
                                 let pred = self.analyze_expr_with_expected(&col_args[0], Some(Type::Predicate(elem)));
+                                let mut cargs = vec![receiver, pred];
+                                let mut value = Type::List(elem);
+                                if let Some(d) = col_args.get(1) {
+                                    let (f, ty) = self.analyze_downstream(d, elem);
+                                    value = ty;
+                                    cargs.push(f);
+                                }
                                 return TypedExpr {
                                     kind: TypedExprKind::CallNative {
                                         name: "Collectors::partitioningBy".to_string(),
-                                        args: vec![receiver, pred],
+                                        args: cargs,
                                     },
-                                    ty: Type::Map(ElemType::Boolean, ElemType::Object),
+                                    ty: Type::Map(
+                                        ElemType::Boolean,
+                                        type_to_elem_opt(value).unwrap_or(ElemType::Object),
+                                    ),
                                     line,
                                 };
+                            }
+                            // `mapping(f, 下流)` は、`map(f)` してから下流で集めるのと同じ
+                            "mapping" | "filtering" | "flatMapping" if col_args.len() == 2 => {
+                                let op = match col_name.as_str() {
+                                    "mapping" => "map",
+                                    "filtering" => "filter",
+                                    _ => "flatMap",
+                                };
+                                let mapped = self.analyze_stream_method(receiver, elem, op, &col_args[..1], span);
+                                let Type::Stream(e) = mapped.ty else { return mapped };
+                                return self.analyze_stream_method(mapped, e, "collect", &col_args[1..], span);
+                            }
+                            "minBy" | "maxBy" if col_args.len() == 1 => {
+                                let op = if col_name == "minBy" { "min" } else { "max" };
+                                return self.analyze_stream_method(receiver, elem, op, col_args, span);
                             }
                             "toMap" if col_args.len() >= 2 => {
                                 let key_fn = self.analyze_expr_with_expected(
@@ -8276,6 +8366,9 @@ impl Analyzer {
                                         Some(Type::BiFunction(v_elem, v_elem, v_elem)),
                                     );
                                     cargs.push(merge_fn);
+                                }
+                                if let Some(sup) = col_args.get(3) {
+                                    cargs.push(self.analyze_expr_with_expected(sup, Some(Type::Supplier(ElemType::Object))));
                                 }
                                 return TypedExpr {
                                     kind: TypedExprKind::CallNative {
@@ -10237,6 +10330,7 @@ impl Analyzer {
     }
 
     fn is_subclass(&self, sub: u16, sup: u16) -> bool {
+        let (sub, sup) = (self.origin(sub), self.origin(sup));
         let mut stack = vec![sub];
         let mut visited = Vec::new();
         while let Some(c) = stack.pop() {
@@ -10273,6 +10367,7 @@ impl Analyzer {
                 | (Type::Builtin(BuiltinClass::MapEntry), Type::MapEntry(_, _))
                 | (Type::MapEntry(_, _), Type::MapEntry(_, _))
         ) || functional::is_assignable(from, to)
+            || self.same_generic(from, to)
         {
             return true;
         }
@@ -10299,24 +10394,7 @@ impl Analyzer {
     }
 
     fn format_type(&self, ty: Type) -> String {
-        match ty {
-            Type::Class(id) => self
-                .classes
-                .get(id as usize)
-                .map(|c| c.name.clone())
-                .unwrap_or_else(|| format!("Class#{}", id)),
-            Type::Array(ElemType::Class(id), dims) => {
-                let mut s = self.format_type(Type::Class(id));
-                for _ in 0..dims {
-                    s.push_str("[]");
-                }
-                s
-            }
-            Type::List(ElemType::Class(id)) => {
-                format!("List<{}>", self.format_type(Type::Class(id)))
-            }
-            other => other.display_name(),
-        }
+        ty.display_name()
     }
 
     fn lookup_class_field(&self, cid: u16, name: &str) -> Option<FieldInfo> {
@@ -10395,8 +10473,24 @@ impl Analyzer {
                 | (Type::List(ElemType::Int), Type::List(ElemType::Double))
                 | (Type::Array(_, 1), Type::Array(ElemType::Object, 1))
         ) || functional::is_assignable(expr.ty, target)
+            || self.same_generic(expr.ty, target)
         {
             return expr;
+        }
+        if let (Type::Optional(ElemType::Int | ElemType::Double), Type::Builtin(to)) = (expr.ty, target) {
+            if (expr.ty, to) == (Type::Optional(ElemType::Int), BuiltinClass::OptionalInt)
+                || (expr.ty, to) == (Type::Optional(ElemType::Double), BuiltinClass::OptionalDouble)
+            {
+                let line = expr.line;
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("{}::from", to.display_name()),
+                        args: vec![expr],
+                    },
+                    ty: target,
+                    line,
+                };
+            }
         }
         let expr = match self.to_functional(expr, target) {
             Ok(bound) => return bound,
@@ -10713,16 +10807,7 @@ impl Analyzer {
                 .map(|c| c.name.clone())
                 .unwrap_or_else(|| "Object".to_string()),
             ElemType::Builtin(bc) => bc.display_name().to_string(),
-            ElemType::Runnable => "Runnable".to_string(),
-            ElemType::Supplier(r) => format!("Supplier<{}>", r.boxed_display_name()),
-            ElemType::Predicate(a) => format!("Predicate<{}>", a.boxed_display_name()),
-            ElemType::Consumer(a) => format!("Consumer<{}>", a.boxed_display_name()),
-            ElemType::Function(a, r) => format!("Function<{}, {}>", a.boxed_display_name(), r.boxed_display_name()),
-            ElemType::Comparator(a) => format!("Comparator<{}>", a.boxed_display_name()),
-            ElemType::List(e) => format!("List<{}>", e.boxed_display_name()),
-            ElemType::Set(e) => format!("Set<{}>", e.boxed_display_name()),
-            ElemType::Map(k, v) => format!("Map<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
-            ElemType::MapEntry(k, v) => format!("Map.Entry<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
+            other => other.display_name(),
         };
         for _ in 0..dims {
             s.push_str("[]");
@@ -10751,98 +10836,31 @@ impl Analyzer {
             TypeAnn::Consumer => Some(ElemType::Consumer(SimpleElemType::Object)),
             TypeAnn::Function => Some(ElemType::Function(SimpleElemType::Object, SimpleElemType::Object)),
             TypeAnn::Comparator => Some(ElemType::Comparator(SimpleElemType::Object)),
-            TypeAnn::Parameterized(base, sub_args) => match base.as_ref() {
-                TypeAnn::Supplier => {
-                    let r = sub_args
-                        .first()
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    Some(ElemType::Supplier(r))
-                }
-                TypeAnn::Predicate => {
-                    let a = sub_args
-                        .first()
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    Some(ElemType::Predicate(a))
-                }
-                TypeAnn::Consumer => {
-                    let a = sub_args
-                        .first()
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    Some(ElemType::Consumer(a))
-                }
-                TypeAnn::Function => {
-                    let a = sub_args
-                        .first()
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    let r = sub_args
-                        .get(1)
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    Some(ElemType::Function(a, r))
-                }
-                TypeAnn::Comparator => {
-                    let a = sub_args
-                        .first()
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    Some(ElemType::Comparator(a))
-                }
-                TypeAnn::List => {
-                    let e = sub_args
-                        .first()
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    Some(ElemType::List(e))
-                }
-                TypeAnn::Set => {
-                    let e = sub_args
-                        .first()
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    Some(ElemType::Set(e))
-                }
-                TypeAnn::Map => {
-                    let k = sub_args
-                        .first()
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    let v = sub_args
-                        .get(1)
-                        .and_then(|a| self.resolve_elem_type(a, span))
-                        .map(|e| e.to_simple())
-                        .unwrap_or(SimpleElemType::Object);
-                    Some(ElemType::Map(k, v))
-                }
-                TypeAnn::Named(n) if !self.class_name_to_id.contains_key(n) && functional::method_of(n).is_some() => {
-                    let args = self.resolve_elem_types(sub_args, span);
-                    functional::resolve(n, &args).map(|t| type_to_elem_opt(t).unwrap_or(ElemType::Object))
-                }
-                _ => Some(ElemType::Object),
-            },
-            TypeAnn::List => Some(ElemType::List(SimpleElemType::Object)),
-            TypeAnn::Set => Some(ElemType::Set(SimpleElemType::Object)),
-            TypeAnn::Map => Some(ElemType::Map(SimpleElemType::Object, SimpleElemType::Object)),
-            TypeAnn::Object
-            | TypeAnn::Optional
-            | TypeAnn::Stream
+            TypeAnn::Parameterized(base, sub_args) => {
+                let ty = self.resolve_type_ref(
+                    &TypeRef { base: base.as_ref().clone(), dims: 0, type_args: sub_args.clone() },
+                    span,
+                    false,
+                    false,
+                );
+                ElemType::from_type(ty)
+            }
+            TypeAnn::Array(inner, dims) => {
+                let elem = self.resolve_elem_type(inner, span)?;
+                ElemType::from_type(Type::Array(elem, *dims))
+            }
+            TypeAnn::Optional
             | TypeAnn::StringBuilder
             | TypeAnn::BiFunction
             | TypeAnn::UnaryOperator
-            | TypeAnn::BinaryOperator
-            | TypeAnn::Array(_, _) => Some(ElemType::Object),
+            | TypeAnn::BinaryOperator => {
+                let ty = self.resolve_type_ref(&TypeRef::scalar(ann.clone()), span, false, false);
+                ElemType::from_type(ty)
+            }
+            TypeAnn::List => Some(ElemType::List(SimpleElemType::Object)),
+            TypeAnn::Set => Some(ElemType::Set(SimpleElemType::Object)),
+            TypeAnn::Map => Some(ElemType::Map(SimpleElemType::Object, SimpleElemType::Object)),
+            TypeAnn::Object | TypeAnn::Stream => Some(ElemType::Object),
             TypeAnn::Named(name) if name == "Number" => Some(ElemType::Object),
             TypeAnn::Named(name) if name == "Locale" => Some(ElemType::String),
             TypeAnn::Named(name) => {
@@ -10855,7 +10873,7 @@ impl Analyzer {
                             if let Some(bc) = BuiltinClass::from_name(name) {
                                 Some(ElemType::Builtin(bc))
                             } else if is_builtin_exception_name(name) {
-                                Some(ElemType::Object)
+                                ElemType::from_type(Type::Exception)
                             } else if let Some(ty) = functional::resolve(name, &[]) {
                                 Some(type_to_elem_opt(ty).unwrap_or(ElemType::Object))
                             } else {
@@ -11009,6 +11027,15 @@ impl Analyzer {
         }).is_some()) {
             let args = self.resolve_elem_types(&tr.type_args, span);
             functional::resolve(name, &args).unwrap_or(Type::Error)
+        } else if let (0, TypeAnn::Named(name), false) = (tr.dims, &tr.base, tr.type_args.is_empty()) {
+            let base = self.resolve_type_ann(&TypeAnn::Named(name.clone()), span, allow_void, allow_var);
+            match base {
+                Type::Class(cid) => {
+                    let args = tr.type_args.iter().map(|a| self.resolve_type_arg(a, span)).collect();
+                    Type::Class(self.instantiate(cid, args))
+                }
+                other => other,
+            }
         } else if tr.dims == 0 {
             self.resolve_type_ann(&tr.base, span, allow_void, allow_var)
         } else {
@@ -11188,7 +11215,7 @@ impl Analyzer {
     }
 
     fn can_access_private(&self, target_cid: u16) -> bool {
-        if self.is_compact_source || self.current_class == Some(target_cid) {
+        if self.is_compact_source || self.current_class == Some(self.origin(target_cid)) {
             return true;
         }
         if let Some(ref cur_host) = self.current_nest_host {
@@ -11413,6 +11440,7 @@ impl Analyzer {
         self.next_slot = 0;
         self.max_slot = 0;
         self.current_return_type = ret_type;
+        let saved_returns_boxed = std::mem::replace(&mut self.returns_boxed, true);
         self.loop_depth = 0;
         self.switch_depth = 0;
 
@@ -11450,7 +11478,7 @@ impl Analyzer {
                     if inferred_ret == Type::Object && te.ty != Type::Void {
                         inferred_ret = te.ty;
                     }
-                    let coerced = if ret_type == Type::Object {
+                    let coerced = if ret_type == Type::Object || te.ty == Type::Null {
                         te
                     } else {
                         self.coerce_for_assignment(te, ret_type, expr.span, "ラムダ式の戻り値")
@@ -11471,6 +11499,7 @@ impl Analyzer {
             }
         }
         self.lambda_return = saved_lambda_return;
+        self.returns_boxed = saved_returns_boxed;
         self.pop_scope();
 
         let lambda_local_count = self.max_slot;
@@ -11664,7 +11693,7 @@ impl Analyzer {
                     })
                     .collect();
                 Expr {
-                    kind: ExprKind::NewObject { class_name, args },
+                    kind: ExprKind::NewObject { class_name, args, type_args: Vec::new() },
                     span,
                 }
             }
@@ -11872,12 +11901,20 @@ impl Analyzer {
         &mut self,
         bc: BuiltinClass,
         args: &[Expr],
+        type_args: &[TypeAnn],
+        expected: Option<Type>,
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
         let typed_args: Vec<TypedExpr> = if bc == BuiltinClass::PriorityQueue {
+            let elem = match (type_args.first(), expected) {
+                (Some(a), _) => self.resolve_elem_type(a, span),
+                (None, Some(Type::List(e))) => Some(e),
+                _ => self.comparator_lambda_param.and_then(ElemType::from_type),
+            };
+            let comparator = Type::Comparator(elem.unwrap_or(ElemType::Object));
             args.iter()
-                .map(|a| self.analyze_expr_with_expected(a, Some(Type::Comparator(ElemType::Object))))
+                .map(|a| self.analyze_expr_with_expected(a, Some(comparator)))
                 .collect()
         } else {
             args.iter().map(|a| self.analyze_expr(a)).collect()
@@ -12058,7 +12095,7 @@ impl Analyzer {
                 line,
             };
         }
-        let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+        let mut typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
         let ret_ty = match (class_name, method) {
             ("Objects", "equals" | "deepEquals" | "isNull" | "nonNull") => Type::Boolean,
             ("Objects", "requireNonNull" | "requireNonNullElse") => {
@@ -12141,11 +12178,16 @@ impl Analyzer {
                         Type::List(e)
                     }
                 } else {
-                    let e = typed_args
-                        .first()
-                        .and_then(|a| type_to_elem_opt(a.ty))
-                        .unwrap_or(ElemType::Object);
-                    Type::List(e)
+                    let ty = match expected {
+                        Some(Type::List(e)) => e.to_type(),
+                        _ => self.common_elem_type(&typed_args),
+                    };
+                    for a in &mut typed_args {
+                        if ty.is_numeric() && a.ty.is_numeric() && a.ty != ty {
+                            *a = convert_numeric(a.clone(), ty);
+                        }
+                    }
+                    Type::List(type_to_elem_opt(ty).unwrap_or(ElemType::Object))
                 }
             }
 
@@ -12537,22 +12579,11 @@ impl Analyzer {
             (BuiltinClass::Iterator, "nextIndex" | "previousIndex") => Type::Int,
             (BuiltinClass::Iterator, "remove" | "set" | "add") => Type::Void,
             (BuiltinClass::PriorityQueue, "add" | "offer" | "addAll" | "contains" | "isEmpty") => Type::Boolean,
-            (BuiltinClass::PriorityQueue, "poll" | "peek") => {
-                if let TypedExprKind::LocalGet(slot) = call_args[0].kind {
-                    self.lookup_local_generic_arg0(slot).unwrap_or(Type::Any)
-                } else {
-                    Type::Any
-                }
-            }
-            (BuiltinClass::PriorityQueue, "remove") => {
-                if args.is_empty() {
-                    if let TypedExprKind::LocalGet(slot) = call_args[0].kind {
-                        self.lookup_local_generic_arg0(slot).unwrap_or(Type::Any)
-                    } else {
-                        Type::Any
-                    }
-                } else {
-                    Type::Boolean
+            (BuiltinClass::PriorityQueue, "remove") if !args.is_empty() => Type::Boolean,
+            (BuiltinClass::PriorityQueue, "poll" | "peek" | "remove") => {
+                match self.priority_queue_elem(&call_args[0]) {
+                    ElemType::Object => Type::Any,
+                    e => e.to_type(),
                 }
             }
             (BuiltinClass::PriorityQueue, "size") => Type::Int,
@@ -12652,6 +12683,10 @@ impl Analyzer {
                     self.error("レコードパターンには record 型が必要です", span);
                     return TypedPattern::Binding { tag: None, slot: None };
                 };
+                let cid = match expected_ty {
+                    Some(Type::Class(e)) if self.origin(e) == cid => e,
+                    _ => cid,
+                };
                 let cls_fields = self.classes[cid as usize].fields.clone();
                 if !self.classes[cid as usize].is_record {
                     self.error(
@@ -12682,7 +12717,7 @@ impl Analyzer {
                     typed_comps.push((field.idx, temp_slot, sub));
                 }
                 TypedPattern::Record {
-                    tag: TypeTag::Class(cid),
+                    tag: TypeTag::Class(self.origin(cid)),
                     components: typed_comps,
                 }
             }
@@ -12758,7 +12793,7 @@ impl Analyzer {
             Type::Double => TypeTag::Double,
             Type::Char => TypeTag::Char,
             Type::Boolean => TypeTag::Boolean,
-            Type::Class(cid) => TypeTag::Class(cid),
+            Type::Class(cid) => TypeTag::Class(self.origin(cid)),
             Type::Builtin(bc) => TypeTag::Builtin(bc),
             Type::Array(_, _) => TypeTag::Array,
             Type::List(_) => TypeTag::List,
@@ -12790,43 +12825,8 @@ fn is_builtin_exception_name(name: &str) -> bool {
     exceptions::index_of(name).is_some()
 }
 
-fn mangle_method_key(name: &str, params: &[Type]) -> String {
-    let mut s = String::from(name);
-    s.push('(');
-    for (i, p) in params.iter().enumerate() {
-        if i > 0 {
-            s.push(',');
-        }
-        s.push_str(&p.display_name());
-    }
-    s.push(')');
-    s
-}
-
 fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
-    match ty {
-        Type::Int => Some(ElemType::Int),
-        Type::Long => Some(ElemType::Long),
-        Type::Float => Some(ElemType::Float),
-        Type::Double => Some(ElemType::Double),
-        Type::Char => Some(ElemType::Char),
-        Type::Boolean => Some(ElemType::Boolean),
-        Type::String => Some(ElemType::String),
-        Type::Class(cid) => Some(ElemType::Class(cid)),
-        Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
-        Type::Runnable => Some(ElemType::Runnable),
-        Type::Supplier(r) => Some(ElemType::Supplier(r.to_simple())),
-        Type::Predicate(a) => Some(ElemType::Predicate(a.to_simple())),
-        Type::Consumer(a) => Some(ElemType::Consumer(a.to_simple())),
-        Type::Function(a, r) => Some(ElemType::Function(a.to_simple(), r.to_simple())),
-        Type::Comparator(a) => Some(ElemType::Comparator(a.to_simple())),
-        Type::List(e) => Some(ElemType::List(e.to_simple())),
-        Type::Set(e) => Some(ElemType::Set(e.to_simple())),
-        Type::Map(k, v) => Some(ElemType::Map(k.to_simple(), v.to_simple())),
-        Type::MapEntry(k, v) => Some(ElemType::MapEntry(k, v)),
-        Type::Object | Type::Any => Some(ElemType::Object),
-        _ => None,
-    }
+    ElemType::from_type(ty)
 }
 
 fn default_typed_expr(ty: Type, line: u32) -> TypedExpr {

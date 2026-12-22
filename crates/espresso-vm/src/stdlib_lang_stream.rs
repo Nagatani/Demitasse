@@ -159,138 +159,11 @@ pub(crate) fn dispatch_lang_stream(
             }
             if let Value::Map(ref rc) = map_val {
                 for (k, bucket) in groups {
-                    if let Err(o) = vm.map_put(rc, k, Value::new_list(bucket), line) {
-                        return Some(Err(o));
-                    }
-                }
-            }
-            Some(Ok(map_val))
-        }
-        "Collectors::groupingByCounting" => {
-            let items = match args.first() {
-                Some(Value::Stream(v)) => v.clone(),
-                _ => Vec::new(),
-            };
-            let Some(Value::Closure(classifier)) = args.get(1).cloned() else {
-                return Some(Ok(Value::new_map(Vec::new())));
-            };
-            let map_val = if let Some(Value::Closure(sup)) = args.get(2).cloned() {
-                match vm.call_closure_sync(&sup, vec![], line) {
-                    Ok(v) => v,
-                    Err(o) => return Some(Err(o)),
-                }
-            } else {
-                Value::new_map(Vec::new())
-            };
-            let mut counts: Vec<(Value, i64)> = Vec::new();
-            for item in items {
-                let key = match vm.call_closure_sync(&classifier, vec![item], line) {
-                    Ok(k) => k,
-                    Err(o) => return Some(Err(o)),
-                };
-                if let Some((_, c)) = counts.iter_mut().find(|(k, _)| vm.values_equal(k, &key)) {
-                    *c += 1;
-                } else {
-                    counts.push((key, 1));
-                }
-            }
-            if let Value::Map(ref rc) = map_val {
-                for (k, c) in counts {
-                    if let Err(o) = vm.map_put(rc, k, Value::Long(c), line) {
-                        return Some(Err(o));
-                    }
-                }
-            }
-            Some(Ok(map_val))
-        }
-        "Collectors::groupingBySummingInt" => {
-            let items = match args.first() {
-                Some(Value::Stream(v)) => v.clone(),
-                _ => Vec::new(),
-            };
-            let (Some(Value::Closure(classifier)), Some(Value::Closure(mapper))) =
-                (args.get(1).cloned(), args.get(2).cloned())
-            else {
-                return Some(Ok(Value::new_map(Vec::new())));
-            };
-            let map_val = if let Some(Value::Closure(sup)) = args.get(3).cloned() {
-                match vm.call_closure_sync(&sup, vec![], line) {
-                    Ok(v) => v,
-                    Err(o) => return Some(Err(o)),
-                }
-            } else {
-                Value::new_map(Vec::new())
-            };
-            let mut sums: Vec<(Value, i32)> = Vec::new();
-            for item in items {
-                let key = match vm.call_closure_sync(&classifier, vec![item.clone()], line) {
-                    Ok(k) => k,
-                    Err(o) => return Some(Err(o)),
-                };
-                let val = match vm.call_closure_sync(&mapper, vec![item], line) {
-                    Ok(Value::Int(n)) => n,
-                    Ok(Value::Double(d)) => d as i32,
-                    Ok(_) => 0,
-                    Err(o) => return Some(Err(o)),
-                };
-                if let Some((_, s)) = sums.iter_mut().find(|(k, _)| vm.values_equal(k, &key)) {
-                    *s = s.wrapping_add(val);
-                } else {
-                    sums.push((key, val));
-                }
-            }
-            if let Value::Map(ref rc) = map_val {
-                for (k, s) in sums {
-                    if let Err(o) = vm.map_put(rc, k, Value::Int(s), line) {
-                        return Some(Err(o));
-                    }
-                }
-            }
-            Some(Ok(map_val))
-        }
-        "Collectors::groupingByMapping" => {
-            let items = match args.first() {
-                Some(Value::Stream(v)) => v.clone(),
-                _ => Vec::new(),
-            };
-            let (Some(Value::Closure(classifier)), Some(Value::Closure(mapper))) =
-                (args.get(1).cloned(), args.get(2).cloned())
-            else {
-                return Some(Ok(Value::new_map(Vec::new())));
-            };
-            let to_set = args.get(3).and_then(|v| v.as_bool()).unwrap_or(false);
-            let map_val = if let Some(Value::Closure(sup)) = args.get(4).cloned() {
-                match vm.call_closure_sync(&sup, vec![], line) {
-                    Ok(v) => v,
-                    Err(o) => return Some(Err(o)),
-                }
-            } else {
-                Value::new_map(Vec::new())
-            };
-            let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
-            for item in items {
-                let key = match vm.call_closure_sync(&classifier, vec![item.clone()], line) {
-                    Ok(k) => k,
-                    Err(o) => return Some(Err(o)),
-                };
-                let mapped = match vm.call_closure_sync(&mapper, vec![item], line) {
-                    Ok(v) => v,
-                    Err(o) => return Some(Err(o)),
-                };
-                if let Some((_, bucket)) = groups.iter_mut().find(|(k, _)| vm.values_equal(k, &key)) {
-                    bucket.push(mapped);
-                } else {
-                    groups.push((key, vec![mapped]));
-                }
-            }
-            if let Value::Map(ref rc) = map_val {
-                for (k, bucket) in groups {
-                    let col = if to_set {
-                        Value::new_set(bucket)
-                    } else {
-                        Value::new_list(bucket)
+                    let collected = match collect_group(vm, args.get(3), bucket, line) {
+                        Ok(v) => v,
+                        Err(o) => return Some(Err(o)),
                     };
-                    if let Err(o) = vm.map_put(rc, k, col, line) {
+                    if let Err(o) = vm.map_put(rc, k, collected, line) {
                         return Some(Err(o));
                     }
                 }
@@ -314,10 +187,14 @@ pub(crate) fn dispatch_lang_stream(
                     Err(o) => return Some(Err(o)),
                 }
             }
-            Some(Ok(Value::new_map(vec![
-                (Value::Bool(false), Value::new_list(falses)),
-                (Value::Bool(true), Value::new_list(trues)),
-            ])))
+            let mut entries = Vec::with_capacity(2);
+            for (key, group) in [(false, falses), (true, trues)] {
+                match collect_group(vm, args.get(2), group, line) {
+                    Ok(v) => entries.push((Value::Bool(key), v)),
+                    Err(o) => return Some(Err(o)),
+                }
+            }
+            Some(Ok(Value::new_map(entries)))
         }
         "Collectors::toMap" => {
             let items = match args.first() {
@@ -357,7 +234,21 @@ pub(crate) fn dispatch_lang_stream(
                     entries.push((k, v));
                 }
             }
-            Some(Ok(Value::new_map(entries)))
+            let Some(Value::Closure(factory)) = args.get(4) else {
+                return Some(Ok(Value::new_map(entries)));
+            };
+            let map = match vm.call_closure_sync(factory, Vec::new(), line) {
+                Ok(m) => m,
+                Err(o) => return Some(Err(o)),
+            };
+            if let Value::Map(rc) = &map {
+                for (k, v) in entries {
+                    if let Err(o) = vm.map_put(rc, k, v, line) {
+                        return Some(Err(o));
+                    }
+                }
+            }
+            Some(Ok(map))
         }
 
         // ===== java.lang.Character =====
@@ -1153,5 +1044,13 @@ fn arg_f64(v: Option<&Value>) -> f64 {
         Some(Value::Double(d)) => *d,
         Some(Value::Int(n)) => *n as f64,
         _ => 0.0,
+    }
+}
+
+/// `groupingBy` などの1つの組を、下流のコレクター（なければ List）で集める
+fn collect_group(vm: &mut Vm, downstream: Option<&Value>, group: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
+    match downstream {
+        Some(Value::Closure(f)) => vm.call_closure_sync(f, vec![Value::Stream(group)], line),
+        _ => Ok(Value::new_list(group)),
     }
 }

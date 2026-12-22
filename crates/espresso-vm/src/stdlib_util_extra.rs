@@ -683,6 +683,43 @@ pub(crate) fn dispatch_util_extra(
         "OptionalInt::of" => Some(Ok(Value::Native(NativeValue::OptionalInt(Some(
             args.first().and_then(|v| v.as_int()).unwrap_or(0),
         ))))),
+        "OptionalInt::from" => Some(Ok(match args.first() {
+            Some(Value::Optional(v)) => {
+                Value::Native(NativeValue::OptionalInt(v.as_ref().and_then(|v| v.as_int())))
+            }
+            other => other.cloned().unwrap_or(Value::Null),
+        })),
+        "OptionalDouble::from" => Some(Ok(match args.first() {
+            Some(Value::Optional(v)) => Value::Native(NativeValue::OptionalDouble(match v.as_deref() {
+                Some(Value::Double(d)) => Some(*d),
+                Some(Value::Int(n)) => Some(f64::from(*n)),
+                _ => None,
+            })),
+            other => other.cloned().unwrap_or(Value::Null),
+        })),
+        "OptionalInt::toOptional" => Some(Ok(match args.first() {
+            Some(Value::Native(NativeValue::OptionalInt(n))) => Value::Optional(n.map(|n| Value::Int(n).into())),
+            Some(Value::Native(NativeValue::OptionalDouble(d))) => Value::Optional(d.map(|d| Value::Double(d).into())),
+            other => other.cloned().unwrap_or(Value::Null),
+        })),
+        "Boxed::compareTo" => match (args.first(), args.get(1)) {
+            (Some(Value::Null) | None, _) | (_, Some(Value::Null) | None) => {
+                match vm.raise_exception(
+                    "NullPointerException",
+                    "null に対して compareTo を呼び出しました（NullPointerException）".to_string(),
+                    line,
+                ) {
+                    Some(o) => Some(Err(o)),
+                    None => Some(Ok(Value::Null)),
+                }
+            }
+            (Some(Value::Char(a)), Some(Value::Char(b))) => {
+                Some(Ok(Value::Int(i32::from(*a) - i32::from(*b))))
+            }
+            (Some(a), Some(b)) => {
+                Some(vm.compare_values_natural(a, b, line).map(|o| Value::Int(o as i32)))
+            }
+        },
         "OptionalInt::empty" => Some(Ok(Value::Native(NativeValue::OptionalInt(None)))),
         "OptionalInt::isPresent" => Some(Ok(Value::Bool(matches!(
             args.first(),

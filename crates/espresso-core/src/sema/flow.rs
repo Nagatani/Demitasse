@@ -253,7 +253,7 @@ impl Analyzer {
                 .filter_map(|r| {
                     let mut row = match r[0] {
                         Some(Pattern::Record { record_ty, components })
-                            if components.len() == count && self.pattern_class(record_ty) == Some(cid) =>
+                            if components.len() == count && self.pattern_class(record_ty) == Some(self.origin(cid)) =>
                         {
                             components.iter().map(Some).collect()
                         }

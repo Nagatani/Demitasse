@@ -16,6 +16,8 @@ pub struct ClassDecl {
     pub type_params: Vec<(String, Option<String>)>,
     pub super_class: Option<String>,
     pub interfaces: Vec<String>,
+    /// `extends` / `implements` に書かれた型引数（クラス名, 型引数）
+    pub super_args: Vec<(String, Vec<TypeAnn>)>,
     pub is_record: bool,
     pub is_enum: bool,
     pub is_interface: bool,
@@ -86,6 +88,20 @@ pub struct TypeRef {
 }
 
 impl TypeRef {
+    /// 型引数の位置に置ける形にする
+    pub fn into_ann(self) -> TypeAnn {
+        let ann = if self.type_args.is_empty() {
+            self.base
+        } else {
+            TypeAnn::Parameterized(Box::new(self.base), self.type_args)
+        };
+        if self.dims > 0 {
+            TypeAnn::Array(Box::new(ann), self.dims)
+        } else {
+            ann
+        }
+    }
+
     pub fn scalar(base: TypeAnn) -> Self {
         Self {
             base,
@@ -412,6 +428,8 @@ pub enum ExprKind {
     NewObject {
         class_name: String,
         args: Vec<Expr>,
+        /// 明示された型引数（`new Box<String>(...)`）
+        type_args: Vec<TypeAnn>,
     },
     ArrayLiteral {
         elem_ty: Option<TypeRef>,

@@ -1040,17 +1040,14 @@ pub(crate) fn dispatch_util(
                     Value::Set(rc) => items.extend(rc.borrow().to_vec()),
                     Value::Native(NativeValue::PriorityQueue(rc)) => {
                         items.extend(rc.borrow().items.iter().cloned());
+                        comparator = rc.borrow().comparator.clone();
                     }
                     _ => {}
                 }
             }
-            if let Some(ref c) = comparator {
-                let comp_val = Value::Closure(c.clone());
-                if let Err(e) = vm.sort_values_with_comparator_value(&mut items, &comp_val, line) {
-                    return Some(Err(e));
-                }
-            } else {
-                try_vm!(vm.sort_values_natural(&mut items, line));
+            let comp = comparator.clone().map(Value::Closure);
+            for i in (0..items.len() / 2).rev() {
+                try_vm!(heap_sift_down(vm, &mut items, comp.as_ref(), i, line));
             }
             Some(Ok(Value::Native(NativeValue::PriorityQueue(Rc::new(RefCell::new(
                 crate::value::PriorityQueueState { items, comparator },
@@ -1058,19 +1055,7 @@ pub(crate) fn dispatch_util(
         }
         "PriorityQueue::add" | "PriorityQueue::offer" => {
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
-                let val = args.get(1).cloned().unwrap_or(Value::Null);
-                let comp = rc.borrow().comparator.clone();
-                let mut items = rc.borrow().items.clone();
-                items.push(val);
-                if let Some(c) = comp {
-                    let comp_val = Value::Closure(c);
-                    if let Err(e) = vm.sort_values_with_comparator_value(&mut items, &comp_val, line) {
-                        return Some(Err(e));
-                    }
-                } else if let Err(e) = vm.sort_values_natural(&mut items, line) {
-                    return Some(Err(e));
-                }
-                rc.borrow_mut().items = items;
+                try_vm!(heap_add(vm, rc, args.get(1).cloned().unwrap_or(Value::Null), line));
                 return Some(Ok(Value::Bool(true)));
             }
             Some(Ok(Value::Bool(false)))
@@ -1079,29 +1064,19 @@ pub(crate) fn dispatch_util(
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
                 let added = extract_collection(args.get(1));
                 let changed = !added.is_empty();
-                let comp = rc.borrow().comparator.clone();
-                let mut items = rc.borrow().items.clone();
-                items.extend(added);
-                if let Some(c) = comp {
-                    let comp_val = Value::Closure(c);
-                    if let Err(e) = vm.sort_values_with_comparator_value(&mut items, &comp_val, line) {
-                        return Some(Err(e));
-                    }
-                } else if let Err(e) = vm.sort_values_natural(&mut items, line) {
-                    return Some(Err(e));
+                for v in added {
+                    try_vm!(heap_add(vm, rc, v, line));
                 }
-                rc.borrow_mut().items = items;
                 return Some(Ok(Value::Bool(changed)));
             }
             Some(Ok(Value::Bool(false)))
         }
         "PriorityQueue::poll" => {
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                if st.items.is_empty() {
+                if rc.borrow().items.is_empty() {
                     return Some(Ok(Value::Null));
                 }
-                return Some(Ok(st.items.remove(0)));
+                return Some(heap_remove(vm, rc, 0, line));
             }
             Some(Ok(Value::Null))
         }
@@ -1114,9 +1089,7 @@ pub(crate) fn dispatch_util(
         "PriorityQueue::remove" => {
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
                 if args.len() == 1 {
-                    let mut st = rc.borrow_mut();
-                    if st.items.is_empty() {
-                        drop(st);
+                    if rc.borrow().items.is_empty() {
                         if let Some(o) = vm.raise_exception_jdk(
                             "NoSuchElementException",
                             None,
@@ -1127,12 +1100,12 @@ pub(crate) fn dispatch_util(
                         }
                         return Some(Ok(Value::Null));
                     }
-                    return Some(Ok(st.items.remove(0)));
+                    return Some(heap_remove(vm, rc, 0, line));
                 } else {
                     let target = args.get(1).unwrap_or(&Value::Null);
-                    let mut st = rc.borrow_mut();
-                    if let Some(pos) = st.items.iter().position(|x| vm.values_equal(x, target)) {
-                        st.items.remove(pos);
+                    let pos = rc.borrow().items.iter().position(|x| vm.values_equal(x, target));
+                    if let Some(pos) = pos {
+                        try_vm!(heap_remove(vm, rc, pos, line));
                         return Some(Ok(Value::Bool(true)));
                     }
                     return Some(Ok(Value::Bool(false)));
@@ -1953,4 +1926,57 @@ fn hash_value(vm: &Vm, v: &Value) -> i32 {
             h
         }
     }
+}
+
+type Queue = RefCell<crate::value::PriorityQueueState>;
+
+// PriorityQueue の二分ヒープ。表示や反復の順序も一致するように、JDK と同じ手順で並べ替える
+
+fn heap_sift_up(vm: &mut Vm, items: &mut [Value], comp: Option<&Value>, mut k: usize, line: u32) -> Result<(), VmOutcome> {
+    while k > 0 {
+        let parent = (k - 1) / 2;
+        if vm.compare_with(comp, &items[k], &items[parent], line)?.is_ge() {
+            break;
+        }
+        items.swap(k, parent);
+        k = parent;
+    }
+    Ok(())
+}
+
+/// 最後に落ち着いた位置を返す
+fn heap_sift_down(vm: &mut Vm, items: &mut [Value], comp: Option<&Value>, mut k: usize, line: u32) -> Result<usize, VmOutcome> {
+    while k < items.len() / 2 {
+        let mut child = 2 * k + 1;
+        if child + 1 < items.len() && vm.compare_with(comp, &items[child], &items[child + 1], line)?.is_gt() {
+            child += 1;
+        }
+        if vm.compare_with(comp, &items[k], &items[child], line)?.is_le() {
+            break;
+        }
+        items.swap(k, child);
+        k = child;
+    }
+    Ok(k)
+}
+
+fn heap_add(vm: &mut Vm, queue: &Queue, value: Value, line: u32) -> Result<(), VmOutcome> {
+    let comp = queue.borrow().comparator.clone().map(Value::Closure);
+    let mut items = queue.borrow().items.clone();
+    items.push(value);
+    let last = items.len() - 1;
+    heap_sift_up(vm, &mut items, comp.as_ref(), last, line)?;
+    queue.borrow_mut().items = items;
+    Ok(())
+}
+
+fn heap_remove(vm: &mut Vm, queue: &Queue, i: usize, line: u32) -> Result<Value, VmOutcome> {
+    let comp = queue.borrow().comparator.clone().map(Value::Closure);
+    let mut items = queue.borrow().items.clone();
+    let removed = items.swap_remove(i);
+    if i < items.len() && heap_sift_down(vm, &mut items, comp.as_ref(), i, line)? == i {
+        heap_sift_up(vm, &mut items, comp.as_ref(), i, line)?;
+    }
+    queue.borrow_mut().items = items;
+    Ok(removed)
 }

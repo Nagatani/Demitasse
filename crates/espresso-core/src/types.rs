@@ -1,4 +1,43 @@
+use std::cell::RefCell;
 use std::fmt;
+
+thread_local! {
+    /// 入れ子になった型引数（`List<int[]>` の `int[]` など）の表
+    static NESTED: RefCell<Vec<Type>> = const { RefCell::new(Vec::new()) };
+    /// エラー文に使うクラス名
+    static CLASS_NAMES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// 1つのコンパイルを始めるときに、表を空にする
+pub fn reset_tables() {
+    NESTED.with_borrow_mut(Vec::clear);
+    CLASS_NAMES.with_borrow_mut(Vec::clear);
+}
+
+/// 次のクラス番号の表示名を登録する
+pub fn push_class_name(name: String) {
+    CLASS_NAMES.with_borrow_mut(|names| names.push(name));
+}
+
+/// `ElemType` にそのままでは入らない型。型を `Copy` に保つため、表の番号で持つ
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NestedType(u32);
+
+impl NestedType {
+    fn of(ty: Type) -> Self {
+        NESTED.with_borrow_mut(|table| {
+            let i = table.iter().position(|&t| t == ty).unwrap_or_else(|| {
+                table.push(ty);
+                table.len() - 1
+            });
+            Self(i as u32)
+        })
+    }
+
+    fn get(self) -> Type {
+        NESTED.with_borrow(|table| table.get(self.0 as usize).copied().unwrap_or(Type::Object))
+    }
+}
 
 /// 標準ライブラリの組み込み参照型クラス
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -166,6 +205,7 @@ pub enum SimpleElemType {
     Class(u16),
     Builtin(BuiltinClass),
     Object,
+    Nested(NestedType),
 }
 
 impl SimpleElemType {
@@ -181,6 +221,7 @@ impl SimpleElemType {
             SimpleElemType::Class(id) => ElemType::Class(id),
             SimpleElemType::Builtin(b) => ElemType::Builtin(b),
             SimpleElemType::Object => ElemType::Object,
+            SimpleElemType::Nested(n) => ElemType::from_type(n.get()).unwrap_or(ElemType::Object),
         }
     }
 
@@ -212,9 +253,45 @@ pub enum ElemType {
     Set(SimpleElemType),
     Map(SimpleElemType, SimpleElemType),
     MapEntry(SimpleElemType, SimpleElemType),
+    /// 配列や Optional など、上のどれにも当たらない型
+    Nested(NestedType),
 }
 
 impl ElemType {
+    /// 要素型にできない型（void など）なら None
+    pub fn from_type(ty: Type) -> Option<Self> {
+        Some(match ty {
+            Type::Int => Self::Int,
+            Type::Long => Self::Long,
+            Type::Float => Self::Float,
+            Type::Double => Self::Double,
+            Type::Char => Self::Char,
+            Type::Boolean => Self::Boolean,
+            Type::String => Self::String,
+            Type::Class(cid) => Self::Class(cid),
+            Type::Builtin(bc) => Self::Builtin(bc),
+            Type::Runnable => Self::Runnable,
+            Type::Supplier(r) => Self::Supplier(r.to_simple()),
+            Type::Predicate(a) => Self::Predicate(a.to_simple()),
+            Type::Consumer(a) => Self::Consumer(a.to_simple()),
+            Type::Function(a, r) => Self::Function(a.to_simple(), r.to_simple()),
+            Type::Comparator(a) => Self::Comparator(a.to_simple()),
+            Type::List(e) => Self::List(e.to_simple()),
+            Type::Set(e) => Self::Set(e.to_simple()),
+            Type::Map(k, v) => Self::Map(k.to_simple(), v.to_simple()),
+            Type::MapEntry(k, v) => Self::MapEntry(k, v),
+            Type::Object | Type::Any => Self::Object,
+            Type::Array(_, _)
+            | Type::Optional(_)
+            | Type::Stream(_)
+            | Type::StringBuilder
+            | Type::BiFunction(_, _, _)
+            | Type::BiConsumer(_, _)
+            | Type::Exception => Self::Nested(NestedType::of(ty)),
+            Type::Void | Type::Null | Type::Error => return None,
+        })
+    }
+
     pub fn to_simple(self) -> SimpleElemType {
         match self {
             ElemType::Int => SimpleElemType::Int,
@@ -226,7 +303,8 @@ impl ElemType {
             ElemType::String => SimpleElemType::String,
             ElemType::Class(id) => SimpleElemType::Class(id),
             ElemType::Builtin(b) => SimpleElemType::Builtin(b),
-            _ => SimpleElemType::Object,
+            ElemType::Object => SimpleElemType::Object,
+            other => SimpleElemType::Nested(NestedType::of(other.to_type())),
         }
     }
 
@@ -252,6 +330,7 @@ impl ElemType {
             ElemType::Set(e) => Type::Set(e.to_elem()),
             ElemType::Map(k, v) => Type::Map(k.to_elem(), v.to_elem()),
             ElemType::MapEntry(k, v) => Type::MapEntry(k, v),
+            ElemType::Nested(n) => n.get(),
         }
     }
 
@@ -264,7 +343,8 @@ impl ElemType {
             ElemType::Char => "char".to_string(),
             ElemType::Boolean => "boolean".to_string(),
             ElemType::String => "String".to_string(),
-            ElemType::Class(id) => format!("Class#{}", id),
+            ElemType::Class(id) => Type::Class(id).display_name(),
+            ElemType::Nested(n) => n.get().display_name(),
             ElemType::Builtin(b) => b.display_name().to_string(),
             ElemType::Object => "Object".to_string(),
             ElemType::Runnable => "Runnable".to_string(),
@@ -456,7 +536,9 @@ impl Type {
             Type::String => "String".to_string(),
             Type::Object => "Object".to_string(),
             Type::Any => "T".to_string(),
-            Type::Class(id) => format!("Class#{}", id),
+            Type::Class(id) => CLASS_NAMES
+                .with_borrow(|names| names.get(id as usize).cloned())
+                .unwrap_or_else(|| format!("Class#{}", id)),
             Type::Builtin(b) => b.display_name().to_string(),
             Type::MapEntry(k, v) => format!("Map.Entry<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
             Type::Array(elem, dims) => {

@@ -580,11 +580,12 @@ impl Parser {
         self.expect(&TokenKind::RParen, "')'");
 
         let mut interfaces = Vec::new();
+        let mut super_args = Vec::new();
         if self.peek_kind() == &TokenKind::KwImplements {
             self.advance();
             loop {
                 if let Some((iname, _)) = self.expect_ident("インターフェース名") {
-                    self.skip_type_args();
+                    self.parse_super_args(&iname, &mut super_args);
                     interfaces.push(iname);
                 } else {
                     break;
@@ -721,6 +722,7 @@ impl Parser {
             type_params,
             super_class: None,
             interfaces,
+            super_args,
             is_record: true,
             is_enum: false,
             is_interface: false,
@@ -758,11 +760,12 @@ impl Parser {
             Vec::new()
         };
         let mut interfaces = Vec::new();
+        let mut super_args = Vec::new();
         if self.peek_kind() == &TokenKind::KwExtends {
             self.advance();
             loop {
                 if let Some((parent, _)) = self.expect_ident("親インターフェース名") {
-                    self.skip_type_args();
+                    self.parse_super_args(&parent, &mut super_args);
                     interfaces.push(parent);
                 } else {
                     break;
@@ -863,6 +866,7 @@ impl Parser {
             type_params,
             super_class: None,
             interfaces,
+            super_args,
             is_record: false,
             is_enum: false,
             is_interface: true,
@@ -889,11 +893,12 @@ impl Parser {
         self.advance(); // 'enum'
         let (enum_name, name_span) = self.expect_ident("enum 名")?;
         let mut interfaces = Vec::new();
+        let mut super_args = Vec::new();
         if self.peek_kind() == &TokenKind::KwImplements {
             self.advance();
             loop {
                 if let Some((iname, _)) = self.expect_ident("インターフェース名") {
-                    self.skip_type_args();
+                    self.parse_super_args(&iname, &mut super_args);
                     interfaces.push(iname);
                 } else {
                     break;
@@ -983,6 +988,7 @@ impl Parser {
                 init: Some(Expr {
                     kind: ExprKind::NewObject {
                         class_name: target_class,
+                        type_args: Vec::new(),
                         args: full_args,
                     },
                     span: *cspan,
@@ -1111,6 +1117,7 @@ impl Parser {
                     type_params: Vec::new(),
                     super_class: Some(enum_name.clone()),
                     interfaces: Vec::new(),
+                    super_args: Vec::new(),
                     is_record: false,
                     is_enum: false,
                     is_interface: false,
@@ -1373,6 +1380,7 @@ impl Parser {
                     kind: StmtKind::Throw(Expr {
                         kind: ExprKind::NewObject {
                             class_name: "IllegalArgumentException".to_string(),
+                            type_args: Vec::new(),
                             args: vec![Expr {
                                 kind: ExprKind::Binary {
                                     op: BinaryOp::Add,
@@ -1407,6 +1415,7 @@ impl Parser {
             type_params: Vec::new(),
             super_class: None,
             interfaces,
+            super_args,
             is_record: false,
             is_enum: true,
             is_interface: false,
@@ -1456,6 +1465,7 @@ impl Parser {
         } else {
             Vec::new()
         };
+        let mut super_args = Vec::new();
         let mut super_type_args: Vec<TypeRef> = Vec::new();
         let mut builtin_collection_super: Option<String> = None;
         let super_class = if self.peek_kind() == &TokenKind::KwExtends {
@@ -1491,8 +1501,8 @@ impl Parser {
                 if self.peek_kind() == &TokenKind::Gt {
                     self.advance();
                 }
-            } else {
-                self.skip_type_args();
+            } else if let Some(name) = &sup {
+                self.parse_super_args(name, &mut super_args);
             }
             if is_builtin_coll {
                 builtin_collection_super = sup;
@@ -1508,7 +1518,7 @@ impl Parser {
             self.advance();
             loop {
                 if let Some((iname, _)) = self.expect_ident("インターフェース名") {
-                    self.skip_type_args();
+                    self.parse_super_args(&iname, &mut super_args);
                     interfaces.push(iname);
                 } else {
                     break;
@@ -1762,6 +1772,7 @@ impl Parser {
                 type_params,
                 super_class,
                 interfaces,
+                super_args,
                 is_record: false,
                 is_enum: false,
                 is_interface: false,
@@ -3355,6 +3366,7 @@ impl Parser {
                         expr = Expr {
                             kind: ExprKind::NewObject {
                                 class_name: inner_name,
+                                type_args: Vec::new(),
                                 args: full_args,
                             },
                             span,
@@ -3564,21 +3576,7 @@ impl Parser {
                     self.advance(); // '>' (diamond operator)
                     None
                 } else {
-                    let arg_span = self.current_span();
-                    let inner = self.parse_type_ann()?;
-                    self.skip_type_args();
-                    let mut is_arr = false;
-                    while self.peek_kind() == &TokenKind::LBracket {
-                        is_arr = true;
-                        self.advance();
-                        self.expect(&TokenKind::RBracket, "']'");
-                    }
-                    if inner.is_primitive() && !is_arr {
-                        self.error(
-                            "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
-                            arg_span,
-                        );
-                    }
+                    let inner = self.parse_type_arg()?;
                     self.expect(&TokenKind::Gt, "'>'");
                     Some(inner)
                 }
@@ -3610,6 +3608,7 @@ impl Parser {
             return Some(Expr {
                 kind: ExprKind::NewObject {
                     class_name: "Character".to_string(),
+                    type_args: Vec::new(),
                     args,
                 },
                 span: start.merge(end),
@@ -3622,6 +3621,7 @@ impl Parser {
             return Some(Expr {
                 kind: ExprKind::NewObject {
                     class_name: "Object".to_string(),
+                    type_args: Vec::new(),
                     args,
                 },
                 span: start.merge(end),
@@ -3634,6 +3634,7 @@ impl Parser {
             return Some(Expr {
                 kind: ExprKind::NewObject {
                     class_name: "String".to_string(),
+                    type_args: Vec::new(),
                     args,
                 },
                 span: start.merge(end),
@@ -3662,37 +3663,9 @@ impl Parser {
                     self.advance(); // '>'
                     (None, None)
                 } else {
-                    let k_span = self.current_span();
-                    let k = self.parse_type_ann()?;
-                    self.skip_type_args();
-                    let mut k_arr = false;
-                    while self.peek_kind() == &TokenKind::LBracket {
-                        k_arr = true;
-                        self.advance();
-                        self.expect(&TokenKind::RBracket, "']'");
-                    }
-                    if k.is_primitive() && !k_arr {
-                        self.error(
-                            "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
-                            k_span,
-                        );
-                    }
+                    let k = self.parse_type_arg()?;
                     self.expect(&TokenKind::Comma, "','");
-                    let v_span = self.current_span();
-                    let v = self.parse_type_ann()?;
-                    self.skip_type_args();
-                    let mut v_arr = false;
-                    while self.peek_kind() == &TokenKind::LBracket {
-                        v_arr = true;
-                        self.advance();
-                        self.expect(&TokenKind::RBracket, "']'");
-                    }
-                    if v.is_primitive() && !v_arr {
-                        self.error(
-                            "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
-                            v_span,
-                        );
-                    }
+                    let v = self.parse_type_arg()?;
                     self.expect(&TokenKind::Gt, "'>'");
                     (Some(k), Some(v))
                 }
@@ -3748,7 +3721,7 @@ impl Parser {
                         TypeAnn::Consumer => "Consumer",
                         _ => "Supplier",
                     };
-                    return Some(self.push_anon_class(name, Vec::new(), fields, methods, start));
+                    return Some(self.push_anon_class(name, Vec::new(), Vec::new(), fields, methods, start));
                 }
                 let end = self.prev_span();
                 if let Some(m) = methods.into_iter().next() {
@@ -3776,19 +3749,29 @@ impl Parser {
 
         // Object construction: `new ClassName<...>(args...)` or anonymous class `new ClassName(args...) { ... }`
         if let TypeAnn::Named(ref class_name) = base {
+            let mut type_args = Vec::new();
             if self.peek_kind() == &TokenKind::Lt {
-                self.skip_type_args();
+                self.advance();
+                while !self.is_eof() && self.peek_kind() != &TokenKind::Gt {
+                    type_args.push(self.parse_type_arg()?);
+                    if self.peek_kind() != &TokenKind::Comma {
+                        break;
+                    }
+                    self.advance();
+                }
+                self.expect(&TokenKind::Gt, "'>'");
             }
             if self.peek_kind() == &TokenKind::LParen {
                 let args = self.parse_arg_list()?;
                 if self.peek_kind() == &TokenKind::LBrace {
                     let (fields, methods) = self.parse_anon_body()?;
-                    return Some(self.push_anon_class(class_name, args, fields, methods, start));
+                    return Some(self.push_anon_class(class_name, type_args, args, fields, methods, start));
                 }
                 let end = self.prev_span();
                 return Some(Expr {
                     kind: ExprKind::NewObject {
                         class_name: class_name.clone(),
+                        type_args,
                         args,
                     },
                     span: start.merge(end),
@@ -3865,6 +3848,7 @@ impl Parser {
     fn push_anon_class(
         &mut self,
         base: &str,
+        type_args: Vec<TypeAnn>,
         args: Vec<Expr>,
         fields: Vec<FieldDecl>,
         methods: Vec<MethodDecl>,
@@ -3877,6 +3861,7 @@ impl Parser {
             type_params: Vec::new(),
             super_class: Some(base.to_string()),
             interfaces: Vec::new(),
+            super_args: vec![(base.to_string(), type_args)],
             is_record: false,
             is_enum: false,
             is_interface: false,
@@ -3897,7 +3882,7 @@ impl Parser {
             span,
         });
         Expr {
-            kind: ExprKind::NewObject { class_name: name, args },
+            kind: ExprKind::NewObject { class_name: name, args, type_args: Vec::new() },
             span,
         }
     }
@@ -4461,6 +4446,52 @@ impl Parser {
         }
     }
 
+    /// `extends Base<String>` などの型引数があれば、`out` に加える
+    fn parse_super_args(&mut self, name: &str, out: &mut Vec<(String, Vec<TypeAnn>)>) {
+        if self.peek_kind() != &TokenKind::Lt {
+            return;
+        }
+        self.advance();
+        let mut args = Vec::new();
+        while let Some(arg) = self.parse_type_arg() {
+            args.push(arg);
+            if self.peek_kind() != &TokenKind::Comma {
+                break;
+            }
+            self.advance();
+        }
+        self.expect(&TokenKind::Gt, "'>'");
+        out.push((name.to_string(), args));
+    }
+
+    /// `<` と `>` の間の型引数1つ
+    fn parse_type_arg(&mut self) -> Option<TypeAnn> {
+        if self.peek_kind() == &TokenKind::Question {
+            self.advance();
+            return match self.peek_kind() {
+                TokenKind::KwExtends => {
+                    self.advance();
+                    Some(self.parse_type_ref()?.into_ann())
+                }
+                TokenKind::KwSuper => {
+                    self.advance();
+                    self.parse_type_ref()?;
+                    Some(TypeAnn::Object)
+                }
+                _ => Some(TypeAnn::Object),
+            };
+        }
+        let span = self.current_span();
+        let arg = self.parse_type_ref()?;
+        if arg.dims == 0 && arg.base.is_primitive() {
+            self.error(
+                "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
+                span,
+            );
+        }
+        Some(arg.into_ann())
+    }
+
     fn parse_type_ref(&mut self) -> Option<TypeRef> {
         let base = self.parse_type_ann()?;
         let mut type_args = Vec::new();
@@ -4468,75 +4499,7 @@ impl Parser {
             self.advance(); // '<'
             if self.peek_kind() != &TokenKind::Gt {
                 loop {
-                    if self.peek_kind() == &TokenKind::Question {
-                        self.advance();
-                        if matches!(self.peek_kind(), TokenKind::KwExtends) {
-                            self.advance();
-                            if let Some(bound_tr) = self.parse_type_ref() {
-                                type_args.push(bound_tr.base);
-                            } else {
-                                type_args.push(TypeAnn::Object);
-                            }
-                        } else if matches!(self.peek_kind(), TokenKind::KwSuper) {
-                            self.advance();
-                            let _ = self.parse_type_ref();
-                            type_args.push(TypeAnn::Object);
-                        } else {
-                            type_args.push(TypeAnn::Object);
-                        }
-                    } else {
-                        let arg_span = self.current_span();
-                        let mut arg_ann = self.parse_type_ann()?;
-                        if self.peek_kind() == &TokenKind::Lt
-                            && matches!(
-                                arg_ann,
-                                TypeAnn::Supplier
-                                    | TypeAnn::Predicate
-                                    | TypeAnn::Consumer
-                                    | TypeAnn::Function
-                                    | TypeAnn::Comparator
-                                    | TypeAnn::List
-                                    | TypeAnn::Set
-                                    | TypeAnn::Map
-                            )
-                        {
-                            self.advance(); // '<'
-                            let mut sub_args = Vec::new();
-                            if self.peek_kind() != &TokenKind::Gt {
-                                loop {
-                                    if let Some(sub_tr) = self.parse_type_ref() {
-                                        sub_args.push(sub_tr.base);
-                                    }
-                                    if self.peek_kind() == &TokenKind::Comma {
-                                        self.advance();
-                                    } else {
-                                        break;
-                                    }
-                                }
-                            }
-                            self.expect(&TokenKind::Gt, "'>'");
-                            arg_ann = TypeAnn::Parameterized(Box::new(arg_ann), sub_args);
-                        } else {
-                            self.skip_type_args();
-                        }
-                        let mut arg_dims: u8 = 0;
-                        while self.peek_kind() == &TokenKind::LBracket {
-                            arg_dims += 1;
-                            self.advance();
-                            self.expect(&TokenKind::RBracket, "']'");
-                        }
-                        if arg_ann.is_primitive() && arg_dims == 0 {
-                            self.error(
-                                "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
-                                arg_span,
-                            );
-                        }
-                        if arg_dims > 0 {
-                            type_args.push(TypeAnn::Array(Box::new(arg_ann), arg_dims));
-                        } else {
-                            type_args.push(arg_ann);
-                        }
-                    }
+                    type_args.push(self.parse_type_arg()?);
                     if self.peek_kind() == &TokenKind::Comma {
                         self.advance();
                     } else {
@@ -4904,6 +4867,7 @@ fn instance_main_launcher(class_name: &str, main: &MethodDecl) -> MethodDecl {
             kind: StmtKind::ExprStmt(expr(ExprKind::MethodCall {
                 target: Some(Box::new(expr(ExprKind::NewObject {
                     class_name: class_name.to_string(),
+                    type_args: Vec::new(),
                     args: Vec::new(),
                 }))),
                 name: "main".to_string(),

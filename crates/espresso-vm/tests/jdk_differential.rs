@@ -2149,6 +2149,992 @@ void main() {
 "#,
         expected_output: "15.0\npc\none\nfew2\nfew3\nf5\nf5\nsq4\nbig\n2\ndeep\n1.0\n",
     },
+    PositiveCase {
+        name: "issue92_bounded_and_mixed",
+        source: r#"
+import java.util.*;
+
+interface En {
+    int id();
+}
+record U(int id, String name) implements En {}
+record V(int id) implements En {}
+
+class Repo<T extends En> {
+    private final List<T> l = new ArrayList<>();
+    void add(T t) {
+        l.add(t);
+    }
+    T first() {
+        return l.get(0);
+    }
+    Optional<T> find(int id) {
+        for (T t : l) if (t.id() == id) return Optional.of(t);
+        return Optional.empty();
+    }
+    List<T> all() {
+        return l;
+    }
+    T max(Comparator<T> c) {
+        T m = l.get(0);
+        for (T t : l) if (c.compare(t, m) > 0) m = t;
+        return m;
+    }
+}
+
+class Animal {
+    String s() {
+        return "?";
+    }
+}
+class Dog extends Animal {
+    String s() {
+        return "wan";
+    }
+}
+class Cat extends Animal {
+    String s() {
+        return "nya";
+    }
+}
+
+class Cage<T extends Animal> {
+    T a;
+    Cage(T a) {
+        this.a = a;
+    }
+    String cry() {
+        return a.s();
+    }
+}
+
+static <T extends Comparable<T>> T best(List<T> l) {
+    T b = l.get(0);
+    for (T t : l) if (t.compareTo(b) > 0) b = t;
+    return b;
+}
+
+static double total(List<? extends Number> l) {
+    double d = 0;
+    for (Number n : l) d += n.doubleValue();
+    return d;
+}
+
+static void fill(List<? super Integer> l) {
+    l.add(3);
+}
+
+static int cries(List<? extends Animal> l) {
+    int n = 0;
+    for (Animal a : l) n += a.s().length();
+    return n;
+}
+
+void main() {
+
+    Repo<U> r = new Repo<>();
+    r.add(new U(1, "n"));
+    r.add(new U(2, "mm"));
+    IO.println(r.first().name());
+    IO.println(r.find(2).get().name());
+    IO.println(r.find(2).map(u -> u.name().length()).orElse(0));
+
+    for (U u : r.all()) IO.println(u.name());
+    IO.println(r.max((x, y) -> x.name().length() - y.name().length()).id());
+    IO.println(r.find(5).isPresent());
+
+    Cage<Dog> c = new Cage<>(new Dog());
+    IO.println(c.cry() + c.a.s());
+
+    IO.println(best(List.of(3, 9, 2)) + best(List.of("a", "z")).length());
+    IO.println(total(List.of(1, 2, 3)));
+
+    List<Integer> li = new ArrayList<>();
+    fill(li);
+    IO.println(li);
+    IO.println(cries(List.of(new Dog(), new Cat())));
+
+    for (Animal a : List.of(new Dog(), new Cat())) IO.println(a.s());
+
+    for (En e : List.of(new U(1, "q"), new V(2))) IO.println(e.id());
+
+    Object[] os = {1};
+    for (Object o : List.of("ab", 3, 'c')) IO.println(o);
+    IO.println(os.length);
+
+    List<Animal> as = List.of(new Dog(), new Cat());
+    List<Animal> bs = Arrays.asList(new Dog(), new Cat());
+    IO.println(as.size() + bs.get(1).s());
+
+    Map<String, Animal> ma = Map.of("d", new Dog());
+    IO.println(ma.get("d").s());
+
+}
+"#,
+        expected_output: "n\nmm\n2\nn\nmm\n2\nfalse\nwanwan\n10\n6.0\n[3]\n6\nwan\nnya\n1\n2\nab\n3\nc\n1\n2nya\nwan\n",
+    },
+    PositiveCase {
+        name: "issue92_boxed_and_optional",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+class Reg {
+    Integer cached;
+    Integer find(int x) {
+        if (x > 0) {
+            return x;
+        }
+        return null;
+    }
+    static Double half(int x) {
+        return x % 2 == 0 ? x / 2.0 : null;
+    }
+    int prim() {
+        return 4;
+    }
+}
+
+static Integer find(int x) {
+    if (x > 0) return x;
+    return null;
+}
+
+static Boolean flag(int x) {
+    return x == 0 ? null : x > 0;
+}
+
+static Character ch(String s) {
+    return s.isEmpty() ? null : s.charAt(0);
+}
+
+static int fib(int n, Map<Integer, Integer> memo) {
+    if (n < 2) return n;
+    if (memo.containsKey(n)) return memo.get(n);
+    int v = fib(n - 1, memo) + fib(n - 2, memo);
+    memo.put(n, v);
+    return v;
+}
+
+static int size(Map<Integer, List<String>> m, Set<String> s, List<int[]> l) {
+    return m.size() + s.size() + l.size();
+}
+
+void main() {
+
+    Integer a = 1, b = 2;
+    IO.println(a.compareTo(b));
+    IO.println(b.compareTo(1));
+    Character x = 'c', y = 'a';
+    IO.println(x.compareTo(y));
+    Double d = 1.5;
+    IO.println(d.compareTo(2.0));
+    Long g = 5L;
+    IO.println(g.compareTo(5L));
+    Boolean t = true;
+    IO.println(t.compareTo(false));
+
+    IO.println(find(0));
+    IO.println(find(3));
+    IO.println(find(0) == null);
+    Integer f = find(-1);
+    if (f == null) IO.println("none");
+    if (find(2) != null) IO.println(find(2) + 1);
+
+    Reg r = new Reg();
+    IO.println(r.find(0) == null);
+    IO.println(r.cached == null);
+    r.cached = 5;
+    IO.println(r.cached + 1);
+    IO.println(Reg.half(3) + " " + Reg.half(4));
+    IO.println(flag(0) + " " + flag(1) + ch("") + ch("q"));
+
+    IO.println(fib(30, new HashMap<>()));
+    IO.println(size(new HashMap<>(), new HashSet<>(), new ArrayList<>()));
+    IO.println(size(Map.of(), Set.of(), List.of()));
+
+    OptionalInt m = Arrays.stream(new int[]{1, 2}).max();
+    IO.println(m.getAsInt());
+    IO.println(m);
+    if (m.isPresent()) IO.println("p");
+    m.ifPresent(v -> IO.println(v * 2));
+    IO.println(m.orElseThrow());
+    OptionalInt e = IntStream.empty().max();
+    IO.println(e.isPresent() + " " + e + e.orElse(-1));
+
+    OptionalDouble av = IntStream.of(1, 2).average();
+    IO.println(av.getAsDouble());
+    IO.println(av);
+    IO.println(IntStream.of(4).average().orElse(0));
+
+    Integer[] arr = {1, 3, 2};
+    Arrays.sort(arr, (p, q) -> q - p);
+    IO.println(Arrays.toString(arr));
+    int[][] iv = {{3, 1}, {1, 2}};
+    Arrays.sort(iv, (p, q) -> p[0] - q[0]);
+    IO.println(iv[0][1]);
+    Arrays.sort(iv, Comparator.comparingInt(p -> -p[0]));
+    IO.println(iv[0][0]);
+    String[] ss = {"bbb", "a"};
+    Arrays.sort(ss, (p, q) -> p.length() - q.length());
+    IO.println(ss[0]);
+
+    Supplier<Supplier<Supplier<Integer>>> sss = () -> () -> () -> 3;
+    IO.println(sss.get().get().get());
+    Map<String, BinaryOperator<Integer>> ops = new HashMap<>();
+    ops.put("+", (p, q) -> p + q);
+    ops.put("*", (p, q) -> p * q);
+    IO.println(ops.get("+").apply(3, 4) + ops.get("*").apply(3, 4));
+
+    List<RuntimeException> ex = new ArrayList<>();
+    ex.add(new IllegalStateException("bad"));
+    IO.println(ex.get(0).getMessage());
+    Integer w = a > 5 ? a : null;
+    IO.println(w);
+
+    try {
+        int z = find(0);
+        IO.println(z);
+    } catch (NullPointerException n) {
+        IO.println("NPE");
+    }
+
+    Map<String, Integer> mi = new HashMap<>();
+    if (mi.get("k") == null) IO.println("nokey");
+    Integer got = mi.get("k");
+    IO.println(got == null);
+    IO.println(new Reg().prim());
+
+}
+"#,
+        expected_output: "-1\n1\n2\n-1\n0\n1\nnull\n3\ntrue\nnone\n3\ntrue\ntrue\n6\nnull 2.0\nnull truenullq\n832040\n0\n0\n2\nOptionalInt[2]\np\n4\n2\nfalse OptionalInt.empty-1\n1.5\nOptionalDouble[1.5]\n4.0\n[3, 2, 1]\n2\n3\na\n3\n19\nbad\nnull\nNPE\nnokey\ntrue\n4\n",
+    },
+    PositiveCase {
+        name: "issue92_element_types",
+        source: r#"
+import java.util.*;
+
+record Edge(int to, int w) {}
+
+void main() {
+
+    Queue<int[]> q = new ArrayDeque<>();
+    q.add(new int[]{1, 2});
+    q.offer(new int[]{3, 4});
+
+    int[] c = q.poll();
+    IO.println(c[1] + q.peek()[0]);
+
+    while (!q.isEmpty()) {
+        int[] d = q.poll();
+        IO.println(d[0] + d[1]);
+    }
+
+    List<int[]> l = new ArrayList<>();
+    l.add(new int[]{5, 6});
+    for (int[] a : l) IO.println(a[0] * a[1]);
+    IO.println(l.get(0).length);
+
+    List<List<Integer>> g = new ArrayList<>();
+    for (int i = 0; i < 3; i++) g.add(new ArrayList<>());
+    g.get(0).add(2);
+    g.get(0).add(1);
+    g.get(1).add(2);
+
+    for (int n : g.get(0)) IO.println(n);
+
+    Map<String, List<Integer>> m = new TreeMap<>();
+    m.put("a", List.of(1, 2));
+    m.computeIfAbsent("b", k -> new ArrayList<>()).add(7);
+
+    for (Map.Entry<String, List<Integer>> e : m.entrySet()) for (int v : e.getValue()) IO.println(e.getKey() + v);
+
+    IO.println(m.getOrDefault("z", List.of()).size() + m.getOrDefault("a", new ArrayList<>()).get(1));
+
+    Map<String, Map<String, Integer>> mm = new HashMap<>();
+    mm.put("x", new HashMap<>());
+    mm.get("x").put("y", 1);
+    mm.get("x").merge("y", 5, Integer::sum);
+    IO.println(mm.get("x").get("y") + 1);
+
+    List<List<List<Integer>>> deep = new ArrayList<>();
+    deep.add(new ArrayList<>());
+    deep.get(0).add(new ArrayList<>(List.of(9)));
+    IO.println(deep.get(0).get(0).get(0) + 1);
+
+    Map<Integer, List<Edge>> graph = new HashMap<>();
+    graph.computeIfAbsent(1, k -> new ArrayList<>()).add(new Edge(2, 5));
+
+    for (Edge e : graph.get(1)) IO.println(e.to() + e.w());
+
+    Map<String, int[]> arrs = new HashMap<>();
+    arrs.put("p", new int[]{1, 2, 3});
+    arrs.get("p")[1]++;
+    IO.println(arrs.get("p")[1]);
+
+    Optional<List<String>> o = Optional.of(List.of("k"));
+    IO.println(o.get().get(0).length());
+
+    List<Map<String, Integer>> lm = List.of(Map.of("a", 1), Map.of("a", 2));
+    int t = 0;
+    for (Map<String, Integer> x : lm) t += x.get("a");
+    IO.println(t);
+
+    List<Optional<Integer>> lo = List.of(Optional.of(1), Optional.empty());
+    for (Optional<Integer> x : lo) IO.println(x.orElse(-1));
+
+    Map<String, Set<Integer>> ms = new TreeMap<>();
+    ms.computeIfAbsent("s", k -> new TreeSet<>()).add(3);
+    for (int x : ms.get("s")) IO.println(x);
+
+    List<StringBuilder> sbs = new ArrayList<>();
+    sbs.add(new StringBuilder("ab"));
+    sbs.get(0).append("c");
+    IO.println(sbs.get(0).reverse());
+
+    Deque<int[]> st = new ArrayDeque<>();
+    st.push(new int[]{1});
+    IO.println(st.pop()[0]);
+
+}
+"#,
+        expected_output: "5\n7\n30\n2\n2\n1\na1\na2\nb7\n2\n7\n10\n7\n3\n1\n3\n1\n-1\n3\ncba\n1\n",
+    },
+    PositiveCase {
+        name: "issue92_generic_classes",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+record Pair<A, B>(A first, B second) {
+
+    static <X, Y> Pair<X, Y> of(X x, Y y) {
+        return new Pair<>(x, y);
+    }
+
+    Pair<B, A> swap() {
+        return new Pair<>(second, first);
+    }
+
+    <C> Pair<A, C> with(C c) {
+        return new Pair<>(first, c);
+    }
+
+}
+
+class Box<T> {
+
+    private T v;
+    Box(T v) {
+        this.v = v;
+    }
+    T get() {
+        return v;
+    }
+    void set(T t) {
+        v = t;
+    }
+
+    <R> Box<R> map(Function<T, R> f) {
+        return new Box<>(f.apply(v));
+    }
+
+    boolean same(Box<T> o) {
+        return v.equals(o.v);
+    }
+
+}
+
+class Node<T> {
+    T val;
+    Node<T> next;
+    Node(T val) {
+        this.val = val;
+    }
+}
+
+class MyList<T> {
+
+    private Node<T> head, tail;
+    private int n;
+
+    void add(T t) {
+        Node<T> x = new Node<>(t);
+        if (head == null) {
+            head = x;
+        } else {
+            tail.next = x;
+        }
+        tail = x;
+        n++;
+    }
+
+    T get(int i) {
+        Node<T> c = head;
+        while (i-- > 0) c = c.next;
+        return c.val;
+    }
+
+    public Iterator<T> iterator() {
+        List<T> l = new ArrayList<>();
+        for (Node<T> c = head; c != null; c = c.next) l.add(c.val);
+        return l.iterator();
+    }
+
+}
+
+class Cache<K extends Comparable<K>, V> {
+    private final Map<K, V> m = new TreeMap<>();
+    void put(K k, V v) {
+        m.put(k, v);
+    }
+    V get(K k) {
+        return m.get(k);
+    }
+    Map<K, V> all() {
+        return m;
+    }
+}
+
+void main() {
+
+    Pair<Integer, List<Integer>> p = new Pair<>(1, List.of(1, 2));
+    IO.println(p.second().get(1) + p.first());
+
+    IO.println(p.swap().first().size());
+    IO.println(p.with("zz").second().length());
+
+    var q = Pair.of("k", 3);
+    IO.println(q.first().length() + q.second());
+
+    Box<String> b = new Box<>("hello");
+    IO.println(b.get().length());
+    Box<Integer> bi = b.map(s -> s.length());
+    IO.println(bi.get() + 1);
+    IO.println(b.map(String::toUpperCase).get().charAt(0));
+
+    b.set("x");
+    IO.println(b.same(new Box<>("x")));
+
+    Node<String> h = new Node<>("n1");
+    h.next = new Node<>("node2");
+    IO.println(h.next.val.length() + h.val.substring(1));
+
+    MyList<String> l = new MyList<>();
+    l.add("aa");
+    l.add("b");
+    IO.println(l.get(0).length());
+    for (Iterator<String> it = l.iterator(); it.hasNext(); ) IO.println(it.next());
+
+    Cache<String, List<Integer>> c = new Cache<>();
+    c.put("a", new ArrayList<>(List.of(4)));
+    c.get("a").add(6);
+    IO.println(c.get("a").get(1));
+    IO.println(c.all().get("a").size());
+
+    List<Pair<String, Integer>> ps = new ArrayList<>();
+    ps.add(new Pair<>("b", 2));
+    ps.add(new Pair<>("a", 9));
+    ps.add(Pair.of("ccc", 1));
+
+    ps.sort(Comparator.comparing(Pair::first));
+    IO.println(ps);
+    ps.sort((x, y) -> x.second() - y.second());
+    IO.println(ps.get(0).first().length());
+
+    for (Pair<String, Integer> x : ps) {
+        String f = x.first();
+        int s = x.second();
+        IO.println(f + s);
+    }
+
+    IO.println(ps.stream().map(x -> x.first().length()).toList());
+    IO.println(ps.stream().mapToInt(x -> x.second()).sum());
+
+    Map<String, Pair<Integer, Integer>> mp = new HashMap<>();
+    mp.put("o", new Pair<>(1, 2));
+    IO.println(mp.get("o").second() * 2);
+
+    Box<Box<String>> bb = new Box<>(new Box<>("in"));
+    IO.println(bb.get().get().length());
+
+    Box<int[]> ba = new Box<>(new int[]{3, 4});
+    IO.println(ba.get()[1]);
+
+    Object o = p;
+    if (o instanceof Pair<?, ?>(Integer a, List<?> z)) IO.println(a + z.size());
+
+    if (q instanceof Pair<String, Integer>(String a, Integer z)) IO.println(a + z);
+
+}
+"#,
+        expected_output: "3\n2\n2\n4\n5\n6\nH\ntrue\n51\n2\naa\nb\n6\n2\n[Pair[first=a, second=9], Pair[first=b, second=2], Pair[first=ccc, second=1]]\n3\nccc1\nb2\na9\n[3, 1, 1]\n12\n4\n2\n4\n3\nk3\n",
+    },
+    PositiveCase {
+        name: "issue92_generic_interfaces",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+interface Shape<R> {
+    R visit(Vis<R> v);
+}
+
+interface Vis<R> {
+    R num(int n);
+    R add(Ex a, Ex b);
+}
+
+interface Ex {
+    <R> R accept(Vis<R> v);
+}
+
+record Num(int n) implements Ex {
+    public <R> R accept(Vis<R> v) {
+        return v.num(n);
+    }
+}
+
+record Add(Ex a, Ex b) implements Ex {
+    public <R> R accept(Vis<R> v) {
+        return v.add(a, b);
+    }
+}
+
+class Eval implements Vis<Integer> {
+    public Integer num(int n) {
+        return n;
+    }
+    public Integer add(Ex a, Ex b) {
+        return a.accept(this) + b.accept(this);
+    }
+}
+
+class Show implements Vis<String> {
+    public String num(int n) {
+        return "" + n;
+    }
+    public String add(Ex a, Ex b) {
+        return "(" + a.accept(this) + "+" + b.accept(this) + ")";
+    }
+}
+
+interface Conv<A, B> {
+    B conv(A a);
+    default <C> Conv<A, C> then(Conv<B, C> n) {
+        return x -> n.conv(conv(x));
+    }
+}
+
+class Tree<T extends Comparable<T>> {
+    private class Nd {
+        T v;
+        Nd l, r;
+        Nd(T v) {
+            this.v = v;
+        }
+    }
+    private Nd root;
+    int size;
+    void add(T v) {
+        root = ins(root, v);
+    }
+    private Nd ins(Nd n, T v) {
+        if (n == null) {
+            size++;
+            return new Nd(v);
+        }
+        int c = v.compareTo(n.v);
+        if (c < 0) n.l = ins(n.l, v);
+        else if (c > 0) n.r = ins(n.r, v);
+        return n;
+    }
+    void walk(Consumer<T> f) {
+        walk(root, f);
+    }
+    private void walk(Nd n, Consumer<T> f) {
+        if (n == null) return;
+        walk(n.l, f);
+        f.accept(n.v);
+        walk(n.r, f);
+    }
+}
+
+class Ev<T> {
+    private final Map<String, List<Consumer<T>>> hs = new HashMap<>();
+    void on(String k, Consumer<T> c) {
+        hs.computeIfAbsent(k, x -> new ArrayList<>()).add(c);
+    }
+    void fire(String k, T t) {
+        for (Consumer<T> c : hs.getOrDefault(k, List.of())) c.accept(t);
+    }
+}
+
+sealed interface Res<T> permits Ok, Err {}
+record Ok<T>(T v) implements Res<T> {}
+record Err<T>(String m) implements Res<T> {}
+
+static Res<Integer> parse(String s) {
+    try {
+        return new Ok<>(Integer.parseInt(s));
+    } catch (NumberFormatException e) {
+        return new Err<>("bad " + s);
+    }
+}
+
+class Base<T> {
+    T t;
+    Base(T t) {
+        this.t = t;
+    }
+    T get() {
+        return t;
+    }
+}
+class Str extends Base<String> {
+    Str(String s) {
+        super(s);
+    }
+    int len() {
+        return get().length();
+    }
+}
+
+void main() {
+
+    Ex e = new Add(new Num(1), new Add(new Num(2), new Num(3)));
+    IO.println(e.accept(new Eval()));
+    IO.println(e.accept(new Show()));
+
+    Conv<String, Integer> c = s -> s.length();
+    IO.println(c.then(n -> n * 2).conv("abc"));
+
+    Tree<String> t = new Tree<>();
+    t.add("m");
+    t.add("a");
+    t.add("z");
+    t.add("a");
+    t.walk(s -> IO.println(s.toUpperCase()));
+    IO.println(t.size);
+
+    Ev<String> ev = new Ev<>();
+    ev.on("k", s -> IO.println(s.length()));
+    ev.fire("k", "four");
+    ev.fire("n", "x");
+
+    for (String s : List.of("12", "x")) {
+        String r = switch (parse(s)) {
+            case Ok<Integer>(Integer v) -> "ok" + (v + 1);
+            case Err<Integer>(String m) -> m;
+        };
+        IO.println(r);
+    }
+
+    IO.println(new Str("abcd").len());
+    Base<List<String>> bl = new Base<>(List.of("q"));
+    IO.println(bl.get().get(0).length());
+
+}
+"#,
+        expected_output: "6\n(1+(2+3))\n6\nA\nM\nZ\n3\n4\nok13\nbad x\n4\n1\n",
+    },
+    PositiveCase {
+        name: "issue92_grouping",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+record Emp(String name, String dept, int pay) {}
+
+void main() {
+
+    Map<Integer, List<String>> g = Stream.of("a", "b", "cc").collect(Collectors.groupingBy(String::length));
+
+    IO.println(g);
+
+    for (Map.Entry<Integer, List<String>> e : g.entrySet()) {
+        for (String s : e.getValue()) IO.println(e.getKey() + s.toUpperCase());
+    }
+
+    IO.println(g.get(1).get(0).length());
+
+    List<Emp> es = List.of(new Emp("a", "x", 3), new Emp("b", "y", 5), new Emp("c", "x", 8));
+
+    Map<String, List<Emp>> by = es.stream().collect(Collectors.groupingBy(Emp::dept));
+
+    IO.println(by.get("x").size() + by.get("x").get(1).name());
+
+    Map<String, Long> cnt = es.stream().collect(Collectors.groupingBy(Emp::dept, Collectors.counting()));
+
+    IO.println(cnt);
+
+    Map<String, Integer> sum = es.stream().collect(Collectors.groupingBy(e -> e.dept(), TreeMap::new, Collectors.summingInt(Emp::pay)));
+
+    IO.println(sum);
+
+    Map<String, Double> avg = es.stream().collect(Collectors.groupingBy(Emp::dept, Collectors.averagingInt(Emp::pay)));
+
+    IO.println(avg.get("x") + 1);
+
+    Map<String, List<String>> names = es.stream().collect(Collectors.groupingBy(Emp::dept, Collectors.mapping(Emp::name, Collectors.toList())));
+
+    for (String n : names.get("x")) IO.println(n);
+
+    Map<String, String> js = es.stream().collect(Collectors.groupingBy(Emp::dept, Collectors.mapping(e -> e.name(), Collectors.joining("/"))));
+
+    IO.println(js);
+
+    Map<Boolean, Long> p = es.stream().collect(Collectors.partitioningBy(e -> e.pay() > 4, Collectors.counting()));
+
+    IO.println(p + " " + p.get(true));
+
+    Map<Boolean, List<Emp>> q = es.stream().collect(Collectors.partitioningBy(e -> e.pay() > 4));
+
+    IO.println(q.get(true).get(0).name());
+
+    Map<String, Map<Integer, List<Emp>>> nest = es.stream().collect(Collectors.groupingBy(Emp::dept, Collectors.groupingBy(Emp::pay)));
+
+    IO.println(nest.get("x").get(3).get(0).name());
+
+    Map<String, Optional<Emp>> top = es.stream().collect(Collectors.groupingBy(Emp::dept, Collectors.maxBy(Comparator.comparingInt(Emp::pay))));
+
+    IO.println(top.get("x").get().name());
+
+    long c = es.stream().collect(Collectors.counting());
+    IO.println(c);
+
+    Set<String> ds = es.stream().map(Emp::dept).collect(Collectors.toSet());
+    IO.println(ds);
+
+    TreeMap<String, List<Emp>> tm = es.stream().collect(Collectors.groupingBy(Emp::dept, TreeMap::new, Collectors.toList()));
+    IO.println(tm.firstKey());
+
+}
+"#,
+        expected_output: "{1=[a, b], 2=[cc]}\n1A\n1B\n2CC\n1\n2c\n{x=2, y=1}\n{x=11, y=5}\n6.5\na\nc\n{x=a/c, y=b}\n{false=1, true=2} 2\nb\na\nc\n3\n[x, y]\nx\n",
+    },
+    PositiveCase {
+        name: "issue92_inherited_type_args",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+abstract class Animal<T> {
+    abstract T make();
+    T twice() {
+        make();
+        return make();
+    }
+}
+
+class Num extends Animal<Integer> {
+    int n;
+    Integer make() {
+        return ++n;
+    }
+}
+
+interface Repo<K, V> {
+    void save(K k, V v);
+    V find(K k);
+    default V must(K k) {
+        V v = find(k);
+        if (v == null) throw new IllegalArgumentException("no " + k);
+        return v;
+    }
+}
+
+class MemRepo implements Repo<String, List<Integer>> {
+    private final Map<String, List<Integer>> m = new HashMap<>();
+    public void save(String k, List<Integer> v) {
+        m.put(k, v);
+    }
+    public List<Integer> find(String k) {
+        return m.get(k);
+    }
+}
+
+class Stack2<T> {
+    private final List<T> l = new ArrayList<>();
+    void push(T t) {
+        l.add(t);
+    }
+    T pop() {
+        return l.remove(l.size() - 1);
+    }
+    boolean isEmpty() {
+        return l.isEmpty();
+    }
+}
+
+static <T> List<T> rep(T t, int n) {
+    List<T> l = new ArrayList<>();
+    for (int i = 0; i < n; i++) l.add(t);
+    return l;
+}
+
+static <A, B> List<B> map(List<A> l, Function<A, B> f) {
+    List<B> r = new ArrayList<>();
+    for (A a : l) r.add(f.apply(a));
+    return r;
+}
+
+static <K, V extends Comparable<V>> K argmax(Map<K, V> m) {
+    K k = null;
+    V best = null;
+    for (Map.Entry<K, V> e : m.entrySet()) if (best == null || e.getValue().compareTo(best) > 0) {
+        k = e.getKey();
+        best = e.getValue();
+    }
+    return k;
+}
+
+void main() {
+
+    Map<String, Integer> tm = Stream.of("cc", "a", "bbb", "a").collect(Collectors.toMap(s -> s, String::length, Integer::sum, TreeMap::new));
+    IO.println(tm);
+
+    IO.println(new Num().twice() + 1);
+
+    Repo<String, List<Integer>> r = new MemRepo();
+    r.save("a", List.of(4, 5));
+    IO.println(r.must("a").get(1) + 1);
+    try {
+        r.must("z");
+    } catch (IllegalArgumentException e) {
+        IO.println(e.getMessage());
+    }
+
+    Stack2<int[]> s = new Stack2<>();
+    s.push(new int[]{7});
+    IO.println(s.pop()[0]);
+    IO.println(s.isEmpty());
+
+    IO.println(rep("ab", 2).get(1).length());
+    for (int x : map(List.of("a", "bb"), String::length)) IO.println(x + 1);
+    IO.println(map(List.of(1, 2), x -> "n" + x));
+
+    IO.println(argmax(Map.of("p", 1, "q", 5)));
+
+    Map<String, Integer> cnt = new TreeMap<>();
+    for (String w : "b a b".split(" ")) cnt.merge(w, 1, Integer::sum);
+    List<Map.Entry<String, Integer>> es = new ArrayList<>(cnt.entrySet());
+    es.sort((a, b) -> b.getValue() - a.getValue());
+    IO.println(es.get(0).getKey().length() + es.get(0).getValue());
+
+    es.sort((a, b) -> a.getKey().compareTo(b.getKey()));
+    IO.println(es);
+    for (var e : es) IO.println(e.getKey().toUpperCase());
+
+}
+"#,
+        expected_output: "{a=2, bbb=3, cc=2}\n3\n6\nno z\n7\ntrue\n2\n2\n3\n[n1, n2]\nq\n3\n[a=1, b=2]\nA\nB\n",
+    },
+    PositiveCase {
+        name: "issue92_priority_queue",
+        source: r#"
+import java.util.*;
+
+record Task(String n, int p) implements Comparable<Task> {
+    public int compareTo(Task o) {
+        return Integer.compare(p, o.p);
+    }
+}
+
+class Sched {
+    private final Queue<Task> q = new PriorityQueue<>();
+    private final PriorityQueue<int[]> r = new PriorityQueue<>((a, b) -> b[0] - a[0]);
+    void add(Task t) {
+        q.offer(t);
+        r.add(new int[]{t.p()});
+    }
+    String next() {
+        return q.isEmpty() ? "-" : q.poll().n();
+    }
+    int top() {
+        int[] x = r.peek();
+        return x[0];
+    }
+}
+
+static int drain(Queue<Integer> q) {
+    int s = 0, i = 1;
+    while (!q.isEmpty()) s += q.poll() * i++;
+    return s;
+}
+
+void main() {
+
+    Queue<Integer> q = new PriorityQueue<>();
+    q.add(5);
+    q.add(1);
+    q.offer(4);
+    q.add(2);
+    q.add(3);
+    IO.println(q);
+    IO.println(q.size() + " " + q.peek() + q.contains(4));
+    for (int v : q) IO.print(v + " ");
+    IO.println();
+    q.remove(4);
+    IO.println(q);
+    IO.println(q.poll());
+    IO.println(q);
+    IO.println(q.remove());
+    IO.println(q);
+
+    IO.println(drain(q));
+    IO.println(q.poll() == null);
+    IO.println(q.peek());
+
+    PriorityQueue<Integer> p = new PriorityQueue<>(List.of(9, 3, 7, 1, 8, 2));
+    IO.println(p);
+    p.addAll(List.of(0, 5));
+    IO.println(p);
+    for (Integer v : p) IO.print(v + ",");
+    IO.println();
+    IO.println(p.stream().mapToInt(v -> v).sum());
+    IO.println(new ArrayList<>(p));
+    IO.println(drain(p));
+
+    Queue<Integer> mx = new PriorityQueue<>(Comparator.reverseOrder());
+    mx.addAll(List.of(1, 9, 5));
+    IO.println(mx.poll());
+    mx.clear();
+    IO.println(mx.isEmpty());
+
+    Queue<int[]> d = new PriorityQueue<>((a, b) -> a[1] - b[1]);
+    d.add(new int[]{1, 9});
+    d.add(new int[]{2, 3});
+    IO.println(d.poll()[0]);
+
+    Queue<Task> t = new PriorityQueue<>(Comparator.comparing(Task::n));
+    t.add(new Task("z", 1));
+    t.add(new Task("b", 2));
+    IO.println(t.poll().n());
+
+    Sched s = new Sched();
+    s.add(new Task("lo", 9));
+    s.add(new Task("hi", 1));
+    IO.println(s.next() + s.next() + s.next() + s.top());
+
+    Queue<String> plain = new LinkedList<>();
+    plain.add("k");
+    IO.println(plain.poll().length());
+    IO.println(plain.poll());
+
+}
+"#,
+        expected_output: "[1, 2, 4, 5, 3]\n5 1true\n1 2 4 5 3 \n[1, 2, 3, 5]\n1\n[2, 5, 3]\n2\n[3, 5]\n13\ntrue\nnull\n[1, 3, 2, 9, 8, 7]\n[0, 3, 1, 5, 8, 7, 2, 9]\n0,3,1,5,8,7,2,9,\n35\n[0, 3, 1, 5, 8, 7, 2, 9]\n215\n9\ntrue\n2\nb\nhilo-9\n1\nnull\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -2895,6 +3881,177 @@ static void s() {
 void t() {}
 void main() {
     s();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_bounded_member",
+        source: r#"
+interface E {
+    int id();
+}
+record U(int id) implements E {}
+class R<T extends E> {
+    T t;
+}
+void main() {
+    R<U> r = new R<>();
+    r.t = new U(1);
+    IO.println(r.t.name());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_compare_to_string",
+        source: r#"
+void main() {
+    Integer a = 1;
+    IO.println(a.compareTo("x"));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_field_type_param",
+        source: r#"
+class Box<T> {
+    T v;
+    void set(T t) {
+        v = t;
+    }
+}
+void main() {
+    Box<Integer> b = new Box<>();
+    b.set("x");
+    IO.println(b.v);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_grouping_values",
+        source: r#"
+import java.util.*;
+import java.util.stream.*;
+void main() {
+    Map<Integer, List<Integer>> g = Stream.of("a").collect(Collectors.groupingBy(String::length));
+    IO.println(g);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_int_eq_null",
+        source: r#"
+static int f(int x) {
+    return x;
+}
+void main() {
+    IO.println(f(1) == null);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_map_of_lists",
+        source: r#"
+import java.util.*;
+void main() {
+    Map<String, List<Integer>> m = new HashMap<>();
+    m.put("a", List.of("x"));
+    IO.println(m);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_mixed_list_loop",
+        source: r#"
+import java.util.*;
+interface S {
+}
+record A() implements S {}
+void main() {
+    for (A a : List.of(new A(), "x")) IO.println(a);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_nested_list_add",
+        source: r#"
+import java.util.*;
+void main() {
+    List<List<Integer>> l = new ArrayList<>();
+    l.add(new ArrayList<>());
+    l.get(0).add("s");
+    IO.println(l);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_node_next",
+        source: r#"
+class N<T> {
+    T v;
+    N<T> next;
+    N(T v) {
+        this.v = v;
+    }
+}
+void main() {
+    N<String> n = new N<>("a");
+    n.next = new N<>("b");
+    int k = n.next.v;
+    IO.println(k);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_null_for_int",
+        source: r#"
+static int f(int x) {
+    return null;
+}
+void main() {
+    IO.println(f(1));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_optional_int",
+        source: r#"
+import java.util.*;
+void main() {
+    OptionalInt o = Optional.of("x");
+    IO.println(o);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_priority_queue_init",
+        source: r#"
+import java.util.*;
+void main() {
+    PriorityQueue<Integer> q = new LinkedList<>();
+    IO.println(q);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_queue_of_arrays",
+        source: r#"
+import java.util.*;
+void main() {
+    Queue<int[]> q = new ArrayDeque<>();
+    q.add(new int[]{1});
+    String s = q.poll();
+    IO.println(s);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue92_record_component",
+        source: r#"
+record P<A, B>(A a, B b) {}
+void main() {
+    P<Integer, String> p = new P<>(1, "x");
+    int n = p.b();
+    IO.println(n);
 }
 "#,
     },

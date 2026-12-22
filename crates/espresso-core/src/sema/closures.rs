@@ -6,6 +6,8 @@ use super::*;
 #[derive(Debug)]
 pub(super) struct GenericSig {
     class_type_params: Vec<(String, Option<String>)>,
+    /// クラスの型パラメータに当てはめる型（分かっているときだけ）
+    class_args: HashMap<String, Type>,
     type_params: Vec<(String, Option<String>)>,
     params: Vec<TypeRef>,
     ret: TypeRef,
@@ -16,11 +18,33 @@ impl GenericSig {
         (!method.type_params.is_empty()).then(|| {
             Rc::new(Self {
                 class_type_params: class_type_params.to_vec(),
+                class_args: HashMap::new(),
                 type_params: method.type_params.clone(),
                 params: method.params.iter().map(|p| p.ty.clone()).collect(),
                 ret: method.return_type.clone(),
             })
         })
+    }
+
+    pub(super) fn with_class_args(&self, class_args: HashMap<String, Type>) -> Rc<Self> {
+        Rc::new(Self {
+            class_type_params: self.class_type_params.clone(),
+            class_args,
+            type_params: self.type_params.clone(),
+            params: self.params.clone(),
+            ret: self.ret.clone(),
+        })
+    }
+
+    /// コンストラクタの引数から、クラスの型引数を推論するための宣言
+    pub(super) fn of_ctor(type_params: &[(String, Option<String>)], params: &[Param]) -> Self {
+        Self {
+            class_type_params: Vec::new(),
+            class_args: HashMap::new(),
+            type_params: type_params.to_vec(),
+            params: params.iter().map(|p| p.ty.clone()).collect(),
+            ret: TypeRef::scalar(TypeAnn::Void),
+        }
     }
 }
 
@@ -64,7 +88,7 @@ impl From<&CtorInfo> for ArgSpec {
     }
 }
 
-type Bindings = HashMap<String, Type>;
+pub(super) type Bindings = HashMap<String, Type>;
 
 /// 関数本体ごとの解析状態。匿名クラスの本体を `new` の位置で解析する間、囲む側の分を退避する
 #[derive(Default)]
@@ -83,6 +107,7 @@ pub(super) struct BodyEnv {
     loop_break_inits: Vec<Vec<Vec<HashMap<String, bool>>>>,
     comparator_lambda_param: Option<Type>,
     handled_exceptions: Vec<Vec<String>>,
+    returns_boxed: bool,
 }
 
 pub(super) struct AnonFrame {
@@ -140,6 +165,7 @@ impl Analyzer {
         swap(&mut self.loop_break_inits, &mut env.loop_break_inits);
         swap(&mut self.comparator_lambda_param, &mut env.comparator_lambda_param);
         swap(&mut self.handled_exceptions, &mut env.handled_exceptions);
+        swap(&mut self.returns_boxed, &mut env.returns_boxed);
     }
 
     pub(super) fn register_anon_class(&mut self, cid: u16, decl: &ClassDecl, methods: Vec<ClassMethodInfo>) {
@@ -386,7 +412,7 @@ impl Analyzer {
                         _ => Type::BiFunction(p[0], p[1], elem(m.return_type)),
                     },
                 };
-                return Some((ty, mangle_method_key(mname, &m.params)));
+                return Some((ty, m.key.clone()));
             }
             cur = ci.parent;
         }
@@ -561,16 +587,17 @@ impl Analyzer {
 
     fn resolve_with_bindings(&mut self, g: &GenericSig, r: &TypeRef, b: &Bindings, span: Span) -> Type {
         self.push_type_params(&g.class_type_params);
+        self.active_type_params.push(g.class_args.clone());
         self.push_type_params(&g.type_params);
         self.active_type_params.push(b.clone());
         let ty = self.resolve_type_ref(r, span, true, false);
-        for _ in 0..3 {
+        for _ in 0..4 {
             self.pop_type_params();
         }
         ty
     }
 
-    fn infer_from_ref(&self, g: &GenericSig, r: &TypeRef, ty: Type, b: &mut Bindings) {
+    pub(super) fn infer_from_ref(&self, g: &GenericSig, r: &TypeRef, ty: Type, b: &mut Bindings) {
         if r.dims > 0 {
             if let Type::Array(e, d) = ty {
                 if d == r.dims {
@@ -602,6 +629,13 @@ impl Analyzer {
                 b.insert(n.clone(), merged);
             }
             TypeAnn::Parameterized(base, args) => self.infer_from_args(g, base, args, ty, b),
+            TypeAnn::Array(inner, d) => {
+                if let Type::Array(e, dims) = ty {
+                    if dims == *d {
+                        self.infer_from_ann(g, inner, e.to_type(), b);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -616,6 +650,16 @@ impl Analyzer {
                 (Type::List(e) | Type::Set(e) | Type::Optional(e) | Type::Stream(e), 0) => Some(e),
                 (Type::Map(k, _), 0) => Some(k),
                 (Type::Map(_, v), 1) => Some(v),
+                (Type::MapEntry(k, _), 0) => Some(k.to_elem()),
+                (Type::MapEntry(_, v), 1) => Some(v.to_elem()),
+                (Type::Class(cid), _) => {
+                    let target = self.class_name_to_id.get(name);
+                    let args = target.and_then(|&t| self.type_args_as(cid, t));
+                    if let Some(&t) = args.and_then(|args| args.get(i)) {
+                        self.infer_from_ann(g, a, t, b);
+                    }
+                    None
+                }
                 _ => functional::type_argument(name, i, ty),
             };
             if let Some(e) = part {
