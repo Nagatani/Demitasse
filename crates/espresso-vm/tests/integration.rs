@@ -3314,6 +3314,65 @@ fn issue38_exception_getmessage_and_tostring_jdk_compat() {
     }
 }
 
+#[test]
+fn issue40_immutable_collections_and_concurrent_modification() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            // 1. List.of is immutable (add and set throw UnsupportedOperationException)
+            try { List.of(1, 2).add(3); } catch (UnsupportedOperationException e) { IO.println("list-of-add"); }
+            try { List.of(1, 2).set(0, 9); } catch (UnsupportedOperationException e) { IO.println("list-of-set"); }
+
+            // 2. Map.of and Set.of are immutable
+            try { Map.of("a", 1).put("b", 2); } catch (UnsupportedOperationException e) { IO.println("map-of-put"); }
+            try { Set.of(1, 2).add(3); } catch (UnsupportedOperationException e) { IO.println("set-of-add"); }
+
+            // 3. Arrays.asList is fixed-size: set succeeds, add throws UnsupportedOperationException
+            List<Integer> fixed = Arrays.asList(1, 2);
+            fixed.set(0, 99);
+            IO.println(fixed);
+            try { fixed.add(3); } catch (UnsupportedOperationException e) { IO.println("aslist-add"); }
+
+            // 4. Collections.unmodifiableList / Map / Set
+            List<Integer> base = new ArrayList<>(List.of(1, 2));
+            List<Integer> unmod = Collections.unmodifiableList(base);
+            try { unmod.add(3); } catch (UnsupportedOperationException e) { IO.println("unmod-list"); }
+            try { unmod.set(0, 5); } catch (UnsupportedOperationException e) { IO.println("unmod-list-set"); }
+
+            // 5. stream().toList() is unmodifiable
+            List<Integer> stList = List.of(1, 2, 3).stream().filter(x -> x > 1).toList();
+            try { stList.add(4); } catch (UnsupportedOperationException e) { IO.println("stream-tolist"); }
+
+            // 6. ConcurrentModificationException on remove during for-each
+            List<Integer> l1 = new ArrayList<>(List.of(1, 2, 3, 4));
+            try {
+                for (int v : l1) {
+                    if (v == 2) l1.remove(Integer.valueOf(v));
+                }
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-remove");
+            }
+
+            // 7. ConcurrentModificationException on add during for-each (no infinite loop!)
+            List<Integer> l2 = new ArrayList<>(List.of(1, 2));
+            try {
+                for (int v : l2) {
+                    l2.add(v);
+                }
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-add");
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "list-of-add\nlist-of-set\nmap-of-put\nset-of-add\n[99, 2]\naslist-add\nunmod-list\nunmod-list-set\nstream-tolist\ncme-remove\ncme-add\n"
+    );
+}
+
 
 
 

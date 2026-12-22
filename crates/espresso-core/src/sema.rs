@@ -63,6 +63,7 @@ pub enum TypedStmtKind {
         is_list: bool,
         iter_slot: u16,
         idx_slot: u16,
+        mod_slot: u16,
         item_slot: u16,
         body: Box<TypedStmt>,
     },
@@ -1479,7 +1480,8 @@ impl Analyzer {
 
                 let iter_slot = self.next_slot;
                 let idx_slot = self.next_slot + 1;
-                self.next_slot += 2;
+                let mod_slot = self.next_slot + 2;
+                self.next_slot += 3;
                 if self.next_slot > self.max_slot {
                     self.max_slot = self.next_slot;
                 }
@@ -1490,13 +1492,14 @@ impl Analyzer {
                 let tb = Box::new(self.analyze_stmt(body));
                 self.loop_depth -= 1;
                 self.pop_scope();
-                self.next_slot -= 2;
+                self.next_slot -= 3;
 
                 TypedStmtKind::ForEach {
                     iterable: ti,
                     is_list,
                     iter_slot,
                     idx_slot,
+                    mod_slot,
                     item_slot,
                     body: tb,
                 }
@@ -6164,7 +6167,7 @@ impl Analyzer {
             }
             "toList" => TypedExpr {
                 kind: TypedExprKind::CallBuiltin {
-                    builtin: BuiltinId::StreamToList,
+                    builtin: BuiltinId::StreamToUnmodifiableList,
                     args: vec![receiver],
                 },
                 ty: Type::List(elem),
@@ -6182,10 +6185,20 @@ impl Analyzer {
                 {
                     if matches!(&col_target.kind, ExprKind::Ident(q) if q == "Collectors") {
                         match col_name.as_str() {
-                            "toList" | "toUnmodifiableList" => {
+                            "toList" => {
                                 return TypedExpr {
                                     kind: TypedExprKind::CallBuiltin {
                                         builtin: BuiltinId::StreamToList,
+                                        args: vec![receiver],
+                                    },
+                                    ty: Type::List(elem),
+                                    line,
+                                };
+                            }
+                            "toUnmodifiableList" => {
+                                return TypedExpr {
+                                    kind: TypedExprKind::CallBuiltin {
+                                        builtin: BuiltinId::StreamToUnmodifiableList,
                                         args: vec![receiver],
                                     },
                                     ty: Type::List(elem),

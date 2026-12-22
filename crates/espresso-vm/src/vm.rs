@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -79,6 +80,14 @@ pub struct Vm {
     rng_state: u64,
     intern_pool: HashMap<String, Rc<String>>,
     interned_constants: Vec<Value>,
+    list_mutability: HashMap<usize, ListMutability>,
+    list_mod_count: HashMap<usize, u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ListMutability {
+    FixedSize,
+    Immutable,
 }
 
 impl Vm {
@@ -143,7 +152,61 @@ impl Vm {
             rng_state: seed,
             intern_pool,
             interned_constants,
+            list_mutability: HashMap::new(),
+            list_mod_count: HashMap::new(),
         }
+    }
+
+    pub(crate) fn mark_list_mutable(&mut self, rc: &Rc<RefCell<Vec<Value>>>) {
+        let ptr = Rc::as_ptr(rc) as usize;
+        self.list_mutability.remove(&ptr);
+        self.list_mod_count.remove(&ptr);
+    }
+
+    pub(crate) fn mark_list_mutability(
+        &mut self,
+        rc: &Rc<RefCell<Vec<Value>>>,
+        m: ListMutability,
+    ) {
+        let ptr = Rc::as_ptr(rc) as usize;
+        self.list_mutability.insert(ptr, m);
+    }
+
+    pub(crate) fn check_list_structural_edit(
+        &mut self,
+        rc: &Rc<RefCell<Vec<Value>>>,
+        line: u32,
+    ) -> Result<(), Option<VmOutcome>> {
+        let ptr = Rc::as_ptr(rc) as usize;
+        if let Some(ListMutability::Immutable | ListMutability::FixedSize) =
+            self.list_mutability.get(&ptr).copied()
+        {
+            return Err(self.raise_exception_jdk(
+                "UnsupportedOperationException",
+                None,
+                "変更できないリストに対して要素の追加・削除はできません（UnsupportedOperationException）".to_string(),
+                line,
+            ));
+        }
+        *self.list_mod_count.entry(ptr).or_insert(0) += 1;
+        Ok(())
+    }
+
+    pub(crate) fn check_list_element_edit(
+        &mut self,
+        rc: &Rc<RefCell<Vec<Value>>>,
+        line: u32,
+    ) -> Result<(), Option<VmOutcome>> {
+        let ptr = Rc::as_ptr(rc) as usize;
+        if let Some(ListMutability::Immutable) = self.list_mutability.get(&ptr).copied() {
+            return Err(self.raise_exception_jdk(
+                "UnsupportedOperationException",
+                None,
+                "不変リストの要素は変更できません（UnsupportedOperationException）".to_string(),
+                line,
+            ));
+        }
+        Ok(())
     }
 
     /// Java `String.intern()` と同様に、同じ内容の文字列に対して同一の `Rc<String>` を返す
@@ -1739,7 +1802,11 @@ impl Vm {
                 let count = count as usize;
                 let start = self.stack.len().saturating_sub(count);
                 let elems: Vec<Value> = self.stack.drain(start..).collect();
-                self.stack.push(Value::new_list(elems));
+                let list = Value::new_list(elems);
+                if let Value::List(ref rc) = list {
+                    self.mark_list_mutability(rc, ListMutability::Immutable);
+                }
+                self.stack.push(list);
             }
             OpCode::BuildSet(count) => {
                 let count = count as usize;
@@ -1751,7 +1818,11 @@ impl Vm {
                         elems.push(v);
                     }
                 }
-                self.stack.push(Value::new_set(elems));
+                let set = Value::new_set(elems);
+                if let Value::Set(ref rc) = set {
+                    rc.borrow_mut().immutable = true;
+                }
+                self.stack.push(set);
             }
             OpCode::BuildMap(pair_count) => {
                 let total = (pair_count as usize) * 2;
@@ -1769,7 +1840,11 @@ impl Vm {
                         }
                     }
                 }
-                self.stack.push(Value::new_map(entries));
+                let map = Value::new_map(entries);
+                if let Value::Map(ref rc) = map {
+                    rc.borrow_mut().immutable = true;
+                }
+                self.stack.push(map);
             }
             OpCode::ArrayGet => {
                 let idx = self.pop_int();
@@ -2499,7 +2574,11 @@ impl Vm {
                 None
             }
             BuiltinId::ListNew => {
-                self.stack.push(Value::new_list(Vec::new()));
+                let list = Value::new_list(Vec::new());
+                if let Value::List(ref rc) = list {
+                    self.mark_list_mutable(rc);
+                }
+                self.stack.push(list);
                 None
             }
             BuiltinId::ListCopy => {
@@ -2508,7 +2587,11 @@ impl Vm {
                     Err(e) => return e,
                 };
                 let cloned = src.borrow().clone();
-                self.stack.push(Value::new_list(cloned));
+                let list = Value::new_list(cloned);
+                if let Value::List(ref rc) = list {
+                    self.mark_list_mutable(rc);
+                }
+                self.stack.push(list);
                 None
             }
             BuiltinId::ListAdd => {
@@ -2517,6 +2600,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.check_list_structural_edit(&list, line) {
+                    return e;
+                }
                 list.borrow_mut().push(val);
                 self.stack.push(Value::Bool(true));
                 None
@@ -2528,6 +2614,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.check_list_structural_edit(&list, line) {
+                    return e;
+                }
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) > borrow.len() {
                     let len = borrow.len();
@@ -2569,6 +2658,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.check_list_element_edit(&list, line) {
+                    return e;
+                }
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     let len = borrow.len();
@@ -2590,6 +2682,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.check_list_structural_edit(&list, line) {
+                    return e;
+                }
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     let len = borrow.len();
@@ -2611,6 +2706,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.check_list_structural_edit(&list, line) {
+                    return e;
+                }
                 let mut borrow = list.borrow_mut();
                 if let Some(pos) = borrow.iter().position(|v| self.values_equal(v, &target)) {
                     borrow.remove(pos);
@@ -2651,7 +2749,38 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.check_list_structural_edit(&list, line) {
+                    return e;
+                }
                 list.borrow_mut().clear();
+                None
+            }
+            BuiltinId::ListModCount => {
+                let list = match self.pop_non_null_list(line, "iterator") {
+                    Ok(l) => l,
+                    Err(e) => return e,
+                };
+                let ptr = Rc::as_ptr(&list) as usize;
+                let mc = self.list_mod_count.get(&ptr).copied().unwrap_or(0);
+                self.stack.push(Value::Long(mc as i64));
+                None
+            }
+            BuiltinId::ListCheckModCount => {
+                let expected = self.pop_long() as u64;
+                let list = match self.pop_non_null_list(line, "iterator") {
+                    Ok(l) => l,
+                    Err(e) => return e,
+                };
+                let ptr = Rc::as_ptr(&list) as usize;
+                let actual = self.list_mod_count.get(&ptr).copied().unwrap_or(0);
+                if actual != expected {
+                    return self.raise_exception_jdk(
+                        "ConcurrentModificationException",
+                        None,
+                        "反復処理中にリストの構造が変更されました（ConcurrentModificationException）".to_string(),
+                        line,
+                    );
+                }
                 None
             }
             BuiltinId::SetNew => {
@@ -2684,6 +2813,14 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
+                if set.borrow().immutable {
+                    return self.raise_exception_jdk(
+                        "UnsupportedOperationException",
+                        None,
+                        "不変の Set に対して add はできません（UnsupportedOperationException）".to_string(),
+                        line,
+                    );
+                }
                 let added = set.borrow_mut().add_with(val, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(added));
                 None
@@ -2694,6 +2831,14 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
+                if set.borrow().immutable {
+                    return self.raise_exception_jdk(
+                        "UnsupportedOperationException",
+                        None,
+                        "不変の Set に対して remove はできません（UnsupportedOperationException）".to_string(),
+                        line,
+                    );
+                }
                 let removed = set.borrow_mut().remove_with(&val, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(removed));
                 None
@@ -2729,6 +2874,14 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
+                if set.borrow().immutable {
+                    return self.raise_exception_jdk(
+                        "UnsupportedOperationException",
+                        None,
+                        "不変の Set に対して clear はできません（UnsupportedOperationException）".to_string(),
+                        line,
+                    );
+                }
                 set.borrow_mut().clear();
                 None
             }
@@ -2738,7 +2891,11 @@ impl Vm {
                     Err(e) => return e,
                 };
                 let cloned = set.borrow().to_vec();
-                self.stack.push(Value::new_list(cloned));
+                let list = Value::new_list(cloned);
+                if let Value::List(ref rc) = list {
+                    self.mark_list_mutable(rc);
+                }
+                self.stack.push(list);
                 None
             }
             BuiltinId::MapNew => {
@@ -2752,6 +2909,14 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
+                if map.borrow().immutable {
+                    return self.raise_exception_jdk(
+                        "UnsupportedOperationException",
+                        None,
+                        "不変の Map に対して put はできません（UnsupportedOperationException）".to_string(),
+                        line,
+                    );
+                }
                 let old = map
                     .borrow_mut()
                     .put_with(key, val, |a, b| self.values_equal(a, b))
@@ -2814,6 +2979,14 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
+                if map.borrow().immutable {
+                    return self.raise_exception_jdk(
+                        "UnsupportedOperationException",
+                        None,
+                        "不変の Map に対して remove はできません（UnsupportedOperationException）".to_string(),
+                        line,
+                    );
+                }
                 let old = map
                     .borrow_mut()
                     .remove_with(&key, |a, b| self.values_equal(a, b))
@@ -2842,6 +3015,14 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
+                if map.borrow().immutable {
+                    return self.raise_exception_jdk(
+                        "UnsupportedOperationException",
+                        None,
+                        "不変の Map に対して clear はできません（UnsupportedOperationException）".to_string(),
+                        line,
+                    );
+                }
                 map.borrow_mut().clear();
                 None
             }
@@ -3295,7 +3476,20 @@ impl Vm {
             }
             BuiltinId::StreamToList => {
                 let st = self.pop_stream();
-                self.stack.push(Value::new_list(st));
+                let list = Value::new_list(st);
+                if let Value::List(ref rc) = list {
+                    self.mark_list_mutable(rc);
+                }
+                self.stack.push(list);
+                None
+            }
+            BuiltinId::StreamToUnmodifiableList => {
+                let st = self.pop_stream();
+                let list = Value::new_list(st);
+                if let Value::List(ref rc) = list {
+                    self.mark_list_mutability(rc, ListMutability::Immutable);
+                }
+                self.stack.push(list);
                 None
             }
             BuiltinId::StreamToSet => {
@@ -3496,6 +3690,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.check_list_structural_edit(&list, line) {
+                    return e;
+                }
                 let elems = list.borrow().clone();
                 let mut kept = Vec::new();
                 let mut removed_any = false;
@@ -3518,6 +3715,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.check_list_element_edit(&list, line) {
+                    return e;
+                }
                 let mut elems = list.borrow().clone();
                 if let Err(e) = self.sort_values_with_comparator_value(&mut elems, &comp, line) {
                     return Some(e);
