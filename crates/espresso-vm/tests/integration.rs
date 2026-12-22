@@ -4087,6 +4087,128 @@ void main() {
     assert_eq!(out, "10\n");
 }
 
+#[test]
+fn issue69_private_nestmates_and_loop_definite_assignment() {
+    // 1a. Same top-level class: static main accessing own private field via instance
+    let out = run_ok(r#"
+public class Main {
+    private int x = 3;
+    public static void main(String[] a) {
+        Main m = new Main();
+        System.out.println(m.x);
+    }
+}
+    "#);
+    assert_eq!(out, "3\n");
+
+    // 1b. Outer Main accessing nested static class's private field & method
+    let out = run_ok(r#"
+public class Main {
+    static class In {
+        private int z = 5;
+        private int twice() { return z * 2; }
+    }
+    public static void main(String[] a) {
+        In in = new In();
+        System.out.println(in.z + "," + in.twice());
+    }
+}
+    "#);
+    assert_eq!(out, "5,10\n");
+
+    // 1c. Nested static class accessing outer Main's private static & instance fields
+    let out = run_ok(r#"
+public class Main {
+    private static int k = 7;
+    private int j = 1;
+    static class In {
+        int g(Main m) { return k + m.j; }
+    }
+    public static void main(String[] a) {
+        System.out.println(new In().g(new Main()));
+    }
+}
+    "#);
+    assert_eq!(out, "8\n");
+
+    // 1d. Negative case (must still fail): separate top-level class's private field/method
+    let err = compile(r#"
+class Secret {
+    private int x = 1;
+    private int f() { return 2; }
+}
+public class Main {
+    public static void main(String[] a) {
+        Secret s = new Secret();
+        System.out.println(s.x);
+    }
+}
+    "#).unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("private フィールド 'Secret.x'")), "got: {:?}", err);
+
+    // 2a. while (true) with definite assignment before break
+    let out = run_ok(r#"
+void main() {
+    int x;
+    while (true) { x = 3; break; }
+    IO.println(x);
+
+    int y;
+    int i = 0;
+    while (true) {
+        i++;
+        if (i > 2) { y = i; break; }
+    }
+    IO.println(y);
+
+    int z;
+    for (;;) { z = 1; break; }
+    IO.println(z);
+
+    int w;
+    int k = 1;
+    while (true) {
+        switch (k) {
+            case 1: break;
+        }
+        w = 42;
+        break;
+    }
+    IO.println(w);
+}
+    "#);
+    assert_eq!(out, "3\n3\n1\n42\n");
+
+    // 2b. Negative case (must still fail): one break path leaves x unassigned
+    let err = compile(r#"
+void main() {
+    int x;
+    int i = 0;
+    while (true) {
+        if (i == 0) { break; }
+        x = 1;
+        break;
+    }
+    IO.println(x);
+}
+    "#).unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("初期化される前に参照")), "got: {:?}", err);
+
+    // 2c. Negative case (must still fail): non-constant loop condition
+    let err = compile(r#"
+void main() {
+    int x;
+    boolean cond = true;
+    while (cond) {
+        x = 1;
+        break;
+    }
+    IO.println(x);
+}
+    "#).unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("初期化される前に参照")), "got: {:?}", err);
+}
+
 
 
 
