@@ -3833,6 +3833,57 @@ impl Vm {
                 fields: Rc::new(RefCell::new(Vec::new())),
             });
         }
+        if name == "Object::toString" {
+            return match args.first() {
+                None | Some(Value::Null) => {
+                    if let Some(o) = self.raise_exception_jdk(
+                        "NullPointerException",
+                        Some("Cannot invoke \"Object.toString()\" because the receiver is null".to_string()),
+                        "null に対して toString() を呼び出しました（NullPointerException）".to_string(),
+                        line,
+                    ) {
+                        return Err(o);
+                    }
+                    Ok(Value::Null)
+                }
+                Some(v) => Ok(Value::str(self.format_value(v))),
+            };
+        }
+        if name == "Object::equals" {
+            return match args.first() {
+                None | Some(Value::Null) => {
+                    if let Some(o) = self.raise_exception_jdk(
+                        "NullPointerException",
+                        Some("Cannot invoke \"Object.equals(Object)\" because the receiver is null".to_string()),
+                        "null に対して equals() を呼び出しました（NullPointerException）".to_string(),
+                        line,
+                    ) {
+                        return Err(o);
+                    }
+                    Ok(Value::Null)
+                }
+                Some(a) => {
+                    let b = args.get(1).unwrap_or(&Value::Null);
+                    Ok(Value::Bool(self.values_equal(a, b)))
+                }
+            };
+        }
+        if name == "Object::hashCode" {
+            return match args.first() {
+                None | Some(Value::Null) => {
+                    if let Some(o) = self.raise_exception_jdk(
+                        "NullPointerException",
+                        Some("Cannot invoke \"Object.hashCode()\" because the receiver is null".to_string()),
+                        "null に対して hashCode() を呼び出しました（NullPointerException）".to_string(),
+                        line,
+                    ) {
+                        return Err(o);
+                    }
+                    Ok(Value::Null)
+                }
+                Some(v) => Ok(Value::Int(crate::hash_table::java_hash_code(v))),
+            };
+        }
         if name == "Exception::instanceOf" {
             let target = match args.get(1) {
                 Some(Value::Str(s)) => s.as_str(),
