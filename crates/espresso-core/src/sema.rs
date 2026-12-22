@@ -6336,7 +6336,12 @@ impl Analyzer {
                     ..
                 }) = raw_args.first()
                 {
-                    if matches!(&col_target.kind, ExprKind::Ident(q) if q == "Collectors") {
+                    let is_collectors = match &col_target.kind {
+                        ExprKind::Ident(q) => q == "Collectors",
+                        ExprKind::FieldAccess { name, .. } => name == "Collectors",
+                        _ => false,
+                    };
+                    if is_collectors {
                         match col_name.as_str() {
                             "toList" => {
                                 return TypedExpr {
