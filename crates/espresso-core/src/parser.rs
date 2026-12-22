@@ -945,6 +945,12 @@ impl Parser {
                         } else {
                             // Interface constant field (implicitly public static final)
                             let span = mstart.merge(mspan);
+                            if mods.is_private || mods.is_protected {
+                                self.error(
+                                    format!("インターフェースのフィールド '{mname}' に private や protected は付けられません"),
+                                    span,
+                                );
+                            }
                             self.parse_field_rest(ty, mname, span, true, true, &mut fields);
                         }
                     } else {
@@ -2307,6 +2313,7 @@ impl Parser {
         let entry = Box::new(expr(ExprKind::Ident("__entry".to_string())));
         let body = expr(ExprKind::MethodCall { target: Some(entry), name: getter.to_string(), args: Vec::new() });
         let mut args = vec![expr(ExprKind::Lambda {
+            is_class: false,
             params: vec!["__entry".to_string()],
             param_types: vec![entry_type],
             body: LambdaBody::Expr(Box::new(body)),
@@ -3550,6 +3557,7 @@ impl Parser {
             }
             TokenKind::LParen if self.is_primitive_cast() => {
                 self.advance(); // '('
+                let type_start = self.pos;
                 let mut target_ty = self.parse_type_ann()?;
                 self.skip_type_args();
                 let mut dims = 0;
@@ -3562,7 +3570,18 @@ impl Parser {
                     target_ty = TypeAnn::Array(Box::new(target_ty), dims);
                 }
                 self.expect(&TokenKind::RParen, "')'");
-                let operand = self.parse_unary()?;
+                let operand = if self.is_lambda_start() {
+                    // `(Comparator<String>) (a, b) -> ...` の引数の型は、型引数で決まる
+                    let after = std::mem::replace(&mut self.pos, type_start);
+                    let written = self.parse_type_ref()?;
+                    self.pos = after;
+                    if !written.type_args.is_empty() {
+                        target_ty = TypeAnn::Parameterized(Box::new(target_ty), written.type_args);
+                    }
+                    self.parse_lambda()?
+                } else {
+                    self.parse_unary()?
+                };
                 let span = start.merge(operand.span);
                 Some(Expr {
                     kind: ExprKind::Cast {
@@ -4205,6 +4224,7 @@ impl Parser {
                     let params: Vec<String> = m.params.into_iter().map(|p| p.name).collect();
                     return Some(Expr {
                         kind: ExprKind::Lambda {
+                            is_class: true,
                             params,
                             param_types,
                             body: LambdaBody::Block(m.body),
@@ -4214,6 +4234,7 @@ impl Parser {
                 }
                 return Some(Expr {
                     kind: ExprKind::Lambda {
+                        is_class: true,
                         params: vec![],
                         param_types: vec![],
                         body: LambdaBody::Block(vec![]),
@@ -4470,6 +4491,7 @@ impl Parser {
             let method = self.parse_method_rest(ty, method, span, false, mods.is_override, false)?;
             let rule = Expr {
                 kind: ExprKind::Lambda {
+                    is_class: true,
                     params: method.params.into_iter().map(|p| p.name).collect(),
                     param_types: vec![None],
                     body: LambdaBody::Block(method.body),
@@ -4609,7 +4631,7 @@ impl Parser {
         };
         let end = self.prev_span();
         Some(Expr {
-            kind: ExprKind::Lambda { params, param_types, body },
+            kind: ExprKind::Lambda { params, param_types, is_class: false, body },
             span: start.merge(end),
         })
     }

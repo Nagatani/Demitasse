@@ -58,6 +58,27 @@ fn standard_method(cls: &ClassDecl, name: &str, params: &[Type]) -> Option<(Stri
     })
 }
 
+/// `;` を付ければ文になる式（代入、`++`、メソッド呼び出し、`new`）
+pub(super) fn is_statement_expr(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Assign { .. }
+        | ExprKind::Update { .. }
+        | ExprKind::UpdatePlace { .. }
+        | ExprKind::FieldAssign { .. }
+        | ExprKind::IndexAssign { .. }
+        | ExprKind::MethodCall { .. }
+        | ExprKind::NewObject { .. }
+        | ExprKind::NewArray { .. }
+        | ExprKind::NewList { .. }
+        | ExprKind::NewSet { .. }
+        | ExprKind::NewMap { .. }
+        | ExprKind::NewStringBuilder { .. } => true,
+        // `new ArrayList<>() {{ ... }}` を置き換えたもの
+        ExprKind::SwitchExpr { selector, .. } => matches!(selector.kind, ExprKind::IntLit(0)),
+        _ => false,
+    }
+}
+
 impl Analyzer {
     /// 継承関係やメンバーの宣言を検査する
     pub(super) fn check_declarations(&mut self, program: &Program, own_methods: &[Vec<OwnMethod>]) {
@@ -67,6 +88,7 @@ impl Analyzer {
             };
             self.classes[i].is_comparable = self.ancestors(i as u16).into_iter().any(implements_comparable);
             self.check_overrides(program, i as u16, own_methods);
+            self.check_duplicates(cls);
             if is_anon_class_name(&cls.name) {
                 continue;
             }
@@ -88,6 +110,40 @@ impl Analyzer {
                 }
             }
             self.check_default_conflict(i as u16, cls, own_methods);
+        }
+    }
+
+    /// 引数の型が同じメソッドやコンストラクタ（戻り値の型だけが違うものも含む）
+    fn check_duplicates(&mut self, cls: &ClassDecl) {
+        let same = |a: &[Param], b: &[Param]| {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(p, q)| p.ty.base == q.ty.base && p.ty.dims == q.ty.dims)
+        };
+        // `List` と `ArrayList` のように、区別せずに扱っている型を含むものは調べない
+        let is_exact = |p: &Param| match &p.ty.base {
+            TypeAnn::String | TypeAnn::Object => true,
+            TypeAnn::Named(name) => self.class_name_to_id.contains_key(name),
+            ty => ty.is_primitive() || ty.is_boxed_primitive(),
+        };
+        let mut errors = Vec::new();
+        // record の先頭には、自動で作ったアクセサが並んでいる
+        let generated = if cls.is_record { cls.fields.iter().filter(|f| !f.is_static).count() } else { 0 };
+        let methods = cls.methods.get(generated..).unwrap_or_default();
+        for (n, m) in methods.iter().enumerate() {
+            let earlier = |o: &MethodDecl| {
+                o.name == m.name && o.type_params.is_empty() && m.type_params.is_empty() && same(&o.params, &m.params)
+            };
+            if m.params.iter().all(is_exact) && methods[..n].iter().any(earlier) {
+                errors.push((format!("同じ引数型のメソッド '{}' が重複定義されています", m.name), m.span));
+            }
+        }
+        for (n, c) in cls.constructors.iter().enumerate() {
+            if c.params.iter().all(is_exact) && cls.constructors[..n].iter().any(|o| same(&o.params, &c.params)) {
+                errors.push((format!("同じ引数型のコンストラクタ '{}' が重複定義されています", cls.name), c.span));
+            }
+        }
+        for (message, span) in errors {
+            self.error(message, span);
         }
     }
 
@@ -210,6 +266,7 @@ impl Analyzer {
                 narrow_bits: 0,
                 generic_arg0: None,
                 is_primitive: false,
+                is_declared_object: false,
                 maybe_assigned: false,
                 constant: None,
                 int_width: 0,
@@ -576,11 +633,60 @@ impl Analyzer {
     pub(super) fn mark_primitive(&mut self, name: &str, ty: &TypeRef) {
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
+            v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
         }
         if ty.dims == 0 && ty.base.is_primitive() {
             if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
                 v.is_primitive = true;
             }
+        }
+    }
+
+    /// `Object` 型と書いて宣言した変数か、`(Object) x` なら true。
+    /// 型を推論できずに `Object` として扱っている式とは区別する
+    pub(super) fn is_declared_object(&self, expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Cast { target_ty, .. } => *target_ty == TypeAnn::Object,
+            ExprKind::Ident(name) => {
+                let frames = self.capture_stack.iter().rev().map(|f| &f.scopes);
+                let mut scopes = std::iter::once(&self.scopes).chain(frames).flat_map(|s| s.iter().rev());
+                scopes.find_map(|s| s.get(name)).is_some_and(|v| v.is_declared_object)
+            }
+            _ => false,
+        }
+    }
+
+    /// `Object` や `var` の変数は、ラムダ式やメソッド参照では初期化できない
+    pub(super) fn check_lambda_target(&mut self, ty: &TypeRef, init: &Expr) {
+        if let (ExprKind::ArrayLiteral { elem_ty: None, elements }, true) = (&init.kind, ty.dims > 0) {
+            let elem = TypeRef { dims: ty.dims - 1, ..ty.clone() };
+            for e in elements {
+                self.check_lambda_target(&elem, e);
+            }
+        } else if ty.dims == 0
+            && matches!(ty.base, TypeAnn::Object | TypeAnn::Var)
+            && matches!(init.kind, ExprKind::Lambda { .. } | ExprKind::MethodRef { .. })
+        {
+            let name = if ty.base == TypeAnn::Var { "var" } else { "Object" };
+            self.error(
+                format!("ラムダ式やメソッド参照は、{name} の変数には代入できません（Runnable などの関数型インターフェースで宣言してください）"),
+                init.span,
+            );
+        }
+    }
+
+    /// `() -> 1` のように、値を捨てるラムダ式に、値だけの式は書けない
+    pub(super) fn check_void_lambda_body(&mut self, body: &Expr) {
+        if !is_statement_expr(body) {
+            self.error("値を返さないラムダ式の本体には、メソッド呼び出しや代入などの文を書いてください", body.span);
+        }
+    }
+
+    /// `switch` に使えない基本型
+    pub(super) fn check_switch_selector(&mut self, selector: &TypedExpr, span: Span) {
+        let is_unusable = matches!(selector.ty, Type::Long | Type::Float | Type::Double | Type::Boolean);
+        if is_unusable && !self.may_be_null_boxed(selector) {
+            self.error(format!("switch の対象に {} 型は使えません", self.format_type(selector.ty)), span);
         }
     }
 
