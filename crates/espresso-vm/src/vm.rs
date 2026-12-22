@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use espresso_core::bytecode::{BuiltinId, BytecodeProgram, Constant, OpCode, TypeTag};
 use espresso_core::diagnostic::Diagnostic;
 use espresso_core::types::ElemType;
@@ -74,6 +77,8 @@ pub struct Vm {
     waiting_for_input: bool,
     finished: bool,
     rng_state: u64,
+    intern_pool: HashMap<String, Rc<String>>,
+    interned_constants: Vec<Value>,
 }
 
 impl Vm {
@@ -100,6 +105,24 @@ impl Vm {
         } else {
             config.rng_seed
         };
+        let mut intern_pool: HashMap<String, Rc<String>> = HashMap::new();
+        let interned_constants: Vec<Value> = program
+            .constants
+            .iter()
+            .map(|c| match c {
+                Constant::Int(n) => Value::Int(*n),
+                Constant::Long(n) => Value::Long(*n),
+                Constant::Float(f) => Value::Float(*f),
+                Constant::Double(d) => Value::Double(*d),
+                Constant::String(s) => {
+                    let rc = intern_pool
+                        .entry(s.clone())
+                        .or_insert_with(|| Rc::new(s.clone()))
+                        .clone();
+                    Value::Str(rc)
+                }
+            })
+            .collect();
         Self {
             program,
             config,
@@ -118,7 +141,19 @@ impl Vm {
             waiting_for_input: false,
             finished: false,
             rng_state: seed,
+            intern_pool,
+            interned_constants,
         }
+    }
+
+    /// Java `String.intern()` と同様に、同じ内容の文字列に対して同一の `Rc<String>` を返す
+    pub(crate) fn intern_string(&mut self, s: &str) -> Rc<String> {
+        if let Some(rc) = self.intern_pool.get(s) {
+            return rc.clone();
+        }
+        let rc = Rc::new(s.to_string());
+        self.intern_pool.insert(s.to_string(), rc.clone());
+        rc
     }
 
     pub fn steps(&self) -> u64 {
@@ -244,7 +279,7 @@ impl Vm {
             line.pop();
         }
         if self.waiting_for_input {
-            self.stack.push(Value::Str(line));
+            self.stack.push(Value::str(line));
             self.waiting_for_input = false;
         }
     }
@@ -306,7 +341,7 @@ impl Vm {
             // Inner hot loop: borrows code, constants, locals, and stack directly without re-indexing `self.frames`.
             let slow_op: Option<(OpCode, usize)> = {
                 let code = &self.program.functions[func_id].code;
-                let constants = &self.program.constants;
+                let interned_constants = &self.interned_constants;
                 let locals = &mut self.frames[frame_idx].locals;
                 let stack = &mut self.stack;
 
@@ -515,14 +550,7 @@ impl Vm {
                         OpCode::PushFalse => stack.push(Value::Bool(false)),
                         OpCode::PushNull => stack.push(Value::Null),
                         OpCode::PushConst(idx) => {
-                            let val = match &constants[idx as usize] {
-                                Constant::Int(n) => Value::Int(*n),
-                                Constant::Long(n) => Value::Long(*n),
-                                Constant::Float(f) => Value::Float(*f),
-                                Constant::Double(d) => Value::Double(*d),
-                                Constant::String(s) => Value::Str(s.clone()),
-                            };
-                            stack.push(val);
+                            stack.push(interned_constants[idx as usize].clone());
                         }
                         OpCode::LoadLocal(slot) => {
                             let val = match &locals[slot as usize] {
@@ -757,14 +785,7 @@ impl Vm {
     fn exec_op(&mut self, op: OpCode, line: u32, frame_idx: usize) -> Option<VmOutcome> {
         match op {
             OpCode::PushConst(idx) => {
-                let val = match &self.program.constants[idx as usize] {
-                    Constant::Int(n) => Value::Int(*n),
-                    Constant::Long(n) => Value::Long(*n),
-                    Constant::Float(f) => Value::Float(*f),
-                    Constant::Double(d) => Value::Double(*d),
-                    Constant::String(s) => Value::Str(s.clone()),
-                };
-                self.stack.push(val);
+                self.stack.push(self.interned_constants[idx as usize].clone());
             }
             OpCode::PushInt(n) => self.stack.push(Value::Int(n)),
             OpCode::PushChar(c) => self.stack.push(Value::Char(c)),
@@ -1132,7 +1153,7 @@ impl Vm {
                     }
                 }
                 let s = self.format_value(&v);
-                self.stack.push(Value::Str(s));
+                self.stack.push(Value::str(s));
             }
             OpCode::ConcatStr => {
                 let b = self.stack.pop().unwrap_or(Value::Null).to_java_string();
@@ -1140,17 +1161,17 @@ impl Vm {
                 let mut res = String::with_capacity(a.len() + b.len());
                 res.push_str(&a);
                 res.push_str(&b);
-                self.stack.push(Value::Str(res));
+                self.stack.push(Value::str(res));
             }
             OpCode::Eq => {
                 let b = self.stack.pop().unwrap_or(Value::Null);
                 let a = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::Bool(self.values_equal(&a, &b)));
+                self.stack.push(Value::Bool(self.values_ref_equal(&a, &b)));
             }
             OpCode::Ne => {
                 let b = self.stack.pop().unwrap_or(Value::Null);
                 let a = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::Bool(!self.values_equal(&a, &b)));
+                self.stack.push(Value::Bool(!self.values_ref_equal(&a, &b)));
             }
             OpCode::LtInt => {
                 let b = self.pop_int();
@@ -1838,7 +1859,7 @@ impl Vm {
             BuiltinId::IoReadln => {
                 if let Some(maybe_line) = self.read_line_from_stdin_buffer() {
                     match maybe_line {
-                        Some(s) => self.stack.push(Value::Str(s)),
+                        Some(s) => self.stack.push(Value::str(s)),
                         None => self.stack.push(Value::Null),
                     }
                     None
@@ -1854,7 +1875,7 @@ impl Vm {
                         return Some(outcome);
                     }
                     match maybe_line {
-                        Some(s) => self.stack.push(Value::Str(s)),
+                        Some(s) => self.stack.push(Value::str(s)),
                         None => self.stack.push(Value::Null),
                     }
                     None
@@ -1981,12 +2002,12 @@ impl Vm {
             }
             BuiltinId::ArraysToString => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::Str(val.array_to_string(false)));
+                self.stack.push(Value::str(val.array_to_string(false)));
                 None
             }
             BuiltinId::ArraysDeepToString => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::Str(val.array_to_string(true)));
+                self.stack.push(Value::str(val.array_to_string(true)));
                 None
             }
             BuiltinId::ArraysSort => {
@@ -2031,7 +2052,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                self.stack.push(Value::Str(s.to_uppercase()));
+                self.stack.push(Value::str(s.to_uppercase()));
                 None
             }
             BuiltinId::StrToLowerCase => {
@@ -2039,7 +2060,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                self.stack.push(Value::Str(s.to_lowercase()));
+                self.stack.push(Value::str(s.to_lowercase()));
                 None
             }
             BuiltinId::StrTrim => {
@@ -2047,7 +2068,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                self.stack.push(Value::Str(s.trim().to_string()));
+                self.stack.push(Value::str(s.trim().to_string()));
                 None
             }
             BuiltinId::StrCharAt => {
@@ -2089,7 +2110,7 @@ impl Vm {
                     ));
                 }
                 let sub = utf16_substring(&s, begin as usize, ulen).unwrap_or_default();
-                self.stack.push(Value::Str(sub));
+                self.stack.push(Value::str(sub));
                 None
             }
             BuiltinId::StrSubstring2 => {
@@ -2114,7 +2135,7 @@ impl Vm {
                     ));
                 }
                 let sub = utf16_substring(&s, begin as usize, end as usize).unwrap_or_default();
-                self.stack.push(Value::Str(sub));
+                self.stack.push(Value::str(sub));
                 None
             }
             BuiltinId::StrEquals => {
@@ -2123,7 +2144,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let res = matches!(other, Value::Str(ref o) if o == &s);
+                let res = matches!(other, Value::Str(ref o) if **o == s);
                 self.stack.push(Value::Bool(res));
                 None
             }
@@ -2175,7 +2196,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                self.stack.push(Value::Str(s.replace(&target, &replacement)));
+                self.stack.push(Value::str(s.replace(&target, &replacement)));
                 None
             }
             BuiltinId::StrSplit => {
@@ -2189,7 +2210,7 @@ impl Vm {
                 };
                 let parts: Vec<Value> = crate::stdlib_regex::regex_split_limit(&sep, 0, &s, 0)
                     .into_iter()
-                    .map(Value::Str)
+                    .map(Value::str)
                     .collect();
                 self.stack.push(Value::new_array(parts));
                 None
@@ -2200,7 +2221,7 @@ impl Vm {
                 let args: Vec<Value> = self.stack.drain(start..).collect();
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
                 let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
-                self.stack.push(Value::Str(formatted));
+                self.stack.push(Value::str(formatted));
                 None
             }
             BuiltinId::StrStrip => {
@@ -2208,7 +2229,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                self.stack.push(Value::Str(s.trim().to_string()));
+                self.stack.push(Value::str(s.trim().to_string()));
                 None
             }
             BuiltinId::StrStripLeading => {
@@ -2216,7 +2237,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                self.stack.push(Value::Str(s.trim_start().to_string()));
+                self.stack.push(Value::str(s.trim_start().to_string()));
                 None
             }
             BuiltinId::StrStripTrailing => {
@@ -2224,7 +2245,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                self.stack.push(Value::Str(s.trim_end().to_string()));
+                self.stack.push(Value::str(s.trim_end().to_string()));
                 None
             }
             BuiltinId::StrIsBlank => {
@@ -2272,7 +2293,7 @@ impl Vm {
                         line,
                     );
                 }
-                self.stack.push(Value::Str(s.repeat((count as usize).min(100_000))));
+                self.stack.push(Value::str(s.repeat((count as usize).min(100_000))));
                 None
             }
             BuiltinId::ListNew => {
@@ -2673,7 +2694,7 @@ impl Vm {
                 let sb = self.stack.pop().unwrap_or(Value::Null);
                 if let Value::StringBuilder(rc) = sb {
                     let s = rc.borrow().clone();
-                    self.stack.push(Value::Str(s));
+                    self.stack.push(Value::str(s));
                     None
                 } else {
                     self.raise_exception(
@@ -3093,7 +3114,7 @@ impl Vm {
                 };
                 let st = self.pop_stream();
                 let parts: Vec<String> = st.iter().map(|v| self.format_value(v)).collect();
-                self.stack.push(Value::Str(parts.join(&delim)));
+                self.stack.push(Value::str(parts.join(&delim)));
                 None
             }
             BuiltinId::StreamForEach => {
@@ -3352,7 +3373,7 @@ impl Vm {
 
     fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
         if name == "System::in" {
-            return Ok(Value::Str(self.remaining_stdin()));
+            return Ok(Value::str(self.remaining_stdin()));
         }
         if name == "System::exit" {
             let code = args.first().and_then(|v| v.as_int()).unwrap_or(0);
@@ -3410,7 +3431,7 @@ impl Vm {
                 Some(Value::Array(_)) => "Array".to_string(),
                 _ => "Object".to_string(),
             };
-            return Ok(Value::Str(cname));
+            return Ok(Value::str(cname));
         }
         if name == "Array::clone" {
             return match args.first() {
@@ -3618,7 +3639,7 @@ impl Vm {
 
     fn pop_non_null_string(&mut self, line: u32, ctx: &str) -> Result<String, VmOutcome> {
         match self.stack.pop().unwrap_or(Value::Null) {
-            Value::Str(s) => Ok(s),
+            Value::Str(s) => Ok((*s).clone()),
             _ => {
                 self.finished = true;
                 Err(VmOutcome::RuntimeError(
@@ -3708,7 +3729,7 @@ impl Vm {
             if let Some(frame) = self.frames.last_mut() {
                 frame.ip = handler.catch_ip;
             }
-            self.stack.push(Value::Str(message));
+            self.stack.push(Value::str(message));
             let _ = handler.group_id;
             None
         } else {
@@ -3987,6 +4008,13 @@ impl Vm {
                 None => "Optional.empty".to_string(),
             },
             other => other.to_java_string(),
+        }
+    }
+
+    pub(crate) fn values_ref_equal(&self, a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Str(sa), Value::Str(sb)) => Rc::ptr_eq(sa, sb),
+            _ => self.values_equal(a, b),
         }
     }
 

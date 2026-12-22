@@ -18,9 +18,9 @@ pub(crate) fn dispatch_io(
         "Charset::defaultCharset" => Some(Ok(Value::Native(NativeValue::Charset("UTF-8".to_string())))),
         "Charset::name" => {
             if let Some(Value::Native(NativeValue::Charset(cs))) = args.first() {
-                return Some(Ok(Value::Str(cs.clone())));
+                return Some(Ok(Value::str(cs.clone())));
             }
-            Some(Ok(Value::Str("UTF-8".to_string())))
+            Some(Ok(Value::str("UTF-8".to_string())))
         }
 
         // ===== StringReader =====
@@ -92,7 +92,7 @@ pub(crate) fn dispatch_io(
                     }
                     out.push(ch);
                 }
-                return Some(Ok(Value::Str(out)));
+                return Some(Ok(Value::str(out)));
             }
             Some(Ok(Value::Null))
         }
@@ -116,7 +116,7 @@ pub(crate) fn dispatch_io(
                         }
                         out.push(ch);
                     }
-                    lines.push(Value::Str(out));
+                    lines.push(Value::str(out));
                 }
                 return Some(Ok(Value::Stream(lines)));
             }
@@ -277,9 +277,9 @@ pub(crate) fn dispatch_io(
         }
         "ByteArrayOutputStream::toString" => {
             if let Some(Value::Native(NativeValue::ByteArrayOutputStream(rc))) = args.first() {
-                return Some(Ok(Value::Str(String::from_utf8_lossy(&rc.borrow()).into_owned())));
+                return Some(Ok(Value::str(String::from_utf8_lossy(&rc.borrow()).into_owned())));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "ByteArrayOutputStream::close" => Some(Ok(Value::Null)),
 

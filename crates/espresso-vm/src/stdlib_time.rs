@@ -22,9 +22,9 @@ pub(crate) fn dispatch_time(
         }
         "DayOfWeek::name" => {
             if let Some(Value::Native(NativeValue::DayOfWeek(v))) = args.first() {
-                return Some(Ok(Value::Str(day_of_week_name(*v).to_string())));
+                return Some(Ok(Value::str(day_of_week_name(*v).to_string())));
             }
-            Some(Ok(Value::Str("MONDAY".to_string())))
+            Some(Ok(Value::str("MONDAY".to_string())))
         }
         "Month::const" | "Month::of" => {
             let v = args.first().and_then(|x| x.as_int()).unwrap_or(1).clamp(1, 12) as u8;
@@ -38,9 +38,9 @@ pub(crate) fn dispatch_time(
         }
         "Month::name" => {
             if let Some(Value::Native(NativeValue::Month(v))) = args.first() {
-                return Some(Ok(Value::Str(month_name(*v).to_string())));
+                return Some(Ok(Value::str(month_name(*v).to_string())));
             }
-            Some(Ok(Value::Str("JANUARY".to_string())))
+            Some(Ok(Value::str("JANUARY".to_string())))
         }
         "Month::length" => {
             if let Some(Value::Native(NativeValue::Month(m))) = args.first() {
@@ -74,9 +74,9 @@ pub(crate) fn dispatch_time(
             if let (Some(Value::Native(NativeValue::DateTimeFormatter(pat))), Some(temporal)) =
                 (args.first(), args.get(1))
             {
-                return Some(Ok(Value::Str(format_temporal(temporal, pat))));
+                return Some(Ok(Value::str(format_temporal(temporal, pat))));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
 
         // ===== LocalDate =====
@@ -297,9 +297,9 @@ pub(crate) fn dispatch_time(
             if let (Some(temporal), Some(Value::Native(NativeValue::DateTimeFormatter(pat)))) =
                 (args.first(), args.get(1))
             {
-                return Some(Ok(Value::Str(format_temporal(temporal, pat))));
+                return Some(Ok(Value::str(format_temporal(temporal, pat))));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
 
         // ===== LocalTime =====

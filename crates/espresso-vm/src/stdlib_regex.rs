@@ -41,13 +41,13 @@ pub(crate) fn dispatch_regex(
                 }
                 out.push(ch);
             }
-            Some(Ok(Value::Str(out)))
+            Some(Ok(Value::str(out)))
         }
         "Pattern::pattern" => {
             if let Some(Value::Native(NativeValue::Pattern { pattern, .. })) = args.first() {
-                return Some(Ok(Value::Str(pattern.clone())));
+                return Some(Ok(Value::str(pattern.clone())));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "Pattern::flags" => {
             if let Some(Value::Native(NativeValue::Pattern { flags, .. })) = args.first() {
@@ -73,7 +73,7 @@ pub(crate) fn dispatch_regex(
             if let Some(Value::Native(NativeValue::Pattern { pattern, flags })) = args.first() {
                 let input = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
                 let parts = regex_split(pattern, *flags, &input);
-                return Some(Ok(Value::new_array(parts.into_iter().map(Value::Str).collect())));
+                return Some(Ok(Value::new_array(parts.into_iter().map(Value::str).collect())));
             }
             Some(Ok(Value::new_array(Vec::new())))
         }
@@ -130,7 +130,7 @@ pub(crate) fn dispatch_regex(
                     if let Some(Some((s, e))) = groups.get(idx) {
                         let chars: Vec<char> = st.input.chars().collect();
                         let sub: String = chars[*s..*e].iter().collect();
-                        return Some(Ok(Value::Str(sub)));
+                        return Some(Ok(Value::str(sub)));
                     }
                     return Some(Ok(Value::Null));
                 }
@@ -184,17 +184,17 @@ pub(crate) fn dispatch_regex(
             if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
                 let repl = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
                 let st = rc.borrow();
-                return Some(Ok(Value::Str(regex_replace_all(&st.pattern, st.flags, &st.input, &repl))));
+                return Some(Ok(Value::str(regex_replace_all(&st.pattern, st.flags, &st.input, &repl))));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "Matcher::replaceFirst" => {
             if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
                 let repl = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
                 let st = rc.borrow();
-                return Some(Ok(Value::Str(regex_replace_first(&st.pattern, st.flags, &st.input, &repl))));
+                return Some(Ok(Value::str(regex_replace_first(&st.pattern, st.flags, &st.input, &repl))));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "Matcher::reset" => {
             if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
@@ -216,7 +216,7 @@ pub(crate) fn dispatch_regex(
             let limit = args.get(2).and_then(|v| v.as_int()).unwrap_or(0);
             let parts: Vec<Value> = regex_split_limit(&pat, 0, &s, limit)
                 .into_iter()
-                .map(Value::Str)
+                .map(Value::str)
                 .collect();
             Some(Ok(Value::new_array(parts)))
         }
@@ -229,13 +229,13 @@ pub(crate) fn dispatch_regex(
             let input = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
             let repl = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Str(regex_replace_all(&pat, 0, &input, &repl))))
+            Some(Ok(Value::str(regex_replace_all(&pat, 0, &input, &repl))))
         }
         "String::replaceFirst" => {
             let input = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
             let repl = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Str(regex_replace_first(&pat, 0, &input, &repl))))
+            Some(Ok(Value::str(regex_replace_first(&pat, 0, &input, &repl))))
         }
 
         _ => None,

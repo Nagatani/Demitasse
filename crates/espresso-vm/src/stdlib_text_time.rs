@@ -16,9 +16,9 @@ pub(crate) fn dispatch_text_time(
         "DecimalFormat::format" => {
             if let Some(Value::Native(NativeValue::DecimalFormat(pat))) = args.first() {
                 let num = extract_number(args.get(1));
-                return Some(Ok(Value::Str(format_decimal_pattern(num, pat))));
+                return Some(Ok(Value::str(format_decimal_pattern(num, pat))));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
         "NumberFormat::getNumberInstance" | "NumberFormat::getInstance" => {
             Some(Ok(Value::Native(NativeValue::NumberFormat("number".to_string()))))
@@ -41,9 +41,9 @@ pub(crate) fn dispatch_text_time(
                     "currency" => format!("¥{}", format_decimal_pattern(num.round(), "#,##0")),
                     _ => format_decimal_pattern(num, "#,##0.###"),
                 };
-                return Some(Ok(Value::Str(s)));
+                return Some(Ok(Value::str(s)));
             }
-            Some(Ok(Value::Str(String::new())))
+            Some(Ok(Value::str(String::new())))
         }
 
         // ===== Year =====
@@ -199,9 +199,9 @@ pub(crate) fn dispatch_text_time(
         "ZoneId::systemDefault" => Some(Ok(Value::Native(NativeValue::ZoneId("Asia/Tokyo".to_string())))),
         "ZoneId::getId" => {
             if let Some(Value::Native(NativeValue::ZoneId(z))) = args.first() {
-                return Some(Ok(Value::Str(z.clone())));
+                return Some(Ok(Value::str(z.clone())));
             }
-            Some(Ok(Value::Str("UTC".to_string())))
+            Some(Ok(Value::str("UTC".to_string())))
         }
         "ZonedDateTime::of" => {
             let (year, month, day, hour, minute, second, nano, zone) = if args.len() == 2 {

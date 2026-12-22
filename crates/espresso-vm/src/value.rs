@@ -11,7 +11,7 @@ pub enum Value {
     Double(f64),
     Char(u16),
     Bool(bool),
-    Str(String),
+    Str(Rc<String>),
     Array(Rc<RefCell<Vec<Value>>>),
     List(Rc<RefCell<Vec<Value>>>),
     Set(Rc<RefCell<crate::hash_table::JavaHashSet>>),
@@ -653,6 +653,10 @@ pub enum ClosureValue {
 }
 
 impl Value {
+    pub fn str(s: impl Into<String>) -> Self {
+        Value::Str(Rc::new(s.into()))
+    }
+
     pub fn new_array(elems: Vec<Value>) -> Self {
         Value::Array(Rc::new(RefCell::new(elems)))
     }
@@ -689,7 +693,7 @@ impl Value {
             Value::Double(d) => format_java_double(*d),
             Value::Char(c) => char::from_u32(*c as u32).unwrap_or('\u{FFFD}').to_string(),
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
-            Value::Str(s) => s.clone(),
+            Value::Str(s) => (**s).clone(),
             Value::Array(_) => "[Array]".to_string(),
             Value::List(rc) => {
                 let borrow = rc.borrow();
@@ -841,7 +845,7 @@ impl Value {
             (Value::Float(a), Value::Int(b)) => *a == (*b as f32),
             (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
-            (Value::Str(a), Value::Str(b)) => a == b,
+            (Value::Str(a), Value::Str(b)) => **a == **b,
             (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b),
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
             (Value::Set(a), Value::Set(b)) => Rc::ptr_eq(a, b),
@@ -866,6 +870,14 @@ impl Value {
             ) => ca == cb && Rc::ptr_eq(fa, fb),
             (Value::Null, Value::Null) => true,
             _ => false,
+        }
+    }
+
+    /// Reference equality for Java `==` operator (`String` uses `Rc::ptr_eq`).
+    pub fn ref_equals(&self, other: &Value) -> bool {
+        match (self, other) {
+            (Value::Str(a), Value::Str(b)) => Rc::ptr_eq(a, b),
+            _ => self.equals(other),
         }
     }
 }

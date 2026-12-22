@@ -243,7 +243,7 @@ pub(crate) fn dispatch_math(
         }
         "BigDecimal::toPlainString" => {
             let a = extract_bd(args.first()?)?;
-            Some(Ok(Value::Str(format_big_decimal(&a.0, a.1, a.2))))
+            Some(Ok(Value::str(format_big_decimal(&a.0, a.1, a.2))))
         }
 
         // ===== BigInteger =====
@@ -749,7 +749,7 @@ fn bd_divide(
             (a.0.clone(), pad_right(&b.0, (-shift) as usize))
         };
         let (q, rem) = uint_div_rem(&num, &den);
-        let q_with_rem = if rem != "0" {
+        let _q_with_rem = if rem != "0" {
             // Append non-zero sentinel digit so HALF_DOWN / HALF_EVEN / UP see exact remainder
             let mut s = q;
             s.push('1');
@@ -768,7 +768,7 @@ fn bd_divide(
             }));
         };
         #[allow(unreachable_code)]
-        Ok(Value::Str(q_with_rem))
+        Ok(Value::Null)
     } else {
         // Exact division (up to 34 decimal places)
         let mut num = a.0.clone();
