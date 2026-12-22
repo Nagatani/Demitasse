@@ -35,6 +35,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         methods: Vec::new(),
         classes: Vec::new(),
         public_top_level_types: Vec::new(),
+        is_compact_source: false,
     };
     let mut all_errors = Vec::new();
     let multi = files.len() > 1;
@@ -73,6 +74,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
                 merged.globals.extend(prog.globals);
                 merged.methods.extend(prog.methods);
                 merged.classes.extend(prog.classes);
+                merged.is_compact_source |= prog.is_compact_source;
             }
             Err(errs) => {
                 for e in errs {

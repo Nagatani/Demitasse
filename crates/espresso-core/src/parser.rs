@@ -5,6 +5,7 @@ use crate::span::Span;
 
 struct Modifiers {
     is_public: bool,
+    is_private: bool,
     is_static: bool,
     is_final: bool,
     is_abstract: bool,
@@ -242,6 +243,7 @@ impl Parser {
                 methods,
                 classes,
                 public_top_level_types,
+                is_compact_source: has_compact_member,
             })
         } else {
             Err(self.diagnostics)
@@ -693,6 +695,8 @@ impl Parser {
             fields,
             constructors,
             methods,
+            private_fields: Vec::new(),
+            private_methods: Vec::new(),
             span: start.merge(name_span),
         })
     }
@@ -838,6 +842,8 @@ impl Parser {
             fields,
             constructors: Vec::new(),
             methods,
+            private_fields: Vec::new(),
+            private_methods: Vec::new(),
             span: start.merge(name_span),
         })
     }
@@ -1105,6 +1111,8 @@ impl Parser {
                         span: *cspan,
                     }],
                     methods: cmethods.clone(),
+                    private_fields: Vec::new(),
+                    private_methods: Vec::new(),
                     span: *cspan,
                 });
             }
@@ -1367,6 +1375,8 @@ impl Parser {
                 span: start.merge(name_span),
             }],
             methods,
+            private_fields: Vec::new(),
+            private_methods: Vec::new(),
             span: start.merge(name_span),
         })
     }
@@ -1467,6 +1477,8 @@ impl Parser {
         let mut fields = Vec::new();
         let mut constructors = Vec::new();
         let mut class_methods = Vec::new();
+        let mut private_fields = Vec::new();
+        let mut private_methods = Vec::new();
         let mut has_main = false;
 
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
@@ -1598,6 +1610,9 @@ impl Parser {
                                 m_abstract,
                             ) {
                                 m.type_params = m_tp;
+                                if mods.is_private {
+                                    private_methods.push(m.name.clone());
+                                }
                                 if m.name == "main" {
                                     has_main = true;
                                     top_methods.push(m);
@@ -1623,6 +1638,9 @@ impl Parser {
                             } else {
                                 None
                             };
+                            if mods.is_private {
+                                private_fields.push(member_name.clone());
+                            }
                             fields.push(FieldDecl {
                                 is_static,
                                 is_final,
@@ -1646,6 +1664,9 @@ impl Parser {
                                     } else {
                                         None
                                     };
+                                    if mods.is_private {
+                                        private_fields.push(next_name.clone());
+                                    }
                                     fields.push(FieldDecl {
                                         is_static,
                                         is_final,
@@ -1716,6 +1737,8 @@ impl Parser {
                 fields,
                 constructors,
                 methods: class_methods,
+                private_fields,
+                private_methods,
                 span: start.merge(name_span),
             });
         }
@@ -1765,6 +1788,7 @@ impl Parser {
     fn consume_modifiers_and_annotations(&mut self) -> Modifiers {
         let mut mods = Modifiers {
             is_public: false,
+            is_private: false,
             is_static: false,
             is_final: false,
             is_abstract: false,
@@ -1799,8 +1823,11 @@ impl Parser {
                     mods.is_public = true;
                     self.advance();
                 }
-                TokenKind::KwPrivate
-                | TokenKind::KwProtected
+                TokenKind::KwPrivate => {
+                    mods.is_private = true;
+                    self.advance();
+                }
+                TokenKind::KwProtected
                 | TokenKind::KwDefault => {
                     self.advance();
                 }
@@ -3556,6 +3583,8 @@ impl Parser {
                         fields,
                         constructors: Vec::new(),
                         methods,
+                        private_fields: Vec::new(),
+                        private_methods: Vec::new(),
                         span: start.merge(end),
                     });
                     return Some(Expr {
