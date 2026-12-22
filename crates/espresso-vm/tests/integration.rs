@@ -2468,6 +2468,79 @@ fn stdin_system_in_eof_and_crlf() {
     assert_eq!(vm3.take_output(), "sum=60\nlines=2\n");
 }
 
+#[test]
+fn javac_compat_labeled_loops_narrowing_fqn_unreachable_and_apis() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            // Compound assignment implicit narrowing
+            int x = 10;
+            x /= 3.0;
+            IO.println(x);
+            x += 1.7;
+            IO.println(x);
+
+            // Constant narrowing for char
+            char c = 65;
+            IO.println(c);
+
+            // Ternary boxing & numeric promotion
+            Object o = true ? 1 : "s";
+            IO.println(o);
+            IO.println(true ? 1 : 2.0);
+
+            // Labeled break & continue
+            StringBuilder log = new StringBuilder();
+            outer: for (int i = 0; i < 4; i++) {
+                for (int j = 0; j < 4; j++) {
+                    if (j == 1) continue outer;
+                    if (i == 2) break outer;
+                    log.append(i).append("-").append(j).append(",");
+                }
+            }
+            IO.println(log.toString());
+
+            // Fully qualified names
+            int[] arr = {3, 1, 2};
+            IO.println(java.util.Arrays.toString(arr));
+            IO.println(java.lang.Math.max(5, 9));
+            IO.println(arr.getClass());
+
+            // Collections.reverseOrder(), String.chars(), StringBuilder.setLength/insert, Integer.hashCode, Objects.hash
+            List<Integer> nums = new ArrayList<>(List.of(1, 3, 2));
+            nums.sort(Collections.reverseOrder());
+            IO.println(nums);
+            IO.println("ABC".chars().sum());
+
+            StringBuilder sb = new StringBuilder("hello");
+            sb.insert(2, "XY");
+            sb.setLength(4);
+            IO.println(sb.toString());
+
+            Integer boxed = 42;
+            IO.println(boxed.hashCode() + " " + (Objects.hash("a", 1) == Objects.hash("a", 1)));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "3\n4\nA\n1\n1.0\n0-0,1-0,\n[3, 1, 2]\n9\nArray\n[3, 2, 1]\n198\nheXY\n42 true\n"
+    );
+
+    // Unreachable statement should fail to compile
+    let err = compile(
+        r#"
+        void main() {
+            return;
+            IO.println("unreachable");
+        }
+        "#,
+    );
+    assert!(err.is_err(), "unreachable statement should be a compile error");
+}
+
 
 
 

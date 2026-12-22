@@ -2943,6 +2943,16 @@ impl Vm {
                 let res = self.call_closure_sync(inner, args, line)?;
                 Ok(Value::Int(-res.as_int().unwrap_or(0)))
             }
+            ClosureValue::ReverseNatural => {
+                let a = args.first().unwrap_or(&Value::Null);
+                let b = args.get(1).unwrap_or(&Value::Null);
+                let ord = compare_sortable_values(b, a);
+                Ok(Value::Int(match ord {
+                    std::cmp::Ordering::Less => -1,
+                    std::cmp::Ordering::Equal => 0,
+                    std::cmp::Ordering::Greater => 1,
+                }))
+            }
             ClosureValue::ThenComparing(first, second) => {
                 let r1 = self.call_closure_sync(first, args.clone(), line)?;
                 let n1 = r1.as_int().unwrap_or(0);
