@@ -8198,6 +8198,10 @@ impl Analyzer {
                 | "AssertionError"
                 | "SecurityException"
                 | "IllegalMonitorStateException"
+                | "IllegalFormatException"
+                | "IllegalFormatConversionException"
+                | "MissingFormatArgumentException"
+                | "UnknownFormatConversionException"
         )
     }
 
@@ -9896,6 +9900,15 @@ fn is_builtin_exception_name(name: &str) -> bool {
             | "UnsupportedOperationException"
             | "ClassCastException"
             | "StackOverflowError"
+            | "OutOfMemoryError"
+            | "StringIndexOutOfBoundsException"
+            | "NegativeArraySizeException"
+            | "InputMismatchException"
+            | "ConcurrentModificationException"
+            | "IllegalFormatException"
+            | "IllegalFormatConversionException"
+            | "MissingFormatArgumentException"
+            | "UnknownFormatConversionException"
     )
 }
 

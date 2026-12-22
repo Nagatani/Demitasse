@@ -1856,8 +1856,17 @@ impl Vm {
                 let start = self.stack.len().saturating_sub(count);
                 let args: Vec<Value> = self.stack.drain(start..).collect();
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
-                let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
-                self.append_output(&formatted, false, line)
+                match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
+                    Ok(formatted) => self.append_output(&formatted, false, line),
+                    Err((partial, ex_type, msg)) => {
+                        if !partial.is_empty() {
+                            if let Some(out_err) = self.append_output(&partial, false, line) {
+                                return Some(out_err);
+                            }
+                        }
+                        self.raise_exception(ex_type, msg, line)
+                    }
+                }
             }
             BuiltinId::IoReadln => {
                 if let Some(maybe_line) = self.read_line_from_stdin_buffer() {
@@ -2223,9 +2232,13 @@ impl Vm {
                 let start = self.stack.len().saturating_sub(count);
                 let args: Vec<Value> = self.stack.drain(start..).collect();
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
-                let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
-                self.stack.push(Value::str(formatted));
-                None
+                match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
+                    Ok(formatted) => {
+                        self.stack.push(Value::str(formatted));
+                        None
+                    }
+                    Err((_, ex_type, msg)) => self.raise_exception(ex_type, msg, line),
+                }
             }
             BuiltinId::StrStrip => {
                 let s = match self.pop_non_null_string(line, "strip") {
@@ -3409,9 +3422,22 @@ impl Vm {
         }
         if name == "System.err::printf" {
             let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
-            let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
-            if let Some(outcome) = self.append_output(&formatted, true, line) {
-                return Err(outcome);
+            match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
+                Ok(formatted) => {
+                    if let Some(outcome) = self.append_output(&formatted, true, line) {
+                        return Err(outcome);
+                    }
+                }
+                Err((partial, ex_type, msg)) => {
+                    if !partial.is_empty() {
+                        if let Some(outcome) = self.append_output(&partial, true, line) {
+                            return Err(outcome);
+                        }
+                    }
+                    if let Some(outcome) = self.raise_exception(ex_type, msg, line) {
+                        return Err(outcome);
+                    }
+                }
             }
             return Ok(Value::Null);
         }
@@ -4089,7 +4115,24 @@ impl Vm {
     }
 }
 
-fn format_java_printf<F>(fmt: &str, args: &[Value], format_val: F) -> String
+fn java_boxed_type_name(val: &Value) -> &'static str {
+    match val {
+        Value::Int(_) => "java.lang.Integer",
+        Value::Long(_) => "java.lang.Long",
+        Value::Float(_) => "java.lang.Float",
+        Value::Double(_) => "java.lang.Double",
+        Value::Char(_) => "java.lang.Character",
+        Value::Bool(_) => "java.lang.Boolean",
+        Value::Str(_) => "java.lang.String",
+        _ => "java.lang.Object",
+    }
+}
+
+fn format_java_printf<F>(
+    fmt: &str,
+    args: &[Value],
+    format_val: F,
+) -> Result<String, (String, &'static str, String)>
 where
     F: Fn(&Value) -> String,
 {
@@ -4104,10 +4147,14 @@ where
             i += 1;
             continue;
         }
+        let spec_start = i;
         i += 1;
         if i >= chars.len() {
-            out.push('%');
-            break;
+            return Err((
+                out,
+                "UnknownFormatConversionException",
+                "Conversion = '%'".to_string(),
+            ));
         }
         if chars[i] == '%' {
             out.push('%');
@@ -4164,104 +4211,200 @@ where
         }
 
         if i >= chars.len() {
-            break;
+            return Err((
+                out,
+                "UnknownFormatConversionException",
+                "Conversion = '%'".to_string(),
+            ));
         }
         let spec = chars[i];
         i += 1;
+        let full_spec: String = chars[spec_start..i].iter().collect();
 
-        let val = args.get(arg_idx).unwrap_or(&Value::Null);
+        if !matches!(
+            spec,
+            'd' | 'o' | 'x' | 'X' | 'f' | 'e' | 'E' | 'g' | 'G' | 's' | 'S' | 'c' | 'C' | 'b' | 'B' | 'h' | 'H'
+        ) {
+            return Err((
+                out,
+                "UnknownFormatConversionException",
+                format!("Conversion = '{}'", spec),
+            ));
+        }
+
+        let Some(val) = args.get(arg_idx) else {
+            return Err((
+                out,
+                "MissingFormatArgumentException",
+                format!("Format specifier '{}'", full_spec),
+            ));
+        };
         arg_idx += 1;
 
         let raw = match spec {
-            'd' => {
-                let mut s = match val {
-                    Value::Int(n) => n.to_string(),
-                    Value::Long(n) => n.to_string(),
-                    Value::Double(d) => (*d as i64).to_string(),
-                    Value::Float(f) => (*f as i64).to_string(),
-                    other => format_val(other),
-                };
-                if !s.starts_with('-') {
-                    if plus_sign {
-                        s.insert(0, '+');
-                    } else if space_sign {
-                        s.insert(0, ' ');
+            'd' => match val {
+                Value::Null => "null".to_string(),
+                Value::Int(n) => {
+                    let mut s = n.to_string();
+                    if !s.starts_with('-') {
+                        if plus_sign {
+                            s.insert(0, '+');
+                        } else if space_sign {
+                            s.insert(0, ' ');
+                        }
                     }
+                    if comma_group { insert_thousands_commas(&s) } else { s }
                 }
-                if comma_group {
-                    insert_thousands_commas(&s)
-                } else {
+                Value::Long(n) => {
+                    let mut s = n.to_string();
+                    if !s.starts_with('-') {
+                        if plus_sign {
+                            s.insert(0, '+');
+                        } else if space_sign {
+                            s.insert(0, ' ');
+                        }
+                    }
+                    if comma_group { insert_thousands_commas(&s) } else { s }
+                }
+                other => {
+                    return Err((
+                        out,
+                        "IllegalFormatConversionException",
+                        format!("d != {}", java_boxed_type_name(other)),
+                    ));
+                }
+            },
+            'f' => match val {
+                Value::Null => "null".to_string(),
+                Value::Double(d) => {
+                    let d = *d;
+                    let p = precision.unwrap_or(6);
+                    let mut s = format_float_fixed_half_up(d, p);
+                    if !s.starts_with('-') && d.is_finite() {
+                        if plus_sign {
+                            s.insert(0, '+');
+                        } else if space_sign {
+                            s.insert(0, ' ');
+                        }
+                    }
+                    if comma_group && d.is_finite() { insert_thousands_commas(&s) } else { s }
+                }
+                Value::Float(f) => {
+                    let d = *f as f64;
+                    let p = precision.unwrap_or(6);
+                    let mut s = format_float_fixed_half_up(d, p);
+                    if !s.starts_with('-') && d.is_finite() {
+                        if plus_sign {
+                            s.insert(0, '+');
+                        } else if space_sign {
+                            s.insert(0, ' ');
+                        }
+                    }
+                    if comma_group && d.is_finite() { insert_thousands_commas(&s) } else { s }
+                }
+                other => {
+                    return Err((
+                        out,
+                        "IllegalFormatConversionException",
+                        format!("f != {}", java_boxed_type_name(other)),
+                    ));
+                }
+            },
+            'e' | 'E' | 'g' | 'G' => match val {
+                Value::Null => "null".to_string(),
+                Value::Double(d) => {
+                    let d = *d;
+                    let p = precision.unwrap_or(6);
+                    let mut s = format_float_sci_half_up(d, p, matches!(spec, 'E' | 'G'));
+                    if !s.starts_with('-') && d.is_finite() {
+                        if plus_sign {
+                            s.insert(0, '+');
+                        } else if space_sign {
+                            s.insert(0, ' ');
+                        }
+                    }
                     s
                 }
-            }
-            'f' => {
-                let d = match val {
-                    Value::Double(d) => *d,
-                    Value::Float(f) => *f as f64,
-                    Value::Long(n) => *n as f64,
-                    Value::Int(n) => *n as f64,
-                    _ => 0.0,
-                };
-                let p = precision.unwrap_or(6);
-                let mut s = format_float_fixed_half_up(d, p);
-                if !s.starts_with('-') && d.is_finite() {
-                    if plus_sign {
-                        s.insert(0, '+');
-                    } else if space_sign {
-                        s.insert(0, ' ');
+                Value::Float(f) => {
+                    let d = *f as f64;
+                    let p = precision.unwrap_or(6);
+                    let mut s = format_float_sci_half_up(d, p, matches!(spec, 'E' | 'G'));
+                    if !s.starts_with('-') && d.is_finite() {
+                        if plus_sign {
+                            s.insert(0, '+');
+                        } else if space_sign {
+                            s.insert(0, ' ');
+                        }
                     }
-                }
-                if comma_group && d.is_finite() {
-                    insert_thousands_commas(&s)
-                } else {
                     s
                 }
-            }
-            'e' | 'E' => {
-                let d = match val {
-                    Value::Double(d) => *d,
-                    Value::Float(f) => *f as f64,
-                    Value::Long(n) => *n as f64,
-                    Value::Int(n) => *n as f64,
-                    _ => 0.0,
-                };
-                let p = precision.unwrap_or(6);
-                let mut s = format_float_sci_half_up(d, p, spec == 'E');
-                if !s.starts_with('-') && d.is_finite() {
-                    if plus_sign {
-                        s.insert(0, '+');
-                    } else if space_sign {
-                        s.insert(0, ' ');
-                    }
+                other => {
+                    return Err((
+                        out,
+                        "IllegalFormatConversionException",
+                        format!("{} != {}", spec, java_boxed_type_name(other)),
+                    ));
                 }
-                s
-            }
+            },
             'o' => match val {
+                Value::Null => "null".to_string(),
                 Value::Int(n) => format!("{:o}", n),
                 Value::Long(n) => format!("{:o}", n),
-                other => format_val(other),
+                other => {
+                    return Err((
+                        out,
+                        "IllegalFormatConversionException",
+                        format!("o != {}", java_boxed_type_name(other)),
+                    ));
+                }
             },
-            'x' => match val {
-                Value::Int(n) => format!("{:x}", n),
-                Value::Long(n) => format!("{:x}", n),
-                other => format_val(other),
-            },
-            'X' => match val {
-                Value::Int(n) => format!("{:X}", n),
-                Value::Long(n) => format!("{:X}", n),
-                other => format_val(other),
+            'x' | 'X' => match val {
+                Value::Null => "null".to_string(),
+                Value::Int(n) => if spec == 'X' { format!("{:X}", n) } else { format!("{:x}", n) },
+                Value::Long(n) => if spec == 'X' { format!("{:X}", n) } else { format!("{:x}", n) },
+                other => {
+                    return Err((
+                        out,
+                        "IllegalFormatConversionException",
+                        format!("{} != {}", spec, java_boxed_type_name(other)),
+                    ));
+                }
             },
             's' | 'S' => {
                 let s = format_val(val);
                 if spec == 'S' { s.to_uppercase() } else { s }
             }
-            'c' => format_val(val),
-            'b' => match val {
-                Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
-                Value::Null => "false".to_string(),
-                _ => "true".to_string(),
+            'c' | 'C' => match val {
+                Value::Null => "null".to_string(),
+                Value::Char(u) => {
+                    let s = char::from_u32(*u as u32).unwrap_or('\u{FFFD}').to_string();
+                    if spec == 'C' { s.to_uppercase() } else { s }
+                }
+                Value::Int(n) => {
+                    let s = char::from_u32(*n as u32).unwrap_or('\u{FFFD}').to_string();
+                    if spec == 'C' { s.to_uppercase() } else { s }
+                }
+                other => {
+                    return Err((
+                        out,
+                        "IllegalFormatConversionException",
+                        format!("{} != {}", spec, java_boxed_type_name(other)),
+                    ));
+                }
             },
-            _ => format_val(val),
+            'b' | 'B' => {
+                let s = match val {
+                    Value::Bool(b) => if *b { "true" } else { "false" },
+                    Value::Null => "false",
+                    _ => "true",
+                };
+                if spec == 'B' { s.to_uppercase() } else { s.to_string() }
+            }
+            'h' | 'H' => {
+                let h = crate::hash_table::java_hash_code(val) as u32;
+                if spec == 'H' { format!("{:X}", h) } else { format!("{:x}", h) }
+            }
+            _ => unreachable!(),
         };
 
         if let Some(w) = width {
@@ -4272,6 +4415,12 @@ where
                 if left_align {
                     out.push_str(&raw);
                     out.push_str(&pad);
+                } else if zero_pad && matches!(raw.chars().next(), Some('-' | '+' | ' ')) {
+                    let mut chars_it = raw.chars();
+                    let sign = chars_it.next().unwrap();
+                    out.push(sign);
+                    out.push_str(&pad);
+                    out.push_str(chars_it.as_str());
                 } else {
                     out.push_str(&pad);
                     out.push_str(&raw);
@@ -4283,7 +4432,7 @@ where
             out.push_str(&raw);
         }
     }
-    out
+    Ok(out)
 }
 
 fn insert_thousands_commas(s: &str) -> String {
