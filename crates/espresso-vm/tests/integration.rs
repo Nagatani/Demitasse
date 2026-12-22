@@ -2526,7 +2526,7 @@ fn javac_compat_labeled_loops_narrowing_fqn_unreachable_and_apis() {
     );
     assert_eq!(
         out,
-        "3\n4\nA\n1\n1.0\n0-0,1-0,\n[3, 1, 2]\n9\nArray\n[3, 2, 1]\n198\nheXY\n42 true\n"
+        "3\n4\nA\n1\n1.0\n0-0,1-0,\n[3, 1, 2]\n9\nint[]\n[3, 2, 1]\n198\nheXY\n42 true\n"
     );
 
     // Unreachable statement should fail to compile
@@ -2775,6 +2775,62 @@ fn map_entryset_order_linkedhashmap_and_removeif() {
         vm.take_output(),
         "p:2, :1,a:3,b:1,s:4,i:4,m:1,n:2\nbacd\nbc\n"
     );
+}
+
+#[test]
+fn issue19_integer_cache_utf16_getsimplename_sb_indexof_and_exception_field() {
+    let out = run_ok(
+        r#"
+        void main() {
+            // Integer cache (-128..=127)
+            Integer a = 127, b = 127;
+            Integer c = 128, d = 128;
+            Integer e = c;
+            IO.println((a == b) + " " + (c == d) + " " + (c != d) + " " + (c == e) + " " + (c == 128) + " " + c.equals(d));
+
+            // UTF-16 String length, substring, indexOf
+            IO.println("a🍣b".length());
+            IO.println("日本語テキスト🍣".length());
+            IO.println("a🍣b".substring(1, 3));
+            IO.println("a🍣b".indexOf("b"));
+
+            // Array getClass().getSimpleName()
+            IO.println(new int[0].getClass().getSimpleName());
+            IO.println(new String[0][0].getClass().getSimpleName());
+
+            // StringBuilder.indexOf / lastIndexOf
+            StringBuilder sb = new StringBuilder("123123");
+            IO.println(sb.indexOf("3") + " " + sb.indexOf("3", 3) + " " + sb.lastIndexOf("2"));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true false true true true true\n4\n9\n🍣\n3\nint[]\nString[][]\n2 5 4\n"
+    );
+
+    // NullPointerException in Diagnostic.exception for null String.length() and null array.length
+    let p_npe1 = compile("void main() { String s = null; IO.println(s.length()); }").expect("compile ok");
+    let mut vm1 = Vm::new(p_npe1, VmConfig::default());
+    match vm1.run() {
+        VmOutcome::RuntimeError(d) => assert_eq!(d.exception.as_deref(), Some("NullPointerException")),
+        other => panic!("expected NullPointerException, got {:?}", other),
+    }
+
+    let p_npe2 = compile("void main() { int[] a = null; IO.println(a.length); }").expect("compile ok");
+    let mut vm2 = Vm::new(p_npe2, VmConfig::default());
+    match vm2.run() {
+        VmOutcome::RuntimeError(d) => assert_eq!(d.exception.as_deref(), Some("NullPointerException")),
+        other => panic!("expected NullPointerException, got {:?}", other),
+    }
+
+    // OutOfMemoryError in Diagnostic.exception for oversized array allocation
+    let p_oom = compile("void main() { int[] a = new int[50000000]; IO.println(a.length); }").expect("compile ok");
+    let mut vm3 = Vm::new(p_oom, VmConfig::default());
+    match vm3.run() {
+        VmOutcome::RuntimeError(d) => assert_eq!(d.exception.as_deref(), Some("OutOfMemoryError")),
+        other => panic!("expected OutOfMemoryError, got {:?}", other),
+    }
 }
 
 

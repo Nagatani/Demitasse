@@ -560,24 +560,65 @@ pub(crate) fn dispatch_lang_stream(
         }
         "StringBuilder::charAt" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
-                let idx = arg_i32(args.get(1)).max(0) as usize;
-                let ch = rc.borrow().chars().nth(idx).unwrap_or('\0');
-                return Some(Ok(Value::Char(ch)));
+                let idx = arg_i32(args.get(1));
+                let s = rc.borrow();
+                if idx >= 0 {
+                    if let Some(ch) = crate::vm::utf16_char_at(&s, idx as usize) {
+                        return Some(Ok(Value::Char(ch)));
+                    }
+                }
             }
             Some(Ok(Value::Char('\0')))
         }
         "StringBuilder::substring" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
-                let chars: Vec<char> = rc.borrow().chars().collect();
-                let start = (arg_i32(args.get(1)).max(0) as usize).min(chars.len());
+                let s = rc.borrow();
+                let ulen = crate::vm::utf16_len(&s);
+                let start = (arg_i32(args.get(1)).max(0) as usize).min(ulen);
                 let end = if args.len() >= 3 {
-                    (arg_i32(args.get(2)).max(0) as usize).min(chars.len()).max(start)
+                    (arg_i32(args.get(2)).max(0) as usize).min(ulen).max(start)
                 } else {
-                    chars.len()
+                    ulen
                 };
-                return Some(Ok(Value::Str(chars[start..end].iter().collect())));
+                if let Some(sub) = crate::vm::utf16_substring(&s, start, end) {
+                    return Some(Ok(Value::Str(sub)));
+                }
             }
             Some(Ok(Value::Str(String::new())))
+        }
+        "StringBuilder::indexOf" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let s = rc.borrow();
+                let sub = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                let from = if args.len() >= 3 {
+                    arg_i32(args.get(2)).max(0) as usize
+                } else {
+                    0
+                };
+                return Some(Ok(Value::Int(crate::vm::utf16_index_of(&s, &sub, from))));
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+        "StringBuilder::lastIndexOf" => {
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let s = rc.borrow();
+                let sub = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+                let from = if args.len() >= 3 {
+                    Some(arg_i32(args.get(2)))
+                } else {
+                    None
+                };
+                return Some(Ok(Value::Int(crate::vm::utf16_last_index_of(&s, &sub, from))));
+            }
+            Some(Ok(Value::Int(-1)))
+        }
+        "Integer::refEq" => {
+            let res = match (args.first(), args.get(1)) {
+                (Some(Value::Null), Some(Value::Null)) => true,
+                (Some(Value::Int(a)), Some(Value::Int(b))) => a == b && (-128..=127).contains(a),
+                _ => false,
+            };
+            Some(Ok(Value::Bool(res)))
         }
         "String::lines" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
