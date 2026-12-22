@@ -4131,6 +4131,389 @@ void main() {
 "#,
         expected_output: "sat\noffon\n1\n?springwinter\nSAT\n12:00\n00:05\ntrue\n2025-11-04\n2027-01-04\n2025-02-28\n2024-03-01\n2025-10-25\nab{a=1, b=2}\n1y\n4\n3\n",
     },
+    PositiveCase {
+        name: "issue84_enum_value_of_message",
+        source: r#"
+enum D {
+    A }
+void main() {
+    try {
+        D.valueOf("X");
+    } catch (IllegalArgumentException e) {
+        IO.println(e.getMessage());
+    }
+}
+"#,
+        expected_output: "No enum constant Main.D.X\n",
+    },
+    PositiveCase {
+        name: "issue84_hash_codes",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+record Pt(int x, String s) {}
+
+class K {
+    int v;
+    K(int v) {
+        this.v = v;
+    }
+    public boolean equals(Object o) {
+        return o instanceof K k && k.v == v;
+    }
+    public int hashCode() {
+        return v * 7;
+    }
+    public String toString() {
+        return "K" + v;
+    }
+}
+
+class N {
+    int v;
+    N(int v) {
+        this.v = v;
+    }
+}
+
+enum Co {
+    R, G }
+
+void main() {
+
+    IO.println(new Pt(3, "ab").hashCode() + " " + List.of(1, "a", 2.5).hashCode() + " " + Map.of("a", 1).hashCode() + " " + Objects.hash(1, "x", null, true, 2L) + " " + Set.of("a", "b").hashCode() + " " + Optional.of("z").hashCode() + " " + Objects.hash(new K(2), List.of(new K(1))));
+
+    Set<K> ks = new HashSet<>(List.of(new K(1), new K(5), new K(1)));
+    IO.println(ks);
+    IO.println(Set.of(new K(1)).contains(new K(1)));
+    IO.println(List.of(new K(3)).hashCode());
+
+    IO.println(Stream.of(new K(1), new K(2), new K(1)).collect(Collectors.groupingBy(k -> new K(k.v % 2), Collectors.counting())));
+    IO.println(Stream.of(new K(1), new K(1)).collect(Collectors.toSet()).size());
+
+    N n = new N(1);
+    Set<N> ns = new HashSet<>();
+    ns.add(n);
+    n.v = 9;
+    IO.println(ns.contains(n));
+    Map<N, Integer> nm = new HashMap<>();
+    nm.put(n, 1);
+    n.v = 10;
+    IO.println(nm.get(n));
+    IO.println(Co.R.hashCode() == Co.R.hashCode());
+
+    Set<Pt> ps = new HashSet<>();
+    for (int i = 0; i < 20; i++) ps.add(new Pt(i, "p" + i % 3));
+    IO.println(ps);
+
+    Set<List<Integer>> ls = new HashSet<>();
+    for (int i = 0; i < 9; i++) ls.add(List.of(i, i * 31));
+    IO.println(ls);
+    int[] ar = {1};
+    IO.println(ar.hashCode() == ar.hashCode());
+    Set<int[]> as = new HashSet<>();
+    as.add(ar);
+    ar[0] = 5;
+    IO.println(as.contains(ar));
+
+    Set<String> lk = Collections.unmodifiableSet(new LinkedHashSet<>(List.of("z", "a", "m")));
+    IO.println(lk);
+
+}
+"#,
+        expected_output: "3198 1074037727 96 33165755 195 122 1433\n[K5, K1]\ntrue\n52\n{K0=1, K1=2}\n1\ntrue\n1\ntrue\n[Pt[x=0, s=p0], Pt[x=1, s=p1], Pt[x=2, s=p2], Pt[x=18, s=p0], Pt[x=19, s=p1], Pt[x=15, s=p0], Pt[x=16, s=p1], Pt[x=17, s=p2], Pt[x=12, s=p0], Pt[x=13, s=p1], Pt[x=14, s=p2], Pt[x=9, s=p0], Pt[x=10, s=p1], Pt[x=11, s=p2], Pt[x=6, s=p0], Pt[x=7, s=p1], Pt[x=8, s=p2], Pt[x=3, s=p0], Pt[x=4, s=p1], Pt[x=5, s=p2]]\n[[0, 0], [8, 248], [7, 217], [6, 186], [5, 155], [4, 124], [3, 93], [2, 62], [1, 31]]\ntrue\ntrue\n[z, a, m]\n",
+    },
+    PositiveCase {
+        name: "issue84_identity_hash",
+        source: r#"
+import java.util.*;
+
+class P {}
+void main() {
+    P p = new P();
+    Object o = p;
+    IO.println(o.hashCode() == p.hashCode());
+    IO.println(p.hashCode() == p.hashCode());
+    IO.println(Objects.hashCode(p) == p.hashCode());
+    IO.println(System.identityHashCode(p) == p.hashCode());
+    IO.println(p.toString().equals("P@" + Integer.toHexString(p.hashCode())) || p.toString().endsWith("P@" + Integer.toHexString(p.hashCode())));
+    List<P> l = List.of(p);
+    IO.println(l.get(0).hashCode() == p.hashCode());
+    IO.println(new P().hashCode() == new P().hashCode());
+    Set<P> s = new HashSet<>();
+    s.add(p);
+    IO.println(s.contains(p));
+}
+"#,
+        expected_output: "true\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue84_integer_elements",
+        source: r#"
+import java.util.*;
+
+void main() {
+    List<Integer> l = List.of(1000, 1000);
+    IO.println(l.get(0) == l.get(1));
+    List<Integer> k = List.of(100, 100);
+    IO.println(k.get(0) == k.get(1));
+    List<Integer> a = new ArrayList<>();
+    a.add(1000);
+    a.add(1000);
+    IO.println(a.get(0) == a.get(1));
+    IO.println(a.get(0).equals(a.get(1)));
+    IO.println(a.get(0) == 1000);
+    Integer x = a.get(0);
+    IO.println(x == a.get(0));
+    Map<String,Integer> m = new HashMap<>();
+    m.put("a", 500);
+    m.put("b", 500);
+    IO.println(m.get("a") == m.get("b"));
+    IO.println(l.get(0) == l.get(0));
+    Integer c = 128, d = 128;
+    IO.println(c == d);
+}
+"#,
+        expected_output: "false\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue84_map_order",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+void main() {
+    Map<String, Integer> m = new HashMap<>();
+    for (int i = 0; i < 60; i++) {
+        m.put("k" + (i * 37 % 61) + "x", i);
+        if (i % 5 == 0) m.remove("k" + i + "x");
+    }
+    IO.println(m);
+    Set<String> s = new HashSet<>(m.keySet());
+    IO.println(s);
+    Map<String, Integer> c = new HashMap<>(m);
+    IO.println(c);
+    Map<Integer, Integer> im = new HashMap<>();
+    for (int i = 0; i < 40; i++) im.put(i * 1000003, i);
+    IO.println(im);
+    Map<String,Integer> e = new HashMap<>(64);
+    e.putAll(m);
+    IO.println(e);
+    IO.println(Stream.of("a","bb","cc","dddddddd").collect(Collectors.groupingBy(String::length)));
+}
+"#,
+        expected_output: "{k52x=8, k60x=28, k9x=53, k5x=43, k1x=33, k28x=9, k48x=59, k16x=40, k36x=29, k44x=49, k56x=18, k12x=30, k20x=50, k32x=19, k51x=36, k6x=15, k2x=5, k19x=17, k39x=6, k59x=56, k27x=37, k35x=57, k47x=26, k11x=58, k23x=27, k31x=47, k43x=16, k7x=48, k3x=38, k18x=45, k26x=4, k38x=34, k46x=54, k58x=23, k14x=35, k22x=55, k34x=24, k42x=44, k54x=13, k10x=25, k41x=11, k8x=20, k4x=10, k17x=12, k29x=42, k37x=1, k49x=31, k13x=2, k57x=51, k25x=32, k33x=52, k53x=41, k21x=22}\n[k52x, k60x, k9x, k5x, k1x, k28x, k48x, k16x, k36x, k44x, k56x, k12x, k20x, k32x, k51x, k6x, k2x, k19x, k39x, k59x, k27x, k35x, k47x, k11x, k23x, k31x, k43x, k7x, k3x, k18x, k26x, k38x, k46x, k58x, k14x, k22x, k34x, k42x, k54x, k10x, k41x, k8x, k4x, k17x, k29x, k37x, k49x, k13x, k57x, k25x, k33x, k53x, k21x]\n{k52x=8, k60x=28, k9x=53, k5x=43, k1x=33, k28x=9, k48x=59, k16x=40, k36x=29, k44x=49, k56x=18, k12x=30, k20x=50, k32x=19, k51x=36, k6x=15, k2x=5, k19x=17, k39x=6, k59x=56, k27x=37, k35x=57, k47x=26, k11x=58, k23x=27, k31x=47, k43x=16, k7x=48, k3x=38, k18x=45, k26x=4, k38x=34, k46x=54, k58x=23, k14x=35, k22x=55, k34x=24, k42x=44, k54x=13, k10x=25, k41x=11, k8x=20, k4x=10, k17x=12, k29x=42, k37x=1, k49x=31, k13x=2, k57x=51, k25x=32, k33x=52, k53x=41, k21x=22}\n{0=0, 26000078=26, 5000015=5, 16000048=16, 31000093=31, 10000030=10, 11000033=11, 32000096=32, 6000018=6, 15000045=15, 36000108=36, 27000081=27, 1000003=1, 20000060=20, 22000066=22, 9000027=9, 12000036=12, 30000090=30, 33000099=33, 2000006=2, 19000057=19, 23000069=23, 37000111=37, 34000102=34, 13000039=13, 8000024=8, 3000009=3, 18000054=18, 24000072=24, 39000117=39, 29000087=29, 17000051=17, 4000012=4, 38000114=38, 25000075=25, 7000021=7, 14000042=14, 21000063=21, 28000084=28, 35000105=35}\n{k52x=8, k60x=28, k9x=53, k5x=43, k1x=33, k28x=9, k48x=59, k16x=40, k36x=29, k44x=49, k56x=18, k12x=30, k20x=50, k32x=19, k51x=36, k6x=15, k2x=5, k19x=17, k39x=6, k59x=56, k27x=37, k35x=57, k47x=26, k11x=58, k23x=27, k31x=47, k43x=16, k7x=48, k3x=38, k18x=45, k26x=4, k38x=34, k46x=54, k58x=23, k14x=35, k22x=55, k34x=24, k42x=44, k54x=13, k10x=25, k41x=11, k8x=20, k4x=10, k17x=12, k29x=42, k37x=1, k49x=31, k13x=2, k57x=51, k25x=32, k33x=52, k53x=41, k21x=22}\n{1=[a], 2=[bb, cc], 8=[dddddddd]}\n",
+    },
+    PositiveCase {
+        name: "issue84_merge_order",
+        source: r#"
+import java.util.*;
+
+void main() {
+    Map<String, Integer> m = new HashMap<>();
+    for (String w : "the quick brown fox jumps over the lazy dog".split(" ")) m.merge(w, 1, Integer::sum);
+    IO.println(m);
+    IO.println(m.keySet());
+}
+"#,
+        expected_output: "{over=1, the=2, quick=1, lazy=1, jumps=1, brown=1, dog=1, fox=1}\n[over, the, quick, lazy, jumps, brown, dog, fox]\n",
+    },
+    PositiveCase {
+        name: "issue84_random_methods",
+        source: r#"
+import java.util.*;
+
+void main() {
+    Random r = new Random(3);
+    IO.println(r.nextGaussian() + " " + r.nextGaussian() + " " + r.nextGaussian());
+    IO.println(r.ints(4, 0, 10).boxed().toList());
+    IO.println(r.nextInt(16) + " " + r.nextInt(1 << 30) + " " + r.nextInt(1500000000) + " " + r.nextFloat());
+    IO.println(r.doubles(2).sum());
+    IO.println(r.ints(3).sum());
+    r.setSeed(5);
+    IO.println(r.nextInt());
+    IO.println(r.nextDouble(2.0, 3.0) + " " + r.nextLong(100) + " " + r.nextDouble(5));
+}
+"#,
+        expected_output: "0.1522797214496331 -0.28274022892366824 -1.1666487967487917\n[7, 4, 1, 6]\n12 145184068 327992911 0.71190906\n1.9094225260311206\n-1478261467\n-1157408321\n2.1766020817795155 10 4.724873264270812\n",
+    },
+    PositiveCase {
+        name: "issue84_random_ranges",
+        source: r#"
+import java.util.*;
+
+void main() {
+
+    Random r = new Random(1);
+    int[] d = new int[6];
+    for (int i = 0; i < 600; i++) d[r.nextInt(6)]++;
+    IO.println(Arrays.toString(d));
+    for (int i = 0; i < 5; i++) IO.print(r.nextInt(1, 7) + " ");
+    IO.println();
+    IO.println(r.nextInt(-5, 6) + " " + r.nextInt(Integer.MIN_VALUE, Integer.MAX_VALUE) + " " + r.nextLong(5L, 1L << 50) + " " + r.nextDouble(1.5));
+    IO.println(new Random(0).nextInt(10));
+    IO.println(new Random(-3L).nextInt(1000));
+    IO.println(new Random(10).ints(5, 1, 7).boxed().toList());
+    IO.println(new Random(10).ints(1, 7).limit(5).sum());
+    IO.println(new Random(3).doubles(3, 0, 2).boxed().toList());
+    IO.println(new Random(3).longs(2).boxed().toList());
+    IO.println(new Random(5).ints(4).max().getAsInt());
+
+    try {
+        r.nextInt(0);
+    } catch (IllegalArgumentException e) {
+        IO.println(e.getMessage());
+    }
+    try {
+        r.nextInt(5, 5);
+    } catch (IllegalArgumentException e) {
+        IO.println(e.getMessage());
+    }
+    int s = new Random().nextInt(10);
+    IO.println(s >= 0 && s < 10);
+    double m = Math.random();
+    IO.println(m >= 0 && m < 1);
+
+    List<String> c = new ArrayList<>(List.of("a", "b", "c", "d"));
+    Collections.shuffle(c, new Random(42));
+    IO.println(c);
+    Collections.shuffle(c);
+    IO.println(c.size());
+    List<Integer> l = new ArrayList<>(List.of(5, 300, 300, 7));
+    l.remove(l.get(0));
+    IO.println(l);
+    IO.println(l.get(0) == l.get(0));
+    IO.println(l.get(0) != l.get(1));
+    IO.println(l.get(0).equals(l.get(1)));
+    Integer mx = l.get(0);
+    IO.println(mx == l.get(0));
+    if (l.get(0) < l.get(2)) IO.println("x");
+    IO.println(l.get(0) == 300);
+
+}
+"#,
+        expected_output: "[98, 97, 86, 100, 109, 110]\n2 2 5 2 6 \n5 -1254443527 322744170917973 1.077218677177726\n0\n164\n[4, 1, 4, 1, 5]\n15\n[1.462114738297724, 0.14198406950386278, 0.13424001878099912]\n[-4961115986754665064, 1309571695633557482]\n758500184\nbound must be positive\nbound must be greater than origin\ntrue\ntrue\n[d, b, a, c]\n4\n[300, 300, 7]\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue84_random_sequence",
+        source: r#"
+import java.util.*;
+
+void main() {
+    Random r = new Random(42);
+    IO.println(r.nextInt(100) + " " + r.nextInt(100) + " " + r.nextInt() + " " + r.nextLong() + " " + r.nextDouble() + " " + r.nextBoolean() + " " + r.nextInt(5, 10));
+}
+"#,
+        expected_output: "30 63 -1360544799 884324181205335268 0.9420735430282128 true 9\n",
+    },
+    PositiveCase {
+        name: "issue84_reference_equality",
+        source: r#"
+import java.util.*;
+
+record P(int a) {}
+
+void main() {
+    P a = new P(1), b = new P(1);
+    IO.println(a == b);
+    IO.println(a.equals(b));
+    List<Integer> l = new ArrayList<>(List.of(1)), m = new ArrayList<>(l);
+    IO.println(l == m);
+    IO.println(l.equals(m));
+    IO.println(l != m);
+    Object o = a;
+    IO.println(o == b);
+    IO.println(o.equals(b));
+    Map<String,Integer> x = new HashMap<>(), y = new HashMap<>();
+    IO.println(x == y);
+    IO.println(x.equals(y));
+    Optional<Integer> q = Optional.of(1), r = Optional.of(1);
+    double d = Double.NaN;
+    IO.println(d == d);
+    Exception e1 = new Exception("a"), e2 = new Exception("a");
+    IO.println(e1 == e1);
+}
+"#,
+        expected_output: "false\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue84_seeded_shuffle",
+        source: r#"
+import java.util.*;
+
+void main() {
+    List<Integer> l = new ArrayList<>(List.of(1,2,3,4,5,6,7));
+    Collections.shuffle(l, new Random(7));
+    IO.println(l);
+}
+"#,
+        expected_output: "[6, 7, 2, 5, 1, 3, 4]\n",
+    },
+    PositiveCase {
+        name: "issue84_word_count_order",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+void main() {
+
+    String t = "It was the best of times it was the worst of times it was the age of wisdom it was the age of foolishness it was the epoch of belief it was the epoch of incredulity it was the season of light";
+
+    Map<String, Integer> a = new HashMap<>(), b = new HashMap<>(), d = new HashMap<>(), e = new HashMap<>();
+    Map<String, List<Integer>> c = new HashMap<>();
+    int i = 0;
+
+    for (String w : t.split(" ")) {
+        a.merge(w, 1, Integer::sum);
+        b.put(w, b.getOrDefault(w, 0) + 1);
+        c.computeIfAbsent(w, k -> new ArrayList<>()).add(i++);
+        d.compute(w, (k, v) -> v == null ? 1 : v + 1);
+        e.putIfAbsent(w, i);
+    }
+
+    IO.println(a);
+    IO.println(b);
+    IO.println(c);
+    IO.println(d);
+    IO.println(e);
+    Map<String, Integer> f = new HashMap<>(b);
+    IO.println(f);
+    Map<String, Integer> g = new HashMap<>();
+    g.put("zz", 1);
+    g.putAll(a);
+    IO.println(g);
+    Map<String, Integer> h = new HashMap<>(100);
+    h.putAll(a);
+    IO.println(h);
+    Set<String> s = new HashSet<>(Arrays.asList(t.split(" ")));
+    IO.println(s);
+    Set<String> s2 = new HashSet<>(5);
+    s2.addAll(s);
+    IO.println(s2);
+    IO.println(Arrays.stream(t.split(" ")).collect(Collectors.toSet()));
+    IO.println(Arrays.stream(t.split(" ")).collect(Collectors.groupingBy(w -> w, Collectors.counting())));
+    IO.println(Arrays.stream(t.split(" ")).distinct().collect(Collectors.toMap(w -> w, String::length)));
+    IO.println(Arrays.stream(t.split(" ")).collect(Collectors.toMap(w -> w, w -> 1, Integer::sum)));
+
+    a.merge("the", 1, (x, y) -> null);
+    IO.println(a.containsKey("the"));
+    a.put("nn", 5);
+    a.merge("nn", 2, (x, y) -> x * y);
+    IO.println(a.get("nn"));
+    a.clear();
+    a.put("x", 1);
+    IO.println(a);
+    a.entrySet().removeIf(x -> x.getValue() == 1);
+    IO.println(a.isEmpty());
+
+}
+"#,
+        expected_output: "{was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{was=7, best=1, epoch=2, It=1, it=6, wisdom=1, the=7, times=2, incredulity=1, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{was=[1, 7, 13, 19, 25, 31, 37], epoch=[27, 33], best=[3], it=[6, 12, 18, 24, 30, 36], It=[0], wisdom=[17], the=[2, 8, 14, 20, 26, 32, 38], incredulity=[35], times=[5, 11], foolishness=[23], light=[41], of=[4, 10, 16, 22, 28, 34, 40], season=[39], worst=[9], belief=[29], age=[15, 21]}\n{was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{was=2, best=4, epoch=28, It=1, it=7, wisdom=18, the=3, times=6, incredulity=36, foolishness=24, light=42, of=5, season=40, worst=10, belief=30, age=16}\n{was=7, best=1, epoch=2, It=1, it=6, wisdom=1, the=7, times=2, incredulity=1, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{zz=1, was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{incredulity=1, foolishness=1, season=1, it=6, light=1, worst=1, epoch=2, best=1, It=1, wisdom=1, times=2, of=7, belief=1, was=7, the=7, age=2}\n[best, epoch, It, wisdom, times, incredulity, foolishness, of, season, belief, was, it, the, light, worst, age]\n[was, best, epoch, It, it, wisdom, the, times, incredulity, foolishness, light, of, season, worst, belief, age]\n[was, best, epoch, It, it, wisdom, the, times, incredulity, foolishness, light, of, season, worst, belief, age]\n{was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{was=3, best=4, epoch=5, It=2, it=2, wisdom=6, the=3, times=5, incredulity=11, foolishness=11, light=5, of=2, season=6, worst=5, belief=6, age=3}\n{was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\nfalse\n10\n{x=1}\ntrue\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -5559,6 +5942,47 @@ void main() {
         break;
         default: IO.println("d");
     }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue84_next_long_to_int",
+        source: r#"
+import java.util.*;
+
+void main() {
+    int x = new Random(1).nextLong();
+    IO.println(x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue84_random_long_bound",
+        source: r#"
+import java.util.*;
+
+void main() {
+    IO.println(new Random(1).nextInt(3L));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue84_random_string_bound",
+        source: r#"
+import java.util.*;
+
+void main() {
+    IO.println(new Random(1).nextInt("a"));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue84_random_too_many_args",
+        source: r#"
+import java.util.*;
+
+void main() {
+    IO.println(new Random(1).nextInt(1, 2, 3));
 }
 "#,
     },

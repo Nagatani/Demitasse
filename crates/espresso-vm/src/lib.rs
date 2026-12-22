@@ -1,4 +1,15 @@
+/// `Result` のエラーを、標準ライブラリの各モジュールの戻り値の形にして返す
+macro_rules! try_vm {
+    ($e:expr) => {
+        match $e {
+            Ok(v) => v,
+            Err(outcome) => return Some(Err(outcome)),
+        }
+    };
+}
+
 pub mod clock;
+pub mod random;
 pub mod hash_table;
 pub mod stdlib_io;
 pub mod stdlib_lang_stream;

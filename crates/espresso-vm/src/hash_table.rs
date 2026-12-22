@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::value::{NativeValue, Value};
+use crate::value::{identity_hash, NativeValue, Value};
 
 /// Java-compatible `Object.hashCode()` for primitive/String/built-in values.
 pub fn java_hash_code(v: &Value) -> i32 {
@@ -26,7 +26,8 @@ pub fn java_hash_code(v: &Value) -> i32 {
             }
             h
         }
-        Value::Array(rc) | Value::List(rc) => {
+        Value::Array(rc) => identity_hash(rc),
+        Value::List(rc) => {
             let mut h: i32 = 1;
             for el in rc.borrow().iter() {
                 h = h.wrapping_mul(31).wrapping_add(java_hash_code(el));
@@ -47,13 +48,8 @@ pub fn java_hash_code(v: &Value) -> i32 {
             }
             h
         }
-        Value::Object { class_id, fields } => {
-            let mut h: i32 = (*class_id as i32).wrapping_mul(31);
-            for f in fields.borrow().iter() {
-                h = h.wrapping_mul(31).wrapping_add(java_hash_code(f));
-            }
-            h
-        }
+        Value::Object { fields, .. } => identity_hash(fields),
+        Value::Native(NativeValue::MapEntry(pair)) => java_hash_code(&pair.0) ^ java_hash_code(&pair.1),
         Value::Optional(opt) => opt.as_deref().map(java_hash_code).unwrap_or(0),
         other => {
             let s = other.to_java_string();
@@ -67,6 +63,16 @@ pub fn java_hash_code(v: &Value) -> i32 {
 }
 
 /// OpenJDK `HashMap.hash(Object key)`: `(h = key.hashCode()) ^ (h >>> 16)`.
+#[inline]
+fn first_cap(initial_cap: usize) -> usize {
+    if initial_cap == 0 { 16 } else { initial_cap }
+}
+
+/// `n` 個の要素をまとめて入れるときに、JDK が用意する表の大きさ
+pub fn capacity_for(n: usize) -> usize {
+    (n as f32 / 0.75 + 1.0) as usize
+}
+
 #[inline]
 fn jdk_spread(v: &Value) -> u32 {
     let h = java_hash_code(v) as u32;
@@ -114,6 +120,8 @@ pub struct JavaHashMap {
     next_seq: u64,
     pub immutable: bool,
     pub mod_count: u64,
+    /// 最初に作る表の大きさ（0 なら 16）
+    initial_cap: usize,
 }
 
 impl Default for JavaHashMap {
@@ -132,6 +140,7 @@ impl JavaHashMap {
             next_seq: 0,
             immutable: false,
             mod_count: 0,
+            initial_cap: 0,
         }
     }
 
@@ -144,6 +153,7 @@ impl JavaHashMap {
             next_seq: 0,
             immutable: false,
             mod_count: 0,
+            initial_cap: 0,
         }
     }
 
@@ -156,6 +166,7 @@ impl JavaHashMap {
             next_seq: 0,
             immutable: false,
             mod_count: 0,
+            initial_cap: 0,
         }
     }
 
@@ -210,11 +221,12 @@ impl JavaHashMap {
         self.next_seq = 0;
     }
 
+    /// `new HashMap(cap)` のように、最初の表の大きさを決める
+    pub fn set_initial_capacity(&mut self, cap: usize) {
+        self.initial_cap = self.initial_cap.max(cap.max(1).next_power_of_two());
+    }
+
     fn ensure_cap(&mut self) {
-        if self.buckets.is_empty() {
-            self.buckets = vec![Vec::new(); 16];
-            return;
-        }
         let cap = self.buckets.len();
         let threshold = (cap * 3) / 4;
         if self.len > threshold {
@@ -264,7 +276,7 @@ impl JavaHashMap {
             return Ok(self.tree_put(key, value));
         }
         if self.buckets.is_empty() {
-            self.buckets = vec![Vec::new(); 16];
+            self.buckets = vec![Vec::new(); first_cap(self.initial_cap)];
         }
         let mask = self.buckets.len() - 1;
         let idx = (h as usize) & mask;
@@ -281,6 +293,43 @@ impl JavaHashMap {
         self.mod_count += 1;
         self.ensure_cap();
         Ok(None)
+    }
+
+    /// `putAll` やコピーで、これから `n` 個を入れるときに表を広げておく
+    pub fn reserve(&mut self, n: usize) {
+        if n == 0 || self.tree.is_some() {
+            return;
+        }
+        if self.buckets.is_empty() {
+            self.set_initial_capacity(capacity_for(n));
+        } else {
+            while n > self.buckets.len() * 3 / 4 {
+                self.resize(self.buckets.len() * 2);
+            }
+        }
+    }
+
+    /// `merge` / `compute` / `computeIfAbsent` は、値を調べる前に表を広げる
+    pub fn grow_before_compute(&mut self) {
+        if !self.buckets.is_empty() {
+            self.ensure_cap();
+        }
+    }
+
+    /// `merge` / `compute` / `computeIfAbsent` で、まだないキーを加える。JDK では、同じバケットの先頭に入る
+    pub fn insert_first(&mut self, h: u32, key: Value, value: Value) {
+        if self.tree.is_some() {
+            self.tree_put(key, value);
+            return;
+        }
+        if self.buckets.is_empty() {
+            self.buckets = vec![Vec::new(); first_cap(self.initial_cap)];
+        }
+        let idx = (h as usize) & (self.buckets.len() - 1);
+        self.buckets[idx].insert(0, (h, key, value, self.next_seq));
+        self.next_seq += 1;
+        self.len += 1;
+        self.mod_count += 1;
     }
 
     pub fn get_with_hash<E, F>(&self, h: u32, key: &Value, mut eq: F) -> Result<Option<Value>, E>
@@ -338,7 +387,7 @@ impl JavaHashMap {
             return self.tree_put(key, value);
         }
         if self.buckets.is_empty() {
-            self.buckets = vec![Vec::new(); 16];
+            self.buckets = vec![Vec::new(); first_cap(self.initial_cap)];
         }
         let h = jdk_spread(&key);
         let mask = self.buckets.len() - 1;
@@ -464,6 +513,8 @@ pub struct JavaHashSet {
     pub backing_map: Option<Rc<RefCell<JavaHashMap>>>,
     pub immutable: bool,
     pub mod_count: u64,
+    /// 最初に作る表の大きさ（0 なら 16）
+    initial_cap: usize,
 }
 
 impl Default for JavaHashSet {
@@ -483,6 +534,7 @@ impl JavaHashSet {
             backing_map: None,
             immutable: false,
             mod_count: 0,
+            initial_cap: 0,
         }
     }
 
@@ -496,6 +548,7 @@ impl JavaHashSet {
             backing_map: None,
             immutable: false,
             mod_count: 0,
+            initial_cap: 0,
         }
     }
 
@@ -509,6 +562,7 @@ impl JavaHashSet {
             backing_map: None,
             immutable: false,
             mod_count: 0,
+            initial_cap: 0,
         }
     }
 
@@ -595,11 +649,12 @@ impl JavaHashSet {
         }
     }
 
+    /// `new HashMap(cap)` のように、最初の表の大きさを決める
+    pub fn set_initial_capacity(&mut self, cap: usize) {
+        self.initial_cap = self.initial_cap.max(cap.max(1).next_power_of_two());
+    }
+
     fn ensure_cap(&mut self) {
-        if self.buckets.is_empty() {
-            self.buckets = vec![Vec::new(); 16];
-            return;
-        }
         let cap = self.buckets.len();
         let threshold = (cap * 3) / 4;
         if self.len > threshold {
@@ -653,7 +708,7 @@ impl JavaHashSet {
             return Ok(self.tree_add(val));
         }
         if self.buckets.is_empty() {
-            self.buckets = vec![Vec::new(); 16];
+            self.buckets = vec![Vec::new(); first_cap(self.initial_cap)];
         }
         let mask = self.buckets.len() - 1;
         let idx = (h as usize) & mask;
@@ -726,7 +781,7 @@ impl JavaHashSet {
             return self.tree_add(val);
         }
         if self.buckets.is_empty() {
-            self.buckets = vec![Vec::new(); 16];
+            self.buckets = vec![Vec::new(); first_cap(self.initial_cap)];
         }
         let h = jdk_spread(&val);
         let idx = (h as usize) & (self.buckets.len() - 1);

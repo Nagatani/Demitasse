@@ -198,7 +198,7 @@ pub struct StringTokenizerState {
 
 #[derive(Debug, Clone)]
 pub enum NativeValue {
-    Random(Rc<RefCell<u64>>),
+    Random(Rc<RefCell<crate::random::JavaRandom>>),
     Uuid(String),
     StringJoiner(Rc<RefCell<StringJoinerState>>),
     BigDecimal {
@@ -747,7 +747,7 @@ impl Value {
                     Some(Value::Array(_)) => "[[",
                     _ => "[Ljava.lang.Object;",
                 };
-                format!("{}@{:x}", prefix, Rc::as_ptr(rc) as usize)
+                format!("{}@{:x}", prefix, identity_hash(rc))
             }
             Value::List(rc) => {
                 let borrow = rc.borrow();
@@ -941,6 +941,11 @@ impl Value {
             _ => self.equals(other),
         }
     }
+}
+
+/// 同じオブジェクトなら常に同じ値になる、`Object.hashCode()` の値
+pub fn identity_hash<T: ?Sized>(rc: &Rc<T>) -> i32 {
+    ((Rc::as_ptr(rc) as *const () as usize >> 3) & 0x7fff_ffff) as i32
 }
 
 fn format_java_float(f: f32) -> String {

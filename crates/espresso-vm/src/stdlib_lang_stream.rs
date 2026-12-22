@@ -145,20 +145,19 @@ pub(crate) fn dispatch_lang_stream(
             } else {
                 Value::new_map(Vec::new())
             };
-            let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
-            for item in items {
-                let key = match vm.call_closure_sync(&classifier, vec![item.clone()], line) {
-                    Ok(k) => k,
-                    Err(o) => return Some(Err(o)),
-                };
-                if let Some((_, bucket)) = groups.iter_mut().find(|(k, _)| vm.values_equal(k, &key)) {
-                    bucket.push(item);
-                } else {
-                    groups.push((key, vec![item]));
-                }
-            }
             if let Value::Map(ref rc) = map_val {
+                for item in items {
+                    let key = try_vm!(vm.call_closure_sync(&classifier, vec![item.clone()], line));
+                    if let Some(Value::List(bucket)) = try_vm!(vm.map_get_for_compute(rc, &key, line)) {
+                        bucket.borrow_mut().push(item);
+                    } else {
+                        try_vm!(vm.map_insert_computed(rc, key, Value::new_list(vec![item]), line));
+                    }
+                }
+                let groups = rc.borrow().entries();
                 for (k, bucket) in groups {
+                    let Value::List(bucket) = bucket else { continue };
+                    let bucket = bucket.borrow().clone();
                     let collected = match collect_group(vm, args.get(3), bucket, line) {
                         Ok(v) => v,
                         Err(o) => return Some(Err(o)),
@@ -210,41 +209,18 @@ pub(crate) fn dispatch_lang_stream(
                 Some(Value::Closure(c)) => Some(c),
                 _ => None,
             };
-            let mut entries: Vec<(Value, Value)> = Vec::new();
-            for item in items {
-                let k = match vm.call_closure_sync(&key_fn, vec![item.clone()], line) {
-                    Ok(v) => v,
-                    Err(o) => return Some(Err(o)),
-                };
-                let v = match vm.call_closure_sync(&val_fn, vec![item], line) {
-                    Ok(v) => v,
-                    Err(o) => return Some(Err(o)),
-                };
-                if let Some((_, existing)) = entries.iter_mut().find(|(ek, _)| vm.values_equal(ek, &k)) {
-                    if let Some(ref mf) = merge_fn {
-                        let merged = match vm.call_closure_sync(mf, vec![existing.clone(), v], line) {
-                            Ok(m) => m,
-                            Err(o) => return Some(Err(o)),
-                        };
-                        *existing = merged;
-                    } else {
-                        *existing = v;
-                    }
-                } else {
-                    entries.push((k, v));
-                }
-            }
-            let Some(Value::Closure(factory)) = args.get(4) else {
-                return Some(Ok(Value::new_map(entries)));
-            };
-            let map = match vm.call_closure_sync(factory, Vec::new(), line) {
-                Ok(m) => m,
-                Err(o) => return Some(Err(o)),
+            let map = match args.get(4) {
+                Some(Value::Closure(factory)) => try_vm!(vm.call_closure_sync(factory, Vec::new(), line)),
+                _ => Value::new_map(Vec::new()),
             };
             if let Value::Map(rc) = &map {
-                for (k, v) in entries {
-                    if let Err(o) = vm.map_put(rc, k, v, line) {
-                        return Some(Err(o));
+                for item in items {
+                    let k = try_vm!(vm.call_closure_sync(&key_fn, vec![item.clone()], line));
+                    let v = try_vm!(vm.call_closure_sync(&val_fn, vec![item], line));
+                    if let Some(merge) = &merge_fn {
+                        try_vm!(vm.map_merge(rc, k, v, merge, line));
+                    } else {
+                        try_vm!(vm.map_put(rc, k, v, line));
                     }
                 }
             }
