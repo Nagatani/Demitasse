@@ -10,6 +10,8 @@ use crate::span::Span;
 use crate::types::{BuiltinClass, ElemType, SimpleElemType, Type};
 
 mod closures;
+mod flow;
+use flow::{const_int, pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
 use closures::{is_anon_class_name, AnonClass, AnonFrame, GenericSig};
 
 #[derive(Debug, Clone)]
@@ -87,6 +89,8 @@ pub enum TypedStmtKind {
         selector: TypedExpr,
         selector_slot: u16,
         arms: Vec<TypedSwitchArm>,
+        /// どの値でも、いずれかの case に入る
+        exhaustive: bool,
     },
     TryCatch {
         try_body: Vec<TypedStmt>,
@@ -352,6 +356,7 @@ struct ClassMethodInfo {
     return_type: Type,
     throws: Vec<String>,
     is_abstract: bool,
+    is_final: bool,
     generic: Option<Rc<GenericSig>>,
 }
 
@@ -505,6 +510,12 @@ pub struct Analyzer {
     anon_stack: Vec<AnonFrame>,
     /// 解析中の匿名クラスのコンストラクタが呼ぶ、親のコンストラクタ
     anon_super_ctor: Option<CtorInfo>,
+    /// 初期値のない static final フィールド（スロット → 持ち主のクラスと、代入されたか）
+    blank_statics: HashMap<u16, (u16, bool)>,
+    /// static ブロックを解析中のクラス
+    static_init_class: Option<u16>,
+    /// 解析中の switch 式の値の型（外側から順に積む）
+    yield_types: Vec<Option<Type>>,
     /// 解析済みの匿名クラスのメソッド本体
     anon_results: HashMap<u16, TypedFunction>,
     diagnostics: Vec<Diagnostic>,
@@ -541,6 +552,9 @@ impl Analyzer {
             anon_stack: Vec::new(),
             anon_super_ctor: None,
             anon_results: HashMap::new(),
+            blank_statics: HashMap::new(),
+            static_init_class: None,
+            yield_types: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -581,7 +595,17 @@ impl Analyzer {
                 nest_host: cls.name.clone(),
                 jvm_name: cls.name.clone(),
                 is_sealed: cls.is_sealed,
-                permits: cls.permits.clone(),
+                permits: if cls.is_sealed && cls.permits.is_empty() {
+                    // permits の省略時は、同じファイルの直接の子クラスになる（JLS 8.1.6）
+                    program
+                        .classes
+                        .iter()
+                        .filter(|c| c.super_class.as_ref() == Some(&cls.name) || c.interfaces.contains(&cls.name))
+                        .map(|c| c.name.clone())
+                        .collect()
+                } else {
+                    cls.permits.clone()
+                },
                 type_param_count: cls.type_params.len(),
             });
         }
@@ -719,6 +743,7 @@ impl Analyzer {
 
         // 1. Register top-level method signatures
         let mut entry_function: Option<u16> = None;
+        let mut entry_is_top_level = false;
         let mut next_func_id: u16 = 0;
 
         let mut top_func_sigs: Vec<FuncSig> = Vec::with_capacity(program.methods.len());
@@ -787,7 +812,11 @@ impl Analyzer {
                 && return_type == Type::Void
                 && (method.params.is_empty() || is_main_with_args)
             {
-                entry_function = Some(func_id);
+                // compact source file では、トップレベルの main が起動される
+                if entry_function.is_none() || !entry_is_top_level || method.enclosing_class.is_none() {
+                    entry_function = Some(func_id);
+                    entry_is_top_level = method.enclosing_class.is_none();
+                }
             }
         }
 
@@ -869,6 +898,9 @@ impl Analyzer {
                             narrow_bits: narrow_bits_of(&f.ty),
                         },
                     );
+                    if f.is_final && f.init.is_none() {
+                        self.blank_statics.insert(slot, (i as u16, false));
+                    }
                     if cls.is_enum {
                         global_owner_class.push(None);
                         global_init_list.push((slot, fty, f.init.clone(), f.span, f.name.clone(), true));
@@ -900,6 +932,7 @@ impl Analyzer {
                     return_type: rty,
                     throws: m.throws.clone(),
                     is_abstract: m.is_abstract,
+                    is_final: m.is_final,
                     generic: GenericSig::of(m, if m.is_static { &[] } else { &cls.type_params }),
                 };
                 if m.is_static {
@@ -975,6 +1008,9 @@ impl Analyzer {
                         continue;
                     }
                     let key = mangle_method_key(mname, &minfo.params);
+                    if cid == i && vtable_by_key.get(&key).is_some_and(|(_, m)| m.is_final) {
+                        self.error(format!("final メソッド '{}' はオーバーライドできません", mname), *span);
+                    }
                     let generic_bridge_keys: Vec<String> = vtable_by_key
                         .iter()
                         .filter(|(_, (pn, pinfo))| {
@@ -1229,11 +1265,16 @@ impl Analyzer {
             self.in_static_method = true;
             for block in &program.static_inits {
                 self.push_scope();
-                for s in block {
-                    init_body.push(self.analyze_stmt(s));
-                }
+                init_body.extend(self.analyze_stmts(block));
                 self.pop_scope();
             }
+            for (i, cls) in program.classes.iter().enumerate().filter(|(_, c)| c.is_enum) {
+                self.current_class = Some(i as u16);
+                self.current_nest_host = Some(self.classes[i].nest_host.clone());
+                self.analyze_static_blocks(i as u16, &cls.static_inits, &mut init_body);
+            }
+            self.current_class = None;
+            self.current_nest_host = None;
             self.in_static_method = false;
             self.pop_scope();
             typed_functions.push(TypedFunction {
@@ -1254,7 +1295,7 @@ impl Analyzer {
         let mut class_clinit_ids: Vec<Option<u16>> = vec![None; program.classes.len()];
         for (i, cls) in program.classes.iter().enumerate() {
             let static_fields = std::mem::take(&mut class_static_inits[i]);
-            if static_fields.is_empty() && cls.static_inits.is_empty() {
+            if cls.is_enum || (static_fields.is_empty() && cls.static_inits.is_empty()) {
                 continue;
             }
             let clinit_id = typed_functions.len() as u16;
@@ -1286,13 +1327,7 @@ impl Analyzer {
                     line: span.line,
                 });
             }
-            for block in &cls.static_inits {
-                self.push_scope();
-                for s in block {
-                    body.push(self.analyze_stmt(s));
-                }
-                self.pop_scope();
-            }
+            self.analyze_static_blocks(i as u16, &cls.static_inits, &mut body);
             self.pop_scope();
             self.current_class = None;
             self.current_nest_host = None;
@@ -1306,6 +1341,15 @@ impl Analyzer {
             });
             typed_functions.extend(std::mem::take(&mut self.lambda_functions));
             class_clinit_ids[i] = Some(clinit_id);
+        }
+
+        for (i, cls) in program.classes.iter().enumerate() {
+            for f in cls.fields.iter().filter(|f| f.is_static) {
+                let slot = self.classes[i].static_fields[&f.name].slot;
+                if matches!(self.blank_statics.get(&slot), Some((_, false))) {
+                    self.error(format!("static final フィールド '{}' が初期化されていません", f.name), f.span);
+                }
+            }
         }
 
         for (fid, body) in std::mem::take(&mut self.anon_results) {
@@ -1665,18 +1709,7 @@ impl Analyzer {
             }
         }
 
-        let mut body = Vec::with_capacity(method.body.len());
-        let mut terminated = false;
-        for stmt in &method.body {
-            if terminated && !matches!(stmt.kind, StmtKind::Empty) {
-                self.error("到達不能な文です（unreachable statement）", stmt.span);
-            }
-            let ts = self.analyze_stmt(stmt);
-            if stmt_definitely_return(&ts) {
-                terminated = true;
-            }
-            body.push(ts);
-        }
+        let body = self.analyze_stmts(&method.body);
 
         self.pop_scope();
         self.handled_exceptions.pop();
@@ -1684,7 +1717,7 @@ impl Analyzer {
         if !method.is_abstract
             && minfo.return_type != Type::Void
             && minfo.return_type != Type::Error
-            && !stmts_definitely_return(&body)
+            && stmts_complete(&body)
         {
             self.error(
                 format!(
@@ -1716,7 +1749,21 @@ impl Analyzer {
 
         self.handled_exceptions.push(sig.throws.clone());
         self.push_scope();
+        let mut body = Vec::with_capacity(method.body.len());
         let param_count = if sig.is_main_with_args {
+            // 起動時の引数はいつも空なので、引数を空の配列で初期化する
+            let ty = Type::Array(ElemType::String, 1);
+            let line = method.span.line;
+            let slot = self.declare_var(&method.params[0].name, ty, false, true, method.params[0].span);
+            let value = TypedExpr { kind: TypedExprKind::BuildArray(Vec::new()), ty, line };
+            body.push(TypedStmt {
+                kind: TypedStmtKind::ExprStmt(TypedExpr {
+                    kind: TypedExprKind::Assign { slot, op: AssignOp::Assign, value: Box::new(value) },
+                    ty,
+                    line,
+                }),
+                line,
+            });
             0
         } else {
             for (p, &ty) in method.params.iter().zip(sig.params.iter()) {
@@ -1733,25 +1780,14 @@ impl Analyzer {
             method.params.len() as u8
         };
 
-        let mut body = Vec::with_capacity(method.body.len());
-        let mut terminated = false;
-        for stmt in &method.body {
-            if terminated && !matches!(stmt.kind, StmtKind::Empty) {
-                self.error("到達不能な文です（unreachable statement）", stmt.span);
-            }
-            let ts = self.analyze_stmt(stmt);
-            if stmt_definitely_return(&ts) {
-                terminated = true;
-            }
-            body.push(ts);
-        }
+        body.extend(self.analyze_stmts(&method.body));
 
         self.pop_scope();
         self.handled_exceptions.pop();
 
         if sig.return_type != Type::Void
             && sig.return_type != Type::Error
-            && !stmts_definitely_return(&body)
+            && stmts_complete(&body)
         {
             self.error(
                 format!(
@@ -1777,23 +1813,20 @@ impl Analyzer {
         let kind = match &stmt.kind {
             StmtKind::Empty => TypedStmtKind::Empty,
             StmtKind::Yield(expr) => {
-                let te = self.analyze_expr(expr);
+                let expected = self.yield_types.last().copied().flatten();
+                let te = self.analyze_expr_with_expected(expr, expected);
+                let te = match expected {
+                    Some(ty) => self.coerce_for_assignment(te, ty, expr.span, "switch 式の値"),
+                    None => te,
+                };
+                if let Some(top) = self.yield_types.last_mut() {
+                    top.get_or_insert(te.ty);
+                }
                 TypedStmtKind::Yield(te)
             }
             StmtKind::Block(stmts) => {
                 self.push_scope();
-                let mut typed = Vec::with_capacity(stmts.len());
-                let mut terminated = false;
-                for s in stmts {
-                    if terminated && !matches!(s.kind, StmtKind::Empty) {
-                        self.error("到達不能な文です（unreachable statement）", s.span);
-                    }
-                    let ts = self.analyze_stmt(s);
-                    if stmt_definitely_return(&ts) {
-                        terminated = true;
-                    }
-                    typed.push(ts);
-                }
+                let typed = self.analyze_stmts(stmts);
                 self.pop_scope();
                 TypedStmtKind::Block(typed)
             }
@@ -1964,16 +1997,23 @@ impl Analyzer {
                 let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "if 文の条件");
+                // `if (!(o instanceof P p)) return;` の p は、then 節では使えず、else 節と後続の文で使える
+                let when_false = self.hide_vars(&pattern_vars(cond, false));
                 let tt = Box::new(self.analyze_stmt(then_branch));
-                self.pop_scope();
                 let then_init = self.snapshot_initialized();
                 self.restore_initialized(&pre_init);
+                let when_true = self.hide_vars(&pattern_vars(cond, true));
+                self.show_vars(when_false.clone());
                 let te = else_branch.as_ref().map(|b| Box::new(self.analyze_stmt(b)));
+                self.show_vars(when_true);
+                self.pop_scope();
                 if let Some(ref else_stmt) = te {
                     let else_init = self.snapshot_initialized();
-                    let then_exits = stmt_exits_abruptly(&tt);
-                    let else_exits = stmt_exits_abruptly(else_stmt);
+                    let then_exits = !stmt_completes(&tt);
+                    let else_exits = !stmt_completes(else_stmt);
                     self.merge_initialized(&pre_init, &then_init, &else_init, then_exits, else_exits);
+                } else if !stmt_completes(&tt) {
+                    self.show_vars(when_false);
                 }
                 TypedStmtKind::If {
                     cond: tc,
@@ -2149,6 +2189,7 @@ impl Analyzer {
                 self.push_scope();
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
+                let mut coverage = SwitchCoverage::default();
                 let mut seen_case_keys = std::collections::HashSet::new();
                 let mut arm_inits: Vec<Vec<HashMap<String, bool>>> = Vec::new();
                 for arm in arms {
@@ -2171,6 +2212,7 @@ impl Analyzer {
                             }
                             SwitchLabel::Expr(e) => {
                                 if matches!(e.kind, ExprKind::NullLit) {
+                                    coverage.is_enhanced = true;
                                     if !seen_case_keys.insert("null".to_string()) {
                                         self.error("switch の case ラベルが重複しています", e.span);
                                     }
@@ -2178,6 +2220,7 @@ impl Analyzer {
                                 } else {
                                     let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &e.kind) {
                                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
+                                            coverage.enum_slots.insert(gvar.slot);
                                             TypedExpr {
                                                 kind: TypedExprKind::GlobalGet(gvar.slot),
                                                 ty: gvar.ty,
@@ -2200,6 +2243,10 @@ impl Analyzer {
                             }
                             SwitchLabel::TypePattern { ty, var_name, guard } => {
                                 let target = self.resolve_type_ref(ty, arm.span, false, false);
+                                coverage.is_enhanced = true;
+                                if guard.is_none() {
+                                    coverage.add_type_pattern(self, target, sel_ty);
+                                }
                                 let tag = self.type_ref_to_tag(ty, target, arm.span);
                                 let binding_slot = self.next_slot;
                                 self.next_slot += 1;
@@ -2234,6 +2281,10 @@ impl Analyzer {
                                 });
                             }
                             SwitchLabel::RecordPattern { pattern, guard } => {
+                                coverage.is_enhanced = true;
+                                if guard.is_none() {
+                                    coverage.records.push(pattern.clone());
+                                }
                                 let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), arm.span);
                                 let typed_guard = guard
                                     .as_ref()
@@ -2246,14 +2297,13 @@ impl Analyzer {
                             }
                         }
                     }
-                    let mut typed_body = Vec::with_capacity(arm.body.len());
-                    for s in &arm.body {
-                        typed_body.push(self.analyze_stmt(s));
-                    }
+                    let typed_body = self.analyze_stmts(&arm.body);
                     if arm.is_arrow || has_pattern {
                         self.pop_scope();
                     }
-                    if !typed_body.is_empty() {
+                    if stmts_complete(&typed_body) && !typed_body.is_empty()
+                        || typed_body.iter().any(|s| matches!(s.kind, TypedStmtKind::Break(_)))
+                    {
                         arm_inits.push(self.snapshot_initialized());
                     }
                     typed_arms.push(TypedSwitchArm {
@@ -2285,6 +2335,7 @@ impl Analyzer {
                     selector: ts,
                     selector_slot,
                     arms: typed_arms,
+                    exhaustive: has_default || (coverage.is_enhanced && self.covers_all(sel_ty, &coverage)),
                 }
             }
             StmtKind::TryCatch {
@@ -2718,7 +2769,12 @@ impl Analyzer {
                             ty: Type::Class(cid),
                             line,
                         },
-                        (Type::Object, Type::Array(e, d)) => TypedExpr {
+                        (Type::Array(ElemType::Object, d1), Type::Array(e, d2)) if d1 == d2 => TypedExpr {
+                            kind: ti.kind,
+                            ty: Type::Array(e, d2),
+                            line,
+                        },
+                        (Type::Object | Type::Any, Type::Array(e, d)) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
                                 tag: TypeTag::Array,
@@ -3080,7 +3136,7 @@ impl Analyzer {
                             };
                         }
                         if let Some(gvar) = self.lookup_global_or_static_field(name) {
-                            if gvar.is_final {
+                            if gvar.is_final && !(*op == AssignOp::Assign && self.assigns_blank_static(gvar.slot)) {
                                 self.error(
                                     format!("final 変数 '{}' に再代入することはできません", name),
                                     *name_span,
@@ -3217,9 +3273,13 @@ impl Analyzer {
             } => {
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "三項演算子 '? :' の条件");
-                let tt = self.analyze_expr(then_expr);
+                let when_false = self.hide_vars(&pattern_vars(cond, false));
+                let tt = self.analyze_expr_with_expected(then_expr, expected);
+                let when_true = self.hide_vars(&pattern_vars(cond, true));
+                self.show_vars(when_false);
+                let te = self.analyze_expr_with_expected(else_expr, expected);
+                self.show_vars(when_true);
                 self.pop_scope();
-                let te = self.analyze_expr(else_expr);
                 let (result_ty, tt, te) = if tt.ty == Type::Error || te.ty == Type::Error {
                     (Type::Error, tt, te)
                 } else if tt.ty == te.ty {
@@ -3281,7 +3341,7 @@ impl Analyzer {
                 } else if tt.ty == Type::Null && te.ty.is_reference() {
                     (te.ty, tt, te)
                 } else if tt.ty != Type::Void && te.ty != Type::Void {
-                    (Type::Object, tt, te)
+                    (self.common_type(tt.ty, te.ty, expected), tt, te)
                 } else {
                     self.error(
                         format!(
@@ -3303,10 +3363,20 @@ impl Analyzer {
                 }
             }
             ExprKind::FieldAccess { target, name } => {
-                if let Some(q) = extract_java_qualified_class(target) {
+                if self.is_compact_this(target) {
+                    if let Some(&gvar) = self.globals.get(name) {
+                        return TypedExpr {
+                            kind: TypedExprKind::GlobalGet(gvar.slot),
+                            ty: gvar.ty,
+                            line,
+                        };
+                    }
+                }
+                let nested = self.class_of_path(target).map(|cid| self.classes[cid as usize].name.clone());
+                if let Some(q) = nested.or_else(|| extract_java_qualified_class(target)) {
                     let q = &q;
                     if let Some(&cid) = self.class_name_to_id.get(q) {
-                        if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
+                        if let Some(gvar) = self.find_static_field(cid, name) {
                             return TypedExpr {
                                 kind: TypedExprKind::GlobalGet(gvar.slot),
                                 ty: gvar.ty,
@@ -3566,7 +3636,7 @@ impl Analyzer {
                         }
                     }
                     if let Some(&cid) = self.class_name_to_id.get(q) {
-                        if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
+                        if let Some(gvar) = self.find_static_field(cid, name) {
                             return TypedExpr {
                                 kind: TypedExprKind::GlobalGet(gvar.slot),
                                 ty: gvar.ty,
@@ -3602,6 +3672,15 @@ impl Analyzer {
                                 field_idx: finfo.idx,
                             },
                             ty: finfo.ty,
+                            line,
+                        };
+                    }
+                }
+                if let Type::Class(cid) = tt.ty {
+                    if let Some(gvar) = self.find_static_field(cid, name) {
+                        return TypedExpr {
+                            kind: TypedExprKind::GlobalGet(gvar.slot),
+                            ty: gvar.ty,
                             line,
                         };
                     }
@@ -3647,9 +3726,9 @@ impl Analyzer {
                         _ => error_typed_expr(line),
                     };
                 }
-                if let ExprKind::Ident(ref q) = target.kind {
-                    if let Some(&cid) = self.class_name_to_id.get(q) {
-                        if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
+                {
+                    {
+                        if let Some((q, gvar)) = self.static_place(target, name) {
                             let tv = self.analyze_expr_with_expected(value, Some(gvar.ty));
                             if gvar.is_final {
                                 self.error(
@@ -4191,14 +4270,11 @@ impl Analyzer {
                 if self.next_slot > self.max_slot {
                     self.max_slot = self.next_slot;
                 }
-                let mut result_ty = expected.unwrap_or(Type::Error);
+                self.yield_types.push(expected.filter(|&t| t != Type::Error));
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
                 let mut seen_case_keys = std::collections::HashSet::new();
-                let mut seen_enum_slots = std::collections::HashSet::new();
-                let mut seen_bools = (false, false);
-                let mut covered_type_names: std::collections::HashSet<String> = std::collections::HashSet::new();
-                let mut has_unconditional_catchall_pattern = false;
+                let mut coverage = SwitchCoverage::default();
                 for arm in arms {
                     self.push_scope();
                     let mut typed_labels = Vec::with_capacity(arm.labels.len());
@@ -4220,7 +4296,7 @@ impl Analyzer {
                                 } else {
                                     let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &e.kind) {
                                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
-                                            seen_enum_slots.insert(gvar.slot);
+                                            coverage.enum_slots.insert(gvar.slot);
                                             TypedExpr {
                                                 kind: TypedExprKind::GlobalGet(gvar.slot),
                                                 ty: gvar.ty,
@@ -4234,7 +4310,7 @@ impl Analyzer {
                                     };
                                     let coerced_lbl = self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル");
                                     if let TypedExprKind::BoolLit(b) = coerced_lbl.kind {
-                                        if b { seen_bools.0 = true; } else { seen_bools.1 = true; }
+                                        if b { coverage.bools.0 = true; } else { coverage.bools.1 = true; }
                                     }
                                     if let Some(k) = switch_label_key(&coerced_lbl) {
                                         if !seen_case_keys.insert(k) {
@@ -4247,12 +4323,7 @@ impl Analyzer {
                             SwitchLabel::TypePattern { ty, var_name, guard } => {
                                 let target = self.resolve_type_ref(ty, arm.span, false, false);
                                 if guard.is_none() {
-                                    if target == sel_ty || target == Type::Object {
-                                        has_unconditional_catchall_pattern = true;
-                                    }
-                                    if let Type::Class(tcid) = target {
-                                        covered_type_names.insert(self.classes[tcid as usize].name.clone());
-                                    }
+                                    coverage.add_type_pattern(self, target, sel_ty);
                                 }
                                 let tag = self.type_ref_to_tag(ty, target, arm.span);
                                 let binding_slot = self.next_slot;
@@ -4289,11 +4360,7 @@ impl Analyzer {
                             }
                             SwitchLabel::RecordPattern { pattern, guard } => {
                                 if guard.is_none() {
-                                    if let Pattern::Record { record_ty, .. } = pattern {
-                                        if let TypeAnn::Named(ref rname) = record_ty.base {
-                                            covered_type_names.insert(rname.clone());
-                                        }
-                                    }
+                                    coverage.records.push(pattern.clone());
                                 }
                                 let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), arm.span);
                                 let typed_guard = guard
@@ -4309,27 +4376,19 @@ impl Analyzer {
                     }
                     let typed_body = match &arm.body {
                         SwitchExprBody::Expr(e) => {
-                            let te = self.analyze_expr_with_expected(
-                                e,
-                                if result_ty == Type::Error { None } else { Some(result_ty) },
-                            );
-                            if result_ty == Type::Error {
-                                result_ty = te.ty;
+                            let known = self.yield_types.last().copied().flatten();
+                            let te = self.analyze_expr_with_expected(e, known);
+                            let te = match known {
+                                Some(ty) => self.coerce_for_assignment(te, ty, e.span, "switch 式の値"),
+                                None => te,
+                            };
+                            if let Some(top) = self.yield_types.last_mut().filter(|_| te.ty != Type::Error) {
+                                top.get_or_insert(te.ty);
                             }
-                            let te = self.coerce_for_assignment(te, result_ty, e.span, "switch 式の値");
                             TypedSwitchExprBody::Expr(te)
                         }
                         SwitchExprBody::Block(stmts) => {
-                            let mut tstmts = Vec::with_capacity(stmts.len());
-                            for s in stmts {
-                                let ts_stmt = self.analyze_stmt(s);
-                                if let TypedStmtKind::Yield(ref ye) = ts_stmt.kind {
-                                    if result_ty == Type::Error {
-                                        result_ty = ye.ty;
-                                    }
-                                }
-                                tstmts.push(ts_stmt);
-                            }
+                            let tstmts = self.analyze_stmts(stmts);
                             TypedSwitchExprBody::Block(tstmts)
                         }
                     };
@@ -4340,49 +4399,19 @@ impl Analyzer {
                     });
                 }
                 self.next_slot -= 1;
-                // Exhaustiveness check for switch expressions
-                if !has_default && !has_unconditional_catchall_pattern && sel_ty != Type::Error {
-                    match sel_ty {
+                if !has_default && !self.covers_all(sel_ty, &coverage) {
+                    let message = match sel_ty {
                         Type::Class(cid) if self.classes[cid as usize].is_enum => {
-                            let all_covered = self.classes[cid as usize]
-                                .static_fields
-                                .values()
-                                .filter(|gv| gv.ty == sel_ty)
-                                .all(|gv| seen_enum_slots.contains(&gv.slot));
-                            if !all_covered {
-                                self.error(
-                                    "switch 式が enum のすべての定数を網羅していません（不足している case または default が必要です）",
-                                    expr.span,
-                                );
-                            }
+                            "switch 式が enum のすべての定数を網羅していません（不足している case または default が必要です）"
                         }
                         Type::Class(cid) if self.classes[cid as usize].is_sealed => {
-                            let permits = self.classes[cid as usize].permits.clone();
-                            let all_covered = !permits.is_empty()
-                                && permits.iter().all(|p| covered_type_names.contains(p));
-                            if !all_covered {
-                                self.error(
-                                    "switch 式がすべてのケースを網羅していません（不足している case または default が必要です）",
-                                    expr.span,
-                                );
-                            }
+                            "switch 式がすべてのケースを網羅していません（不足している case または default が必要です）"
                         }
-                        Type::Boolean => {
-                            if !(seen_bools.0 && seen_bools.1) {
-                                self.error(
-                                    "switch 式にはすべての値を網羅するために default が必要です",
-                                    expr.span,
-                                );
-                            }
-                        }
-                        _ => {
-                            self.error(
-                                "switch 式にはすべての値を網羅するために default が必要です",
-                                expr.span,
-                            );
-                        }
-                    }
+                        _ => "switch 式にはすべての値を網羅するために default が必要です",
+                    };
+                    self.error(message, expr.span);
                 }
+                let result_ty = self.yield_types.pop().flatten().unwrap_or(Type::Error);
                 TypedExpr {
                     kind: TypedExprKind::SwitchExpr {
                         selector: Box::new(ts),
@@ -4605,18 +4634,14 @@ impl Analyzer {
 
     /// 複合代入の対象としての `target.name` を解析する（対象, 型, narrow_bits）
     fn analyze_field_place(&mut self, target: &Expr, name: &str, span: Span) -> Option<(TypedPlace, Type, u8)> {
-        if let ExprKind::Ident(ref q) = target.kind {
-            if let Some(&cid) = self.class_name_to_id.get(q) {
-                if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
-                    if gvar.is_final {
-                        self.error(
-                            format!("final フィールド '{}.{}' に再代入することはできません", q, name),
-                            span,
-                        );
-                    }
-                    return Some((TypedPlace::Global(gvar.slot), gvar.ty, gvar.narrow_bits));
-                }
+        if let Some((q, gvar)) = self.static_place(target, name) {
+            if gvar.is_final {
+                self.error(
+                    format!("final フィールド '{}.{}' に再代入することはできません", q, name),
+                    span,
+                );
             }
+            return Some((TypedPlace::Global(gvar.slot), gvar.ty, gvar.narrow_bits));
         }
         let tt = self.analyze_expr(target);
         if let Type::Class(cid) = tt.ty {
@@ -5105,6 +5130,7 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
+        let target = target.filter(|t| !self.is_compact_this(t));
 
         // Check `System.out.println` / `print` / `printf` and `System.err.*`
         if let Some(Expr {
@@ -5170,9 +5196,10 @@ impl Analyzer {
                                 None
                             }
                         })
-                        .copied();
+                        .copied()
+                        .or_else(|| target.and_then(|t| self.class_of_path(t)));
                     if let Some(cid) = nested_cid {
-                        if let Some(candidates) = self.classes[cid as usize].static_methods.get(name).cloned() {
+                        if let Some(candidates) = self.find_static_methods(cid, name) {
                             let typed_args = self.analyze_call_args(args, &candidates, 0);
                             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                             if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types) {
@@ -5783,7 +5810,7 @@ impl Analyzer {
                 };
             }
             if let Some(&cid) = self.class_name_to_id.get(q) {
-                if let Some(candidates) = self.classes[cid as usize].static_methods.get(name).cloned() {
+                if let Some(candidates) = self.find_static_methods(cid, name) {
                     let typed_args = self.analyze_call_args(args, &candidates, 0);
                     let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                     let minfo = match self.resolve_class_method_overload(&candidates, &arg_types) {
@@ -5896,7 +5923,7 @@ impl Analyzer {
                 return self.analyze_static_builtin(q, name, typed_args, args, span);
             }
             if let Some(&cid) = self.class_name_to_id.get(q) {
-                if let Some(candidates) = self.classes[cid as usize].static_methods.get(name).cloned() {
+                if let Some(candidates) = self.find_static_methods(cid, name) {
                     let typed_args = self.analyze_call_args(args, &candidates, 0);
                     let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                     let minfo = match self.resolve_class_method_overload(&candidates, &arg_types) {
@@ -6609,7 +6636,7 @@ impl Analyzer {
                     return self.analyze_class_method_call(receiver, owner, name, typed_args, args, span);
                 }
             }
-            if let Some(candidates) = static_owner.and_then(|o| self.classes[o as usize].static_methods.get(name).cloned()) {
+            if let Some(candidates) = static_owner.and_then(|o| self.find_static_methods(o, name)) {
                 let typed_args = self.analyze_call_args(args, &candidates, 0);
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                 if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types) {
@@ -6726,6 +6753,23 @@ impl Analyzer {
         if typed_args.is_empty() && self.exception_root(cid).is_some() {
             if let Some(call) = self.throwable_method_call(&receiver, name, false) {
                 return call;
+            }
+        }
+
+        // `m.f()` のように、インスタンス経由で static メソッドを呼ぶ
+        if let Some(candidates) = self.find_static_methods(cid, name) {
+            let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+            if let Some(m) = self.resolve_class_method_overload(&candidates, &arg_types) {
+                for ex in &m.throws {
+                    self.check_thrown_exception(ex, span);
+                }
+                let ctx = format!("メソッド '{}' の引数", name);
+                let args = self.coerce_call_args(typed_args, raw_args, &m.params, m.is_varargs, &ctx, line);
+                return TypedExpr {
+                    kind: TypedExprKind::CallUser { func_id: m.func_id, args },
+                    ty: self.infer_return_type(&m.generic, m.return_type, &arg_types, span),
+                    line,
+                };
             }
         }
 
@@ -10239,6 +10283,9 @@ impl Analyzer {
                 }
             }
         }
+        if is_raw_collection_array(from, to) {
+            return true;
+        }
         if let (Type::Array(ElemType::Class(sub), d1), Type::Array(ElemType::Class(sup), d2)) = (from, to) {
             return d1 == d2 && self.is_subclass(sub, sup);
         }
@@ -10290,7 +10337,7 @@ impl Analyzer {
 
     fn lookup_global_or_static_field(&self, name: &str) -> Option<GlobalVar> {
         if let Some(cid) = self.current_class {
-            if let Some(&g) = self.classes[cid as usize].static_fields.get(name) {
+            if let Some(g) = self.find_static_field(cid, name) {
                 return Some(g);
             }
         }
@@ -10355,6 +10402,9 @@ impl Analyzer {
             Ok(bound) => return bound,
             Err(expr) => expr,
         };
+        if is_raw_collection_array(expr.ty, target) {
+            return expr;
+        }
         if let (Type::Array(ElemType::Class(sub), d1), Type::Array(ElemType::Class(sup), d2)) = (expr.ty, target) {
             if d1 == d2 && self.is_subclass(sub, sup) {
                 return expr;
@@ -10374,7 +10424,7 @@ impl Analyzer {
             return expr;
         }
         if target == Type::Char {
-            if let TypedExprKind::IntLit(n) = expr.kind {
+            if let Some(n) = const_int(&expr) {
                 if (0..=65535).contains(&n) {
                     return TypedExpr {
                         kind: TypedExprKind::CharLit(n as u16),
@@ -10782,10 +10832,10 @@ impl Analyzer {
                 }
                 _ => Some(ElemType::Object),
             },
+            TypeAnn::List => Some(ElemType::List(SimpleElemType::Object)),
+            TypeAnn::Set => Some(ElemType::Set(SimpleElemType::Object)),
+            TypeAnn::Map => Some(ElemType::Map(SimpleElemType::Object, SimpleElemType::Object)),
             TypeAnn::Object
-            | TypeAnn::List
-            | TypeAnn::Set
-            | TypeAnn::Map
             | TypeAnn::Optional
             | TypeAnn::Stream
             | TypeAnn::StringBuilder
@@ -10839,6 +10889,9 @@ impl Analyzer {
                     | TypeAnn::Consumer
                     | TypeAnn::Function
                     | TypeAnn::Comparator
+                    | TypeAnn::List
+                    | TypeAnn::Set
+                    | TypeAnn::Map
             )
         {
             let elem = TypeAnn::Parameterized(Box::new(tr.base.clone()), tr.type_args.clone());
@@ -12960,50 +13013,18 @@ impl Analyzer {
     }
 }
 
-fn stmts_definitely_return(stmts: &[TypedStmt]) -> bool {
-    for s in stmts {
-        if stmt_definitely_return(s) {
-            return true;
-        }
-    }
-    false
-}
-
-fn stmt_definitely_return(stmt: &TypedStmt) -> bool {
-    match &stmt.kind {
-        TypedStmtKind::Return(_) | TypedStmtKind::Throw(_) => true,
-        TypedStmtKind::Block(stmts) => stmts_definitely_return(stmts),
-        TypedStmtKind::Labeled { stmt, .. } => stmt_definitely_return(stmt),
-        TypedStmtKind::If {
-            then_branch,
-            else_branch: Some(else_b),
-            ..
-        } => stmt_definitely_return(then_branch) && stmt_definitely_return(else_b),
-        TypedStmtKind::Switch { arms, .. } => {
-            let has_default = arms.iter().any(|a| {
-                a.labels.is_empty()
-                    || a.labels
-                        .iter()
-                        .any(|l| matches!(l, TypedSwitchLabel::Default))
-            });
-            has_default && arms.iter().all(|a| stmts_definitely_return(&a.body))
-        }
-        TypedStmtKind::While { cond, body } => {
-            matches!(cond.kind, TypedExprKind::BoolLit(true)) && !stmt_contains_break(body)
-        }
-        TypedStmtKind::For { cond: None, body, .. } => !stmt_contains_break(body),
-        TypedStmtKind::TryCatch {
-            try_body,
-            catches,
-            finally_body,
-        } => {
-            if let Some(fin) = finally_body {
-                if stmts_definitely_return(fin) {
-                    return true;
-                }
-            }
-            stmts_definitely_return(try_body)
-                && catches.iter().all(|c| stmts_definitely_return(&c.body))
+/// `List<Integer>[] g = new ArrayList[3];` のような、型引数のない要素の配列の代入
+fn is_raw_collection_array(from: Type, to: Type) -> bool {
+    use SimpleElemType::Object;
+    match (from, to) {
+        (Type::Array(a, d1), Type::Array(b, d2)) => {
+            d1 == d2
+                && matches!(
+                    (a, b),
+                    (ElemType::List(Object), ElemType::List(_))
+                        | (ElemType::Set(Object), ElemType::Set(_))
+                        | (ElemType::Map(Object, Object), ElemType::Map(_, _))
+                )
         }
         _ => false,
     }
@@ -13023,39 +13044,6 @@ fn extract_java_qualified_class(expr: &Expr) -> Option<String> {
             }
         }
         _ => None,
-    }
-}
-
-fn stmt_contains_break(stmt: &TypedStmt) -> bool {
-    match &stmt.kind {
-        TypedStmtKind::Break(_) => true,
-        TypedStmtKind::Labeled { stmt, .. } => stmt_contains_break(stmt),
-        TypedStmtKind::Block(stmts) => stmts.iter().any(stmt_contains_break),
-        TypedStmtKind::If {
-            then_branch,
-            else_branch,
-            ..
-        } => {
-            stmt_contains_break(then_branch)
-                || else_branch.as_deref().map_or(false, stmt_contains_break)
-        }
-        TypedStmtKind::TryCatch {
-            try_body,
-            catches,
-            finally_body,
-        } => {
-            try_body.iter().any(stmt_contains_break)
-                || catches.iter().any(|c| c.body.iter().any(stmt_contains_break))
-                || finally_body
-                    .as_ref()
-                    .map_or(false, |f| f.iter().any(stmt_contains_break))
-        }
-        // Nested loops/switches catch their own break
-        TypedStmtKind::While { .. }
-        | TypedStmtKind::DoWhile { .. }
-        | TypedStmtKind::For { .. }
-        | TypedStmtKind::Switch { .. } => false,
-        _ => false,
     }
 }
 
@@ -13083,19 +13071,6 @@ fn is_close_typo(actual: &str, candidate: &str) -> bool {
         }
     }
     dp[m][n] <= 2
-}
-
-fn stmt_exits_abruptly(stmt: &TypedStmt) -> bool {
-    match &stmt.kind {
-        TypedStmtKind::Return(_) | TypedStmtKind::Throw(_) => true,
-        TypedStmtKind::Block(stmts) => stmts.iter().any(stmt_exits_abruptly),
-        TypedStmtKind::If {
-            then_branch,
-            else_branch: Some(else_b),
-            ..
-        } => stmt_exits_abruptly(then_branch) && stmt_exits_abruptly(else_b),
-        _ => false,
-    }
 }
 
 fn switch_label_key(expr: &TypedExpr) -> Option<String> {

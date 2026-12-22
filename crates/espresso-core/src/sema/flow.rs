@@ -1,0 +1,444 @@
+//! 制御の流れ・switch の網羅性・定数式・名前の解決
+
+use super::*;
+use std::collections::HashSet;
+
+/// 文の並びが正常に終わりうるか（JLS 14.22 の "can complete normally"）
+pub(super) fn stmts_complete(stmts: &[TypedStmt]) -> bool {
+    stmts.iter().all(stmt_completes)
+}
+
+pub(super) fn stmt_completes(stmt: &TypedStmt) -> bool {
+    match &stmt.kind {
+        TypedStmtKind::Return(_)
+        | TypedStmtKind::Throw(_)
+        | TypedStmtKind::Break(_)
+        | TypedStmtKind::Continue(_)
+        | TypedStmtKind::Yield(_) => false,
+        TypedStmtKind::Block(stmts) => stmts_complete(stmts),
+        TypedStmtKind::Labeled { label, stmt } => stmt_completes(stmt) || breaks_out(stmt, Some(label), false),
+        TypedStmtKind::If { then_branch, else_branch: Some(else_branch), .. } => {
+            stmt_completes(then_branch) || stmt_completes(else_branch)
+        }
+        TypedStmtKind::While { cond, body } => !is_true(cond) || breaks_out(body, None, false),
+        TypedStmtKind::DoWhile { body, cond } => {
+            breaks_out(body, None, false) || (!is_true(cond) && (stmt_completes(body) || has_continue(body)))
+        }
+        TypedStmtKind::For { cond, body, .. } => {
+            cond.as_ref().is_some_and(|c| !is_true(c)) || breaks_out(body, None, false)
+        }
+        TypedStmtKind::Switch { arms, exhaustive, .. } => {
+            let ends_open = if arms.iter().any(|a| a.is_arrow) {
+                arms.iter().any(|a| stmts_complete(&a.body))
+            } else {
+                // 前の case から流れ落ちるので、正常に終わりうるのは最後のまとまりだけ
+                arms.last().is_none_or(|a| stmts_complete(&a.body))
+            };
+            !exhaustive || ends_open || arms.iter().flat_map(|a| &a.body).any(|s| breaks_out(s, None, false))
+        }
+        TypedStmtKind::TryCatch { try_body, catches, finally_body } => {
+            finally_body.as_ref().is_none_or(|f| stmts_complete(f))
+                && (stmts_complete(try_body) || catches.iter().any(|c| stmts_complete(&c.body)))
+        }
+        _ => true,
+    }
+}
+
+fn is_true(cond: &TypedExpr) -> bool {
+    matches!(cond.kind, TypedExprKind::BoolLit(true))
+}
+
+/// `label`（なければ直近のループ・switch）を抜ける break を含むか。
+/// `nested` は、内側のループ・switch の中を見ているとき true
+fn breaks_out(stmt: &TypedStmt, label: Option<&String>, nested: bool) -> bool {
+    any_jump(stmt, nested, &|s, nested| match &s.kind {
+        TypedStmtKind::Break(None) => label.is_none() && !nested,
+        TypedStmtKind::Break(l) => label.is_some() && l.as_ref() == label,
+        _ => false,
+    })
+}
+
+fn has_continue(stmt: &TypedStmt) -> bool {
+    any_jump(stmt, false, &|s, _| matches!(s.kind, TypedStmtKind::Continue(_)))
+}
+
+fn any_jump(stmt: &TypedStmt, nested: bool, found: &dyn Fn(&TypedStmt, bool) -> bool) -> bool {
+    let any = |stmts: &[TypedStmt]| stmts.iter().any(|s| any_jump(s, nested, found));
+    found(stmt, nested)
+        || match &stmt.kind {
+            TypedStmtKind::Block(stmts) => any(stmts),
+            TypedStmtKind::Labeled { stmt, .. } => any_jump(stmt, nested, found),
+            TypedStmtKind::If { then_branch, else_branch, .. } => {
+                any_jump(then_branch, nested, found)
+                    || else_branch.as_deref().is_some_and(|e| any_jump(e, nested, found))
+            }
+            TypedStmtKind::TryCatch { try_body, catches, finally_body } => {
+                any(try_body) || catches.iter().any(|c| any(&c.body)) || finally_body.as_ref().is_some_and(|f| any(f))
+            }
+            TypedStmtKind::While { body, .. }
+            | TypedStmtKind::DoWhile { body, .. }
+            | TypedStmtKind::For { body, .. }
+            | TypedStmtKind::ForEach { body, .. } => any_jump(body, true, found),
+            TypedStmtKind::Switch { arms, .. } => {
+                arms.iter().flat_map(|a| &a.body).any(|s| any_jump(s, true, found))
+            }
+            _ => false,
+        }
+}
+
+/// 条件式が `value` になったときに使えるようになるパターン変数（JLS 6.3.1）
+pub(super) fn pattern_vars(cond: &Expr, value: bool) -> Vec<String> {
+    match &cond.kind {
+        ExprKind::Unary { op: UnaryOp::Not, operand } => pattern_vars(operand, !value),
+        ExprKind::Binary { op, left, right }
+            if (*op == BinaryOp::And && value) || (*op == BinaryOp::Or && !value) =>
+        {
+            let mut vars = pattern_vars(left, value);
+            vars.extend(pattern_vars(right, value));
+            vars
+        }
+        ExprKind::InstanceOf { binding, record_pattern, .. } if value => {
+            let mut vars: Vec<String> = binding.iter().cloned().collect();
+            if let Some(p) = record_pattern {
+                collect_pattern_names(p, &mut vars);
+            }
+            vars
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn collect_pattern_names(pattern: &Pattern, out: &mut Vec<String>) {
+    match pattern {
+        Pattern::Binding { var_name, .. } => out.push(var_name.clone()),
+        Pattern::Record { components, .. } => components.iter().for_each(|c| collect_pattern_names(c, out)),
+    }
+}
+
+/// int の定数式の値（`'a' + 1` など）
+pub(super) fn const_int(expr: &TypedExpr) -> Option<i32> {
+    match &expr.kind {
+        TypedExprKind::IntLit(n) => Some(*n),
+        TypedExprKind::CharLit(c) => Some(i32::from(*c)),
+        TypedExprKind::CharToInt(e) => const_int(e),
+        TypedExprKind::ConvertNum { expr: e, to: Type::Int, from: Type::Char } => const_int(e),
+        TypedExprKind::Unary { op: UnaryOp::Neg, operand } if expr.ty == Type::Int => {
+            Some(const_int(operand)?.wrapping_neg())
+        }
+        TypedExprKind::Binary { op, left, right } if expr.ty == Type::Int => {
+            let (a, b) = (const_int(left)?, const_int(right)?);
+            match op {
+                BinaryOp::Add => Some(a.wrapping_add(b)),
+                BinaryOp::Sub => Some(a.wrapping_sub(b)),
+                BinaryOp::Mul => Some(a.wrapping_mul(b)),
+                BinaryOp::Div => a.checked_div(b),
+                BinaryOp::Mod => a.checked_rem(b),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// switch の case が、どの値を受けたかの記録
+#[derive(Default)]
+pub(super) struct SwitchCoverage {
+    pub(super) enum_slots: HashSet<u16>,
+    pub(super) bools: (bool, bool),
+    pub(super) types: HashSet<String>,
+    /// ガードのない record パターン
+    pub(super) records: Vec<Pattern>,
+    /// 対象の型すべてを受けるパターンがある
+    pub(super) catch_all: bool,
+    /// パターンか `case null` を使っている（文でも網羅が必要になる）
+    pub(super) is_enhanced: bool,
+}
+
+impl SwitchCoverage {
+    pub(super) fn add_type_pattern(&mut self, analyzer: &Analyzer, target: Type, selector: Type) {
+        if target == selector || target == Type::Object {
+            self.catch_all = true;
+        }
+        if let (Type::Class(t), Type::Class(s)) = (target, selector) {
+            self.catch_all |= analyzer.is_subclass(s, t);
+        }
+        if let Type::Class(cid) = target {
+            self.types.insert(analyzer.classes[cid as usize].name.clone());
+        }
+    }
+}
+
+impl Analyzer {
+    /// 文の並びを解析し、到達できない文をエラーにする
+    pub(super) fn analyze_stmts(&mut self, stmts: &[Stmt]) -> Vec<TypedStmt> {
+        let mut typed = Vec::with_capacity(stmts.len());
+        let mut terminated = false;
+        for s in stmts {
+            if terminated && !matches!(s.kind, StmtKind::Empty) {
+                self.error("到達不能な文です（unreachable statement）", s.span);
+                terminated = false;
+            }
+            let ts = self.analyze_stmt(s);
+            terminated |= !stmt_completes(&ts);
+            typed.push(ts);
+        }
+        typed
+    }
+
+    pub(super) fn covers_all(&self, selector: Type, cov: &SwitchCoverage) -> bool {
+        cov.catch_all
+            || match selector {
+                Type::Class(cid) => self.class_covered(cid, cov, 0),
+                Type::Boolean => cov.bools == (true, true),
+                Type::Error => true,
+                _ => false,
+            }
+    }
+
+    fn class_covered(&self, cid: u16, cov: &SwitchCoverage, depth: u8) -> bool {
+        let ci = &self.classes[cid as usize];
+        if cov.types.contains(&ci.name) {
+            return true;
+        }
+        if ci.is_enum {
+            let mut consts = ci.static_fields.values().filter(|g| g.ty == Type::Class(cid) && g.is_final).peekable();
+            return consts.peek().is_some() && consts.all(|g| cov.enum_slots.contains(&g.slot));
+        }
+        if ci.is_record {
+            let rows = cov.records.iter().map(|p| vec![Some(p)]).collect();
+            return self.rows_cover(&[Type::Class(cid)], rows);
+        }
+        ci.is_sealed
+            && (ci.is_abstract || ci.is_interface)
+            && !ci.permits.is_empty()
+            && depth < 32
+            && ci.permits.iter().all(|p| {
+                self.class_name_to_id
+                    .get(p)
+                    .is_some_and(|&sub| self.class_covered(sub, cov, depth + 1))
+            })
+    }
+
+    /// `rows` の各行（列ごとのパターン。None は何でも受ける）を合わせて、`types` のすべての値を受けるか
+    fn rows_cover(&self, types: &[Type], rows: Vec<Vec<Option<&Pattern>>>) -> bool {
+        let Some((&first, rest)) = types.split_first() else {
+            return !rows.is_empty();
+        };
+        let total: Vec<_> =
+            rows.iter().filter(|r| self.is_total(r[0], first)).map(|r| r[1..].to_vec()).collect();
+        if rows.is_empty() {
+            return false;
+        }
+        let all_total = total.len() == rows.len();
+        if self.rows_cover(rest, total) {
+            return true;
+        }
+        let Type::Class(cid) = first else { return false };
+        if all_total {
+            return false;
+        }
+        let ci = &self.classes[cid as usize];
+        if ci.is_record {
+            // record パターンを、コンポーネントの列に展開する
+            let mut columns: Vec<Type> = ci
+                .fields
+                .iter()
+                // 型引数で決まるコンポーネントは実際の型が分からないので、どのパターンでも受けるとみなす
+                .map(|f| if ci.type_param_count > 0 && f.ty == Type::Object { Type::Any } else { f.ty })
+                .collect();
+            let count = columns.len();
+            columns.extend(rest);
+            let expanded = rows
+                .iter()
+                .filter_map(|r| {
+                    let mut row = match r[0] {
+                        Some(Pattern::Record { record_ty, components })
+                            if components.len() == count && self.pattern_class(record_ty) == Some(cid) =>
+                        {
+                            components.iter().map(Some).collect()
+                        }
+                        p if self.is_total(p, first) => vec![None; count],
+                        _ => return None,
+                    };
+                    row.extend(&r[1..]);
+                    Some(row)
+                })
+                .collect();
+            return self.rows_cover(&columns, expanded);
+        }
+        ci.is_sealed
+            && (ci.is_abstract || ci.is_interface)
+            && !ci.permits.is_empty()
+            && ci.permits.iter().all(|p| {
+                self.class_name_to_id.get(p).is_some_and(|&sub| {
+                    let mut types = vec![Type::Class(sub)];
+                    types.extend(rest);
+                    self.rows_cover(&types, rows.clone())
+                })
+            })
+    }
+
+    fn pattern_class(&self, ty: &TypeRef) -> Option<u16> {
+        match &ty.base {
+            TypeAnn::Named(n) => self.class_name_to_id.get(n).copied(),
+            TypeAnn::Parameterized(base, _) => match base.as_ref() {
+                TypeAnn::Named(n) => self.class_name_to_id.get(n).copied(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// パターンが `ty` 型の値をすべて受けるか
+    fn is_total(&self, pattern: Option<&Pattern>, ty: Type) -> bool {
+        match (pattern, ty) {
+            (None, _) | (_, Type::Any) | (Some(Pattern::Binding { ty: None, .. }), _) => true,
+            (Some(Pattern::Binding { ty: Some(t), .. }), _) if t.base == TypeAnn::Var => true,
+            (Some(Pattern::Binding { ty: Some(t), .. }), Type::Class(c)) => {
+                t.base == TypeAnn::Object || self.pattern_class(t).is_some_and(|p| self.is_subclass(c, p))
+            }
+            (Some(Pattern::Binding { ty: Some(t), .. }), Type::Object) => t.base == TypeAnn::Object && t.dims == 0,
+            (Some(Pattern::Binding { .. }), _) => true,
+            (Some(Pattern::Record { .. }), _) => false,
+        }
+    }
+
+    /// 三項演算子などで、2つの参照型の両方を受けられる型
+    pub(super) fn common_type(&self, a: Type, b: Type, expected: Option<Type>) -> Type {
+        if let Some(e) = expected.filter(|e| e.is_reference() && *e != Type::Any) {
+            if self.is_assignable(a, e) && self.is_assignable(b, e) {
+                return e;
+            }
+        }
+        let (Type::Class(x), Type::Class(y)) = (a, b) else {
+            if self.is_throwable_type(a) && self.is_throwable_type(b) {
+                return Type::Exception;
+            }
+            return Type::Object;
+        };
+        let mut queue = std::collections::VecDeque::from([x]);
+        let mut seen = HashSet::new();
+        while let Some(c) = queue.pop_front() {
+            if self.is_subclass(y, c) {
+                return Type::Class(c);
+            }
+            if seen.insert(c) {
+                let ci = &self.classes[c as usize];
+                queue.extend(ci.parent);
+                queue.extend(&ci.interfaces);
+            }
+        }
+        Type::Object
+    }
+
+    /// 継承したものも含めて、クラスの static フィールドを探す
+    pub(super) fn find_static_field(&self, cid: u16, name: &str) -> Option<GlobalVar> {
+        self.static_owners(cid).into_iter().find_map(|c| self.classes[c as usize].static_fields.get(name).copied())
+    }
+
+    /// 継承したものも含めて、クラスの static メソッドを探す（インターフェースの static は継承されない）
+    pub(super) fn find_static_methods(&self, cid: u16, name: &str) -> Option<Vec<ClassMethodInfo>> {
+        self.static_owners(cid)
+            .into_iter()
+            .filter(|&c| c == cid || !self.classes[c as usize].is_interface)
+            .find_map(|c| self.classes[c as usize].static_methods.get(name).cloned())
+    }
+
+    fn static_owners(&self, cid: u16) -> Vec<u16> {
+        let mut order = vec![cid];
+        let mut i = 0;
+        while i < order.len() {
+            let ci = &self.classes[order[i] as usize];
+            for c in ci.parent.iter().chain(&ci.interfaces) {
+                if !order.contains(c) {
+                    order.push(*c);
+                }
+            }
+            i += 1;
+        }
+        order
+    }
+
+    /// `Name` / `Outer.Name` がクラスを指すなら、その番号
+    pub(super) fn class_of_path(&self, expr: &Expr) -> Option<u16> {
+        match &expr.kind {
+            ExprKind::Ident(n) if !self.is_local_or_field(n) => self.class_name_to_id.get(n).copied(),
+            ExprKind::FieldAccess { target, name } if self.is_class_prefix(target) => {
+                self.class_name_to_id.get(name).copied()
+            }
+            _ => None,
+        }
+    }
+
+    fn is_local_or_field(&self, name: &str) -> bool {
+        self.lookup_var(name).is_some()
+            || self.is_outer_capture_var(name)
+            || self.lookup_current_class_field(name).is_some()
+    }
+
+    fn is_class_prefix(&self, expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Ident(n) => {
+                // main だけを持つ外側のクラスは登録されないので、入れ子の側からも調べる
+                !self.is_local_or_field(n)
+                    && (self.class_name_to_id.contains_key(n) || self.classes.iter().any(|c| &c.nest_host == n))
+            }
+            _ => self.class_of_path(expr).is_some(),
+        }
+    }
+
+    /// compact source file の `this`（トップレベルのフィールド・メソッドを指す）
+    pub(super) fn is_compact_this(&self, expr: &Expr) -> bool {
+        matches!(expr.kind, ExprKind::This)
+            && self.current_class.is_none()
+            && self.is_compact_source
+            && !self.in_static_method
+    }
+
+    /// `Class.name` や、compact source file の `this.name` が指す変数
+    pub(super) fn static_place(&self, target: &Expr, name: &str) -> Option<(String, GlobalVar)> {
+        if self.is_compact_this(target) {
+            return self.globals.get(name).map(|&g| ("this".to_string(), g));
+        }
+        let cid = self.class_of_path(target)?;
+        Some((self.classes[cid as usize].name.clone(), self.find_static_field(cid, name)?))
+    }
+
+    /// 初期値のない static final フィールドへの、static ブロックからの代入なら true
+    pub(super) fn assigns_blank_static(&mut self, slot: u16) -> bool {
+        match self.blank_statics.get_mut(&slot) {
+            Some((owner, assigned)) if Some(*owner) == self.static_init_class => {
+                *assigned = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// static ブロックを解析する
+    pub(super) fn analyze_static_blocks(&mut self, cid: u16, blocks: &[Vec<Stmt>], body: &mut Vec<TypedStmt>) {
+        self.static_init_class = Some(cid);
+        for block in blocks {
+            self.push_scope();
+            body.extend(self.analyze_stmts(block));
+            self.pop_scope();
+        }
+        self.static_init_class = None;
+    }
+
+    pub(super) fn hide_vars(&mut self, names: &[String]) -> Vec<(String, LocalVar)> {
+        match self.scopes.last_mut() {
+            Some(scope) => names.iter().filter_map(|n| scope.remove_entry(n)).collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub(super) fn show_vars(&mut self, vars: Vec<(String, LocalVar)>) {
+        if let Some(scope) = self.scopes.last_mut() {
+            for (_, v) in &vars {
+                self.next_slot = self.next_slot.max(v.slot + 1);
+            }
+            scope.extend(vars);
+        }
+    }
+}
