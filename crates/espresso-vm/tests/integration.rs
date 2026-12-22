@@ -3145,6 +3145,34 @@ fn issue36_list_remove_integer_object_vs_int_index() {
     assert_eq!(out, "[20, 30]\n[20]\n[1, 3]\n[3]\n[5, 7]\n");
 }
 
+#[test]
+fn issue39_printf_format_exceptions_and_negative_zero_padding() {
+    // 1. Negative zero-padding puts zeros after the minus sign
+    let out = run_ok(
+        r#"
+        void main() {
+            System.out.printf("%08.3f|%05d%n", -3.14159, -42);
+            try { String.format("%d", 1.5); } catch (IllegalFormatConversionException e) { IO.println("ifc-d-double"); }
+            try { String.format("%d", "5"); } catch (IllegalFormatConversionException e) { IO.println("ifc-d-str"); }
+            try { String.format("%.2f", 3); } catch (IllegalFormatConversionException e) { IO.println("ifc-f-int"); }
+            try { String.format("%y", 5); } catch (UnknownFormatConversionException e) { IO.println("ufc"); }
+        }
+        "#,
+    );
+    assert_eq!(out, "-003.142|-0042\nifc-d-double\nifc-d-str\nifc-f-int\nufc\n");
+
+    // 2. MissingFormatArgumentException outputs partial text before throwing
+    let prog = compile(r#"void main() { System.out.printf("%d %d%n", 1); }"#).expect("compile ok");
+    let mut vm = Vm::new(prog, VmConfig::default());
+    match vm.run() {
+        VmOutcome::RuntimeError(d) => {
+            assert_eq!(d.exception.as_deref(), Some("MissingFormatArgumentException"));
+            assert_eq!(vm.take_output(), "1 ");
+        }
+        other => panic!("expected MissingFormatArgumentException, got {:?}", other),
+    }
+}
+
 
 
 
