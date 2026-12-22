@@ -162,6 +162,7 @@ impl Analyzer {
                         && o.access != Access::Private
                         && !(info.is_interface && *o_static)
                         && o.params.len() == m.params.len()
+                        && self.same_boxing(o, m)
                         && (o.key == m.key || o.params.iter().zip(&m.params).all(|(&p, &q)| p == q || p == Type::Any))
                 });
                 let Some((_, o, o_static, ..)) = overridden else { continue };
@@ -207,6 +208,12 @@ impl Analyzer {
             self.is_checked_exception(ex) && !allowed.iter().any(|a| self.exception_is_subtype_of(ex, a))
         };
         m.throws.iter().find(is_extra).cloned()
+    }
+
+    /// 基本型の引数と、そうでない引数の位置が同じか（`g(int)` と `g(Integer)` は違うメソッド）
+    pub(super) fn same_boxing(&self, a: &ClassMethodInfo, b: &ClassMethodInfo) -> bool {
+        let is_reference = |m: &ClassMethodInfo, i: usize| self.reference_params.contains(&(m.func_id, i));
+        (0..a.params.len()).all(|i| is_reference(a, i) == is_reference(b, i))
     }
 
     fn return_type_fits(&self, m: &ClassMethodInfo, o: &ClassMethodInfo) -> bool {

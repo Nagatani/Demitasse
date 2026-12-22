@@ -570,7 +570,8 @@ impl Analyzer {
                     .methods
                     .get(mname)?
                     .iter()
-                    .find(|m| m.params.len() == arity)?;
+                    .filter(|m| m.params.len() == arity)
+                    .max_by_key(|m| (0..arity).filter(|&i| self.reference_params.contains(&(m.func_id, i))).count())?;
                 let elem = |t: Type| type_to_elem_opt(t).unwrap_or(ElemType::Object);
                 let p: Vec<ElemType> = m.params.iter().map(|&t| elem(t)).collect();
                 let ty = match mname {
