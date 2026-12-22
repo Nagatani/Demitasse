@@ -127,6 +127,7 @@ pub enum TypeAnn {
     Runnable,
     Named(String),
     Array(Box<TypeAnn>, u8),
+    Parameterized(Box<TypeAnn>, Vec<TypeAnn>),
     Void,
     Var,
 }
@@ -192,9 +193,9 @@ pub enum StmtKind {
         cond: Expr,
     },
     For {
-        init: Option<Box<Stmt>>,
+        init: Vec<Stmt>,
         cond: Option<Expr>,
-        update: Option<Expr>,
+        update: Vec<Expr>,
         body: Box<Stmt>,
     },
     ForEach {

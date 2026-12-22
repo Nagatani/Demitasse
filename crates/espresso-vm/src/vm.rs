@@ -4115,7 +4115,7 @@ impl Vm {
                     .program
                     .classes
                     .get(*class_id as usize)
-                    .map(|c| c.name.clone())
+                    .map(|c| c.jvm_name.clone())
                     .unwrap_or_else(|| "Object".to_string()),
                 Some(Value::Exception { ex_type, .. }) => ex_type.clone(),
                 Some(Value::Str(_)) => "String".to_string(),
@@ -4130,6 +4130,18 @@ impl Vm {
                 _ => "Object".to_string(),
             };
             return Ok(Value::str(cname));
+        }
+        if name == "Class::getSimpleName" {
+            let s = args.first().map(|v| v.to_java_string()).unwrap_or_default();
+            let simple = s
+                .rsplit('$')
+                .next()
+                .unwrap_or(&s)
+                .rsplit('.')
+                .next()
+                .unwrap_or(&s)
+                .to_string();
+            return Ok(Value::str(simple));
         }
         if name == "Array::clone" {
             return match args.first() {
@@ -4928,18 +4940,7 @@ impl Vm {
                         out.push(']');
                         out
                     } else {
-                        let is_compact = self
-                            .program
-                            .functions
-                            .get(self.program.entry_function as usize)
-                            .map(|f| f.name == "main")
-                            .unwrap_or(false);
-                        let cname = if is_compact && !meta.name.contains('$') {
-                            format!("Main${}", meta.name)
-                        } else {
-                            meta.name.clone()
-                        };
-                        format!("{}@{:x}", cname, Rc::as_ptr(fields) as usize)
+                        format!("{}@{:x}", meta.jvm_name, Rc::as_ptr(fields) as usize)
                     }
                 } else {
                     val.to_java_string()
@@ -5626,7 +5627,7 @@ fn default_value_for(elem: ElemType) -> Value {
         ElemType::Double => Value::Double(0.0),
         ElemType::Char => Value::Char(0),
         ElemType::Boolean => Value::Bool(false),
-        ElemType::String | ElemType::Class(_) | ElemType::Builtin(_) | ElemType::Object => Value::Null,
+        _ => Value::Null,
     }
 }
 

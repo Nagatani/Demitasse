@@ -4,7 +4,7 @@ use crate::ast::*;
 use crate::bytecode::{BuiltinId, ClassMeta, TypeTag};
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
-use crate::types::{BuiltinClass, ElemType, Type};
+use crate::types::{BuiltinClass, ElemType, SimpleElemType, Type};
 
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
@@ -53,9 +53,9 @@ pub enum TypedStmtKind {
         cond: TypedExpr,
     },
     For {
-        init: Option<Box<TypedStmt>>,
+        init: Vec<TypedStmt>,
         cond: Option<TypedExpr>,
-        update: Option<TypedExpr>,
+        update: Vec<TypedExpr>,
         body: Box<TypedStmt>,
     },
     ForEach {
@@ -350,6 +350,7 @@ struct ClassInfo {
     private_fields: Vec<String>,
     private_methods: Vec<String>,
     nest_host: String,
+    jvm_name: String,
     is_sealed: bool,
     permits: Vec<String>,
 }
@@ -464,6 +465,7 @@ impl Analyzer {
                 private_fields: cls.private_fields.clone(),
                 private_methods: cls.private_methods.clone(),
                 nest_host: cls.name.clone(),
+                jvm_name: cls.name.clone(),
                 is_sealed: cls.is_sealed,
                 permits: cls.permits.clone(),
             });
@@ -488,6 +490,17 @@ impl Analyzer {
                     .and_then(|c| c.enclosing_class.clone());
             }
             self.classes[i].nest_host = host;
+            self.classes[i].jvm_name = if self.is_compact_source && !cls.name.contains('$') {
+                format!("Main${}", cls.name)
+            } else if let Some(ref enc) = cls.enclosing_class {
+                if cls.name.contains('$') {
+                    cls.name.clone()
+                } else {
+                    format!("{}${}", enc, cls.name)
+                }
+            } else {
+                cls.name.clone()
+            };
 
             if let Some(ref sup_name) = cls.super_class {
                 match self.class_name_to_id.get(sup_name).copied() {
@@ -1053,6 +1066,7 @@ impl Analyzer {
                 let vtable = c.vtable_entries.clone();
                 ClassMeta {
                     name: c.name.clone(),
+                    jvm_name: c.jvm_name.clone(),
                     parent: c.parent,
                     interfaces: c.interfaces.clone(),
                     is_record: c.is_record,
@@ -1582,13 +1596,13 @@ impl Analyzer {
                 body,
             } => {
                 self.push_scope();
-                let ti = init.as_ref().map(|s| Box::new(self.analyze_stmt(s)));
+                let ti: Vec<TypedStmt> = init.iter().map(|s| self.analyze_stmt(s)).collect();
                 let pre_init = self.snapshot_initialized();
                 let tc = cond.as_ref().map(|c| self.analyze_condition(c, "for 文の条件"));
                 let is_const_true = tc
                     .as_ref()
                     .map_or(true, |c| matches!(c.kind, TypedExprKind::BoolLit(true)));
-                let tu = update.as_ref().map(|u| self.analyze_expr(u));
+                let tu: Vec<TypedExpr> = update.iter().map(|u| self.analyze_expr(u)).collect();
                 self.loop_depth += 1;
                 self.loop_break_inits.push(Vec::new());
                 let tb = Box::new(self.analyze_stmt(body));
@@ -4779,6 +4793,21 @@ impl Analyzer {
                     line,
                 };
             }
+            if (q == "IntStream" || q == "DoubleStream") && name == "empty" && args.is_empty() {
+                let elem = if q == "IntStream" { ElemType::Int } else { ElemType::Double };
+                return TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamFromCollection,
+                        args: vec![TypedExpr {
+                            kind: TypedExprKind::BuildList(Vec::new()),
+                            ty: Type::List(elem),
+                            line,
+                        }],
+                    },
+                    ty: Type::Stream(elem),
+                    line,
+                };
+            }
             if (q == "IntStream" || q == "DoubleStream") && name == "of" {
                 let elem = if q == "IntStream" { ElemType::Int } else { ElemType::Double };
                 let list_expr = self.analyze_list_of(args, Some(Type::List(elem)), span);
@@ -5346,6 +5375,13 @@ impl Analyzer {
                     };
                 }
             }
+            if matches!(tt.ty, Type::Array(_, _)) && name == "toString" && args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::ToString(Box::new(tt)),
+                    ty: Type::String,
+                    line,
+                };
+            }
             if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
                 let ty = tt.ty;
                 return TypedExpr {
@@ -5565,11 +5601,32 @@ impl Analyzer {
                     };
                 }
             }
+            if let Type::List(elem) = tt.ty {
+                if (name == "add" && (args.len() == 1 || args.len() == 2))
+                    || (name == "set" && args.len() == 2)
+                {
+                    let val_idx = args.len() - 1;
+                    let typed_args: Vec<TypedExpr> = args
+                        .iter()
+                        .enumerate()
+                        .map(|(i, a)| {
+                            if i == val_idx {
+                                self.analyze_expr_with_expected(a, Some(elem.to_type()))
+                            } else {
+                                self.analyze_expr(a)
+                            }
+                        })
+                        .collect();
+                    return self.analyze_list_method(tt, elem, name, typed_args, args, span);
+                }
+            }
             if let Type::Class(cid) = tt.ty {
-                let recv_generic_arg0 = if let TypedExprKind::LocalGet(slot) = tt.kind {
-                    self.lookup_local_generic_arg0(slot)
-                } else {
-                    None
+                let recv_generic_arg0 = match &tt.kind {
+                    TypedExprKind::LocalGet(slot) => self.lookup_local_generic_arg0(*slot),
+                    TypedExprKind::NewObject { args: ctor_args, .. } => {
+                        ctor_args.first().map(|a| a.ty).filter(|&t| t != Type::Object && t != Type::Null)
+                    }
+                    _ => None,
                 };
                 if let Some(candidates) = self.classes[cid as usize].methods.get(name).cloned() {
                     let typed_args: Vec<TypedExpr> = args
@@ -5729,6 +5786,13 @@ impl Analyzer {
                         line,
                     };
                 }
+            }
+            if matches!(tt.ty, Type::Array(_, _)) && name == "toString" && args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::ToString(Box::new(tt)),
+                    ty: Type::String,
+                    line,
+                };
             }
             if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
                 let ty = tt.ty;
@@ -6027,6 +6091,12 @@ impl Analyzer {
             Type::String => Some(ElemType::String),
             Type::Class(cid) => Some(ElemType::Class(cid)),
             Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
+        Type::Runnable => Some(ElemType::Runnable),
+        Type::Supplier(r) => Some(ElemType::Supplier(r.to_simple())),
+        Type::Predicate(a) => Some(ElemType::Predicate(a.to_simple())),
+        Type::Consumer(a) => Some(ElemType::Consumer(a.to_simple())),
+        Type::Function(a, r) => Some(ElemType::Function(a.to_simple(), r.to_simple())),
+        Type::Comparator(a) => Some(ElemType::Comparator(a.to_simple())),
             Type::Object | Type::Any => Some(ElemType::Object),
             Type::Error => None,
             other => {
@@ -6253,6 +6323,22 @@ impl Analyzer {
                     line,
                 }
             }
+            "descendingSet" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Set::descendingSet".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Set(elem),
+                line,
+            },
+            "descendingIterator" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Set::descendingIterator".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Builtin(BuiltinClass::Iterator),
+                line,
+            },
             "addAll" | "removeAll" | "retainAll" | "containsAll" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
@@ -6470,12 +6556,20 @@ impl Analyzer {
                     line,
                 }
             }
-            "firstEntry" | "lastEntry" => TypedExpr {
+            "firstEntry" | "lastEntry" | "pollFirstEntry" | "pollLastEntry" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: format!("Map::{}", name),
                     args: vec![receiver],
                 },
                 ty: Type::Builtin(BuiltinClass::MapEntry),
+                line,
+            },
+            "descendingKeySet" => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Map::descendingKeySet".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::Set(k),
                 line,
             },
             "headMap" | "tailMap" | "subMap" => {
@@ -8266,7 +8360,15 @@ impl Analyzer {
                 },
                 line,
             },
-            "getSimpleName" | "getName" if typed_args.is_empty() => receiver,
+            "getName" if typed_args.is_empty() => receiver,
+            "getSimpleName" if typed_args.is_empty() => TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Class::getSimpleName".to_string(),
+                    args: vec![receiver],
+                },
+                ty: Type::String,
+                line,
+            },
             "stripIndent" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "String::stripIndent".to_string(),
@@ -9451,6 +9553,12 @@ impl Analyzer {
                 .map(|c| c.name.clone())
                 .unwrap_or_else(|| "Object".to_string()),
             ElemType::Builtin(bc) => bc.display_name().to_string(),
+            ElemType::Runnable => "Runnable".to_string(),
+            ElemType::Supplier(r) => format!("Supplier<{}>", r.boxed_display_name()),
+            ElemType::Predicate(a) => format!("Predicate<{}>", a.boxed_display_name()),
+            ElemType::Consumer(a) => format!("Consumer<{}>", a.boxed_display_name()),
+            ElemType::Function(a, r) => format!("Function<{}, {}>", a.boxed_display_name(), r.boxed_display_name()),
+            ElemType::Comparator(a) => format!("Comparator<{}>", a.boxed_display_name()),
         };
         for _ in 0..dims {
             s.push_str("[]");
@@ -9467,6 +9575,60 @@ impl Analyzer {
             TypeAnn::Char | TypeAnn::BoxedChar => Some(ElemType::Char),
             TypeAnn::Boolean | TypeAnn::BoxedBoolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
+            TypeAnn::Runnable => Some(ElemType::Runnable),
+            TypeAnn::Supplier => Some(ElemType::Supplier(SimpleElemType::Object)),
+            TypeAnn::Predicate => Some(ElemType::Predicate(SimpleElemType::Object)),
+            TypeAnn::Consumer => Some(ElemType::Consumer(SimpleElemType::Object)),
+            TypeAnn::Function => Some(ElemType::Function(SimpleElemType::Object, SimpleElemType::Object)),
+            TypeAnn::Comparator => Some(ElemType::Comparator(SimpleElemType::Object)),
+            TypeAnn::Parameterized(base, sub_args) => match base.as_ref() {
+                TypeAnn::Supplier => {
+                    let r = sub_args
+                        .first()
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    Some(ElemType::Supplier(r))
+                }
+                TypeAnn::Predicate => {
+                    let a = sub_args
+                        .first()
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    Some(ElemType::Predicate(a))
+                }
+                TypeAnn::Consumer => {
+                    let a = sub_args
+                        .first()
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    Some(ElemType::Consumer(a))
+                }
+                TypeAnn::Function => {
+                    let a = sub_args
+                        .first()
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    let r = sub_args
+                        .get(1)
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    Some(ElemType::Function(a, r))
+                }
+                TypeAnn::Comparator => {
+                    let a = sub_args
+                        .first()
+                        .and_then(|a| self.resolve_elem_type(a, span))
+                        .map(|e| e.to_simple())
+                        .unwrap_or(SimpleElemType::Object);
+                    Some(ElemType::Comparator(a))
+                }
+                _ => Some(ElemType::Object),
+            },
             TypeAnn::Object
             | TypeAnn::List
             | TypeAnn::Set
@@ -9474,15 +9636,9 @@ impl Analyzer {
             | TypeAnn::Optional
             | TypeAnn::Stream
             | TypeAnn::StringBuilder
-            | TypeAnn::Predicate
-            | TypeAnn::Function
             | TypeAnn::BiFunction
             | TypeAnn::UnaryOperator
             | TypeAnn::BinaryOperator
-            | TypeAnn::Consumer
-            | TypeAnn::Supplier
-            | TypeAnn::Comparator
-            | TypeAnn::Runnable
             | TypeAnn::Array(_, _) => Some(ElemType::Object),
             TypeAnn::Named(name) if name == "Number" => Some(ElemType::Double),
             TypeAnn::Named(name) if name == "Locale" => Some(ElemType::String),
@@ -9698,6 +9854,13 @@ impl Analyzer {
                     Type::Object
                 }
             }
+            TypeAnn::Parameterized(base, sub_args) => {
+                if let Some(elem) = self.resolve_elem_type(&TypeAnn::Parameterized(base.clone(), sub_args.clone()), span) {
+                    elem.to_type()
+                } else {
+                    Type::Object
+                }
+            }
             TypeAnn::Var => {
                 if allow_var {
                     Type::Error
@@ -9880,8 +10043,14 @@ impl Analyzer {
 
     fn expected_lambda_signature(&self, expected: Option<Type>) -> Option<(Vec<Type>, Type)> {
         if let Some(comp_ty) = self.comparator_lambda_param {
-            if matches!(expected, None | Some(Type::Comparator(ElemType::Object))) {
-                return Some((vec![comp_ty, comp_ty], Type::Int));
+            match expected {
+                None | Some(Type::Comparator(ElemType::Object)) => {
+                    return Some((vec![comp_ty, comp_ty], Type::Int));
+                }
+                Some(Type::Function(ElemType::Object, r)) => {
+                    return Some((vec![comp_ty], r.to_type()));
+                }
+                _ => {}
             }
         }
         match expected? {
@@ -11020,11 +11189,21 @@ impl Analyzer {
             (BuiltinClass::Iterator, "hasNext") => Type::Boolean,
             (BuiltinClass::Iterator, "next") => Type::Any,
             (BuiltinClass::Iterator, "remove") => Type::Void,
-            (BuiltinClass::PriorityQueue, "add" | "offer" | "contains" | "isEmpty") => Type::Boolean,
-            (BuiltinClass::PriorityQueue, "poll" | "peek") => Type::Any,
+            (BuiltinClass::PriorityQueue, "add" | "offer" | "addAll" | "contains" | "isEmpty") => Type::Boolean,
+            (BuiltinClass::PriorityQueue, "poll" | "peek") => {
+                if let TypedExprKind::LocalGet(slot) = call_args[0].kind {
+                    self.lookup_local_generic_arg0(slot).unwrap_or(Type::Any)
+                } else {
+                    Type::Any
+                }
+            }
             (BuiltinClass::PriorityQueue, "remove") => {
                 if args.is_empty() {
-                    Type::Any
+                    if let TypedExprKind::LocalGet(slot) = call_args[0].kind {
+                        self.lookup_local_generic_arg0(slot).unwrap_or(Type::Any)
+                    } else {
+                        Type::Any
+                    }
                 } else {
                     Type::Boolean
                 }
@@ -11285,6 +11464,12 @@ fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
         Type::String => Some(ElemType::String),
         Type::Class(cid) => Some(ElemType::Class(cid)),
         Type::Builtin(bc) => Some(ElemType::Builtin(bc)),
+        Type::Runnable => Some(ElemType::Runnable),
+        Type::Supplier(r) => Some(ElemType::Supplier(r.to_simple())),
+        Type::Predicate(a) => Some(ElemType::Predicate(a.to_simple())),
+        Type::Consumer(a) => Some(ElemType::Consumer(a.to_simple())),
+        Type::Function(a, r) => Some(ElemType::Function(a.to_simple(), r.to_simple())),
+        Type::Comparator(a) => Some(ElemType::Comparator(a.to_simple())),
         Type::Object | Type::Any => Some(ElemType::Object),
         _ => None,
     }

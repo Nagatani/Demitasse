@@ -2522,7 +2522,7 @@ impl Parser {
 
         let init = if self.peek_kind() == &TokenKind::Semicolon {
             self.advance();
-            None
+            Vec::new()
         } else if self.is_var_decl_start() {
             let decl_start = self.current_span();
             let is_final = if self.peek_kind() == &TokenKind::KwFinal {
@@ -2555,6 +2555,7 @@ impl Parser {
                     span: start,
                 });
             }
+            let mut decls = Vec::new();
             let var_init = if self.peek_kind() == &TokenKind::Eq {
                 self.advance();
                 Some(self.parse_expr_or_array_lit()?)
@@ -2562,24 +2563,54 @@ impl Parser {
                 None
             };
             let end_span = var_init.as_ref().map(|e| e.span).unwrap_or(name_span);
-            self.expect(&TokenKind::Semicolon, "';'");
-            Some(Box::new(Stmt {
+            decls.push(Stmt {
                 kind: StmtKind::VarDecl {
                     is_final,
-                    ty,
+                    ty: ty.clone(),
                     name,
                     init: var_init,
                 },
                 span: decl_start.merge(end_span),
-            }))
-        } else {
-            let expr = self.parse_expr()?;
-            let span = expr.span;
+            });
+            while self.peek_kind() == &TokenKind::Comma {
+                self.advance();
+                let (next_name, next_span) = self.expect_ident("変数名")?;
+                let next_init = if self.peek_kind() == &TokenKind::Eq {
+                    self.advance();
+                    Some(self.parse_expr_or_array_lit()?)
+                } else {
+                    None
+                };
+                let next_end = next_init.as_ref().map(|e| e.span).unwrap_or(next_span);
+                decls.push(Stmt {
+                    kind: StmtKind::VarDecl {
+                        is_final,
+                        ty: ty.clone(),
+                        name: next_name,
+                        init: next_init,
+                    },
+                    span: decl_start.merge(next_end),
+                });
+            }
             self.expect(&TokenKind::Semicolon, "';'");
-            Some(Box::new(Stmt {
-                kind: StmtKind::ExprStmt(expr),
-                span,
-            }))
+            decls
+        } else {
+            let mut expr_stmts = Vec::new();
+            loop {
+                let expr = self.parse_expr()?;
+                let span = expr.span;
+                expr_stmts.push(Stmt {
+                    kind: StmtKind::ExprStmt(expr),
+                    span,
+                });
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::Semicolon, "';'");
+            expr_stmts
         };
 
         let cond = if self.peek_kind() == &TokenKind::Semicolon {
@@ -2589,11 +2620,17 @@ impl Parser {
         };
         self.expect(&TokenKind::Semicolon, "';'");
 
-        let update = if self.peek_kind() == &TokenKind::RParen {
-            None
-        } else {
-            Some(self.parse_expr()?)
-        };
+        let mut update = Vec::new();
+        if self.peek_kind() != &TokenKind::RParen {
+            loop {
+                update.push(self.parse_expr()?);
+                if self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
         self.expect(&TokenKind::RParen, "')'");
 
         let body = Box::new(self.parse_stmt()?);
@@ -4252,8 +4289,36 @@ impl Parser {
                         }
                     } else {
                         let arg_span = self.current_span();
-                        let arg_ann = self.parse_type_ann()?;
-                        self.skip_type_args();
+                        let mut arg_ann = self.parse_type_ann()?;
+                        if self.peek_kind() == &TokenKind::Lt
+                            && matches!(
+                                arg_ann,
+                                TypeAnn::Supplier
+                                    | TypeAnn::Predicate
+                                    | TypeAnn::Consumer
+                                    | TypeAnn::Function
+                                    | TypeAnn::Comparator
+                            )
+                        {
+                            self.advance(); // '<'
+                            let mut sub_args = Vec::new();
+                            if self.peek_kind() != &TokenKind::Gt {
+                                loop {
+                                    if let Some(sub_tr) = self.parse_type_ref() {
+                                        sub_args.push(sub_tr.base);
+                                    }
+                                    if self.peek_kind() == &TokenKind::Comma {
+                                        self.advance();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                            }
+                            self.expect(&TokenKind::Gt, "'>'");
+                            arg_ann = TypeAnn::Parameterized(Box::new(arg_ann), sub_args);
+                        } else {
+                            self.skip_type_args();
+                        }
                         let mut arg_dims: u8 = 0;
                         while self.peek_kind() == &TokenKind::LBracket {
                             arg_dims += 1;
