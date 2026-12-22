@@ -680,7 +680,7 @@ fn try_catch_finally_handles_runtime_exceptions() {
                 IO.println(x);
             } catch (ArithmeticException e) {
                 IO.println("caught arith");
-                IO.println(e.getMessage().contains("0 で割る"));
+                IO.println(e.getMessage().equals("/ by zero"));
             } finally {
                 IO.println("finally1");
             }
@@ -3244,6 +3244,74 @@ fn issue37_catchable_exceptions_and_null_unboxing_npe() {
         out,
         "caught-array-set\ncaught-charat\ncaught-substr\ncaught-list-get\ncaught-null-str\ncaught-map-unbox\nnull\ntrue\ncaught-arith-unbox\n"
     );
+}
+
+#[test]
+fn issue38_exception_getmessage_and_tostring_jdk_compat() {
+    let out = run_ok(
+        r#"
+        class MyEx extends Exception {
+            MyEx(String msg) { super(msg); }
+        }
+
+        void main() {
+            try { int x = 1 / 0; IO.println(x); } catch (ArithmeticException e) {
+                IO.println(e.getMessage());
+                IO.println(e);
+            }
+            try { Integer.parseInt("x"); } catch (NumberFormatException e) {
+                IO.println(e.getMessage());
+                IO.println(e.toString());
+            }
+            try { int[] a = new int[1]; IO.println(a[2]); } catch (ArrayIndexOutOfBoundsException e) {
+                IO.println(e.getMessage());
+                IO.println(e);
+            }
+            try { throw new IllegalStateException("bad"); } catch (IllegalStateException e) {
+                IO.println(e.getMessage());
+                IO.println(e);
+            }
+            try { throw new RuntimeException(); } catch (RuntimeException e) {
+                IO.println(e.getMessage());
+                IO.println(e.getMessage() == null);
+                IO.println(e);
+            }
+            try { throw new MyEx("oops"); } catch (MyEx e) {
+                IO.println(e.getMessage());
+                IO.println(e);
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        concat!(
+            "/ by zero\n",
+            "java.lang.ArithmeticException: / by zero\n",
+            "For input string: \"x\"\n",
+            "java.lang.NumberFormatException: For input string: \"x\"\n",
+            "Index 2 out of bounds for length 1\n",
+            "java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 1\n",
+            "bad\n",
+            "java.lang.IllegalStateException: bad\n",
+            "null\n",
+            "true\n",
+            "java.lang.RuntimeException\n",
+            "oops\n",
+            "Main$MyEx: oops\n",
+        )
+    );
+
+    // Uncaught exception still shows friendly Japanese diagnostic message
+    let prog = compile(r#"void main() { int x = 1 / 0; IO.println(x); }"#).expect("compile ok");
+    let mut vm = Vm::new(prog, VmConfig::default());
+    match vm.run() {
+        VmOutcome::RuntimeError(d) => {
+            assert_eq!(d.exception.as_deref(), Some("ArithmeticException"));
+            assert!(d.message.contains("0 で割る"));
+        }
+        other => panic!("expected ArithmeticException, got {:?}", other),
+    }
 }
 
 

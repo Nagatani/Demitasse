@@ -25,6 +25,10 @@ pub enum Value {
         class_id: u16,
         fields: Rc<RefCell<Vec<Value>>>,
     },
+    Exception {
+        ex_type: String,
+        message: Option<String>,
+    },
     Null,
 }
 
@@ -742,6 +746,10 @@ impl Value {
             Value::Closure(_) => "<lambda>".to_string(),
             Value::Native(n) => n.to_java_string(),
             Value::Object { class_id, .. } => format!("Object#{}", class_id),
+            Value::Exception { ex_type, message } => match message {
+                Some(m) => format!("{}: {}", ex_type, m),
+                None => ex_type.clone(),
+            },
             Value::Null => "null".to_string(),
         }
     }
@@ -868,6 +876,16 @@ impl Value {
                     fields: fb,
                 },
             ) => ca == cb && Rc::ptr_eq(fa, fb),
+            (
+                Value::Exception {
+                    ex_type: ta,
+                    message: ma,
+                },
+                Value::Exception {
+                    ex_type: tb,
+                    message: mb,
+                },
+            ) => ta == tb && ma == mb,
             (Value::Null, Value::Null) => true,
             _ => false,
         }

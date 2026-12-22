@@ -1696,8 +1696,8 @@ impl Analyzer {
                             to_string_if_needed(te)
                         } else {
                             TypedExpr {
-                                kind: TypedExprKind::StringLit(class_name.clone()),
-                                ty: Type::String,
+                                kind: TypedExprKind::NullLit,
+                                ty: Type::Null,
                                 line,
                             }
                         };
@@ -1705,7 +1705,11 @@ impl Analyzer {
                     }
                     _ => {
                         let te = self.analyze_expr(expr);
-                        ("Exception".to_string(), to_string_if_needed(te))
+                        if te.ty == Type::Exception {
+                            ("Exception".to_string(), te)
+                        } else {
+                            ("Exception".to_string(), to_string_if_needed(te))
+                        }
                     }
                 };
                 TypedStmtKind::Throw {
@@ -2956,13 +2960,23 @@ impl Analyzer {
                         to_string_if_needed(te)
                     } else {
                         TypedExpr {
-                            kind: TypedExprKind::StringLit(class_name.clone()),
-                            ty: Type::String,
+                            kind: TypedExprKind::NullLit,
+                            ty: Type::Null,
                             line,
                         }
                     };
                     return TypedExpr {
-                        kind: msg.kind,
+                        kind: TypedExprKind::CallNative {
+                            name: "Exception::new".to_string(),
+                            args: vec![
+                                TypedExpr {
+                                    kind: TypedExprKind::StringLit(class_name.clone()),
+                                    ty: Type::String,
+                                    line,
+                                },
+                                msg,
+                            ],
+                        },
                         ty: Type::Exception,
                         line,
                     };
@@ -4843,7 +4857,17 @@ impl Analyzer {
                 }
             }
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
-            if tt.ty == Type::Exception && (name == "getMessage" || name == "toString") && typed_args.is_empty() {
+            if tt.ty == Type::Exception && name == "getMessage" && typed_args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Exception::getMessage".to_string(),
+                        args: vec![tt],
+                    },
+                    ty: Type::String,
+                    line,
+                };
+            }
+            if tt.ty == Type::Exception && name == "toString" && typed_args.is_empty() {
                 return TypedExpr {
                     kind: TypedExprKind::ToString(Box::new(tt)),
                     ty: Type::String,

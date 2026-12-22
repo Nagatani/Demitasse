@@ -543,15 +543,31 @@ pub(crate) fn dispatch_util(
             match args.first() {
                 Some(Value::Optional(Some(v))) => Some(Ok((**v).clone())),
                 _ => {
-                    let msg = if let Some(Value::Closure(sup)) = args.get(1).cloned() {
+                    if let Some(Value::Closure(sup)) = args.get(1).cloned() {
                         match vm.call_closure_sync(&sup, vec![], line) {
-                            Ok(v) => vm.format_value(&v),
+                            Ok(Value::Exception { ex_type, message }) => {
+                                let jp = message.clone().unwrap_or_else(|| ex_type.clone());
+                                if let Some(o) = vm.raise_exception_jdk(&ex_type, message, jp, line) {
+                                    return Some(Err(o));
+                                }
+                                return Some(Ok(Value::Null));
+                            }
+                            Ok(v) => {
+                                let msg = vm.format_value(&v);
+                                if let Some(o) = vm.raise_exception("NoSuchElementException", msg, line) {
+                                    return Some(Err(o));
+                                }
+                                return Some(Ok(Value::Null));
+                            }
                             Err(o) => return Some(Err(o)),
                         }
-                    } else {
-                        "Optional に値が存在しません（NoSuchElementException）".to_string()
-                    };
-                    if let Some(o) = vm.raise_exception("NoSuchElementException", msg, line) {
+                    }
+                    if let Some(o) = vm.raise_exception_jdk(
+                        "NoSuchElementException",
+                        Some("No value present".to_string()),
+                        "Optional に値が存在しません（NoSuchElementException）".to_string(),
+                        line,
+                    ) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Null))
