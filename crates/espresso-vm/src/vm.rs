@@ -1833,11 +1833,18 @@ impl Vm {
             OpCode::CallVirtual(name_const_idx, argc, default_fid) => {
                 let argc_usize = argc as usize;
                 let recv_idx = self.stack.len().saturating_sub(argc_usize);
-                let recv = self.stack.get(recv_idx).cloned().unwrap_or(Value::Null);
+                let mut recv = self.stack.get(recv_idx).cloned().unwrap_or(Value::Null);
                 let method_name = match &self.program.constants[name_const_idx as usize] {
                     Constant::String(s) => s.clone(),
                     _ => String::new(),
                 };
+                // `Iterable` として使われた、`ArrayList` などを継承したクラスのオブジェクト
+                if let Some(contents) = self.collection_contents(&recv) {
+                    if matches!(recv, Value::Object { class_id, .. } if self.find_vtable_method(class_id, &method_name).is_none()) {
+                        self.stack[recv_idx] = contents.clone();
+                        recv = contents;
+                    }
+                }
                 match recv {
                     Value::Object { class_id, .. } => {
                         if let Some(target_id) = self.find_vtable_method(class_id, &method_name) {
@@ -2363,6 +2370,20 @@ impl Vm {
     }
 
     fn exec_builtin(&mut self, builtin: BuiltinId, argc: u8, line: u32) -> Option<VmOutcome> {
+        // `ArrayList` などを継承したクラスのオブジェクトが、`List` として使われているとき
+        if let Some(i) = self.stack.len().checked_sub(argc as usize) {
+            if let Some(Value::Object { class_id, .. }) = self.stack.get(i) {
+                let class_id = *class_id;
+                if let Some((method, contents)) =
+                    collection_method_name(builtin).and_then(|m| Some((m, self.collection_contents(&self.stack[i])?)))
+                {
+                    if let Some(func_id) = self.find_collection_method(class_id, method, argc) {
+                        return self.invoke_function(func_id, argc, line);
+                    }
+                    self.stack[i] = contents;
+                }
+            }
+        }
         // `Queue<Integer> q = new PriorityQueue<>()` のように、List の操作の対象が PriorityQueue のことがある
         let receiver = self.stack.len().checked_sub(argc as usize);
         if let Some(Value::Native(crate::value::NativeValue::PriorityQueue(rc))) =
@@ -4313,7 +4334,86 @@ impl Vm {
         Some(Self::stream_with_op(stream, op))
     }
 
+    /// `ArrayList` などを継承したクラスのオブジェクトなら、中身のコレクション
+    pub(crate) fn collection_contents(&self, value: &Value) -> Option<Value> {
+        let Value::Object { class_id, fields } = value else { return None };
+        let field = self.program.classes.get(*class_id as usize)?.collection_field?;
+        fields.borrow().get(field as usize).cloned()
+    }
+
+    /// `List` の操作に対応する、クラスのメソッド。`remove` は、位置で消すものを `remove(int)` と書いて区別する
+    fn find_collection_method(&self, class_id: u16, name: &str, argc: u8) -> Option<u16> {
+        let vtable = &self.program.classes.get(class_id as usize)?.vtable;
+        let fits = |(key, id): &&(String, u16)| {
+            let is_named = match name {
+                "remove(int)" => key == name,
+                "remove" => key.starts_with("remove(") && key != "remove(int)",
+                _ => key.split('(').next() == Some(name),
+            };
+            is_named && self.program.functions[*id as usize].param_count == argc
+        };
+        vtable.iter().filter(fits).map(|(_, id)| *id).max()
+    }
+
+    /// `ArrayList` などを継承したクラスのオブジェクトに対する、`List::addAll` などの呼び出し。
+    /// オーバーライドしたメソッドがあればそれを呼び、なければ中身のコレクションに対して実行する
+    fn exec_collection_native(&mut self, name: &str, args: &[Value], line: u32) -> Option<Result<Value, VmOutcome>> {
+        let (owner, method) = name.split_once("::")?;
+        let is_copy = method == "new"
+            && matches!(owner, "TreeSet" | "LinkedHashSet" | "TreeMap" | "LinkedHashMap" | "HashMap" | "Hashtable" | "PriorityQueue");
+        if !(is_copy || matches!(owner, "List" | "Set" | "Map" | "HashSet" | "Collection" | "Collections" | "String"))
+            || method.starts_with("singleton")
+        {
+            return None;
+        }
+        let mut unwrapped = args.to_vec();
+        let takes_collection =
+            matches!(method, "addAll" | "removeAll" | "retainAll" | "containsAll" | "putAll" | "copy" | "disjoint" | "join");
+        for (i, value) in unwrapped.iter_mut().enumerate() {
+            if i == 0 || (takes_collection && name != "Collections::addAll") {
+                *value = self.collection_contents(value).unwrap_or_else(|| value.clone());
+            }
+        }
+        if let (Some(Value::Object { class_id, .. }), "List" | "Set" | "Map") = (args.first(), owner) {
+            if let Some(func_id) = self.find_collection_method(*class_id, method, args.len() as u8) {
+                let closure = ClosureValue::Function { func_id, captures: Vec::new() };
+                return Some(self.call_closure_sync(&closure, args.to_vec(), line));
+            }
+        }
+        // `HashSet` の `addAll` は、要素ごとに `add` を呼ぶ
+        if let (Some(Value::Object { class_id, .. }), "HashSet::addAll" | "Set::addAll") = (args.first(), name) {
+            let func_id = self.find_collection_method(*class_id, "add", 2)?;
+            let elements = match unwrapped.get(1) {
+                Some(Value::List(list)) => list.borrow().to_vec(),
+                Some(Value::Set(set)) => set.borrow().to_vec(),
+                _ => return Some(self.exec_native("Set::addAll", &unwrapped, line)),
+            };
+            let closure = ClosureValue::Function { func_id, captures: Vec::new() };
+            let mut changed = false;
+            for element in elements {
+                let handlers = self.handlers.len();
+                match self.call_closure_sync(&closure, vec![args[0].clone(), element], line) {
+                    Ok(added) => changed |= matches!(added, Value::Bool(true)),
+                    Err(outcome) => return Some(Err(outcome)),
+                }
+                if self.handlers.len() != handlers {
+                    return Some(Ok(Value::Null));
+                }
+            }
+            return Some(Ok(Value::Bool(changed)));
+        }
+        if owner == "Collection" {
+            return Some(Ok(unwrapped.swap_remove(0)));
+        }
+        Some(self.exec_native(name, &unwrapped, line))
+    }
+
     pub(crate) fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if name == "Collection::contents" || args.iter().any(|a| self.collection_contents(a).is_some()) {
+            if let Some(result) = self.exec_collection_native(name, args, line) {
+                return result;
+            }
+        }
         if let (Some(Value::Native(crate::value::NativeValue::PriorityQueue(rc))), Some(op)) =
             (args.first(), name.strip_prefix("List::"))
         {
@@ -5407,6 +5507,11 @@ impl Vm {
         if matches!(val, Value::Null) {
             return allow_null;
         }
+        let contents = match tag {
+            TypeTag::List | TypeTag::Set | TypeTag::Map | TypeTag::Collection => self.collection_contents(val),
+            _ => None,
+        };
+        let val = contents.as_ref().unwrap_or(val);
         match tag {
             TypeTag::Object => true,
             TypeTag::String => matches!(val, Value::Str(_)),
@@ -6223,6 +6328,11 @@ impl Vm {
                 return Ok(res.as_bool().unwrap_or(false));
             }
         }
+        let contents = (self.collection_contents(a), self.collection_contents(b));
+        if contents.0.is_some() || contents.1.is_some() {
+            let (a, b) = (contents.0.unwrap_or_else(|| a.clone()), contents.1.unwrap_or_else(|| b.clone()));
+            return self.values_equal_vm(&a, &b, line);
+        }
         match (a, b) {
             (Value::List(x), Value::List(y)) => {
                 let (x, y) = (x.borrow().clone(), y.borrow().clone());
@@ -6335,6 +6445,9 @@ impl Vm {
                     };
                     let res = self.call_closure_sync(&closure, vec![v.clone()], line)?;
                     return Ok(res.as_int().unwrap_or(0));
+                }
+                if let Some(contents) = self.collection_contents(v) {
+                    return self.value_hash(&contents, line);
                 }
                 if !is_record {
                     return Ok(crate::hash_table::java_hash_code(v));
@@ -7258,4 +7371,36 @@ fn format_i64_radix(n: i64, radix: u32) -> String {
         digits.push('-');
     }
     digits.into_iter().rev().collect()
+}
+
+/// コレクションの操作に対応する、Java のメソッド名。対応するものがなければ空文字列。
+/// コレクションの操作でなければ `None`
+fn collection_method_name(builtin: BuiltinId) -> Option<&'static str> {
+    Some(match builtin {
+        BuiltinId::ListAdd | BuiltinId::ListAddAt | BuiltinId::SetAdd => "add",
+        BuiltinId::ListGet | BuiltinId::MapGet => "get",
+        BuiltinId::ListSet => "set",
+        BuiltinId::ListRemove => "remove(int)",
+        BuiltinId::ListRemoveValue | BuiltinId::SetRemove | BuiltinId::MapRemove => "remove",
+        BuiltinId::ListSize | BuiltinId::SetSize | BuiltinId::MapSize => "size",
+        BuiltinId::ListIsEmpty | BuiltinId::SetIsEmpty | BuiltinId::MapIsEmpty => "isEmpty",
+        BuiltinId::ListContains | BuiltinId::SetContains => "contains",
+        BuiltinId::ListClear | BuiltinId::SetClear | BuiltinId::MapClear => "clear",
+        BuiltinId::ListForEach => "forEach",
+        BuiltinId::ListRemoveIf => "removeIf",
+        BuiltinId::ListSortBy => "sort",
+        BuiltinId::MapPut => "put",
+        BuiltinId::MapGetOrDefault => "getOrDefault",
+        BuiltinId::MapContainsKey => "containsKey",
+        BuiltinId::MapContainsValue => "containsValue",
+        BuiltinId::MapKeySet => "keySet",
+        BuiltinId::MapValues => "values",
+        BuiltinId::StreamFromCollection => "stream",
+        BuiltinId::ListCopy
+        | BuiltinId::SetCopy
+        | BuiltinId::SetToList
+        | BuiltinId::ListModCount
+        | BuiltinId::ListCheckModCount => "",
+        _ => return None,
+    })
 }

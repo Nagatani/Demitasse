@@ -407,6 +407,8 @@ pub struct ClassMeta {
     /// 組み込み例外を直接継承する自作例外なら、その親の名前。
     /// 自作例外のフィールド 0・1 は、メッセージと原因（`Throwable` の状態）になる
     pub super_exception: Option<String>,
+    /// `ArrayList` などを継承したクラスなら、中身のコレクションを持つフィールドの番号
+    pub collection_field: Option<u16>,
 }
 
 /// コンパイル済みプログラム全体

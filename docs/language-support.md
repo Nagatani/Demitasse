@@ -26,7 +26,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
 - **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）
 - **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`、`catch (java.io.IOException e)` も可）、`try`-with-resources（`AutoCloseable`、`try (r)`、`close()` の例外は `getSuppressed()` で取得できる）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
-- **配列・コレクション継承**: 1次元/2次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等）
+- **配列・コレクション継承**: 1次元/2次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等。`List` などの型の変数に代入でき、オーバーライドしたメソッドが呼ばれる）
 
 ---
 

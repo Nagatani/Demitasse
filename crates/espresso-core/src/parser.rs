@@ -360,8 +360,18 @@ impl Parser {
         let is_set = matches!(coll_super, "HashSet" | "LinkedHashSet" | "TreeSet");
         let is_map = matches!(coll_super, "HashMap" | "LinkedHashMap" | "TreeMap");
 
-        let has_method = |methods: &[MethodDecl], name: &str, arity: usize| -> bool {
-            methods.iter().any(|m| !m.is_static && m.name == name && m.params.len() == arity)
+        // `add(Integer)` に対する `add(String)` のような、オーバーロードは数えない
+        let overrides = |methods: &[MethodDecl], name: &str, params: &[(&str, TypeRef)]| -> bool {
+            let is_object = |t: &TypeRef| t.base == TypeAnn::Object || t.base == TypeAnn::Named("Object".to_string());
+            let same = |a: &TypeRef, b: &TypeRef| {
+                a.base == b.base || (!a.base.is_primitive() && !b.base.is_primitive() && (is_object(a) || is_object(b)))
+            };
+            methods.iter().any(|m| {
+                !m.is_static
+                    && m.name == name
+                    && m.params.len() == params.len()
+                    && m.params.iter().zip(params).all(|(p, (_, ty))| same(&p.ty, ty))
+            })
         };
         let make_delegate = |name: &str, params: Vec<(&str, TypeRef)>, ret: TypeRef, is_void: bool| -> MethodDecl {
             let call_args: Vec<Expr> = params
@@ -417,7 +427,7 @@ impl Parser {
             }
         };
 
-        let obj_ty = TypeRef::scalar(TypeAnn::Named("Object".to_string()));
+        let obj_ty = TypeRef::scalar(TypeAnn::Object);
         let int_ty = TypeRef::scalar(TypeAnn::Int);
         let bool_ty = TypeRef::scalar(TypeAnn::Boolean);
         let str_ty = TypeRef::scalar(TypeAnn::String);
@@ -427,7 +437,7 @@ impl Parser {
             let elem_ty = type_args.first().cloned().unwrap_or_else(|| obj_ty.clone());
             fields.push(FieldDecl {
                 is_static: false,
-                is_final: true,
+                is_final: false,
                 ty: TypeRef {
                     base: TypeAnn::List,
                     dims: 0,
@@ -450,6 +460,7 @@ impl Parser {
                 ("get", vec![("index", int_ty.clone())], elem_ty.clone(), false),
                 ("set", vec![("index", int_ty.clone()), ("e", elem_ty.clone())], elem_ty.clone(), false),
                 ("remove", vec![("index", int_ty.clone())], elem_ty.clone(), false),
+                ("remove", vec![("o", obj_ty.clone())], bool_ty.clone(), false),
                 ("size", vec![], int_ty.clone(), false),
                 ("isEmpty", vec![], bool_ty.clone(), false),
                 ("contains", vec![("o", elem_ty.clone())], bool_ty.clone(), false),
@@ -458,7 +469,7 @@ impl Parser {
                 ("toString", vec![], str_ty.clone(), false),
             ];
             for (name, params, ret, is_void) in specs {
-                if !has_method(methods, name, params.len()) {
+                if !overrides(methods, name, &params) {
                     methods.push(make_delegate(name, params, ret, is_void));
                 }
             }
@@ -466,7 +477,7 @@ impl Parser {
             let elem_ty = type_args.first().cloned().unwrap_or_else(|| obj_ty.clone());
             fields.push(FieldDecl {
                 is_static: false,
-                is_final: true,
+                is_final: false,
                 ty: TypeRef {
                     base: TypeAnn::Set,
                     dims: 0,
@@ -494,7 +505,7 @@ impl Parser {
                 ("toString", vec![], str_ty.clone(), false),
             ];
             for (name, params, ret, is_void) in specs {
-                if !has_method(methods, name, params.len()) {
+                if !overrides(methods, name, &params) {
                     methods.push(make_delegate(name, params, ret, is_void));
                 }
             }
@@ -538,15 +549,26 @@ impl Parser {
                 ("values", vec![], TypeRef { base: TypeAnn::List, dims: 0, type_args: vec![v_ty.base.clone()] }, false),
                 ("toString", vec![], str_ty.clone(), false),
             ];
-            let is_bounded = has_method(methods, "removeEldestEntry", 1);
+            let is_bounded = methods.iter().any(|m| m.name == "removeEldestEntry" && m.params.len() == 1);
             for (name, params, ret, is_void) in specs {
-                if !has_method(methods, name, params.len()) {
-                    let mut method = make_delegate(name, params, ret, is_void);
-                    if name == "put" && is_bounded {
-                        method.body = bounded_put_body();
-                    }
-                    methods.push(method);
+                if !overrides(methods, name, &params) {
+                    methods.push(make_delegate(name, params, ret, is_void));
                 }
+            }
+            if is_bounded {
+                let mut method = make_delegate("__limitSize", Vec::new(), bool_ty.clone(), false);
+                method.body = eldest_rule_body();
+                methods.push(method);
+                let this = Box::new(Expr { kind: ExprKind::This, span });
+                let call = ExprKind::MethodCall { target: Some(this), name: "__limitSize".to_string(), args: Vec::new() };
+                fields.push(FieldDecl {
+                    is_static: false,
+                    is_final: true,
+                    ty: bool_ty.clone(),
+                    name: "__limited".to_string(),
+                    init: Some(Expr { kind: call, span }),
+                    span,
+                });
             }
         }
     }
@@ -5403,15 +5425,11 @@ impl Parser {
     }
 }
 
-/// `removeEldestEntry` をオーバーライドした LinkedHashMap の `put`
-fn bounded_put_body() -> Vec<Stmt> {
+/// `removeEldestEntry` をオーバーライドしたクラスで、中身の Map に規則を教えるメソッド
+fn eldest_rule_body() -> Vec<Stmt> {
     let source = "{
-        int count = this.__backing.size();
-        var previous = this.__backing.put(k, v);
-        if (this.__backing.size() > count && this.removeEldestEntry(this.__backing.entrySet().iterator().next())) {
-            this.__backing.remove(this.__backing.keySet().iterator().next());
-        }
-        return previous;
+        this.__backing.__removeEldestWhen(e -> this.removeEldestEntry(e));
+        return true;
     }";
     let tokens = crate::lexer::Lexer::new(source).tokenize().unwrap_or_default();
     Parser::new(tokens).parse_block_stmts().unwrap_or_default()
