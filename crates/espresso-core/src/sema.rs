@@ -1116,6 +1116,14 @@ impl Analyzer {
 
         for (p, &ty) in method.params.iter().zip(minfo.params.iter()) {
             self.declare_var(&p.name, ty, false, true, p.span);
+            if p.ty.base == TypeAnn::BoxedInt && p.ty.dims == 0 {
+                let g = self.alloc_boxed_group();
+                if let Some(scope) = self.scopes.last_mut() {
+                    if let Some(lv) = scope.get_mut(&p.name) {
+                        lv.boxed_int_group = Some(g);
+                    }
+                }
+            }
         }
 
         let mut body = Vec::with_capacity(method.body.len());
@@ -1172,6 +1180,14 @@ impl Analyzer {
         } else {
             for (p, &ty) in method.params.iter().zip(sig.params.iter()) {
                 self.declare_var(&p.name, ty, false, true, p.span);
+                if p.ty.base == TypeAnn::BoxedInt && p.ty.dims == 0 {
+                    let g = self.alloc_boxed_group();
+                    if let Some(scope) = self.scopes.last_mut() {
+                        if let Some(lv) = scope.get_mut(&p.name) {
+                            lv.boxed_int_group = Some(g);
+                        }
+                    }
+                }
             }
             method.params.len() as u8
         };
@@ -5648,7 +5664,7 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
                 }
                 let arg = typed_args.into_iter().next().unwrap();
-                if arg.ty == Type::Int {
+                if arg.ty == Type::Int && self.boxed_int_group_of(&arg).is_none() {
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin: BuiltinId::ListRemove,
