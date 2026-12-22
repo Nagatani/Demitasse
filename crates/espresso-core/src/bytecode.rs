@@ -396,6 +396,8 @@ pub struct ClassMeta {
     pub parent: Option<u16>,
     pub interfaces: Vec<u16>,
     pub is_record: bool,
+    pub is_enum: bool,
+    pub is_interface: bool,
     pub field_names: Vec<String>,
     pub field_defaults: Vec<ElemType>,
     /// メソッド名 -> func_id の vtable（親クラスのメソッドも継承済み）

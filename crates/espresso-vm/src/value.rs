@@ -31,8 +31,17 @@ pub enum Value {
         ex_type: String,
         message: Option<String>,
         cause: Option<Box<Value>>,
+        /// あとから変わる状態。同じ例外オブジェクトかどうかも、これで見分ける
+        state: Rc<RefCell<ThrowableState>>,
     },
     Null,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ThrowableState {
+    pub suppressed: Vec<Value>,
+    /// `initCause` で設定した原因
+    pub cause: Option<Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -307,6 +316,8 @@ pub enum NativeValue {
     BufferedReader(Rc<RefCell<StringReaderState>>),
     StringWriter(Rc<RefCell<String>>),
     PrintWriter(Rc<RefCell<String>>),
+    /// `new PrintWriter(System.out)`。`flush()` か `close()` で、たまった文字を出力する
+    StdoutWriter { buffer: Rc<RefCell<String>>, auto_flush: bool },
     ByteArrayInputStream(Rc<RefCell<ByteInState>>),
     ByteArrayOutputStream(Rc<RefCell<Vec<u8>>>),
     Charset(String),
@@ -369,7 +380,7 @@ impl NativeValue {
             NativeValue::StringReader(_) | NativeValue::StdIn => BuiltinClass::StringReader,
             NativeValue::BufferedReader(_) => BuiltinClass::BufferedReader,
             NativeValue::StringWriter(_) => BuiltinClass::StringWriter,
-            NativeValue::PrintWriter(_) => BuiltinClass::PrintWriter,
+            NativeValue::PrintWriter(_) | NativeValue::StdoutWriter { .. } => BuiltinClass::PrintWriter,
             NativeValue::ByteArrayInputStream(_) => BuiltinClass::ByteArrayInputStream,
             NativeValue::ByteArrayOutputStream(_) => BuiltinClass::ByteArrayOutputStream,
             NativeValue::Charset(_) => BuiltinClass::Charset,
@@ -480,6 +491,7 @@ impl NativeValue {
             NativeValue::BufferedReader(_) => "java.io.BufferedReader".to_string(),
             NativeValue::StringWriter(rc) => rc.borrow().clone(),
             NativeValue::PrintWriter(rc) => rc.borrow().clone(),
+            NativeValue::StdoutWriter { .. } => "java.io.PrintWriter".to_string(),
             NativeValue::ByteArrayInputStream(_) => "java.io.ByteArrayInputStream".to_string(),
             NativeValue::ByteArrayOutputStream(rc) => String::from_utf8_lossy(&rc.borrow()).into_owned(),
             NativeValue::Charset(s) => s.clone(),
@@ -739,6 +751,10 @@ pub enum ClosureValue {
     Natural,
     CaseInsensitiveOrder,
     ThenComparing(Rc<ClosureValue>, Rc<ClosureValue>),
+    /// `Comparator.nullsFirst` / `nullsLast`
+    NullsOrder { order: Rc<ClosureValue>, nulls_first: bool },
+    /// `BinaryOperator.maxBy` / `minBy`
+    PickBy { order: Rc<ClosureValue>, max: bool },
 }
 
 impl Value {
@@ -966,17 +982,9 @@ impl Value {
                 },
             ) => ca == cb && Rc::ptr_eq(fa, fb),
             (
-                Value::Exception {
-                    ex_type: ta,
-                    message: ma,
-                    ..
-                },
-                Value::Exception {
-                    ex_type: tb,
-                    message: mb,
-                    ..
-                },
-            ) => ta == tb && ma == mb,
+                Value::Exception { state: a, .. },
+                Value::Exception { state: b, .. },
+            ) => Rc::ptr_eq(a, b),
             (Value::Null, Value::Null) => true,
             _ => false,
         }

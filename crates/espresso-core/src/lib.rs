@@ -49,6 +49,23 @@ fn uses_prelude(tokens: &[lexer::Token]) -> bool {
     })
 }
 
+/// `atomic.java` で宣言するクラス
+const ATOMIC_CLASSES: [&str; 3] = ["AtomicInteger", "AtomicLong", "AtomicBoolean"];
+
+/// `atomic.java` の宣言が必要か（import 文に書いただけのものは数えない）
+fn uses_atomic(tokens: &[lexer::Token]) -> bool {
+    use lexer::TokenKind;
+    let mut in_import = false;
+    tokens.iter().any(|token| {
+        match &token.kind {
+            TokenKind::KwImport => in_import = true,
+            TokenKind::Semicolon => in_import = false,
+            _ => {}
+        }
+        !in_import && matches!(&token.kind, TokenKind::Ident(s) if ATOMIC_CLASSES.contains(&s.as_str()))
+    })
+}
+
 fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec<Diagnostic>> {
     let mut merged = Program {
         globals: Vec::new(),
@@ -60,6 +77,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         local_classes: Vec::new(),
         has_prelude: false,
     };
+    let mut has_atomic = false;
     let mut all_errors = Vec::new();
     let multi = files.len() > 1;
 
@@ -77,6 +95,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
             }
         };
         merged.has_prelude |= uses_prelude(&tokens);
+        has_atomic |= uses_atomic(&tokens);
         match Parser::new(tokens).with_file_index(index).parse_program() {
             Ok(prog) => {
                 if let Some(filename) = filename_opt {
@@ -117,8 +136,10 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         return Err(all_errors);
     }
 
-    if merged.has_prelude {
-        let tokens = Lexer::new(include_str!("prelude.java")).tokenize()?;
+    let libraries =
+        [(merged.has_prelude, include_str!("prelude.java")), (has_atomic, include_str!("atomic.java"))];
+    for (_, source) in libraries.into_iter().filter(|(is_used, _)| *is_used) {
+        let tokens = Lexer::new(source).tokenize()?;
         let prelude = Parser::new(tokens).parse_program()?;
         for class in prelude.classes {
             if !merged.classes.iter().any(|c| c.name == class.name) {

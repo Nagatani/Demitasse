@@ -1140,6 +1140,71 @@ pub(crate) fn dispatch_lang_stream(
                 },
             })
         }
+        "Integer::decode" => {
+            let text = args.first().map(|v| v.to_java_string()).unwrap_or_default();
+            let (sign, digits) = match text.strip_prefix('-') {
+                Some(rest) => (-1, rest),
+                None => (1, text.strip_prefix('+').unwrap_or(&text)),
+            };
+            let hex = ["0x", "0X", "#"].iter().find_map(|p| digits.strip_prefix(p));
+            let (radix, digits) = match (hex, digits.strip_prefix('0')) {
+                (Some(rest), _) => (16, rest),
+                (None, Some(rest)) if !rest.is_empty() => (8, rest),
+                _ => (10, digits),
+            };
+            let is_digits = !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix));
+            let value = i64::from_str_radix(digits, radix).ok().and_then(|n| i32::try_from(sign * n).ok());
+            if let Some(n) = value.filter(|_| is_digits) {
+                return Some(Ok(Value::Int(n)));
+            }
+            let shown = if text.is_empty() {
+                "Zero length string".to_string()
+            } else {
+                let suffix = if radix == 10 { String::new() } else { format!(" under radix {radix}") };
+                format!("For input string: \"{}{digits}\"{suffix}", if sign < 0 { "-" } else { "" })
+            };
+            Some(vm.raise_exception("NumberFormatException", shown, line).map_or(Ok(Value::Null), Err))
+        }
+        "Integer::compareUnsigned" => {
+            let (a, b) = (arg_i32(args.first()) as u32, arg_i32(args.get(1)) as u32);
+            Some(Ok(Value::Int(a.cmp(&b) as i32)))
+        }
+        "Long::compareUnsigned" => {
+            let (a, b) = (arg_i64(args.first()) as u64, arg_i64(args.get(1)) as u64);
+            Some(Ok(Value::Int(a.cmp(&b) as i32)))
+        }
+        "Integer::divideUnsigned" | "Integer::remainderUnsigned" | "Long::divideUnsigned"
+        | "Long::remainderUnsigned" => {
+            let is_int = name.starts_with("Integer");
+            let unsigned = |v: Option<&Value>| if is_int { arg_i32(v) as u32 as u64 } else { arg_i64(v) as u64 };
+            let (a, b) = (unsigned(args.first()), unsigned(args.get(1)));
+            if b == 0 {
+                let message = "/ by zero".to_string();
+                return Some(vm.raise_exception("ArithmeticException", message, line).map_or(Ok(Value::Null), Err));
+            }
+            let n = if name.ends_with("divideUnsigned") { a / b } else { a % b };
+            Some(Ok(if is_int { Value::Int(n as i32) } else { Value::Long(n as i64) }))
+        }
+        "Math::fma" => {
+            let [a, b, c] = [0, 1, 2].map(|i| args.get(i).and_then(|v| v.as_double()).unwrap_or(0.0));
+            Some(Ok(Value::Double(a.mul_add(b, c))))
+        }
+        "Math::ceilDiv" | "Math::ceilMod" | "Math::ceilDivLong" | "Math::ceilModLong" => {
+            let (a, b) = (arg_i64(args.first()), arg_i64(args.get(1)));
+            if b == 0 {
+                let message = "/ by zero".to_string();
+                return Some(vm.raise_exception("ArithmeticException", message, line).map_or(Ok(Value::Null), Err));
+            }
+            let rem = a.wrapping_rem(b);
+            // 割り切れず、答えが正なら、商を1つ大きい側へ丸める
+            let adjust = rem != 0 && (rem < 0) == (b < 0);
+            let res = match (name.starts_with("Math::ceilDiv"), adjust) {
+                (true, _) => a.wrapping_div(b).wrapping_add(adjust as i64),
+                (false, true) => rem - b,
+                (false, false) => rem,
+            };
+            Some(Ok(if name.ends_with("Long") { Value::Long(res) } else { Value::Int(res as i32) }))
+        }
         "Math::floorDiv" | "Math::floorMod" | "Math::floorDivLong" | "Math::floorModLong" => {
             let (a, b) = (arg_i64(args.first()), arg_i64(args.get(1)));
             if b == 0 {

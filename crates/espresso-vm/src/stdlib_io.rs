@@ -7,7 +7,7 @@ pub(crate) fn dispatch_io(
     vm: &mut Vm,
     name: &str,
     args: &[Value],
-    _line: u32,
+    line: u32,
 ) -> Option<Result<Value, VmOutcome>> {
     match name {
         // ===== Charset / StandardCharsets =====
@@ -165,25 +165,51 @@ pub(crate) fn dispatch_io(
             };
             Some(Ok(Value::Native(NativeValue::PrintWriter(buf))))
         }
-        "PrintWriter::print" => {
-            if let Some(Value::Native(NativeValue::PrintWriter(rc))) = args.first() {
-                if let Some(v) = args.get(1) {
-                    rc.borrow_mut().push_str(&vm.format_value(v));
-                }
-            }
-            Some(Ok(Value::Null))
+        "PrintWriter::toStdout" => {
+            let auto_flush = matches!(args.first(), Some(Value::Bool(true)));
+            Some(Ok(Value::Native(NativeValue::StdoutWriter { buffer: Default::default(), auto_flush })))
         }
-        "PrintWriter::println" => {
-            if let Some(Value::Native(NativeValue::PrintWriter(rc))) = args.first() {
-                let mut b = rc.borrow_mut();
-                if let Some(v) = args.get(1) {
-                    b.push_str(&vm.format_value(v));
+        "PrintWriter::print" | "PrintWriter::println" | "PrintWriter::write" | "PrintWriter::printf"
+        | "PrintWriter::format" | "PrintWriter::flush" | "PrintWriter::close" => {
+            let method = &name["PrintWriter::".len()..];
+            let mut text = match (method, args.get(1)) {
+                ("printf" | "format", Some(format)) => {
+                    let format = vm.format_value(format);
+                    let values = match vm.printf_args(&args[2..], line) {
+                        Ok(values) => values,
+                        Err(o) => return Some(Err(o)),
+                    };
+                    match crate::vm::format_java_printf(&format, &values, |v| vm.format_value(v)) {
+                        Ok(text) => text,
+                        Err((_, ex_type, message)) => {
+                            return Some(vm.raise_exception(ex_type, message, line).map_or(Ok(Value::Null), Err));
+                        }
+                    }
                 }
-                b.push('\n');
+                ("write", Some(Value::Int(unit))) => String::from_utf16_lossy(&[*unit as u16]),
+                (_, Some(v)) => vm.format_value(v),
+                _ => String::new(),
+            };
+            if method == "println" {
+                text.push('\n');
             }
-            Some(Ok(Value::Null))
+            match args.first() {
+                Some(Value::Native(NativeValue::PrintWriter(buffer))) => buffer.borrow_mut().push_str(&text),
+                Some(Value::Native(NativeValue::StdoutWriter { buffer, auto_flush })) => {
+                    buffer.borrow_mut().push_str(&text);
+                    let flushes = matches!(method, "flush" | "close")
+                        || (*auto_flush && matches!(method, "println" | "printf" | "format"));
+                    if flushes {
+                        let text = std::mem::take(&mut *buffer.borrow_mut());
+                        if let Some(o) = vm.append_output(&text, false, line) {
+                            return Some(Err(o));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            Some(Ok(args.first().cloned().unwrap_or(Value::Null)))
         }
-        "PrintWriter::flush" | "PrintWriter::close" => Some(Ok(Value::Null)),
 
         // ===== ByteArrayInputStream =====
         "ByteArrayInputStream::new" => {

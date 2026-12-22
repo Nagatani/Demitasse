@@ -13,6 +13,7 @@ mod closures;
 mod flow;
 mod checks;
 mod generics;
+mod library;
 use checks::int_width;
 use flow::{pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
 use checks::OwnMethod;
@@ -1011,6 +1012,7 @@ impl Analyzer {
                 // Throwable の状態。VM は、自作例外のフィールド 0・1 をメッセージと原因として扱う
                 own_fields_all[i].push(("__message".to_string(), Type::String, 0, false, false, false));
                 own_fields_all[i].push(("__cause".to_string(), Type::Exception, 0, false, false, false));
+                own_fields_all[i].push(("__suppressed".to_string(), Type::List(ElemType::Object), 0, false, false, false));
             }
             for f in &cls.fields {
                 let fty = self.resolve_type_ref(&f.ty, f.span, false, false);
@@ -1573,6 +1575,8 @@ impl Analyzer {
                     parent: c.parent,
                     interfaces: c.interfaces.clone(),
                     is_record: c.is_record,
+                    is_enum: c.is_enum,
+                    is_interface: c.is_interface,
                     field_names,
                     field_defaults,
                     vtable,
@@ -5791,6 +5795,9 @@ impl Analyzer {
         // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*, Arrays.*, String.valueOf/format, List.of(...), java.util.Arrays.*
         if let Some(q_owned) = target.and_then(extract_java_qualified_class) {
             let q = &q_owned;
+            if let Some(call) = self.analyze_library_static(q, name, args, expected, span) {
+                return call;
+            }
             if q == "List" && name == "of" {
                 return self.analyze_list_of(args, expected, span);
             }
@@ -6762,6 +6769,9 @@ impl Analyzer {
         }
 
         if let Some(target_expr) = target {
+            if let Some(call) = self.analyze_current_thread(target_expr, name, args, line) {
+                return call;
+            }
             if self.report_missing_static(target_expr, name, true, span) {
                 return error_typed_expr(line);
             }
@@ -6795,6 +6805,12 @@ impl Analyzer {
                 "removeAllElements" => "clear",
                 _ => name,
             };
+            if let Some(call) = self.analyze_library_instance(&tt, name, args, span) {
+                return call;
+            }
+            if let Some(call) = self.analyze_throwable_state(&tt, name, args, span) {
+                return call;
+            }
             if tt.ty == Type::Object
                 && !matches!(name, "toString" | "equals" | "hashCode" | "getClass")
                 && self.is_declared_object(target_expr)
@@ -12867,7 +12883,7 @@ impl Analyzer {
                     },
                     span,
                 }
-            } else if matches!(class_name.as_str(), "HashMap" | "LinkedHashMap" | "TreeMap" | "Hashtable") {
+            } else if matches!(class_name.as_str(), "HashMap" | "ConcurrentHashMap" | "LinkedHashMap" | "TreeMap" | "Hashtable") {
                 Expr {
                     kind: ExprKind::NewMap {
                         key_ty: None,
@@ -13111,6 +13127,9 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
+        // `new PrintWriter(System.out)` の `System.out` は、値としては扱えない
+        let to_stdout = bc == BuiltinClass::PrintWriter && args.first().is_some_and(is_system_out);
+        let args = if to_stdout { &args[1..] } else { args };
         let typed_args: Vec<TypedExpr> = if bc == BuiltinClass::PriorityQueue {
             let elem = match (type_args.first(), expected) {
                 (Some(a), _) => self.resolve_elem_type(a, span),
@@ -13220,7 +13239,7 @@ impl Analyzer {
             },
             BuiltinClass::PrintWriter => TypedExpr {
                 kind: TypedExprKind::CallNative {
-                    name: "PrintWriter::new".to_string(),
+                    name: if to_stdout { "PrintWriter::toStdout" } else { "PrintWriter::new" }.to_string(),
                     args: typed_args,
                 },
                 ty: Type::Builtin(BuiltinClass::PrintWriter),
@@ -13859,7 +13878,10 @@ impl Analyzer {
             (BuiltinClass::StringWriter, "write" | "flush" | "close") => Type::Void,
             (BuiltinClass::StringWriter, "append") => Type::Builtin(BuiltinClass::StringWriter),
 
-            (BuiltinClass::PrintWriter, "print" | "println" | "flush" | "close") => Type::Void,
+            (BuiltinClass::PrintWriter, "print" | "println" | "write" | "flush" | "close") => Type::Void,
+            (BuiltinClass::PrintWriter, "printf" | "format") if !args.is_empty() => {
+                Type::Builtin(BuiltinClass::PrintWriter)
+            }
 
             (BuiltinClass::ByteArrayInputStream, "read" | "available") => Type::Int,
             (BuiltinClass::ByteArrayInputStream, "readAllBytes") => Type::Array(ElemType::Int, 1),
@@ -14205,6 +14227,12 @@ fn finish_collecting(native: &str, args: Vec<TypedExpr>, line: u32) -> TypedExpr
     TypedExpr { kind: TypedExprKind::CallNative { name: native.to_string(), args }, ty, line }
 }
 
+/// `System.out`
+fn is_system_out(expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::FieldAccess { target, name }
+        if name == "out" && matches!(&target.kind, ExprKind::Ident(q) if q == "System"))
+}
+
 /// 引数と戻り値の型が決まっている、基本型のクラスの static メソッド
 fn small_static_signature(class_name: &str, method: &str, arg_count: usize) -> Option<(&'static [Type], Type)> {
     use Type::{Char, Double, Float, Int, Long, String};
@@ -14221,6 +14249,11 @@ fn small_static_signature(class_name: &str, method: &str, arg_count: usize) -> O
         ("Character", "digit") => (&[Char, Int], Int),
         ("Integer", "reverse" | "reverseBytes" | "highestOneBit" | "lowestOneBit") => (INT, Int),
         ("Integer", "rotateLeft" | "rotateRight") => (INTS, Int),
+        ("Integer", "decode") => (&[String], Int),
+        ("Integer", "compareUnsigned" | "divideUnsigned" | "remainderUnsigned") => (INTS, Int),
+        ("Long", "compareUnsigned") => (&[Long, Long], Int),
+        ("Long", "divideUnsigned" | "remainderUnsigned") => (&[Long, Long], Long),
+        ("Math", "fma") => (&[Double, Double, Double], Double),
         ("Long", "reverse" | "reverseBytes" | "highestOneBit" | "lowestOneBit") => (&[Long], Long),
         ("Long", "rotateLeft" | "rotateRight") => (&[Long, Int], Long),
         _ => return None,

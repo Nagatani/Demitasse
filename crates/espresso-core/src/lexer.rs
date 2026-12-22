@@ -974,7 +974,7 @@ impl<'a> Lexer<'a> {
 }
 
 /// テキストブロックのエスケープシーケンスを展開する（不明なものは `Err` で返す）
-fn unescape_text_block(s: &str) -> Result<String, char> {
+pub fn unescape_text_block(s: &str) -> Result<String, char> {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(ch) = chars.next() {

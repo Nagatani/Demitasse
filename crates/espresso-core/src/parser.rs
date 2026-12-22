@@ -79,6 +79,13 @@ impl Parser {
                 }
             }
         }
+        if crate::uses_atomic(&tokens) {
+            for name in crate::ATOMIC_CLASSES {
+                if user_defined_types.insert(name.to_string()) {
+                    prelude_types.push(name);
+                }
+            }
+        }
         let mut declared_names = std::collections::HashSet::new();
         for w in tokens.windows(2) {
             let after_type = match &w[0].kind {
@@ -2822,7 +2829,7 @@ impl Parser {
         self.advance(); // 'try'
 
         // Optional try-with-resources: `try (var r1 = ...; var r2 = ...) { ... }`
-        let mut resource_decls: Vec<Stmt> = Vec::new();
+        let mut resource_decls: Vec<(usize, Stmt)> = Vec::new();
         let mut resource_names: Vec<(String, Span)> = Vec::new();
         if self.peek_kind() == &TokenKind::LParen {
             self.advance(); // '('
@@ -2834,11 +2841,20 @@ impl Parser {
                 } else {
                     false
                 };
+                // `try (r)` のように、宣言済みの変数を書いたもの
+                if matches!(self.peek_kind_at(1), TokenKind::RParen | TokenKind::Semicolon) {
+                    let resource = self.expect_ident("リソース変数名")?;
+                    resource_names.push(resource);
+                    if self.peek_kind() == &TokenKind::Semicolon {
+                        self.advance();
+                    }
+                    continue;
+                }
                 let ty = self.parse_type_ref()?;
                 let (r_name, r_span) = self.expect_ident("リソース変数名")?;
                 self.expect(&TokenKind::Eq, "'='");
                 let init = self.parse_expr()?;
-                resource_decls.push(Stmt {
+                let decl = Stmt {
                     kind: StmtKind::VarDecl {
                         is_final,
                         ty,
@@ -2846,7 +2862,8 @@ impl Parser {
                         init: Some(init),
                     },
                     span: r_start.merge(r_span),
-                });
+                };
+                resource_decls.push((resource_names.len(), decl));
                 resource_names.push((r_name, r_span));
                 if self.peek_kind() == &TokenKind::Semicolon {
                     self.advance();
@@ -2892,49 +2909,21 @@ impl Parser {
             None
         };
 
-        if !resource_decls.is_empty() {
-            // Close resources in reverse order BEFORE catch clauses (JLS 14.20.3.2)
-            let close_stmts: Vec<Stmt> = resource_names
-                .into_iter()
-                .rev()
-                .map(|(rname, rspan)| Stmt {
-                    kind: StmtKind::ExprStmt(Expr {
-                        kind: ExprKind::MethodCall {
-                            target: Some(Box::new(Expr {
-                                kind: ExprKind::Ident(rname),
-                                span: rspan,
-                            })),
-                            name: "close".to_string(),
-                            args: vec![],
-                        },
-                        span: rspan,
-                    }),
-                    span: rspan,
-                })
-                .collect();
-            let inner_try = Stmt {
-                kind: StmtKind::TryCatch {
-                    try_body,
-                    catches: Vec::new(),
-                    finally_body: Some(close_stmts),
-                },
-                span: start,
-            };
-            resource_decls.push(inner_try);
-            if catches.is_empty() && finally_body.is_none() {
-                return Some(Stmt {
-                    kind: StmtKind::Block(resource_decls),
-                    span: start,
-                });
+        if !resource_names.is_empty() {
+            // catch や finally よりも先に、あとに宣言したものから順に閉じる（JLS 14.20.3）
+            let mut body = try_body;
+            for (i, (name, name_span)) in resource_names.into_iter().enumerate().rev() {
+                let decl = match resource_decls.pop_if(|(at, _)| *at == i) {
+                    Some((_, decl)) => vec![decl],
+                    None => Vec::new(),
+                };
+                let id = format!("{}_{i}", self.pos);
+                body = decl.into_iter().chain(closing_try(body, &name, name_span, &id)).collect();
             }
-            return Some(Stmt {
-                kind: StmtKind::TryCatch {
-                    try_body: resource_decls,
-                    catches,
-                    finally_body,
-                },
-                span: start,
-            });
+            if catches.is_empty() && finally_body.is_none() {
+                return Some(Stmt { kind: StmtKind::Block(body), span: start });
+            }
+            return Some(Stmt { kind: StmtKind::TryCatch { try_body: body, catches, finally_body }, span: start });
         }
 
         if catches.is_empty() && finally_body.is_none() {
@@ -5253,7 +5242,7 @@ impl Parser {
                 self.advance(); // 'Entry'
                 Some(TypeAnn::Named("Map.Entry".to_string()))
             }
-            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "Hashtable" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" || s == "SortedMap" || s == "NavigableMap" => Some(TypeAnn::Map),
+            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "ConcurrentHashMap" || s == "ConcurrentMap" || s == "Hashtable" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" || s == "SortedMap" || s == "NavigableMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),
             TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" || s == "LongStream" || s == "DoubleStream" => Some(TypeAnn::Stream),
             TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
@@ -5428,6 +5417,40 @@ fn bounded_put_body() -> Vec<Stmt> {
     Parser::new(tokens).parse_block_stmts().unwrap_or_default()
 }
 
+/// 中身 `body` を実行したあとに、リソース `name` を閉じる文。
+/// 中身と `close()` の両方で例外が起きたら、`close()` の例外は `addSuppressed` で記録する。
+fn closing_try(body: Vec<Stmt>, name: &str, span: Span, id: &str) -> Vec<Stmt> {
+    let source = format!(
+        "{{
+            Throwable __primary{id} = null;
+            try {{ }} catch (Throwable __t{id}) {{
+                __primary{id} = __t{id};
+                throw __t{id};
+            }} finally {{
+                if ({name} != null) {{
+                    if (__primary{id} != null) {{
+                        try {{ {name}.close(); }} catch (Throwable __s{id}) {{ __primary{id}.addSuppressed(__s{id}); }}
+                    }} else {{
+                        {name}.close();
+                    }}
+                }}
+            }}
+        }}"
+    );
+    let mut tokens = crate::lexer::Lexer::new(&source).tokenize().unwrap_or_default();
+    for token in &mut tokens {
+        token.span = span;
+    }
+    let mut stmts = Parser::new(tokens).parse_block_stmts().unwrap_or_default();
+    for stmt in &mut stmts {
+        if let StmtKind::TryCatch { try_body, .. } = &mut stmt.kind {
+            *try_body = body;
+            break;
+        }
+    }
+    stmts
+}
+
 /// 動作に影響しないアノテーションと `@interface` の宣言を取り除く。
 /// `@Override` と `@FunctionalInterface` は、検査に使うので残す。
 fn strip_annotations(tokens: Vec<Token>) -> (Vec<Token>, Vec<Diagnostic>) {
@@ -5596,6 +5619,8 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "FileNotFoundException"
         | "EOFException"
         | "UncheckedIOException" => Some("java.io"),
+        "ConcurrentHashMap" | "ConcurrentMap" => Some("java.util.concurrent"),
+        "AtomicInteger" | "AtomicLong" | "AtomicBoolean" => Some("java.util.concurrent.atomic"),
         "StandardCharsets" | "Charset" => Some("java.nio.charset"),
         "BigDecimal" | "BigInteger" | "RoundingMode" => Some("java.math"),
         "LocalDate"
