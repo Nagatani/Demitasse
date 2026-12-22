@@ -196,6 +196,22 @@ pub struct StringTokenizerState {
     pub pos: usize,
 }
 
+/// `Map.Entry`
+#[derive(Debug)]
+pub struct MapEntry {
+    pub key: Value,
+    pub value: RefCell<Value>,
+    /// `entrySet()` から得たものなら、元の Map（`setValue` で書き換える）
+    pub map: Option<Rc<RefCell<crate::hash_table::JavaHashMap>>>,
+    pub is_immutable: bool,
+}
+
+impl MapEntry {
+    pub fn value(&self) -> Value {
+        self.value.borrow().clone()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum NativeValue {
     Random(Rc<RefCell<crate::random::JavaRandom>>),
@@ -297,7 +313,7 @@ pub enum NativeValue {
         nano: u32,
         zone: String,
     },
-    MapEntry(Box<(Value, Value)>),
+    MapEntry(Rc<MapEntry>),
     Iterator(Rc<RefCell<IteratorState>>),
     PriorityQueue(Rc<RefCell<PriorityQueueState>>),
     StringTokenizer(Rc<RefCell<StringTokenizerState>>),
@@ -468,7 +484,7 @@ impl NativeValue {
                 )
             }
             NativeValue::MapEntry(pair) => {
-                format!("{}={}", pair.0.to_java_string(), pair.1.to_java_string())
+                format!("{}={}", pair.key.to_java_string(), pair.value().to_java_string())
             }
             NativeValue::Iterator(_) => "Iterator".to_string(),
             NativeValue::PriorityQueue(rc) => {
@@ -530,7 +546,7 @@ impl NativeValue {
             (NativeValue::Matcher(a), NativeValue::Matcher(b)) => Rc::ptr_eq(a, b),
             (NativeValue::Scanner(a), NativeValue::Scanner(b)) => Rc::ptr_eq(a, b),
             (NativeValue::MapEntry(a), NativeValue::MapEntry(b)) => {
-                a.0.equals(&b.0) && a.1.equals(&b.1)
+                a.key.equals(&b.key) && a.value().equals(&b.value())
             }
             (NativeValue::BitSet(a), NativeValue::BitSet(b)) => a.borrow().bits == b.borrow().bits,
             (NativeValue::OptionalInt(a), NativeValue::OptionalInt(b)) => a == b,

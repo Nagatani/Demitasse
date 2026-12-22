@@ -1040,7 +1040,7 @@ pub(crate) fn dispatch_util(
                     if name == "Map::pollFirstEntry" || name == "Map::pollLastEntry" {
                         try_vm!(vm.map_remove(rc, &k, line));
                     }
-                    return Some(Ok(Value::Native(NativeValue::MapEntry(Box::new((k, v))))));
+                    return Some(Ok(Value::Native(NativeValue::MapEntry(new_entry(k, v, true)))));
                 }
             }
             Some(Ok(Value::Null))
@@ -1424,15 +1424,110 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::new_set(Vec::new())))
         }
+        "Map.Entry::new" => {
+            let (key, value) = (args.first().cloned()?, args.get(1).cloned()?);
+            let is_immutable = matches!(args.get(2), Some(Value::Bool(true)));
+            if is_immutable {
+                try_vm!(vm.reject_null(&key, "Map.entry", line));
+                try_vm!(vm.reject_null(&value, "Map.entry", line));
+            }
+            Some(Ok(Value::Native(NativeValue::MapEntry(new_entry(key, value, is_immutable)))))
+        }
+        "Map.Entry::setValue" => {
+            let (Some(Value::Native(NativeValue::MapEntry(entry))), Some(value)) = (args.first(), args.get(1)) else {
+                return Some(Ok(Value::Null));
+            };
+            if entry.is_immutable {
+                let message = "この Map.Entry の値は変更できません（UnsupportedOperationException）".to_string();
+                return Some(Err(vm.raise_and_stop("UnsupportedOperationException", Some("not supported".to_string()), message, line)));
+            }
+            if let Some(map) = &entry.map {
+                try_vm!(vm.map_put(map, entry.key.clone(), value.clone(), line));
+            }
+            Some(Ok(entry.value.replace(value.clone())))
+        }
+        "Map::ofEntries" => {
+            let mut items = Vec::new();
+            for arg in args {
+                if let Value::Native(NativeValue::MapEntry(entry)) = arg {
+                    items.extend([entry.key.clone(), entry.value()]);
+                }
+            }
+            Some(vm.build_map_of(&items, line))
+        }
+        "Map::replaceAll" => {
+            let (Some(Value::Map(map)), Some(Value::Closure(func))) = (args.first(), args.get(1)) else {
+                return Some(Ok(Value::Null));
+            };
+            if map.borrow().immutable {
+                let message = "変更できない Map に対して replaceAll() を呼び出しました（UnsupportedOperationException）".to_string();
+                return Some(Err(vm.raise_and_stop("UnsupportedOperationException", None, message, line)));
+            }
+            let entries = map.borrow().entries();
+            for (k, v) in entries {
+                let value = try_vm!(vm.call_closure_sync(func, vec![k.clone(), v], line));
+                try_vm!(vm.map_put(map, k, value, line));
+            }
+            Some(Ok(Value::Null))
+        }
+        "System::arraycopy" => {
+            for i in [0, 2] {
+                if matches!(args.get(i), Some(Value::Null)) {
+                    let message = "System.arraycopy に null は渡せません（NullPointerException）".to_string();
+                    return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+                }
+            }
+            let kind = |i: usize| args.get(i).map(|v| v.to_java_string()).unwrap_or_default();
+            let mismatch = [(0, "source"), (2, "destination")]
+                .iter()
+                .find(|(i, _)| !matches!(args.get(*i), Some(Value::Array(_))))
+                .map(|(i, side)| format!("{side} type {} is not an array", vm.class_name_of(&args[*i])))
+                .or_else(|| {
+                    let (from, to) = (kind(5), kind(6));
+                    (from != to).then(|| format!("type mismatch: can not copy {from}[] into {to}[]"))
+                });
+            let (Some(Value::Array(src)), Some(Value::Array(dest)), None) = (args.first(), args.get(2), &mismatch) else {
+                let message = "System.arraycopy に渡した配列の型が合いません（ArrayStoreException）".to_string();
+                let jdk = mismatch.map(|m| format!("arraycopy: {m}"));
+                return Some(Err(vm.raise_and_stop("ArrayStoreException", jdk, message, line)));
+            };
+            let int = |i: usize| i64::from(args.get(i).and_then(Value::as_int).unwrap_or(0));
+            let (from, to, count) = (int(1), int(3), int(4));
+            let shape = |i: usize, len: usize| {
+                format!("{}[{len}]", kind(i))
+            };
+            let (src_len, dest_len) = (src.borrow().len(), dest.borrow().len());
+            let problem = if from < 0 {
+                Some(format!("source index {from} out of bounds for {}", shape(5, src_len)))
+            } else if to < 0 {
+                Some(format!("destination index {to} out of bounds for {}", shape(6, dest_len)))
+            } else if count < 0 {
+                Some(format!("length {count} is negative"))
+            } else if from + count > src_len as i64 {
+                Some(format!("last source index {} out of bounds for {}", from + count, shape(5, src_len)))
+            } else if to + count > dest_len as i64 {
+                Some(format!("last destination index {} out of bounds for {}", to + count, shape(6, dest_len)))
+            } else {
+                None
+            };
+            if let Some(problem) = problem {
+                let message = format!("System.arraycopy の範囲が正しくありません（{from} から {count} 個を、{to} の位置へ）");
+                let jdk = Some(format!("arraycopy: {problem}"));
+                return Some(Err(vm.raise_and_stop("ArrayIndexOutOfBoundsException", jdk, message, line)));
+            }
+            let items = src.borrow()[from as usize..(from + count) as usize].to_vec();
+            dest.borrow_mut()[to as usize..(to + count) as usize].clone_from_slice(&items);
+            Some(Ok(Value::Null))
+        }
         "Map.Entry::getKey" => {
             if let Some(Value::Native(NativeValue::MapEntry(pair))) = args.first() {
-                return Some(Ok(pair.0.clone()));
+                return Some(Ok(pair.key.clone()));
             }
             Some(Ok(Value::Null))
         }
         "Map.Entry::getValue" => {
             if let Some(Value::Native(NativeValue::MapEntry(pair))) = args.first() {
-                return Some(Ok(pair.1.clone()));
+                return Some(Ok(pair.value()));
             }
             Some(Ok(Value::Null))
         }
@@ -1984,6 +2079,10 @@ fn zero_like(v: &Value) -> Value {
         Value::Bool(_) => Value::Bool(false),
         _ => Value::Null,
     }
+}
+
+fn new_entry(key: Value, value: Value, is_immutable: bool) -> Rc<crate::value::MapEntry> {
+    Rc::new(crate::value::MapEntry { key, value: RefCell::new(value), map: None, is_immutable })
 }
 
 fn deep_equals(vm: &mut Vm, a: &Value, b: &Value, line: u32) -> Result<bool, VmOutcome> {

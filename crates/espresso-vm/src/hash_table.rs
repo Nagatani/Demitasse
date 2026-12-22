@@ -49,7 +49,7 @@ pub fn java_hash_code(v: &Value) -> i32 {
             h
         }
         Value::Object { fields, .. } => identity_hash(fields),
-        Value::Native(NativeValue::MapEntry(pair)) => java_hash_code(&pair.0) ^ java_hash_code(&pair.1),
+        Value::Native(NativeValue::MapEntry(pair)) => java_hash_code(&pair.key) ^ java_hash_code(&pair.value()),
         Value::Optional(opt) => opt.as_deref().map(java_hash_code).unwrap_or(0),
         other => {
             let s = other.to_java_string();
@@ -599,7 +599,12 @@ impl JavaHashSet {
         {
             let m = map.borrow();
             for (k, v) in m.iter() {
-                let entry = Value::Native(NativeValue::MapEntry(Box::new((k.clone(), v.clone()))));
+                let entry = Value::Native(NativeValue::MapEntry(Rc::new(crate::value::MapEntry {
+                    key: k.clone(),
+                    value: RefCell::new(v.clone()),
+                    map: Some(map.clone()),
+                    is_immutable: m.immutable,
+                })));
                 s.add_with(entry, |a, b| a.equals(b));
             }
         }
@@ -841,7 +846,7 @@ impl JavaHashSet {
             self.mod_count += 1;
             if let Some(ref map) = self.backing_map {
                 if let Value::Native(NativeValue::MapEntry(pair)) = removed {
-                    map.borrow_mut().remove_with(&pair.0, |a, b| a.equals(b));
+                    map.borrow_mut().remove_with(&pair.key, |a, b| a.equals(b));
                 }
             }
             true

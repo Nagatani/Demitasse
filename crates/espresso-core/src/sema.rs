@@ -581,6 +581,10 @@ pub struct Analyzer {
     primitive_funcs: std::collections::HashSet<u16>,
     /// 解析済みの匿名クラスのメソッド本体
     anon_results: HashMap<u16, TypedFunction>,
+    /// ローカルクラスが捕捉した変数（フィールド番号, 変数名）
+    local_captures: HashMap<u16, Vec<(u16, String)>>,
+    local_classes: HashSet<String>,
+    has_prelude: bool,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -623,6 +627,9 @@ impl Analyzer {
             anon_stack: Vec::new(),
             anon_super_ctor: None,
             anon_results: HashMap::new(),
+            local_captures: HashMap::new(),
+            local_classes: HashSet::new(),
+            has_prelude: false,
             generic_decls: HashMap::new(),
             super_args: HashMap::new(),
             instances: HashMap::new(),
@@ -641,6 +648,8 @@ impl Analyzer {
 
     pub fn analyze(mut self, program: &Program) -> Result<TypedProgram, Vec<Diagnostic>> {
         self.is_compact_source = program.is_compact_source;
+        self.has_prelude = program.has_prelude;
+        self.local_classes = program.local_classes.iter().cloned().collect();
         reset_tables();
         // 0. Register class names first so types can reference any class in any order
         for (i, cls) in program.classes.iter().enumerate() {
@@ -653,7 +662,7 @@ impl Analyzer {
             } else {
                 self.class_name_to_id.insert(cls.name.clone(), id);
             }
-            push_class_name(cls.name.clone());
+            push_class_name(source_name(&cls.name).to_string());
             self.classes.push(ClassInfo {
                 name: cls.name.clone(),
                 origin: id,
@@ -717,7 +726,11 @@ impl Analyzer {
                     .and_then(|c| c.enclosing_class.clone());
             }
             self.classes[i].nest_host = host;
-            self.classes[i].jvm_name = if self.is_compact_source && !cls.name.contains('$') {
+            let is_local = |c: &str| c.contains('#') || self.local_classes.contains(c);
+            self.classes[i].jvm_name = if is_local(&cls.name) {
+                let host = if self.is_compact_source { "Main" } else { cls.enclosing_class.as_deref().unwrap_or("Main") };
+                format!("{host}$1{}", source_name(&cls.name))
+            } else if self.is_compact_source && !cls.name.contains('$') {
                 format!("Main${}", cls.name)
             } else if let Some(ref enc) = cls.enclosing_class {
                 if cls.name.contains('$') {
@@ -1290,7 +1303,7 @@ impl Analyzer {
         };
 
         for (i, cls) in program.classes.iter().enumerate() {
-            if is_anon_class_name(&cls.name) {
+            if is_anon_class_name(&cls.name) || self.local_classes.contains(&cls.name) {
                 let infos = own_methods_all[i].iter().map(|m| m.1.clone()).collect();
                 self.register_anon_class(i as u16, cls, infos);
             }
@@ -1332,9 +1345,9 @@ impl Analyzer {
         // 4. Analyze class constructors and instance/static methods
         for (i, cls) in program.classes.iter().enumerate() {
             let cid = i as u16;
-            if is_anon_class_name(&cls.name) {
-                // 本体は `new` の位置で解析するので、ここでは関数番号の場所だけ取る
-                for _ in 0..=cls.methods.len() {
+            if is_anon_class_name(&cls.name) || self.local_classes.contains(&cls.name) {
+                // 本体は `new` や宣言の位置で解析するので、ここでは関数番号の場所だけ取る
+                for _ in 0..cls.constructors.len().max(1) + cls.methods.len() {
                     typed_functions.push(TypedFunction {
                         name: cls.name.clone(),
                         param_count: 0,
@@ -1360,28 +1373,9 @@ impl Analyzer {
             }
 
             for (m_idx, m) in cls.methods.iter().enumerate() {
-                let mid = class_method_func_ids[i][m_idx];
                 let minfo = own_methods_all[i][m_idx].1.clone();
-                self.push_type_params(&m.type_params);
-                if m.is_static {
-                    let sig = FuncSig {
-                        id: mid,
-                        params: minfo.params.clone(),
-                        param_boxed: vec![false; minfo.params.len()],
-                        enclosing_class: Some(cls.name.clone()),
-                        is_varargs: minfo.is_varargs,
-                        return_type: minfo.return_type,
-                        is_main_with_args: false,
-                        throws: minfo.throws.clone(),
-                        generic: None,
-                    };
-                    let tf = self.analyze_method(m, &sig);
-                    typed_functions.push(tf);
-                } else {
-                    let tf = self.analyze_class_method(cls, m, mid, &minfo);
-                    typed_functions.push(tf);
-                }
-                self.pop_type_params();
+                let tf = self.analyze_member_method(cls, m, &minfo);
+                typed_functions.push(tf);
             }
             self.pop_type_params();
         }
@@ -1550,7 +1544,7 @@ impl Analyzer {
                     .collect();
                 let vtable = c.vtable_entries.clone();
                 ClassMeta {
-                    name: c.name.clone(),
+                    name: source_name(&c.name).to_string(),
                     jvm_name: c.jvm_name.clone(),
                     parent: c.parent,
                     interfaces: c.interfaces.clone(),
@@ -2035,6 +2029,10 @@ impl Analyzer {
         let line = stmt.span.line;
         let kind = match &stmt.kind {
             StmtKind::Empty => TypedStmtKind::Empty,
+            StmtKind::LocalClass(name) => {
+                self.analyze_local_class(name);
+                TypedStmtKind::Empty
+            }
             StmtKind::Yield(expr) => {
                 let expected = self.yield_types.last().copied().flatten();
                 let te = self.analyze_expr_with_expected(expr, expected);
@@ -2332,6 +2330,13 @@ impl Analyzer {
                 body,
             } => {
                 let ti = self.analyze_expr(iterable);
+                let iterable_id = self.class_name_to_id.get("Iterable").copied();
+                if matches!((ti.ty, iterable_id), (Type::Class(cid), Some(id)) if self.is_subclass(cid, id)) {
+                    let (is_final, ty, name) = (*is_final, ty.clone(), name.clone());
+                    let element = Stmt { kind: StmtKind::VarDecl { is_final, ty, name, init: None }, span: stmt.span };
+                    let rewritten = self.iterator_loop(iterable, element, body, stmt.span);
+                    return self.analyze_stmt(&rewritten);
+                }
                 let (ti, is_list, inferred_elem) = match ti.ty {
                     Type::Array(_, _) => {
                         let elem = ti.ty.array_element_type().unwrap_or(Type::Error);
@@ -3763,6 +3768,9 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if q == "Boolean" && matches!(name.as_str(), "TRUE" | "FALSE") {
+                        return TypedExpr { kind: TypedExprKind::BoolLit(name == "TRUE"), ty: Type::Boolean, line };
+                    }
                     if q == "Long" && name == "MAX_VALUE" {
                         return TypedExpr { kind: TypedExprKind::LongLit(i64::MAX), ty: Type::Long, line };
                     }
@@ -4331,6 +4339,9 @@ impl Analyzer {
                 }
                 let cid = match self.class_name_to_id.get(class_name).copied() {
                     Some(id) => id,
+                    None if class_name.starts_with("Simple") && class_name.ends_with("Entry") && args.len() == 2 => {
+                        return self.analyze_new_entry(args, type_args, class_name != "SimpleEntry", expected, expr.span);
+                    }
                     None => {
                         self.error(format!("未定義のクラス '{}' です", class_name), expr.span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
@@ -4342,7 +4353,7 @@ impl Analyzer {
                         expr.span,
                     );
                 }
-                if self.anon_classes.contains_key(&cid) {
+                if is_anon_class_name(class_name) {
                     return self.analyze_new_anon(cid, args, expr.span);
                 }
                 self.check_compact_static_new(class_name, expr.span);
@@ -4356,14 +4367,15 @@ impl Analyzer {
                     }
                 }
                 let ctors = self.classes[cid as usize].constructors.clone();
-                let has_outer = self.lookup_class_field(cid, "__outer").is_some();
+                let is_local = self.local_classes.contains(class_name);
+                let has_outer = !is_local && self.lookup_class_field(cid, "__outer").is_some();
                 // 外側のメソッドの中の `new Inner(...)` は `this.new Inner(...)` と同じ
                 // （`outer.new Inner(...)` では、構文解析時に outer が先頭の引数になっている）
                 let mut arg_spans: Vec<Span> = args.iter().map(|a| a.span).collect();
                 let outer_given = args.first().is_some_and(|a| a.span.start == expr.span.start);
                 let skip = usize::from(has_outer && !outer_given);
                 let mut typed_args = self.analyze_call_args(args, &ctors, skip);
-                if !outer_given {
+                if !outer_given && !is_local {
                     if let Some(outer) = self.implicit_outer_arg(cid, expr.span) {
                         typed_args.insert(0, outer);
                         arg_spans.insert(0, expr.span);
@@ -4406,12 +4418,13 @@ impl Analyzer {
                         &format!("new {} の引数", class_name),
                     ));
                 }
+                let class_id = self.origin(cid);
                 TypedExpr {
                     kind: TypedExprKind::NewObject {
-                        class_id: self.origin(cid),
+                        class_id,
                         ctor_func_id: matched.func_id,
                         args: checked_args,
-                        captures: Vec::new(),
+                        captures: self.local_capture_values(class_id, expr.span),
                     },
                     ty: Type::Class(cid),
                     line,
@@ -6131,7 +6144,12 @@ impl Analyzer {
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
-            if q == "Boolean" && name == "hashCode" {
+            if q == "Boolean"
+                && matches!(
+                    name,
+                    "hashCode" | "valueOf" | "parseBoolean" | "toString" | "compare" | "logicalAnd" | "logicalOr" | "logicalXor"
+                )
+            {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
             if q == "Long"
@@ -6197,6 +6215,43 @@ impl Analyzer {
                     }
                 };
                 return TypedExpr { kind, ty, line };
+            }
+            if q == "System" && name == "arraycopy" && args.len() == 5 {
+                let mut typed: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                for i in [1, 3, 4] {
+                    let arg = std::mem::replace(&mut typed[i], error_typed_expr(line));
+                    typed[i] = self.coerce_for_assignment(arg, Type::Int, args[i].span, "System.arraycopy の引数");
+                }
+                for i in [0, 2] {
+                    let kind = match typed[i].ty {
+                        Type::Array(e, 1) if e.to_type().is_numeric() || matches!(e, ElemType::Char | ElemType::Boolean) => {
+                            self.format_type(e.to_type())
+                        }
+                        _ => "object array".to_string(),
+                    };
+                    typed.push(TypedExpr { kind: TypedExprKind::StringLit(kind), ty: Type::String, line });
+                }
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "System::arraycopy".to_string(), args: typed },
+                    ty: Type::Void,
+                    line,
+                };
+            }
+            if q == "Map" && name == "entry" && args.len() == 2 {
+                return self.analyze_new_entry(args, &[], true, expected, span);
+            }
+            if q == "Map" && name == "ofEntries" {
+                let entries: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let elem = match entries.first().map(|e| e.ty) {
+                    Some(Type::MapEntry(k, v)) => Some(Type::Map(k.to_elem(), v.to_elem())),
+                    _ => None,
+                };
+                let expected = expected.filter(|t| matches!(t, Type::Map(_, _)));
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "Map::ofEntries".to_string(), args: entries },
+                    ty: expected.or(elem).unwrap_or(Type::Map(ElemType::Object, ElemType::Object)),
+                    line,
+                };
             }
             if q == "System" && name == "identityHashCode" && args.len() == 1 {
                 let arg = self.analyze_expr(&args[0]);
@@ -6676,7 +6731,7 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(tt.ty, Type::Optional(_) | Type::Array(_, _) | Type::Exception)
+            if matches!(tt.ty, Type::Optional(_) | Type::Array(_, _) | Type::Exception | Type::MapEntry(_, _))
                 && matches!((name, args.len()), ("equals", 1) | ("hashCode", 0))
             {
                 let mut call_args = vec![tt];
@@ -6867,6 +6922,19 @@ impl Analyzer {
                         line,
                     };
                 }
+                if name == "setValue" && args.len() == 1 {
+                    let ty = v.to_elem().to_type();
+                    let value = self.analyze_expr_with_expected(&args[0], Some(ty));
+                    let value = self.coerce_for_assignment(value, ty, args[0].span, "setValue の引数");
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Map.Entry::setValue".to_string(),
+                            args: vec![tt, value],
+                        },
+                        ty,
+                        line,
+                    };
+                }
                 if name == "toString" && args.is_empty() {
                     return TypedExpr {
                         kind: TypedExprKind::ToString(Box::new(tt)),
@@ -6929,6 +6997,14 @@ impl Analyzer {
                             name: "Map::forEach".to_string(),
                             args: vec![tt, consumer],
                         },
+                        ty: Type::Void,
+                        line,
+                    };
+                }
+                if name == "replaceAll" && args.len() == 1 {
+                    let func = self.analyze_expr_with_expected(&args[0], Some(Type::BiFunction(k, v, v)));
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative { name: "Map::replaceAll".to_string(), args: vec![tt, func] },
                         ty: Type::Void,
                         line,
                     };
@@ -7968,7 +8044,7 @@ impl Analyzer {
                     name: format!("Map::{}", name),
                     args: vec![receiver],
                 },
-                ty: Type::Builtin(BuiltinClass::MapEntry),
+                ty: Type::MapEntry(k.to_simple(), v.to_simple()),
                 line,
             },
             "descendingKeySet" => TypedExpr {
@@ -10851,7 +10927,7 @@ impl Analyzer {
     }
 
     fn is_assignable(&self, from: Type, to: Type) -> bool {
-        if from.is_assignable_to(to) {
+        if from.is_assignable_to(to) || self.fits_prelude(from, to) {
             return true;
         }
         if matches!(
@@ -10971,6 +11047,7 @@ impl Analyzer {
                 | (Type::Array(_, 1), Type::Array(ElemType::Object, 1))
         ) || functional::is_assignable(expr.ty, target)
             || self.same_generic(expr.ty, target)
+            || self.fits_prelude(expr.ty, target)
         {
             return expr;
         }
@@ -11260,6 +11337,40 @@ impl Analyzer {
         }
     }
 
+    /// `Map.entry(k, v)` と `new AbstractMap.SimpleEntry<>(k, v)`
+    fn analyze_new_entry(
+        &mut self,
+        args: &[Expr],
+        type_args: &[TypeAnn],
+        is_immutable: bool,
+        expected: Option<Type>,
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let declared = match (type_args, expected) {
+            ([k, v], _) => Some((self.resolve_type_arg(k, span), self.resolve_type_arg(v, span))),
+            (_, Some(Type::MapEntry(k, v))) => Some((k.to_elem().to_type(), v.to_elem().to_type())),
+            _ => None,
+        };
+        let mut typed = Vec::new();
+        for (i, arg) in args.iter().enumerate() {
+            let target = declared.map(|(k, v)| if i == 0 { k } else { v });
+            let te = self.analyze_expr_with_expected(arg, target);
+            typed.push(match target {
+                Some(t) if te.ty != Type::Null => self.coerce_for_assignment(te, t, arg.span, "Map.Entry の値"),
+                _ => te,
+            });
+        }
+        let simple = |t: Type| type_to_elem_opt(t).unwrap_or(ElemType::Object).to_simple();
+        let (k, v) = declared.unwrap_or((typed[0].ty, typed[1].ty));
+        typed.push(TypedExpr { kind: TypedExprKind::BoolLit(is_immutable), ty: Type::Boolean, line });
+        TypedExpr {
+            kind: TypedExprKind::CallNative { name: "Map.Entry::new".to_string(), args: typed },
+            ty: Type::MapEntry(simple(k), simple(v)),
+            line,
+        }
+    }
+
     /// `valueOf` の例外メッセージのクラス名を、JDK と同じ `Main.Color` の形にする
     fn enum_constant_message(&self, text: &str) -> Option<String> {
         let name = text.strip_prefix("No enum constant ")?.strip_suffix('.')?;
@@ -11477,7 +11588,11 @@ impl Analyzer {
                 },
                 None => Type::Set(ElemType::Object),
             }
-        } else if matches!(tr.base, TypeAnn::Named(ref n) if n == "Map.Entry") && tr.dims == 0 {
+        } else if tr.dims == 0
+            && matches!(tr.base, TypeAnn::Named(ref n)
+                if matches!(n.as_str(), "Map.Entry" | "Entry" | "SimpleEntry" | "SimpleImmutableEntry")
+                    && !self.class_name_to_id.contains_key(n))
+        {
             if tr.type_args.len() == 2 {
                 let k = self
                     .resolve_elem_type(&tr.type_args[0], span)
@@ -11961,7 +12076,22 @@ impl Analyzer {
         for (i, opt_ref) in explicit_param_types.iter().enumerate() {
             if let Some(tr) = opt_ref {
                 if i < param_types.len() {
-                    param_types[i] = self.resolve_type_ref(tr, span, false, false);
+                    let written = self.resolve_type_ref(tr, span, false, false);
+                    let is_known = |t: Type| {
+                        t.is_numeric() || matches!(t, Type::Boolean | Type::Char | Type::String | Type::Array(..))
+                    };
+                    if is_known(written) && is_known(param_types[i]) && written != param_types[i] {
+                        self.error(
+                            format!(
+                                "ラムダ式の引数 '{}' の型は {} です（{} と書かれています）",
+                                params[i],
+                                self.format_type(param_types[i]),
+                                self.format_type(written)
+                            ),
+                            span,
+                        );
+                    }
+                    param_types[i] = written;
                 }
             }
         }
@@ -12192,7 +12322,7 @@ impl Analyzer {
         }
 
         let is_static_target = match target {
-            [a] if matches!(a.as_str(), "IO" | "Integer" | "Double" | "Long" | "Float" | "Character" | "Math" | "Arrays" | "Objects" | "Collections" | "UUID") => true,
+            [a] if matches!(a.as_str(), "IO" | "Integer" | "Double" | "Long" | "Float" | "Character" | "Boolean" | "Math" | "Arrays" | "Objects" | "Collections" | "UUID") => true,
             [a] if a == "String" && matches!(method, "valueOf" | "format" | "join") => true,
             [a, b] if a == "System" && (b == "out" || b == "err") => true,
             [a] if self.class_name_to_id.get(a).is_some_and(|&cid| {
@@ -12664,6 +12794,19 @@ impl Analyzer {
                 }
             }
         }
+        if let ("Boolean" | "Character", "valueOf" | "parseBoolean", [arg]) = (class_name, method, &mut typed_args[..]) {
+            let given = arg.ty;
+            let is_text = class_name == "Boolean" && matches!(given, Type::String | Type::Null);
+            if !is_text {
+                let target = match (class_name, method) {
+                    ("Character", _) => Type::Char,
+                    (_, "parseBoolean") => Type::String,
+                    _ => Type::Boolean,
+                };
+                let value = std::mem::replace(arg, error_typed_expr(line));
+                *arg = self.coerce_for_assignment(value, target, args[0].span, &format!("{class_name}.{method} の引数"));
+            }
+        }
         let ret_ty = match (class_name, method) {
             ("Objects", "equals" | "deepEquals" | "isNull" | "nonNull") => Type::Boolean,
             ("Objects", "requireNonNull" | "requireNonNullElse") => {
@@ -12800,6 +12943,10 @@ impl Analyzer {
             ("Character", "toUpperCase" | "toLowerCase") => Type::Char,
             ("Character", "getNumericValue" | "hashCode" | "compare") => Type::Int,
             ("Character", "toString") => Type::String,
+            ("Character", "valueOf") => Type::Char,
+            ("Boolean", "valueOf" | "parseBoolean" | "logicalAnd" | "logicalOr" | "logicalXor") => Type::Boolean,
+            ("Boolean", "toString") => Type::String,
+            ("Boolean", "compare") => Type::Int,
 
             ("Integer", "valueOf" | "compare" | "max" | "min" | "sum" | "signum" | "hashCode" | "bitCount" | "numberOfTrailingZeros" | "numberOfLeadingZeros") => Type::Int,
             ("Integer", "toString") if typed_args.len() == 2 => {
@@ -13169,7 +13316,14 @@ impl Analyzer {
             (BuiltinClass::ZonedDateTime, "getZone") => Type::Builtin(BuiltinClass::ZoneId),
             (BuiltinClass::MapEntry, "getKey" | "getValue") => Type::Any,
             (BuiltinClass::Iterator, "hasNext" | "hasPrevious") => Type::Boolean,
-            (BuiltinClass::Iterator, "next" | "previous") => Type::Any,
+            (BuiltinClass::Iterator, "next" | "previous") => match &call_args[0].kind {
+                // `list.iterator().next()` のように続けて書いたとき
+                TypedExprKind::CallNative { args, .. } => match args.first().map(|a| a.ty) {
+                    Some(Type::List(elem) | Type::Set(elem)) if elem != ElemType::Object => elem.to_type(),
+                    _ => Type::Any,
+                },
+                _ => Type::Any,
+            },
             (BuiltinClass::Iterator, "nextIndex" | "previousIndex") => Type::Int,
             (BuiltinClass::Iterator, "remove" | "set" | "add") => Type::Void,
             (BuiltinClass::PriorityQueue, "add" | "offer" | "addAll" | "contains" | "isEmpty") => Type::Boolean,
@@ -13413,8 +13567,19 @@ impl Analyzer {
     }
 
     fn error(&mut self, message: impl Into<String>, span: Span) {
+        let mut message = message.into();
+        // 同名のローカルクラスに付けた `#番号` は見せない
+        while let Some(i) = message.find('#').filter(|&i| message[i + 1..].starts_with(|c: char| c.is_ascii_digit())) {
+            let digits = message[i + 1..].bytes().take_while(u8::is_ascii_digit).count();
+            message.replace_range(i..=i + digits, "");
+        }
         self.diagnostics.push(Diagnostic::type_err(message, span));
     }
+}
+
+/// ソースに書かれたとおりのクラス名（同名のローカルクラスに付けた `#番号` を除く）
+fn source_name(name: &str) -> &str {
+    name.split('#').next().unwrap_or(name)
 }
 
 fn is_builtin_exception_name(name: &str) -> bool {

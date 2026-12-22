@@ -41,6 +41,11 @@ pub struct Parser {
     static_imports: Vec<(String, String)>,
     /// ソース中で宣言されている変数・メソッドの名前（static import より優先する）
     declared_names: std::collections::HashSet<String>,
+    /// 何番目のファイルか（匿名クラスやローカルクラスに、ほかと重ならない名前を付ける）
+    file_index: usize,
+    /// `prelude.java` の宣言を使う型
+    prelude_types: Vec<&'static str>,
+    local_classes: Vec<String>,
 }
 
 impl Parser {
@@ -53,6 +58,14 @@ impl Parser {
             ) {
                 if let TokenKind::Ident(ref name) = tokens[i + 1].kind {
                     user_defined_types.insert(name.clone());
+                }
+            }
+        }
+        let mut prelude_types = Vec::new();
+        if crate::uses_prelude(&tokens) {
+            for name in ["Iterable", "Iterator"] {
+                if user_defined_types.insert(name.to_string()) {
+                    prelude_types.push(name);
                 }
             }
         }
@@ -82,6 +95,9 @@ impl Parser {
         Self {
             static_imports: Vec::new(),
             declared_names,
+            file_index: 0,
+            prelude_types,
+            local_classes: Vec::new(),
             tokens,
             pos: 0,
             diagnostics: Vec::new(),
@@ -297,6 +313,8 @@ impl Parser {
         if self.diagnostics.is_empty() {
             Ok(Program {
                 globals,
+                local_classes: self.local_classes,
+                has_prelude: false,
                 static_inits: self.static_inits,
                 methods,
                 classes,
@@ -1603,6 +1621,7 @@ impl Parser {
         let mut private_methods = Vec::new();
         let mut has_main = false;
         let mut launchers = Vec::new();
+        let first_local = self.anon_classes.len();
 
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
@@ -1832,6 +1851,11 @@ impl Parser {
             || builtin_collection_super.is_some()
             || !interfaces.is_empty()
         {
+        for local in &mut self.anon_classes[first_local..] {
+            if local.enclosing_class.is_none() && !local.name.starts_with("__Anon_") {
+                local.enclosing_class = Some(class_name.clone());
+            }
+        }
             classes.push(ClassDecl {
                 name: class_name,
                 type_params,
@@ -2159,6 +2183,80 @@ impl Parser {
         Some(stmts)
     }
 
+    pub fn with_file_index(mut self, index: usize) -> Self {
+        self.file_index = index;
+        self
+    }
+
+    /// メソッドの中の class・record・enum・interface の宣言か
+    fn is_local_type_start(&self) -> bool {
+        let mut i = 0;
+        while matches!(self.peek_kind_at(i), TokenKind::KwFinal | TokenKind::KwAbstract | TokenKind::KwStatic) {
+            i += 1;
+        }
+        let is_name = matches!(self.peek_kind_at(i + 1), TokenKind::Ident(_));
+        match self.peek_kind_at(i) {
+            TokenKind::KwClass | TokenKind::KwEnum | TokenKind::KwInterface => is_name,
+            TokenKind::KwRecord => is_name && matches!(self.peek_kind_at(i + 2), TokenKind::LParen | TokenKind::Lt),
+            _ => false,
+        }
+    }
+
+    fn parse_local_type(&mut self) -> Option<Stmt> {
+        let start = self.current_span();
+        let mods = self.consume_modifiers_and_annotations();
+        self.rename_local_type();
+        let name = match self.peek_kind_at(1) {
+            TokenKind::Ident(name) => name.clone(),
+            _ => String::new(),
+        };
+        let mut top_methods = Vec::new();
+        let mut nested = Vec::new();
+        let is_class = self.peek_kind() == &TokenKind::KwClass;
+        match self.peek_kind() {
+            TokenKind::KwClass => {
+                self.parse_class(mods.is_abstract, mods.is_final, false, false, &mut top_methods, &mut nested);
+            }
+            TokenKind::KwRecord => nested.extend(self.parse_record()),
+            TokenKind::KwEnum => nested.extend(self.parse_enum()),
+            _ => {
+                let interface = self.parse_interface(false, false, &mut top_methods, &mut nested);
+                nested.extend(interface);
+            }
+        }
+        self.anon_classes.extend(nested);
+        let kind = if is_class {
+            self.local_classes.push(name.clone());
+            StmtKind::LocalClass(name)
+        } else {
+            StmtKind::Empty
+        };
+        Some(Stmt { kind, span: start })
+    }
+
+    /// 宣言から囲むブロックの終わりまで `名前#番号` に置き換え、外からは見えないようにする
+    fn rename_local_type(&mut self) {
+        let TokenKind::Ident(name) = self.peek_kind_at(1).clone() else { return };
+        // 置き換え済みなら、同じ範囲に同じ名前の宣言がある（重複としてエラーになる）
+        if name.contains('#') {
+            return;
+        }
+        let renamed = format!("{name}#{}", self.pos * 1000 + self.file_index);
+        let mut depth = 0usize;
+        let mut after_dot = false;
+        for token in &mut self.tokens[self.pos..] {
+            let is_member = std::mem::replace(&mut after_dot, token.kind == TokenKind::Dot);
+            match &token.kind {
+                TokenKind::LBrace => depth += 1,
+                TokenKind::RBrace if depth == 0 => break,
+                TokenKind::RBrace => depth -= 1,
+                TokenKind::Ident(n) if *n == name && !is_member => token.kind = TokenKind::Ident(renamed.clone()),
+                _ => {}
+            }
+        }
+        self.user_defined_types.insert(renamed);
+    }
+
     fn parse_stmt(&mut self) -> Option<Stmt> {
         let start = self.current_span();
         match self.peek_kind() {
@@ -2184,29 +2282,7 @@ impl Parser {
                     span: start,
                 })
             }
-            TokenKind::KwRecord
-                if matches!(self.peek_kind_at(1), TokenKind::Ident(_))
-                    && (self.peek_kind_at(2) == &TokenKind::LParen
-                        || self.peek_kind_at(2) == &TokenKind::Lt) =>
-            {
-                if let Some(cls) = self.parse_record() {
-                    self.anon_classes.push(cls);
-                }
-                Some(Stmt {
-                    kind: StmtKind::Empty,
-                    span: start,
-                })
-            }
-            TokenKind::KwClass => {
-                let mut dummy_top = Vec::new();
-                let mut nested = Vec::new();
-                self.parse_class(false, false, false, false, &mut dummy_top, &mut nested);
-                self.anon_classes.extend(nested);
-                Some(Stmt {
-                    kind: StmtKind::Empty,
-                    span: start,
-                })
-            }
+            _ if self.is_local_type_start() => self.parse_local_type(),
             TokenKind::Ident(_) if self.peek_kind_at(1) == &TokenKind::Colon => {
                 let (label, _) = self.expect_ident("ラベル名")?;
                 self.advance(); // ':'
@@ -3998,7 +4074,7 @@ impl Parser {
         start: Span,
     ) -> Expr {
         let span = start.merge(self.prev_span());
-        let name = format!("__Anon_{}", self.anon_classes.len());
+        let name = format!("__Anon_{}_{}", self.file_index, self.anon_classes.len());
         self.anon_classes.push(ClassDecl {
             name: name.clone(),
             type_params: Vec::new(),
@@ -4116,8 +4192,11 @@ impl Parser {
             if self.peek_kind() != &TokenKind::RParen {
                 loop {
                     // Support both `(a, b)` and `(int a, String b)`
+                    if self.peek_kind() == &TokenKind::KwFinal {
+                        self.advance();
+                    }
                     let explicit_ty = if self.is_type_start()
-                        && matches!(self.peek_kind_at(1), TokenKind::Ident(_))
+                        && !matches!(self.peek_kind_at(1), TokenKind::Comma | TokenKind::RParen)
                     {
                         Some(self.parse_type_ref()?)
                     } else {
@@ -4700,6 +4779,9 @@ impl Parser {
         if !was_fqn {
             if let TokenKind::Ident(ref name) = tok_kind {
                 if self.user_defined_types.contains(name) && self.peek_kind() != &TokenKind::Dot {
+                    if self.prelude_types.contains(&name.as_str()) && stdlib_package_for(name).is_some() {
+                        self.unqualified_stdlib_refs.push((name.clone(), tok.span));
+                    }
                     return Some(TypeAnn::Named(name.clone()));
                 }
                 if stdlib_package_for(name).is_some() {
