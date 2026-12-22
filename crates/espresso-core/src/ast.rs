@@ -376,6 +376,8 @@ pub enum ExprKind {
     NewList {
         elem_ty: Option<TypeAnn>,
         init: Option<Box<Expr>>,
+        /// `java.util.Stack` なら true（末尾が先頭要素になる）
+        stack: bool,
     },
     NewSet {
         elem_ty: Option<TypeAnn>,

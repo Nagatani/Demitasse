@@ -19,15 +19,19 @@ pub(crate) fn dispatch_math(
         "BigDecimal::new" | "BigDecimal::valueOf" => {
             let s = match args.first() {
                 Some(Value::Str(s)) => s.trim().to_string(),
-                Some(Value::Int(n)) => n.to_string(),
-                Some(Value::Double(d)) => format!("{}", d),
+                // new BigDecimal(double) は、double の値を誤差も含めてそのまま表す
+                Some(Value::Double(d)) if name == "BigDecimal::new" => {
+                    let exact = format!("{:.1074}", d);
+                    exact.trim_end_matches('0').trim_end_matches('.').to_string()
+                }
                 Some(other) => vm.format_value(other),
                 None => "0".to_string(),
             };
             match parse_big_decimal(&s) {
                 Ok((digits, scale, negative)) => Some(Ok(Value::Native(NativeValue::BigDecimal {
                     digits,
-                    scale,
+                    // BigDecimal.valueOf(unscaledVal, scale)
+                    scale: args.get(1).and_then(|v| v.as_int()).unwrap_or(scale),
                     negative,
                 }))),
                 Err(msg) => {
@@ -428,6 +432,21 @@ pub(crate) fn dispatch_math(
 
         _ => None,
     }
+}
+
+/// BigDecimal / BigInteger どうしの大小。それ以外なら None
+pub(crate) fn compare_big_numbers(a: &NativeValue, b: &NativeValue) -> Option<Ordering> {
+    let (a, b) = (Value::Native(a.clone()), Value::Native(b.clone()));
+    if let (Some(x), Some(y)) = (extract_bd(&a), extract_bd(&b)) {
+        return Some(bd_cmp(&x, &y));
+    }
+    Some(bi_cmp(&extract_bi(&a)?, &extract_bi(&b)?))
+}
+
+/// `%.2f` の書式。小数点以下を `places` 桁に四捨五入する
+pub(crate) fn format_big_decimal_fixed(digits: &str, scale: i32, negative: bool, places: usize) -> String {
+    let (digits, negative) = bd_rescale(digits, scale, negative, places as i32, "HALF_UP");
+    crate::value::format_big_decimal(&digits, places as i32, negative)
 }
 
 fn extract_bd(v: &Value) -> Option<(String, i32, bool)> {

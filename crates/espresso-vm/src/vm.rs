@@ -9,6 +9,7 @@ use espresso_core::diagnostic::Diagnostic;
 use espresso_core::exceptions;
 use espresso_core::types::ElemType;
 
+use crate::stdlib_stream::{LazyStream, StreamNumber, StreamOp, StreamSource};
 use crate::value::{ClosureValue, Value};
 
 #[derive(Debug, Clone, Copy)]
@@ -89,12 +90,18 @@ pub struct Vm {
     list_backing_set: HashMap<usize, Rc<RefCell<crate::hash_table::JavaHashSet>>>,
     list_sublist_views: HashMap<usize, (Rc<RefCell<Vec<Value>>>, usize, usize)>,
     initialized_classes: Vec<bool>,
+    /// 実行中の `call_closure_sync` を呼んだ時点の、フレームの深さ
+    sync_bases: Vec<usize>,
+    /// 例外の catch が `call_closure_sync` の外側にあり、そこまで戻っている途中なら true
+    unwinding: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ListMutability {
     FixedSize,
     Immutable,
+    /// `java.util.Stack`（末尾が先頭要素になる）
+    Stack,
 }
 
 impl Vm {
@@ -166,6 +173,8 @@ impl Vm {
             list_backing_set: HashMap::new(),
             list_sublist_views: HashMap::new(),
             initialized_classes: vec![false; class_count],
+            sync_bases: Vec::new(),
+            unwinding: false,
         }
     }
 
@@ -214,6 +223,10 @@ impl Vm {
         self.list_mod_count.remove(&ptr);
         self.list_backing_map.remove(&ptr);
         self.list_backing_set.remove(&ptr);
+    }
+
+    pub(crate) fn is_stack(&self, rc: &Rc<RefCell<Vec<Value>>>) -> bool {
+        self.list_mutability.get(&(Rc::as_ptr(rc) as usize)) == Some(&ListMutability::Stack)
     }
 
     fn current_list_mod_count(&self, rc: &Rc<RefCell<Vec<Value>>>) -> u64 {
@@ -1060,6 +1073,9 @@ impl Vm {
 
             let line = self.program.functions[func_id].lines[op_ip];
             if let Some(outcome) = self.exec_op(op, line, frame_idx) {
+                if self.finish_unwinding(0) {
+                    continue;
+                }
                 return outcome;
             }
 
@@ -2221,6 +2237,10 @@ impl Vm {
                 let start = self.stack.len().saturating_sub(count);
                 let args: Vec<Value> = self.stack.drain(start..).collect();
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+                let args = match self.printf_args(&args, line) {
+                    Ok(args) => args,
+                    Err(e) => return Some(e),
+                };
                 match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
                     Ok(formatted) => self.append_output(&formatted, false, line),
                     Err((partial, ex_type, msg)) => {
@@ -2376,8 +2396,8 @@ impl Vm {
             }
             BuiltinId::MathRound => {
                 let a = self.pop_double();
-                let rounded = (a + 0.5).floor() as i32;
-                self.stack.push(Value::Int(rounded));
+                let rounded = (a + 0.5).floor() as i64;
+                self.stack.push(Value::Long(rounded));
                 None
             }
             BuiltinId::MathRandom => {
@@ -2607,6 +2627,10 @@ impl Vm {
                 let start = self.stack.len().saturating_sub(count);
                 let args: Vec<Value> = self.stack.drain(start..).collect();
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+                let args = match self.printf_args(&args, line) {
+                    Ok(args) => args,
+                    Err(e) => return Some(e),
+                };
                 match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
                     Ok(formatted) => {
                         self.stack.push(Value::str(formatted));
@@ -2696,11 +2720,18 @@ impl Vm {
                 None
             }
             BuiltinId::ListCopy => {
-                let src = match self.pop_non_null_list(line, "ArrayList コンストラクタ") {
-                    Ok(l) => l,
-                    Err(e) => return e,
+                let cloned = match self.stack.pop().unwrap_or(Value::Null) {
+                    Value::List(rc) => rc.borrow().clone(),
+                    Value::Set(rc) => rc.borrow().to_vec(),
+                    Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.clone(),
+                    _ => {
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null を ArrayList コンストラクタに渡しました（NullPointerException）".to_string(),
+                            line,
+                        );
+                    }
                 };
-                let cloned = src.borrow().clone();
                 let list = Value::new_list(cloned);
                 if let Value::List(ref rc) = list {
                     self.mark_list_mutable(rc);
@@ -2934,6 +2965,7 @@ impl Vm {
                 let raw = match src {
                     Value::List(rc) => rc.borrow().clone(),
                     Value::Set(rc) => rc.borrow().to_vec(),
+                    Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.clone(),
                     _ => {
                         return self.raise_exception(
                             "NullPointerException",
@@ -2942,11 +2974,13 @@ impl Vm {
                         );
                     }
                 };
-                let mut set = crate::hash_table::JavaHashSet::new();
+                let set = Rc::new(RefCell::new(crate::hash_table::JavaHashSet::new()));
                 for v in raw {
-                    set.add_with(v, |a, b| self.values_equal(a, b));
+                    if let Err(e) = self.set_add(&set, v, line) {
+                        return Some(e);
+                    }
                 }
-                self.stack.push(Value::Set(std::rc::Rc::new(std::cell::RefCell::new(set))));
+                self.stack.push(Value::Set(set));
                 None
             }
             BuiltinId::SetAdd => {
@@ -2963,7 +2997,7 @@ impl Vm {
                         line,
                     );
                 }
-                let h = match self.value_spread_hash_vm(&val, line) {
+                let h = match self.set_key_hash(&set, &val, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
                 };
@@ -2991,14 +3025,7 @@ impl Vm {
                         line,
                     );
                 }
-                let h = match self.value_spread_hash_vm(&val, line) {
-                    Ok(h) => h,
-                    Err(e) => return Some(e),
-                };
-                let removed = match set
-                    .borrow_mut()
-                    .remove_with_hash(h, &val, |a, b| self.values_equal_vm(a, b, line))
-                {
+                let removed = match self.set_remove(&set, &val, line) {
                     Ok(b) => b,
                     Err(e) => return Some(e),
                 };
@@ -3011,7 +3038,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                let h = match self.value_spread_hash_vm(&val, line) {
+                let h = match self.set_key_hash(&set, &val, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
                 };
@@ -3090,7 +3117,7 @@ impl Vm {
                         line,
                     );
                 }
-                let h = match self.value_spread_hash_vm(&key, line) {
+                let h = match self.map_key_hash(&map, &key, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
                 };
@@ -3110,7 +3137,7 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
-                let h = match self.value_spread_hash_vm(&key, line) {
+                let h = match self.map_key_hash(&map, &key, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
                 };
@@ -3131,7 +3158,7 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
-                let h = match self.value_spread_hash_vm(&key, line) {
+                let h = match self.map_key_hash(&map, &key, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
                 };
@@ -3151,7 +3178,7 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
-                let h = match self.value_spread_hash_vm(&key, line) {
+                let h = match self.map_key_hash(&map, &key, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
                 };
@@ -3200,7 +3227,7 @@ impl Vm {
                         line,
                     );
                 }
-                let h = match self.value_spread_hash_vm(&key, line) {
+                let h = match self.map_key_hash(&map, &key, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
                 };
@@ -3561,6 +3588,10 @@ impl Vm {
                     Value::List(rc) | Value::Array(rc) => rc.borrow().clone(),
                     Value::Set(rc) => rc.borrow().to_vec(),
                     Value::Stream(v) => v,
+                    lazy @ Value::LazyStream(_) => {
+                        self.stack.push(lazy);
+                        return None;
+                    }
                     _ => {
                         return self.raise_exception(
                             "NullPointerException",
@@ -3591,83 +3622,49 @@ impl Vm {
                 self.stack.push(Value::Stream(elems));
                 None
             }
-            BuiltinId::StreamFilter => {
-                let pred = self.stack.pop().unwrap_or(Value::Null);
-                let st = self.pop_stream();
-                let mut out = Vec::new();
-                if let Value::Closure(c) = pred {
-                    for v in st {
-                        match self.call_closure_sync(&c, vec![v.clone()], line) {
-                            Ok(Value::Bool(true)) => out.push(v),
-                            Ok(_) => {}
-                            Err(e) => return Some(e),
-                        }
-                    }
-                }
-                self.stack.push(Value::Stream(out));
-                None
-            }
-            BuiltinId::StreamMap => {
-                let mapper = self.stack.pop().unwrap_or(Value::Null);
-                let st = self.pop_stream();
-                let mut out = Vec::with_capacity(st.len());
-                if let Value::Closure(c) = mapper {
-                    for v in st {
-                        match self.call_closure_sync(&c, vec![v], line) {
-                            Ok(mapped) => out.push(mapped),
-                            Err(e) => return Some(e),
-                        }
-                    }
-                }
-                self.stack.push(Value::Stream(out));
-                None
-            }
-            BuiltinId::StreamFlatMap => {
-                let mapper = self.stack.pop().unwrap_or(Value::Null);
-                let st = self.pop_stream();
-                let mut out = Vec::new();
-                if let Value::Closure(c) = mapper {
-                    for v in st {
-                        match self.call_closure_sync(&c, vec![v], line) {
-                            Ok(Value::Stream(inner)) => out.extend(inner),
-                            Ok(Value::List(rc)) | Ok(Value::Array(rc)) => {
-                                out.extend(rc.borrow().clone());
-                            }
-                            Ok(Value::Set(rc)) => {
-                                out.extend(rc.borrow().to_vec());
-                            }
-                            Ok(_) => {}
-                            Err(e) => return Some(e),
-                        }
-                    }
-                }
-                self.stack.push(Value::Stream(out));
+            BuiltinId::StreamFilter | BuiltinId::StreamMap | BuiltinId::StreamFlatMap | BuiltinId::StreamPeek => {
+                let func = self.stack.pop().unwrap_or(Value::Null);
+                let st = self.stack.pop().unwrap_or(Value::Null);
+                let Value::Closure(func) = func else {
+                    return self.raise_exception(
+                        "NullPointerException",
+                        "Stream の操作に null が渡されました（NullPointerException）".to_string(),
+                        line,
+                    );
+                };
+                let op = match builtin {
+                    BuiltinId::StreamFilter => StreamOp::Filter(func),
+                    BuiltinId::StreamMap => StreamOp::Map(func),
+                    BuiltinId::StreamFlatMap => StreamOp::FlatMap(func),
+                    _ => StreamOp::Peek(func),
+                };
+                self.stack.push(Self::stream_with_op(st, op));
                 None
             }
             BuiltinId::StreamDistinct => {
-                let st = self.pop_stream();
-                let mut out: Vec<Value> = Vec::new();
-                for v in st {
-                    let mut dup = false;
-                    for x in &out {
-                        match self.values_equal_vm(x, &v, line) {
-                            Ok(true) => {
-                                dup = true;
-                                break;
-                            }
-                            Ok(false) => {}
-                            Err(e) => return Some(e),
-                        }
-                    }
-                    if !dup {
-                        out.push(v);
-                    }
+                let st = self.stack.pop().unwrap_or(Value::Null);
+                self.stack.push(Self::stream_with_op(st, StreamOp::Distinct));
+                None
+            }
+            BuiltinId::StreamLimit | BuiltinId::StreamSkip => {
+                let n = self.pop_int();
+                let st = self.stack.pop().unwrap_or(Value::Null);
+                if n < 0 {
+                    return self.raise_exception("IllegalArgumentException", n.to_string(), line);
                 }
-                self.stack.push(Value::Stream(out));
+                let op = if builtin == BuiltinId::StreamLimit {
+                    StreamOp::Limit(n as usize)
+                } else {
+                    StreamOp::Skip(n as usize)
+                };
+                self.stack.push(Self::stream_with_op(st, op));
                 None
             }
             BuiltinId::StreamSorted => {
-                let mut st = self.pop_stream();
+                let mut st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 if let Err(e) = self.sort_values_natural(&mut st, line) {
                     return Some(e);
                 }
@@ -3676,44 +3673,21 @@ impl Vm {
             }
             BuiltinId::StreamSortedBy => {
                 let comp = self.stack.pop().unwrap_or(Value::Null);
-                let mut st = self.pop_stream();
-                if let Value::Closure(c) = comp {
-                    if let Err(e) = self.sort_values_with_comparator(&mut st, &c, line) {
-                        return Some(e);
-                    }
-                }
-                self.stack.push(Value::Stream(st));
-                None
-            }
-            BuiltinId::StreamLimit => {
-                let n = self.pop_int().max(0) as usize;
-                let mut st = self.pop_stream();
-                st.truncate(n);
-                self.stack.push(Value::Stream(st));
-                None
-            }
-            BuiltinId::StreamSkip => {
-                let n = self.pop_int().max(0) as usize;
-                let st = self.pop_stream();
-                let out = if n >= st.len() { Vec::new() } else { st[n..].to_vec() };
-                self.stack.push(Value::Stream(out));
-                None
-            }
-            BuiltinId::StreamPeek => {
-                let cons = self.stack.pop().unwrap_or(Value::Null);
-                let st = self.pop_stream();
-                if let Value::Closure(c) = cons {
-                    for v in &st {
-                        if let Err(e) = self.call_closure_sync(&c, vec![v.clone()], line) {
-                            return Some(e);
-                        }
-                    }
+                let mut st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
+                if let Err(e) = self.sort_values_with_comparator_value(&mut st, &comp, line) {
+                    return Some(e);
                 }
                 self.stack.push(Value::Stream(st));
                 None
             }
             BuiltinId::StreamToList => {
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 let list = Value::new_list(st);
                 if let Value::List(ref rc) = list {
                     self.mark_list_mutable(rc);
@@ -3722,7 +3696,10 @@ impl Vm {
                 None
             }
             BuiltinId::StreamToUnmodifiableList => {
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 let list = Value::new_list(st);
                 if let Value::List(ref rc) = list {
                     self.mark_list_mutability(rc, ListMutability::Immutable);
@@ -3731,7 +3708,10 @@ impl Vm {
                 None
             }
             BuiltinId::StreamToSet => {
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 let mut out = Vec::new();
                 for v in st {
                     if !out.iter().any(|x| self.values_equal(x, &v)) {
@@ -3746,32 +3726,43 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 let parts: Vec<String> = st.iter().map(|v| self.format_value(v)).collect();
                 self.stack.push(Value::str(parts.join(&delim)));
                 None
             }
             BuiltinId::StreamForEach => {
                 let cons = self.stack.pop().unwrap_or(Value::Null);
-                let st = self.pop_stream();
+                let st = self.stack.pop().unwrap_or(Value::Null);
                 if let Value::Closure(c) = cons {
-                    for v in st {
-                        if let Err(e) = self.call_closure_sync(&c, vec![v], line) {
-                            return Some(e);
-                        }
+                    let res = self.run_stream(st, line, &mut |vm, v| {
+                        vm.call_closure_sync(&c, vec![v], line)?;
+                        Ok(true)
+                    });
+                    if let Err(e) = res {
+                        return Some(e);
                     }
                 }
                 None
             }
             BuiltinId::StreamCount => {
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 self.stack.push(Value::Int(st.len() as i32));
                 None
             }
             BuiltinId::StreamReduceWithIdentity => {
                 let acc = self.stack.pop().unwrap_or(Value::Null);
                 let mut cur = self.stack.pop().unwrap_or(Value::Null);
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 if let Value::Closure(c) = acc {
                     for v in st {
                         match self.call_closure_sync(&c, vec![cur, v], line) {
@@ -3785,7 +3776,10 @@ impl Vm {
             }
             BuiltinId::StreamReduceOptional => {
                 let acc = self.stack.pop().unwrap_or(Value::Null);
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 let mut it = st.into_iter();
                 match it.next() {
                     None => {
@@ -3807,47 +3801,42 @@ impl Vm {
                 }
             }
             BuiltinId::StreamFindFirst => {
-                let st = self.pop_stream();
-                let opt = st.into_iter().next().map(Box::new);
-                self.stack.push(Value::Optional(opt));
+                let st = self.stack.pop().unwrap_or(Value::Null);
+                let mut found = None;
+                let res = self.run_stream(st, line, &mut |_, v| {
+                    found = Some(Box::new(v));
+                    Ok(false)
+                });
+                if let Err(e) = res {
+                    return Some(e);
+                }
+                self.stack.push(Value::Optional(found));
                 None
             }
             BuiltinId::StreamAnyMatch | BuiltinId::StreamAllMatch | BuiltinId::StreamNoneMatch => {
                 let pred = self.stack.pop().unwrap_or(Value::Null);
-                let st = self.pop_stream();
-                let mut res = match builtin {
-                    BuiltinId::StreamAnyMatch => false,
-                    BuiltinId::StreamAllMatch | BuiltinId::StreamNoneMatch => true,
-                    _ => unreachable!(),
-                };
+                let st = self.stack.pop().unwrap_or(Value::Null);
+                // allMatch は「条件を満たさない要素」、ほかは「満たす要素」が見つかった時点で終わる
+                let stop_on = builtin != BuiltinId::StreamAllMatch;
+                let mut stopped = false;
                 if let Value::Closure(c) = pred {
-                    for v in st {
-                        match self.call_closure_sync(&c, vec![v], line) {
-                            Ok(Value::Bool(b)) => match builtin {
-                                BuiltinId::StreamAnyMatch if b => {
-                                    res = true;
-                                    break;
-                                }
-                                BuiltinId::StreamAllMatch if !b => {
-                                    res = false;
-                                    break;
-                                }
-                                BuiltinId::StreamNoneMatch if b => {
-                                    res = false;
-                                    break;
-                                }
-                                _ => {}
-                            },
-                            Ok(_) => {}
-                            Err(e) => return Some(e),
-                        }
+                    let res = self.run_stream(st, line, &mut |vm, v| {
+                        let hit = vm.call_closure_sync(&c, vec![v], line)?.as_bool().unwrap_or(false);
+                        stopped = hit == stop_on;
+                        Ok(!stopped)
+                    });
+                    if let Err(e) = res {
+                        return Some(e);
                     }
                 }
-                self.stack.push(Value::Bool(res));
+                self.stack.push(Value::Bool(stopped == (builtin == BuiltinId::StreamAnyMatch)));
                 None
             }
             BuiltinId::StreamSum => {
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 let mut sum: i32 = 0;
                 for v in st {
                     if let Value::Int(n) = v {
@@ -3858,17 +3847,16 @@ impl Vm {
                 None
             }
             BuiltinId::StreamAverage => {
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 if st.is_empty() {
                     self.stack.push(Value::Optional(None));
                 } else {
                     let mut sum = 0.0f64;
                     for v in &st {
-                        match v {
-                            Value::Int(n) => sum += *n as f64,
-                            Value::Double(d) => sum += *d,
-                            _ => {}
-                        }
+                        sum += v.as_double().unwrap_or(0.0);
                     }
                     self.stack.push(Value::Optional(Some(Box::new(Value::Double(
                         sum / (st.len() as f64),
@@ -3877,7 +3865,10 @@ impl Vm {
                 None
             }
             BuiltinId::StreamMin | BuiltinId::StreamMax => {
-                let st = self.pop_stream();
+                let st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 let best = if builtin == BuiltinId::StreamMin {
                     st.into_iter().min_by(|a, b| compare_sortable_values(a, b))
                 } else {
@@ -3888,15 +3879,16 @@ impl Vm {
             }
             BuiltinId::StreamMinBy | BuiltinId::StreamMaxBy => {
                 let comp = self.stack.pop().unwrap_or(Value::Null);
-                let mut st = self.pop_stream();
+                let mut st = match self.pop_stream(line) {
+                    Ok(st) => st,
+                    Err(e) => return Some(e),
+                };
                 if st.is_empty() {
                     self.stack.push(Value::Optional(None));
                     return None;
                 }
-                if let Value::Closure(c) = comp {
-                    if let Err(e) = self.sort_values_with_comparator(&mut st, &c, line) {
-                        return Some(e);
-                    }
+                if let Err(e) = self.sort_values_with_comparator_value(&mut st, &comp, line) {
+                    return Some(e);
                 }
                 let chosen = if builtin == BuiltinId::StreamMinBy {
                     st.into_iter().next()
@@ -4045,7 +4037,47 @@ impl Vm {
         ((x >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
     }
 
+    /// 要素をまだ流さずに、中間操作を足すだけで済む Stream のメソッド
+    fn lazy_stream_native(name: &str, args: &[Value]) -> Option<Value> {
+        let stream = args.first()?.clone();
+        if name == "Stream::boxed" {
+            return Some(stream);
+        }
+        let Some(Value::Closure(func)) = args.get(1).cloned() else {
+            return None;
+        };
+        let op = match name {
+            "Stream::iterateLazy" => {
+                return Some(Value::LazyStream(Rc::new(LazyStream {
+                    source: StreamSource::Iterate(stream, func),
+                    ops: Vec::new(),
+                })));
+            }
+            "Stream::takeWhile" => StreamOp::TakeWhile(func),
+            "Stream::dropWhile" => StreamOp::DropWhile(func),
+            "Stream::mapToInt" => StreamOp::MapToNumber(func, StreamNumber::Int),
+            "Stream::mapToLong" => StreamOp::MapToNumber(func, StreamNumber::Long),
+            "Stream::mapToDouble" => StreamOp::MapToNumber(func, StreamNumber::Double),
+            _ => return None,
+        };
+        Some(Self::stream_with_op(stream, op))
+    }
+
     fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if let Some(op) = Self::lazy_stream_native(name, args) {
+            return Ok(op);
+        }
+        if args.iter().any(|a| matches!(a, Value::LazyStream(_))) {
+            // ここから先の処理は、実行済みの Stream だけを扱う
+            let mut ready = Vec::with_capacity(args.len());
+            for a in args {
+                ready.push(match a {
+                    Value::LazyStream(_) => Value::Stream(self.collect_stream(a.clone(), line)?),
+                    other => other.clone(),
+                });
+            }
+            return self.exec_native(name, &ready, line);
+        }
         if name == "System::in" {
             return Ok(Value::str(self.remaining_stdin()));
         }
@@ -4080,6 +4112,10 @@ impl Vm {
         }
         if name == "System.err::printf" {
             let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            let args = match self.printf_args(args, line) {
+                Ok(args) => args,
+                Err(e) => return Err(e),
+            };
             match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
                 Ok(formatted) => {
                     if let Some(outcome) = self.append_output(&formatted, true, line) {
@@ -4206,17 +4242,15 @@ impl Vm {
             }
             return Ok(Value::Stream(args.to_vec()));
         }
-        if name == "Stream::iterateLimit" {
-            let mut cur = args.first().cloned().unwrap_or(Value::Null);
-            let limit = args.get(2).and_then(|v| v.as_long()).unwrap_or(0).max(0) as usize;
-            let mut out = Vec::with_capacity(limit.min(1024));
-            if let Some(Value::Closure(step)) = args.get(1).cloned() {
-                for _ in 0..limit {
-                    out.push(cur.clone());
-                    cur = self.call_closure_sync(&step, vec![cur], line)?;
-                }
-            }
-            return Ok(Value::Stream(out));
+        if name == "Stream::sumLong" {
+            let sum = self.collect_stream(args.first().cloned().unwrap_or(Value::Null), line)?;
+            return Ok(Value::Long(
+                sum.iter().fold(0i64, |acc, v| acc.wrapping_add(v.as_long().unwrap_or(0))),
+            ));
+        }
+        if name == "Stream::sumDouble" {
+            let sum = self.collect_stream(args.first().cloned().unwrap_or(Value::Null), line)?;
+            return Ok(Value::Double(sum.iter().fold(0.0, |acc, v| acc + v.as_double().unwrap_or(0.0))));
         }
         if name == "Stream::iterateBounded" {
             let mut cur = args.first().cloned().unwrap_or(Value::Null);
@@ -4525,13 +4559,175 @@ impl Vm {
         }
     }
 
-    fn pop_stream(&mut self) -> Vec<Value> {
-        match self.stack.pop().unwrap_or(Value::Null) {
-            Value::Stream(v) => v,
-            Value::List(rc) | Value::Array(rc) => rc.borrow().clone(),
-            Value::Set(rc) => rc.borrow().to_vec(),
-            _ => Vec::new(),
+    fn pop_stream(&mut self, line: u32) -> Result<Vec<Value>, VmOutcome> {
+        let st = self.stack.pop().unwrap_or(Value::Null);
+        self.collect_stream(st, line)
+    }
+
+    /// `comparator` があればそれで、なければ自然順序で比べる
+    pub(crate) fn compare_with(
+        &mut self,
+        comparator: Option<&Value>,
+        a: &Value,
+        b: &Value,
+        line: u32,
+    ) -> Result<std::cmp::Ordering, VmOutcome> {
+        let closure = match comparator {
+            None | Some(Value::Null) => return self.compare_values_natural(a, b, line),
+            Some(Value::Closure(c)) => c.clone(),
+            Some(object) => match self.comparator_closure(object) {
+                Some(c) => Rc::new(c),
+                None => return self.compare_values_natural(a, b, line),
+            },
+        };
+        let res = self.call_closure_sync(&closure, vec![a.clone(), b.clone()], line)?;
+        Ok(res.as_int().unwrap_or(0).cmp(&0))
+    }
+
+    /// `Comparator` を実装した自作クラスのオブジェクトを、呼び出せる形にする
+    fn comparator_closure(&self, object: &Value) -> Option<ClosureValue> {
+        let Value::Object { class_id, .. } = object else {
+            return None;
+        };
+        let class = self.program.classes.get(*class_id as usize)?;
+        let (_, func_id) = class.vtable.iter().find(|(k, _)| k == "compare" || k.starts_with("compare("))?;
+        Some(ClosureValue::Function {
+            func_id: *func_id,
+            captures: vec![object.clone()],
+        })
+    }
+
+    /// 順序付きコレクションで `key` のある位置、なければ挿入する位置を調べる
+    fn tree_search(
+        &mut self,
+        len: usize,
+        key_at: &dyn Fn(usize) -> Option<Value>,
+        comparator: Option<&Value>,
+        key: &Value,
+        line: u32,
+    ) -> Result<Result<usize, usize>, VmOutcome> {
+        let (mut lo, mut hi) = (0, len);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let Some(existing) = key_at(mid) else {
+                break;
+            };
+            match self.compare_with(comparator, key, &existing, line)? {
+                std::cmp::Ordering::Equal => return Ok(Ok(mid)),
+                std::cmp::Ordering::Less => hi = mid,
+                std::cmp::Ordering::Greater => lo = mid + 1,
+            }
         }
+        Ok(Err(lo))
+    }
+
+    fn needs_vm_compare(comparator: Option<&Value>, key: &Value) -> bool {
+        comparator.is_some() || matches!(key, Value::Object { .. })
+    }
+
+    /// Set の操作に使うハッシュ値。順序付きの Set では、代わりに `key` の位置を調べておく
+    pub(crate) fn set_key_hash(
+        &mut self,
+        set: &Rc<RefCell<crate::hash_table::JavaHashSet>>,
+        key: &Value,
+        line: u32,
+    ) -> Result<u32, VmOutcome> {
+        if !set.borrow().is_sorted() {
+            return self.value_spread_hash_vm(key, line);
+        }
+        let comparator = set.borrow().comparator();
+        if Self::needs_vm_compare(comparator.as_ref(), key) {
+            let len = set.borrow().len();
+            let pos = self.tree_search(len, &|i| set.borrow().key_at(i), comparator.as_ref(), key, line)?;
+            set.borrow().set_cursor(key.clone(), pos);
+        }
+        Ok(0)
+    }
+
+    /// Map の操作に使うハッシュ値。順序付きの Map では、代わりに `key` の位置を調べておく
+    pub(crate) fn map_key_hash(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        key: &Value,
+        line: u32,
+    ) -> Result<u32, VmOutcome> {
+        if !map.borrow().is_sorted() {
+            return self.value_spread_hash_vm(key, line);
+        }
+        let comparator = map.borrow().comparator();
+        if Self::needs_vm_compare(comparator.as_ref(), key) {
+            let len = map.borrow().len();
+            let pos = self.tree_search(len, &|i| map.borrow().key_at(i), comparator.as_ref(), key, line)?;
+            map.borrow().set_cursor(key.clone(), pos);
+        }
+        Ok(0)
+    }
+
+    pub(crate) fn set_add(
+        &mut self,
+        set: &Rc<RefCell<crate::hash_table::JavaHashSet>>,
+        item: Value,
+        line: u32,
+    ) -> Result<bool, VmOutcome> {
+        let h = self.set_key_hash(set, &item, line)?;
+        let mut set = set.borrow_mut();
+        set.add_with_hash(h, item, |a, b| self.values_equal_vm(a, b, line))
+    }
+
+    /// 要素を取り除く。`keySet()` / `entrySet()` なら、元の Map からも取り除く
+    pub(crate) fn set_remove(
+        &mut self,
+        set: &Rc<RefCell<crate::hash_table::JavaHashSet>>,
+        item: &Value,
+        line: u32,
+    ) -> Result<bool, VmOutcome> {
+        let h = self.set_key_hash(set, item, line)?;
+        let removed = set
+            .borrow_mut()
+            .remove_with_hash(h, item, |a, b| self.values_equal_vm(a, b, line))?;
+        let map = set.borrow().backing_map.clone();
+        if let (true, Some(map)) = (removed, map) {
+            let key = match item {
+                Value::Native(crate::value::NativeValue::MapEntry(pair)) => &pair.0,
+                other => other,
+            };
+            self.map_remove(&map, key, line)?;
+        }
+        Ok(removed)
+    }
+
+    pub(crate) fn map_get(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        key: &Value,
+        line: u32,
+    ) -> Result<Option<Value>, VmOutcome> {
+        let h = self.map_key_hash(map, key, line)?;
+        let map = map.borrow();
+        map.get_with_hash(h, key, |a, b| self.values_equal_vm(a, b, line))
+    }
+
+    pub(crate) fn map_put(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        key: Value,
+        value: Value,
+        line: u32,
+    ) -> Result<Option<Value>, VmOutcome> {
+        let h = self.map_key_hash(map, &key, line)?;
+        let mut map = map.borrow_mut();
+        map.put_with_hash(h, key, value, |a, b| self.values_equal_vm(a, b, line))
+    }
+
+    pub(crate) fn map_remove(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        key: &Value,
+        line: u32,
+    ) -> Result<Option<Value>, VmOutcome> {
+        let h = self.map_key_hash(map, key, line)?;
+        let mut map = map.borrow_mut();
+        map.remove_with_hash(h, key, |a, b| self.values_equal_vm(a, b, line))
     }
 
     pub(crate) fn compare_values_natural(
@@ -4600,28 +4796,10 @@ impl Vm {
         match comp {
             Value::Null => self.sort_values_natural(items, line),
             Value::Closure(c) => self.sort_values_with_comparator(items, c, line),
-            Value::Object { class_id, .. } => {
-                let cid = *class_id as usize;
-                let func_id = self
-                    .program
-                    .classes
-                    .get(cid)
-                    .and_then(|c| {
-                        c.vtable
-                            .iter()
-                            .find(|(k, _)| k.starts_with("compare#") || k == "compare")
-                            .map(|(_, fid)| *fid)
-                    });
-                if let Some(fid) = func_id {
-                    let wrapper = ClosureValue::Function {
-                        func_id: fid,
-                        captures: vec![comp.clone()],
-                    };
-                    self.sort_values_with_comparator(items, &wrapper, line)
-                } else {
-                    Ok(())
-                }
-            }
+            Value::Object { .. } => match self.comparator_closure(comp) {
+                Some(closure) => self.sort_values_with_comparator(items, &closure, line),
+                None => Ok(()),
+            },
             _ => Ok(()),
         }
     }
@@ -4816,6 +4994,12 @@ impl Vm {
             }
             self.stack.push(value);
             let _ = handler.group_id;
+            if self.sync_bases.last().is_some_and(|&base| self.frames.len() <= base) {
+                // catch は、ラムダを呼んだ標準ライブラリの処理よりも外側にある。
+                // 途中の処理を続けないよう、エラーとして呼び出し元まで戻す
+                self.unwinding = true;
+                return Some(VmOutcome::RuntimeError(Diagnostic::runtime("例外を処理しています", line)));
+            }
             None
         } else {
             let ex_type = match &value {
@@ -4961,7 +5145,28 @@ impl Vm {
         }
     }
 
+    /// 例外の巻き戻しが、catch のある階層（深さ `base` より上のフレーム）まで届いたら true
+    fn finish_unwinding(&mut self, base: usize) -> bool {
+        let reached = self.unwinding && self.frames.len() > base;
+        if reached {
+            self.unwinding = false;
+        }
+        reached
+    }
+
     pub(crate) fn call_closure_sync(
+        &mut self,
+        closure: &ClosureValue,
+        args: Vec<Value>,
+        line: u32,
+    ) -> Result<Value, VmOutcome> {
+        self.sync_bases.push(self.frames.len());
+        let res = self.call_closure_inner(closure, args, line);
+        self.sync_bases.pop();
+        res
+    }
+
+    fn call_closure_inner(
         &mut self,
         closure: &ClosureValue,
         args: Vec<Value>,
@@ -5001,7 +5206,7 @@ impl Vm {
                 let b = args.get(1).cloned().unwrap_or(Value::Null);
                 let ka = self.call_closure_sync(key_fn, vec![a], line)?;
                 let kb = self.call_closure_sync(key_fn, vec![b], line)?;
-                let ord = match compare_sortable_values(&ka, &kb) {
+                let ord = match self.compare_values_natural(&ka, &kb, line)? {
                     std::cmp::Ordering::Less => -1,
                     std::cmp::Ordering::Equal => 0,
                     std::cmp::Ordering::Greater => 1,
@@ -5091,6 +5296,9 @@ impl Vm {
                     self.frames[frame_idx].ip += 1;
                     self.steps += 1;
                     if let Some(outcome) = self.exec_op(op, op_line, frame_idx) {
+                        if self.finish_unwinding(base_depth) {
+                            continue;
+                        }
                         return Err(outcome);
                     }
                 }
@@ -5136,6 +5344,20 @@ impl Vm {
             .iter()
             .find(|(m, _)| m == name)
             .map(|(_, id)| *id)
+    }
+
+    /// 書式の引数のうち、オブジェクトやコレクションを `toString()` の結果に置き換える
+    fn printf_args(&mut self, args: &[Value], line: u32) -> Result<Vec<Value>, VmOutcome> {
+        let mut out = Vec::with_capacity(args.len());
+        for arg in args {
+            out.push(match arg {
+                Value::Object { .. } | Value::List(_) | Value::Set(_) | Value::Map(_) | Value::Optional(_) => {
+                    Value::str(self.format_element_with_tostring(arg, line)?)
+                }
+                other => other.clone(),
+            });
+        }
+        Ok(out)
     }
 
     fn format_element_with_tostring(&mut self, val: &Value, line: u32) -> Result<String, VmOutcome> {
@@ -5460,6 +5682,8 @@ fn java_boxed_type_name(val: &Value) -> &'static str {
         Value::Char(_) => "java.lang.Character",
         Value::Bool(_) => "java.lang.Boolean",
         Value::Str(_) => "java.lang.String",
+        Value::Native(crate::value::NativeValue::BigDecimal { .. }) => "java.math.BigDecimal",
+        Value::Native(crate::value::NativeValue::BigInteger { .. }) => "java.math.BigInteger",
         _ => "java.lang.Object",
     }
 }
@@ -5501,6 +5725,15 @@ where
             out.push('\n');
             i += 1;
             continue;
+        }
+
+        // 引数の番号（`%2$s` の `2$`）
+        let digits = chars[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let mut explicit_index: Option<usize> = None;
+        if digits > 0 && chars.get(i + digits) == Some(&'$') {
+            let s: String = chars[i..i + digits].iter().collect();
+            explicit_index = s.parse().ok();
+            i += digits + 1;
         }
 
         // Parse optional flags: '-', '0', '+', ' ', ','
@@ -5568,14 +5801,20 @@ where
             ));
         }
 
-        let Some(val) = args.get(arg_idx) else {
+        let val_idx = match explicit_index {
+            Some(n) => n.wrapping_sub(1),
+            None => {
+                arg_idx += 1;
+                arg_idx - 1
+            }
+        };
+        let Some(val) = args.get(val_idx) else {
             return Err((
                 out,
                 "MissingFormatArgumentException",
                 format!("Format specifier '{}'", full_spec),
             ));
         };
-        arg_idx += 1;
 
         let raw = match spec {
             'd' => match val {
@@ -5593,6 +5832,17 @@ where
                 }
                 Value::Long(n) => {
                     let mut s = n.to_string();
+                    if !s.starts_with('-') {
+                        if plus_sign {
+                            s.insert(0, '+');
+                        } else if space_sign {
+                            s.insert(0, ' ');
+                        }
+                    }
+                    if comma_group { insert_thousands_commas(&s) } else { s }
+                }
+                Value::Native(n @ crate::value::NativeValue::BigInteger { .. }) => {
+                    let mut s = n.to_java_string();
                     if !s.starts_with('-') {
                         if plus_sign {
                             s.insert(0, '+');
@@ -5637,6 +5887,18 @@ where
                         }
                     }
                     if comma_group && d.is_finite() { insert_thousands_commas(&s) } else { s }
+                }
+                Value::Native(crate::value::NativeValue::BigDecimal { digits, scale, negative }) => {
+                    let p = precision.unwrap_or(6);
+                    let mut s = crate::stdlib_math::format_big_decimal_fixed(digits, *scale, *negative, p);
+                    if !s.starts_with('-') {
+                        if plus_sign {
+                            s.insert(0, '+');
+                        } else if space_sign {
+                            s.insert(0, ' ');
+                        }
+                    }
+                    if comma_group { insert_thousands_commas(&s) } else { s }
                 }
                 other => {
                     return Err((
@@ -5991,6 +6253,19 @@ fn default_value_for(elem: ElemType) -> Value {
     }
 }
 
+fn compare_native_values(a: &crate::value::NativeValue, b: &crate::value::NativeValue) -> std::cmp::Ordering {
+    use crate::value::NativeValue as N;
+    match (a, b) {
+        (N::DayOfWeek(x), N::DayOfWeek(y)) | (N::Month(x), N::Month(y)) => x.cmp(y),
+        (N::Year(x), N::Year(y)) => x.cmp(y),
+        (N::YearMonth { year: y1, month: m1 }, N::YearMonth { year: y2, month: m2 }) => (y1, m1).cmp(&(y2, m2)),
+        (N::Uuid(x), N::Uuid(y)) => x.cmp(y),
+        _ => crate::stdlib_math::compare_big_numbers(a, b)
+            .or_else(|| crate::stdlib_time::compare_temporals(a, b))
+            .unwrap_or(std::cmp::Ordering::Equal),
+    }
+}
+
 pub(crate) fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Ordering {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => x.cmp(y),
@@ -5999,6 +6274,8 @@ pub(crate) fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Orderin
         (Value::Double(x), Value::Double(y)) => x.total_cmp(y),
         (Value::Char(x), Value::Char(y)) => x.cmp(y),
         (Value::Str(x), Value::Str(y)) => x.cmp(y),
+        (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
+        (Value::Native(x), Value::Native(y)) => compare_native_values(x, y),
         (
             Value::Object { class_id: c1, fields: f1 },
             Value::Object { class_id: c2, fields: f2 },

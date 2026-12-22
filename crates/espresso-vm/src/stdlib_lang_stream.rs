@@ -56,51 +56,6 @@ pub(crate) fn dispatch_lang_stream(
             }
             Some(Ok(Value::Stream(out)))
         }
-        "Stream::takeWhile" => {
-            let items = match args.first() {
-                Some(Value::Stream(v)) => v.clone(),
-                _ => Vec::new(),
-            };
-            let Some(Value::Closure(pred)) = args.get(1).cloned() else {
-                return Some(Ok(Value::Stream(items)));
-            };
-            let mut out = Vec::new();
-            for item in items {
-                match vm.call_closure_sync(&pred, vec![item.clone()], line) {
-                    Ok(Value::Bool(true)) => out.push(item),
-                    Ok(_) => break,
-                    Err(o) => return Some(Err(o)),
-                }
-            }
-            Some(Ok(Value::Stream(out)))
-        }
-        "Stream::dropWhile" => {
-            let items = match args.first() {
-                Some(Value::Stream(v)) => v.clone(),
-                _ => Vec::new(),
-            };
-            let Some(Value::Closure(pred)) = args.get(1).cloned() else {
-                return Some(Ok(Value::Stream(items)));
-            };
-            let mut out = Vec::new();
-            let mut dropping = true;
-            for item in items {
-                if dropping {
-                    match vm.call_closure_sync(&pred, vec![item.clone()], line) {
-                        Ok(Value::Bool(true)) => continue,
-                        Ok(_) => {
-                            dropping = false;
-                            out.push(item);
-                        }
-                        Err(o) => return Some(Err(o)),
-                    }
-                } else {
-                    out.push(item);
-                }
-            }
-            Some(Ok(Value::Stream(out)))
-        }
-
         // ===== Collectors extras =====
         "Collectors::joining3" => {
             let items = match args.first() {
@@ -203,9 +158,10 @@ pub(crate) fn dispatch_lang_stream(
                 }
             }
             if let Value::Map(ref rc) = map_val {
-                let mut m = rc.borrow_mut();
                 for (k, bucket) in groups {
-                    m.put_with(k, Value::new_list(bucket), |a, b| vm.values_equal(a, b));
+                    if let Err(o) = vm.map_put(rc, k, Value::new_list(bucket), line) {
+                        return Some(Err(o));
+                    }
                 }
             }
             Some(Ok(map_val))
@@ -239,9 +195,10 @@ pub(crate) fn dispatch_lang_stream(
                 }
             }
             if let Value::Map(ref rc) = map_val {
-                let mut m = rc.borrow_mut();
                 for (k, c) in counts {
-                    m.put_with(k, Value::Long(c), |a, b| vm.values_equal(a, b));
+                    if let Err(o) = vm.map_put(rc, k, Value::Long(c), line) {
+                        return Some(Err(o));
+                    }
                 }
             }
             Some(Ok(map_val))
@@ -283,9 +240,10 @@ pub(crate) fn dispatch_lang_stream(
                 }
             }
             if let Value::Map(ref rc) = map_val {
-                let mut m = rc.borrow_mut();
                 for (k, s) in sums {
-                    m.put_with(k, Value::Int(s), |a, b| vm.values_equal(a, b));
+                    if let Err(o) = vm.map_put(rc, k, Value::Int(s), line) {
+                        return Some(Err(o));
+                    }
                 }
             }
             Some(Ok(map_val))
@@ -326,14 +284,15 @@ pub(crate) fn dispatch_lang_stream(
                 }
             }
             if let Value::Map(ref rc) = map_val {
-                let mut m = rc.borrow_mut();
                 for (k, bucket) in groups {
                     let col = if to_set {
                         Value::new_set(bucket)
                     } else {
                         Value::new_list(bucket)
                     };
-                    m.put_with(k, col, |a, b| vm.values_equal(a, b));
+                    if let Err(o) = vm.map_put(rc, k, col, line) {
+                        return Some(Err(o));
+                    }
                 }
             }
             Some(Ok(map_val))
@@ -697,11 +656,16 @@ pub(crate) fn dispatch_lang_stream(
         }
         "Math::toRadians" => Some(Ok(Value::Double(arg_f64(args.first()).to_radians()))),
         "Math::toDegrees" => Some(Ok(Value::Double(arg_f64(args.first()).to_degrees()))),
-        "Math::clampInt" => {
-            let v = args.first().and_then(|x| x.as_int()).unwrap_or(0);
-            let lo = args.get(1).and_then(|x| x.as_int()).unwrap_or(0);
-            let hi = args.get(2).and_then(|x| x.as_int()).unwrap_or(0);
-            Some(Ok(Value::Int(v.clamp(lo, hi))))
+        "Math::clampInt" | "Math::clampLong" => {
+            let v = arg_i64(args.first());
+            let lo = arg_i64(args.get(1));
+            let hi = arg_i64(args.get(2));
+            let res = v.max(lo).min(hi);
+            Some(Ok(if name == "Math::clampLong" {
+                Value::Long(res)
+            } else {
+                Value::Int(res as i32)
+            }))
         }
         "Math::clampDouble" => {
             let v = arg_f64(args.first());
@@ -1118,27 +1082,38 @@ pub(crate) fn dispatch_lang_stream(
             let bits = arg_f64(args.first()).to_bits();
             Some(Ok(Value::Int((bits ^ (bits >> 32)) as i32)))
         }
-        "Math::floorDiv" => {
-            let a = arg_i32(args.first());
-            let b = arg_i32(args.get(1));
+        "Math::floorDiv" | "Math::floorMod" | "Math::floorDivLong" | "Math::floorModLong" => {
+            let (a, b) = (arg_i64(args.first()), arg_i64(args.get(1)));
             if b == 0 {
-                return Some(match vm.raise_exception("ArithmeticException", "0 で除算しました".to_string(), line) {
+                return Some(match vm.raise_exception("ArithmeticException", "/ by zero".to_string(), line) {
                     Some(o) => Err(o),
-                    None => Ok(Value::Int(0)),
+                    None => Ok(Value::Null),
                 });
             }
-            Some(Ok(Value::Int(a.div_euclid(b))))
+            let rem = a.wrapping_rem(b);
+            // 余りの符号が除数と逆なら、商を1つ小さい側へ丸める
+            let adjust = rem != 0 && (rem < 0) != (b < 0);
+            let res = if name.starts_with("Math::floorDiv") {
+                a.wrapping_div(b) - adjust as i64
+            } else if adjust {
+                rem + b
+            } else {
+                rem
+            };
+            Some(Ok(if name.ends_with("Long") {
+                Value::Long(res)
+            } else {
+                Value::Int(res as i32)
+            }))
         }
-        "Math::floorMod" => {
-            let a = arg_i32(args.first());
-            let b = arg_i32(args.get(1));
-            if b == 0 {
-                return Some(match vm.raise_exception("ArithmeticException", "0 で除算しました".to_string(), line) {
-                    Some(o) => Err(o),
-                    None => Ok(Value::Int(0)),
-                });
-            }
-            Some(Ok(Value::Int(a.rem_euclid(b))))
+        "Math::maxFloat" | "Math::minFloat" => {
+            let a = args.first().and_then(|v| v.as_float()).unwrap_or(0.0);
+            let b = args.get(1).and_then(|v| v.as_float()).unwrap_or(0.0);
+            Some(Ok(Value::Float(if name == "Math::maxFloat" { a.max(b) } else { a.min(b) })))
+        }
+        "Math::roundFloat" => {
+            let a = args.first().and_then(|v| v.as_float()).unwrap_or(0.0) as f64;
+            Some(Ok(Value::Int((a + 0.5).floor() as i32)))
         }
 
         _ => None,

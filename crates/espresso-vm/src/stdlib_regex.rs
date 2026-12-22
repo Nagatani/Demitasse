@@ -13,17 +13,25 @@ pub(crate) fn dispatch_regex(
     args: &[Value],
     line: u32,
 ) -> Option<Result<Value, VmOutcome>> {
+    // 正しくない（または対応していない）正規表現は、一致しない扱いにせず例外にする
+    let regex_arg = match name {
+        "Pattern::compile" | "Pattern::matches" => args.first(),
+        "String::matches" | "String::replaceAll" | "String::replaceFirst" => args.get(1),
+        _ => None,
+    };
+    if let Some(Value::Str(pat)) = regex_arg {
+        if let Err(msg) = parse_regex(pat) {
+            return Some(match vm.raise_exception("PatternSyntaxException", msg, line) {
+                Some(o) => Err(o),
+                None => Ok(Value::Null),
+            });
+        }
+    }
     match name {
         // ===== Pattern =====
         "Pattern::compile" => {
             let pat = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let flags = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
-            if let Err(msg) = parse_regex(&pat) {
-                if let Some(o) = vm.raise_exception("PatternSyntaxException", msg, line) {
-                    return Some(Err(o));
-                }
-                return Some(Ok(Value::Null));
-            }
             Some(Ok(Value::Native(NativeValue::Pattern { pattern: pat, flags })))
         }
         "Pattern::matches" => {
@@ -124,7 +132,23 @@ pub(crate) fn dispatch_regex(
         }
         "Matcher::group" => {
             if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
-                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as usize;
+                let idx = match args.get(1) {
+                    Some(Value::Str(group_name)) => {
+                        let found = group_index(&rc.borrow().pattern, group_name);
+                        let Some(idx) = found else {
+                            return Some(match vm.raise_exception(
+                                "IllegalArgumentException",
+                                format!("No group with name <{}>", group_name),
+                                line,
+                            ) {
+                                Some(o) => Err(o),
+                                None => Ok(Value::Null),
+                            });
+                        };
+                        idx
+                    }
+                    other => other.and_then(|v| v.as_int()).unwrap_or(0) as usize,
+                };
                 let st = rc.borrow();
                 if let Some(ref groups) = st.last_groups {
                     if let Some(Some((s, e))) = groups.get(idx) {
@@ -256,6 +280,12 @@ enum Node {
     Class { negated: bool, items: Vec<ClassItem> },
     Group { index: Option<usize>, inner: Box<Node> },
     Repeat { inner: Box<Node>, min: usize, max: Option<usize>, lazy: bool },
+    /// `(?i)` などで有効にしたフラグのもとで評価する
+    WithFlags { flags: i32, inner: Box<Node> },
+    /// 先読み・後読み
+    Look { behind: bool, negated: bool, inner: Box<Node> },
+    /// 後方参照（`\1`、`\k<name>`）
+    BackRef(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -271,6 +301,10 @@ struct RegexParser {
     chars: Vec<char>,
     pos: usize,
     group_count: usize,
+    /// 名前付きグループ（名前, グループ番号）
+    names: Vec<(String, usize)>,
+    /// `(?i)` などで有効にしたフラグ
+    inline_flags: i32,
 }
 
 impl RegexParser {
@@ -279,6 +313,8 @@ impl RegexParser {
             chars: pat.chars().collect(),
             pos: 0,
             group_count: 0,
+            names: Vec::new(),
+            inline_flags: 0,
         }
     }
 
@@ -320,8 +356,78 @@ impl RegexParser {
         }
     }
 
+    /// `>` までの名前を読む
+    fn parse_name(&mut self) -> Result<String, String> {
+        let mut name = String::new();
+        loop {
+            match self.next() {
+                Some('>') if !name.is_empty() => return Ok(name),
+                Some(c) if c.is_ascii_alphanumeric() => name.push(c),
+                _ => return Err("正規表現のグループ名が正しくありません".to_string()),
+            }
+        }
+    }
+
+    /// `(` に続く部分を読む
+    fn parse_group(&mut self) -> Result<Node, String> {
+        let outer_flags = self.inline_flags;
+        let mut index = None;
+        let mut look = None;
+        if self.peek() == Some('?') {
+            self.next();
+            match self.next() {
+                Some(':') => {}
+                Some('=') => look = Some((false, false)),
+                Some('!') => look = Some((false, true)),
+                Some('<') if self.peek() == Some('=') || self.peek() == Some('!') => {
+                    look = Some((true, self.next() == Some('!')));
+                }
+                Some('<') => {
+                    let name = self.parse_name()?;
+                    self.group_count += 1;
+                    self.names.push((name, self.group_count));
+                    index = Some(self.group_count);
+                }
+                first => {
+                    let mut cur = first;
+                    loop {
+                        match cur {
+                            Some('i') => self.inline_flags |= FLAG_CASE_INSENSITIVE,
+                            Some('s') => self.inline_flags |= FLAG_DOTALL,
+                            Some('m') => self.inline_flags |= FLAG_MULTILINE,
+                            // `(?i)`：いまのグループの残りすべてに効く
+                            Some(')') => return Ok(Node::Seq(Vec::new())),
+                            Some(':') => break,
+                            _ => return Err("対応していない正規表現の構文です: '(?...'".to_string()),
+                        }
+                        cur = self.next();
+                    }
+                }
+            }
+        } else {
+            self.group_count += 1;
+            index = Some(self.group_count);
+        }
+        let inner = Box::new(self.parse_alt()?);
+        if self.next() != Some(')') {
+            return Err("正規表現の ')' が閉じていません".to_string());
+        }
+        self.inline_flags = outer_flags;
+        Ok(match look {
+            Some((behind, negated)) => Node::Look { behind, negated, inner },
+            None => Node::Group { index, inner },
+        })
+    }
+
     fn parse_quantified(&mut self) -> Result<Node, String> {
-        let atom = self.parse_atom()?;
+        let flags = self.inline_flags;
+        let mut atom = self.parse_atom()?;
+        if flags != 0 {
+            atom = Node::WithFlags {
+                flags,
+                inner: Box::new(atom),
+            };
+        }
         let (min, max) = match self.peek() {
             Some('*') => {
                 self.next();
@@ -413,24 +519,8 @@ impl RegexParser {
             '.' => Ok(Node::Dot),
             '^' => Ok(Node::AnchorStart),
             '$' => Ok(Node::AnchorEnd),
-            '(' => {
-                let non_capturing = self.peek() == Some('?') && self.chars.get(self.pos + 1) == Some(&':');
-                let idx = if non_capturing {
-                    self.pos += 2;
-                    None
-                } else {
-                    self.group_count += 1;
-                    Some(self.group_count)
-                };
-                let inner = self.parse_alt()?;
-                if self.next() != Some(')') {
-                    return Err("正規表現の ')' が閉じていません".to_string());
-                }
-                Ok(Node::Group {
-                    index: idx,
-                    inner: Box::new(inner),
-                })
-            }
+            '(' => self.parse_group(),
+            '*' | '+' | '?' => Err(format!("正規表現の '{}' の前に、繰り返す対象がありません", c)),
             '[' => self.parse_class(),
             '\\' => {
                 let esc = self.next().ok_or_else(|| "正規表現末尾の単独 '\\' です".to_string())?;
@@ -446,6 +536,23 @@ impl RegexParser {
                     'n' => Ok(Node::Lit('\n')),
                     'r' => Ok(Node::Lit('\r')),
                     't' => Ok(Node::Lit('\t')),
+                    '1'..='9' => {
+                        let index = esc as usize - '0' as usize;
+                        if index > self.group_count {
+                            return Err(format!("正規表現の後方参照 '\\{}' に当たるグループがありません", index));
+                        }
+                        Ok(Node::BackRef(index))
+                    }
+                    'k' if self.next() == Some('<') => {
+                        let name = self.parse_name()?;
+                        match self.names.iter().find(|(n, _)| *n == name) {
+                            Some((_, index)) => Ok(Node::BackRef(*index)),
+                            None => Err(format!("正規表現に、名前付きグループ '{}' がありません", name)),
+                        }
+                    }
+                    other if other.is_ascii_alphanumeric() => {
+                        Err(format!("対応していない正規表現の構文です: '\\{}'", other))
+                    }
                     other => Ok(Node::Lit(other)),
                 }
             }
@@ -500,6 +607,12 @@ fn parse_regex(pat: &str) -> Result<(Node, usize), String> {
         return Err(format!("正規表現に余分な文字があります: '{}'", p.chars[p.pos]));
     }
     Ok((node, p.group_count))
+}
+
+fn group_index(pat: &str, name: &str) -> Option<usize> {
+    let mut p = RegexParser::new(pat);
+    p.parse_alt().ok()?;
+    p.names.iter().find(|(n, _)| n == name).map(|(_, i)| *i)
 }
 
 #[derive(Clone)]
@@ -606,6 +719,49 @@ fn eval_node(
                 }
             }
             out
+        }
+        Node::WithFlags { flags: added, inner } => eval_node(inner, chars, flags | added, state, steps),
+        Node::BackRef(index) => {
+            let Some(Some((s, e))) = state.groups.get(*index).copied() else {
+                return Vec::new();
+            };
+            let end = state.pos + (e - s);
+            let same = chars.get(state.pos..end).is_some_and(|text| {
+                text.iter().zip(&chars[s..e]).all(|(a, b)| {
+                    a == b || (ci && a.to_lowercase().eq(b.to_lowercase()))
+                })
+            });
+            if same {
+                let mut next = state;
+                next.pos = end;
+                vec![next]
+            } else {
+                Vec::new()
+            }
+        }
+        Node::Look { behind, negated, inner } => {
+            let here = state.pos;
+            let starts = if *behind { 0..=here } else { here..=here };
+            let mut found = None;
+            for start in starts.rev() {
+                let mut from = state.clone();
+                from.pos = start;
+                found = eval_node(inner, chars, flags, from, steps)
+                    .into_iter()
+                    .find(|st| !*behind || st.pos == here);
+                if found.is_some() {
+                    break;
+                }
+            }
+            match found {
+                Some(_) if *negated => Vec::new(),
+                None if *negated => vec![state],
+                Some(mut st) => {
+                    st.pos = here;
+                    vec![st]
+                }
+                None => Vec::new(),
+            }
         }
         Node::Repeat { inner, min, max, lazy } => {
             let mut layers: Vec<Vec<MatchState>> = vec![vec![state]];
@@ -735,7 +891,7 @@ fn regex_find_from(
     None
 }
 
-fn expand_replacement(repl: &str, chars: &[char], groups: &[Option<(usize, usize)>]) -> String {
+fn expand_replacement(pat: &str, repl: &str, chars: &[char], groups: &[Option<(usize, usize)>]) -> String {
     let mut out = String::new();
     let rchars: Vec<char> = repl.chars().collect();
     let mut i = 0;
@@ -747,6 +903,15 @@ fn expand_replacement(repl: &str, chars: &[char], groups: &[Option<(usize, usize
                     out.push(c);
                 }
             }
+            i += 2;
+        } else if rchars[i] == '$' && rchars.get(i + 1) == Some(&'{') {
+            let name: String = rchars[i + 2..].iter().take_while(|&&c| c != '}').collect();
+            i += name.chars().count() + 3;
+            if let Some(Some((s, e))) = group_index(pat, &name).and_then(|idx| groups.get(idx)) {
+                out.extend(&chars[*s..*e]);
+            }
+        } else if rchars[i] == '\\' && i + 1 < rchars.len() {
+            out.push(rchars[i + 1]);
             i += 2;
         } else {
             out.push(rchars[i]);
@@ -766,7 +931,7 @@ fn regex_replace_all(pat: &str, flags: i32, input: &str, repl: &str) -> String {
             for &c in &chars[pos..s] {
                 out.push(c);
             }
-            out.push_str(&expand_replacement(repl, &chars, &groups));
+            out.push_str(&expand_replacement(pat, repl, &chars, &groups));
             if e == pos {
                 if pos < chars.len() {
                     out.push(chars[pos]);
@@ -790,7 +955,7 @@ fn regex_replace_first(pat: &str, flags: i32, input: &str, repl: &str) -> String
     if let Some(groups) = regex_find_from(pat, flags, input, 0) {
         let (s, e) = groups[0].unwrap();
         let mut out: String = chars[..s].iter().collect();
-        out.push_str(&expand_replacement(repl, &chars, &groups));
+        out.push_str(&expand_replacement(pat, repl, &chars, &groups));
         out.extend(chars[e..].iter());
         out
     } else {
