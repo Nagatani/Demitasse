@@ -25,10 +25,12 @@ pub(crate) fn dispatch_io(
 
         // ===== StringReader =====
         "StringReader::new" => {
-            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let live = matches!(args.first(), Some(Value::Native(NativeValue::StdIn)));
+            let s = if live { vm.take_typed_input() } else { args.first().map(|v| vm.format_value(v)).unwrap_or_default() };
             let st = StringReaderState {
                 chars: s.chars().collect(),
                 pos: 0,
+                live,
             };
             Some(Ok(Value::Native(NativeValue::StringReader(Rc::new(RefCell::new(st))))))
         }
@@ -52,10 +54,12 @@ pub(crate) fn dispatch_io(
                 Some(Value::Str(s)) => Rc::new(RefCell::new(StringReaderState {
                     chars: s.chars().collect(),
                     pos: 0,
+                    live: false,
                 })),
                 _ => Rc::new(RefCell::new(StringReaderState {
                     chars: Vec::new(),
                     pos: 0,
+                    live: false,
                 })),
             };
             Some(Ok(Value::Native(NativeValue::BufferedReader(reader_rc))))

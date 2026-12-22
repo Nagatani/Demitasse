@@ -126,11 +126,21 @@ pub(crate) fn dispatch_util_extra(
             Some(Ok(Value::Int(rem)))
         }
         "Scanner::new" => {
-            let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let (text, live) = match args.first() {
+                Some(Value::Native(NativeValue::StdIn)) => (vm.take_typed_input(), true),
+                Some(Value::Native(NativeValue::StringReader(rc) | NativeValue::BufferedReader(rc))) => {
+                    let mut st = rc.borrow_mut();
+                    let rest = st.chars[st.pos..].iter().collect();
+                    st.pos = st.chars.len();
+                    (rest, st.live)
+                }
+                source => (source.map(|v| vm.format_value(v)).unwrap_or_default(), false),
+            };
             let st = ScannerState {
                 text,
                 pos: 0,
                 delimiter: None,
+                live,
             };
             Some(Ok(Value::Native(NativeValue::Scanner(Rc::new(RefCell::new(st))))))
         }
@@ -801,6 +811,21 @@ pub(crate) fn dispatch_util_extra(
         },
 
         _ => None,
+    }
+}
+
+/// 対話中の `Scanner` で、次の値の終わりがまだ入力されていないか
+pub(crate) fn scanner_needs_input(st: &ScannerState, method: &str) -> bool {
+    if !st.live {
+        return false;
+    }
+    match method {
+        "nextLine" | "hasNextLine" => !st.text[st.pos..].contains('\n'),
+        _ if method.starts_with("next") || method.starts_with("hasNext") => {
+            let mut ahead = st.clone();
+            next_token(&mut ahead).is_none() || ahead.pos >= ahead.text.len()
+        }
+        _ => false,
     }
 }
 

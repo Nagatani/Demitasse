@@ -48,6 +48,14 @@ pub enum VmOutcome {
     RuntimeError(Diagnostic),
 }
 
+/// 対話中に、入力を受け取るもの
+#[derive(Debug, Clone)]
+enum InputReader {
+    Scanner(Rc<RefCell<crate::value::ScannerState>>),
+    Reader(Rc<RefCell<crate::value::StringReaderState>>),
+    SystemIn,
+}
+
 #[derive(Debug, Clone)]
 struct CallFrame {
     func_id: u16,
@@ -80,6 +88,12 @@ pub struct Vm {
     stdin_buffer: Option<String>,
     stdin_pos: usize,
     waiting_for_input: bool,
+    /// 入力を待っている `Scanner` など。`None` なら `IO.readln` が待っている
+    input_reader: Option<InputReader>,
+    /// 対話中に `System.in.read()` で読む入力
+    typed_input: Vec<u8>,
+    /// 対話中に、入力の終わりが伝えられたか
+    typed_eof: bool,
     finished: bool,
     rng_state: u64,
     intern_pool: HashMap<String, Rc<String>>,
@@ -174,6 +188,9 @@ impl Vm {
             stdin_buffer: None,
             stdin_pos: 0,
             waiting_for_input: false,
+            input_reader: None,
+            typed_input: Vec::new(),
+            typed_eof: false,
             finished: false,
             rng_state: seed,
             intern_pool,
@@ -414,7 +431,58 @@ impl Vm {
         self.handlers.len()
     }
 
+    /// `System.in.read()` で読まれずに残っている入力を、`Scanner` などに渡す
+    pub(crate) fn take_typed_input(&mut self) -> String {
+        String::from_utf8_lossy(&std::mem::take(&mut self.typed_input)).into_owned()
+    }
+
+    /// `name` を実行するには、対話中の入力が足りないか。足りなければ、入力を受け取るものを返す
+    fn reader_needing_input(&self, name: &str, args: &[Value]) -> Option<InputReader> {
+        use crate::value::NativeValue;
+        if self.stdin_buffer.is_some() || self.typed_eof {
+            return None;
+        }
+        if name == "System.in::read" {
+            return self.typed_input.is_empty().then_some(InputReader::SystemIn);
+        }
+        let (class, method) = name.split_once("::")?;
+        match args.first()? {
+            Value::Native(NativeValue::Scanner(rc)) if class == "Scanner" => {
+                crate::stdlib_util_extra::scanner_needs_input(&rc.borrow(), method)
+                    .then(|| InputReader::Scanner(rc.clone()))
+            }
+            Value::Native(NativeValue::BufferedReader(rc) | NativeValue::StringReader(rc))
+                if matches!(class, "BufferedReader" | "StringReader") =>
+            {
+                let st = rc.borrow();
+                let short = match method {
+                    "read" => st.pos >= st.chars.len(),
+                    "readLine" => !st.chars[st.pos..].contains(&'\n'),
+                    "lines" => true, // 入力の終わりまで読む
+                    _ => false,
+                };
+                (st.live && short).then(|| InputReader::Reader(rc.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// 入力待ちで止まれない場所（ライブラリの中から呼ばれたラムダ式など）でのエラー
+    fn cannot_wait_here(&mut self, line: u32) -> VmOutcome {
+        self.finished = true;
+        VmOutcome::RuntimeError(
+            Diagnostic::runtime(
+                "Stream や forEach に渡したラムダ式の中では、対話入力を待てません。先に for 文などで変数に読み込んでください",
+                line,
+            )
+            .with_exception("UnsupportedOperationException"),
+        )
+    }
+
     fn read_stdin_byte(&mut self) -> Option<u8> {
+        if self.stdin_buffer.is_none() {
+            return (!self.typed_input.is_empty()).then(|| self.typed_input.remove(0));
+        }
         let byte = *self.stdin_buffer.as_ref()?.as_bytes().get(self.stdin_pos)?;
         self.stdin_pos += 1;
         Some(byte)
@@ -450,16 +518,29 @@ impl Vm {
             line.pop();
         }
         if self.waiting_for_input {
-            self.stack.push(Value::str(line));
             self.waiting_for_input = false;
+            line.push('\n');
+            match self.input_reader.take() {
+                Some(InputReader::Scanner(rc)) => rc.borrow_mut().text.push_str(&line),
+                Some(InputReader::Reader(rc)) => rc.borrow_mut().chars.extend(line.chars()),
+                Some(InputReader::SystemIn) => self.typed_input.extend(line.bytes()),
+                None => {
+                    line.pop();
+                    self.stack.push(Value::str(line));
+                }
+            }
         }
     }
 
     /// 入力待ち状態に対して EOF（入力終了）を伝えて再開する（IO.readln() は null を返す）
     pub fn provide_eof(&mut self) {
         if self.waiting_for_input {
-            self.stack.push(Value::Null);
             self.waiting_for_input = false;
+            if self.input_reader.take().is_some() {
+                self.typed_eof = true;
+            } else {
+                self.stack.push(Value::Null);
+            }
         }
     }
 
@@ -1127,6 +1208,10 @@ impl Vm {
                 VmOutcome::WaitingForInput { prompt } => {
                     if let Some(p) = prompt {
                         self.output.push_str(&p);
+                    }
+                    if cursor >= inputs.len() && self.input_reader.is_some() {
+                        self.provide_eof();
+                        continue;
                     }
                     let line = inputs.get(cursor).copied().unwrap_or("").to_string();
                     cursor += 1;
@@ -1902,6 +1987,17 @@ impl Vm {
                 };
                 let argc_usize = argc as usize;
                 let start = self.stack.len().saturating_sub(argc_usize);
+                if self.sync_bases.is_empty() {
+                    if let Some(reader) = self.reader_needing_input(&name, &self.stack[start..]) {
+                        // 入力を受け取ったら、同じ命令をもう一度実行する
+                        if let Some(frame) = self.frames.last_mut() {
+                            frame.ip -= 1;
+                        }
+                        self.input_reader = Some(reader);
+                        self.waiting_for_input = true;
+                        return Some(VmOutcome::WaitingForInput { prompt: None });
+                    }
+                }
                 let args: Vec<Value> = self.stack.drain(start..).collect();
                 let prev_handlers_len = self.handlers.len();
                 match self.exec_native(&name, &args, line) {
@@ -2357,6 +2453,8 @@ impl Vm {
                         None => self.stack.push(Value::Null),
                     }
                     None
+                } else if !self.sync_bases.is_empty() {
+                    Some(self.cannot_wait_here(line))
                 } else {
                     self.waiting_for_input = true;
                     Some(VmOutcome::WaitingForInput { prompt: None })
@@ -2373,6 +2471,8 @@ impl Vm {
                         None => self.stack.push(Value::Null),
                     }
                     None
+                } else if !self.sync_bases.is_empty() {
+                    Some(self.cannot_wait_here(line))
                 } else {
                     self.waiting_for_input = true;
                     Some(VmOutcome::WaitingForInput {
@@ -4266,11 +4366,17 @@ impl Vm {
             }
             return self.exec_native(name, &ready, line);
         }
+        if self.reader_needing_input(name, args).is_some() {
+            return Err(self.cannot_wait_here(line));
+        }
         if name == "System.in::read" {
             return Ok(Value::Int(self.read_stdin_byte().map_or(-1, i32::from)));
         }
         if name == "System.in::available" {
-            return Ok(Value::Int(self.remaining_stdin().len() as i32));
+            return Ok(Value::Int((self.remaining_stdin().len() + self.typed_input.len()) as i32));
+        }
+        if name == "System::in" && self.stdin_buffer.is_none() {
+            return Ok(Value::Native(crate::value::NativeValue::StdIn));
         }
         if name == "System::in" {
             return Ok(Value::str(self.remaining_stdin()));

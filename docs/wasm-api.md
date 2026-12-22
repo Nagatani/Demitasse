@@ -67,6 +67,8 @@ VM の各種上限をホスト側から変更します（`0` または省略し�
 VM を「正常終了」「入力待ち」「エラー」のいずれかに到達するまで実行し、結果を JSON 文字列で返します。
 
 - `output` には、**前回の `run()` / `provide_input()` 呼び出し以降に新しく出力された文字列**（差分）が入ります。
+- 入力待ちになるのは、`IO.readln()`、`System.in` を読む `Scanner` と `BufferedReader`、`System.in.read()` です。`IO.readln()` 以外では、`prompt` は `null` です。
+- Stream や `forEach` に渡したラムダ式の中では、入力を待てません（実行時エラーになります）。
 
 ### `session.provide_input(line) : string`
 
@@ -74,7 +76,7 @@ VM を「正常終了」「入力待ち」「エラー」のいずれかに到�
 
 ### `session.provide_eof() : string`
 
-`status: "waiting_input"` に対して EOF（入力終了）を伝えて実行を再開します。`IO.readln()` は `null` を返します。
+`status: "waiting_input"` に対して EOF（入力終了）を伝えて実行を再開します。`IO.readln()` と `BufferedReader` の `readLine()` は `null` を、`Scanner` の `hasNext()` は `false` を返します。
 
 ### `session.run_with_stdin(stdin) : string`
 
