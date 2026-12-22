@@ -8,7 +8,7 @@ pub enum TokenKind {
     LongLit(i64),
     FloatLit(f32),
     DoubleLit(f64),
-    CharLit(char),
+    CharLit(u16),
     StringLit(String),
     Ident(String),
 
@@ -549,7 +549,7 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    fn lex_unicode_escape(&mut self, start: usize, line: u32, col: u32) -> Option<char> {
+    fn lex_unicode_escape_u16(&mut self, start: usize, line: u32, col: u32) -> Option<u16> {
         // JLS §3.3 allows multiple 'u' characters (e.g. \uu0041)
         while self.peek_char() == Some('u') {
             self.advance_char();
@@ -567,11 +567,16 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
-        match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+        u16::from_str_radix(&hex, 16).ok()
+    }
+
+    fn lex_unicode_escape(&mut self, start: usize, line: u32, col: u32) -> Option<char> {
+        let code = self.lex_unicode_escape_u16(start, line, col)?;
+        match char::from_u32(code as u32) {
             Some(c) => Some(c),
             None => {
                 self.diagnostics.push(Diagnostic::lex(
-                    format!("無効な Unicode エスケープ '\\u{}' です", hex),
+                    format!("無効な Unicode エスケープ '\\u{:04X}' です", code),
                     Span::new(start, self.pos, line, col),
                 ));
                 None
@@ -584,7 +589,7 @@ impl<'a> Lexer<'a> {
         let line = self.line;
         let col = self.column;
         self.advance_char(); // opening '\''
-        let ch = match self.advance_char() {
+        let ch: u16 = match self.advance_char() {
             None | Some('\n') => {
                 self.diagnostics.push(Diagnostic::lex(
                     "文字リテラルが閉じられていません",
@@ -600,17 +605,17 @@ impl<'a> Lexer<'a> {
                 return None;
             }
             Some('\\') => match self.advance_char() {
-                Some('n') => '\n',
-                Some('r') => '\r',
-                Some('t') => '\t',
-                Some('\\') => '\\',
-                Some('\'') => '\'',
-                Some('"') => '"',
-                Some('0') => '\0',
-                Some('b') => '\x08',
-                Some('f') => '\x0C',
-                Some('u') => match self.lex_unicode_escape(start, line, col) {
-                    Some(c) => c,
+                Some('n') => b'\n' as u16,
+                Some('r') => b'\r' as u16,
+                Some('t') => b'\t' as u16,
+                Some('\\') => b'\\' as u16,
+                Some('\'') => b'\'' as u16,
+                Some('"') => b'"' as u16,
+                Some('0') => 0,
+                Some('b') => 0x08,
+                Some('f') => 0x0C,
+                Some('u') => match self.lex_unicode_escape_u16(start, line, col) {
+                    Some(u) => u,
                     None => return None,
                 },
                 Some(other) => {
@@ -618,7 +623,7 @@ impl<'a> Lexer<'a> {
                         format!("不明なエスケープシーケンス '\\{}' です", other),
                         Span::new(start, self.pos, line, col),
                     ));
-                    other
+                    other as u16
                 }
                 None => {
                     self.diagnostics.push(Diagnostic::lex(
@@ -628,7 +633,7 @@ impl<'a> Lexer<'a> {
                     return None;
                 }
             },
-            Some(c) => c,
+            Some(c) => c as u32 as u16,
         };
 
         if self.peek_char() == Some('\'') {

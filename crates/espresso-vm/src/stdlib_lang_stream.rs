@@ -325,11 +325,11 @@ pub(crate) fn dispatch_lang_stream(
         "Character::isLowerCase" => Some(Ok(Value::Bool(arg_char(args.first()).is_lowercase()))),
         "Character::toUpperCase" => {
             let c = arg_char(args.first());
-            Some(Ok(Value::Char(c.to_uppercase().next().unwrap_or(c))))
+            Some(Ok(Value::Char(c.to_uppercase().next().unwrap_or(c) as u32 as u16)))
         }
         "Character::toLowerCase" => {
             let c = arg_char(args.first());
-            Some(Ok(Value::Char(c.to_lowercase().next().unwrap_or(c))))
+            Some(Ok(Value::Char(c.to_lowercase().next().unwrap_or(c) as u32 as u16)))
         }
         "Character::getNumericValue" => {
             let c = arg_char(args.first());
@@ -471,15 +471,59 @@ pub(crate) fn dispatch_lang_stream(
         "String::lastIndexOf" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let needle = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
-            let idx = s
-                .rfind(&needle)
-                .map(|byte_idx| s[..byte_idx].chars().count() as i32)
-                .unwrap_or(-1);
-            Some(Ok(Value::Int(idx)))
+            let from = args.get(2).map(|v| arg_i32(Some(v)));
+            Some(Ok(Value::Int(crate::vm::utf16_last_index_of(&s, &needle, from))))
+        }
+        "String::codePointCount" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let begin = arg_i32(args.get(1));
+            let end = arg_i32(args.get(2));
+            let units: Vec<u16> = s.encode_utf16().collect();
+            if begin < 0 || end < begin || (end as usize) > units.len() {
+                if let Some(o) = vm.raise_exception(
+                    "IndexOutOfBoundsException",
+                    format!("codePointCount({}, {}) が文字列の範囲外です（長さ: {}）", begin, end, units.len()),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Int(0)));
+            }
+            let count = char::decode_utf16(units[begin as usize..end as usize].iter().copied()).count() as i32;
+            Some(Ok(Value::Int(count)))
+        }
+        "String::codePointAt" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let idx = arg_i32(args.get(1));
+            let units: Vec<u16> = s.encode_utf16().collect();
+            if idx < 0 || (idx as usize) >= units.len() {
+                if let Some(o) = vm.raise_exception(
+                    "StringIndexOutOfBoundsException",
+                    format!("codePointAt({}) が文字列の範囲外です（長さ: {}）", idx, units.len()),
+                    line,
+                ) {
+                    return Some(Err(o));
+                }
+                return Some(Ok(Value::Int(0)));
+            }
+            let i = idx as usize;
+            let u = units[i];
+            if (0xD800..=0xDBFF).contains(&u) && i + 1 < units.len() {
+                let u2 = units[i + 1];
+                if (0xDC00..=0xDFFF).contains(&u2) {
+                    let cp = 0x10000 + (((u as u32 - 0xD800) << 10) | (u2 as u32 - 0xDC00));
+                    return Some(Ok(Value::Int(cp as i32)));
+                }
+            }
+            Some(Ok(Value::Int(u as i32)))
+        }
+        "String::distinctRefEq" => {
+            let res = matches!((args.first(), args.get(1)), (Some(Value::Null), Some(Value::Null)));
+            Some(Ok(Value::Bool(res)))
         }
         "String::toCharArray" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let chars: Vec<Value> = s.chars().map(Value::Char).collect();
+            let chars: Vec<Value> = s.encode_utf16().map(Value::Char).collect();
             Some(Ok(Value::new_array(chars)))
         }
         "String::compareTo" => {
@@ -568,7 +612,7 @@ pub(crate) fn dispatch_lang_stream(
                     }
                 }
             }
-            Some(Ok(Value::Char('\0')))
+            Some(Ok(Value::Char(0)))
         }
         "StringBuilder::substring" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
@@ -779,7 +823,7 @@ fn arg_i32(v: Option<&Value>) -> i32 {
 
 fn arg_char(v: Option<&Value>) -> char {
     match v {
-        Some(Value::Char(c)) => *c,
+        Some(Value::Char(c)) => char::from_u32(*c as u32).unwrap_or('\u{FFFD}'),
         Some(Value::Int(n)) => char::from_u32(*n as u32).unwrap_or('\0'),
         _ => '\0',
     }

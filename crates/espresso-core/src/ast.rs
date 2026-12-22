@@ -249,7 +249,7 @@ pub enum ExprKind {
     LongLit(i64),
     FloatLit(f32),
     DoubleLit(f64),
-    CharLit(char),
+    CharLit(u16),
     BoolLit(bool),
     StringLit(String),
     NullLit,

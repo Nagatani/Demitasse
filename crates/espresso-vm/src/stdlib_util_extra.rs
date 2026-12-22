@@ -18,8 +18,8 @@ pub(crate) fn dispatch_util_extra(
                 Some(Value::Array(rc)) => {
                     let arr = rc.borrow();
                     if arr.first().is_some_and(|v| matches!(v, Value::Char(_))) {
-                        let s: String = arr.iter().filter_map(|v| v.as_char()).collect();
-                        return Some(Ok(Value::Str(s)));
+                        let units: Vec<u16> = arr.iter().filter_map(|v| v.as_char_u16()).collect();
+                        return Some(Ok(Value::Str(String::from_utf16_lossy(&units))));
                     }
                     let bytes: Vec<u8> = arr.iter().map(|v| v.as_int().unwrap_or(0) as u8).collect();
                     return Some(Ok(Value::Str(String::from_utf8_lossy(&bytes).into_owned())));

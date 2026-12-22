@@ -9,7 +9,7 @@ pub enum Value {
     Long(i64),
     Float(f32),
     Double(f64),
-    Char(char),
+    Char(u16),
     Bool(bool),
     Str(String),
     Array(Rc<RefCell<Vec<Value>>>),
@@ -687,7 +687,7 @@ impl Value {
             Value::Long(n) => n.to_string(),
             Value::Float(f) => format_java_float(*f),
             Value::Double(d) => format_java_double(*d),
-            Value::Char(c) => c.to_string(),
+            Value::Char(c) => char::from_u32(*c as u32).unwrap_or('\u{FFFD}').to_string(),
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Value::Str(s) => s.clone(),
             Value::Array(_) => "[Array]".to_string(),
@@ -803,6 +803,13 @@ impl Value {
     }
 
     pub fn as_char(&self) -> Option<char> {
+        match self {
+            Value::Char(c) => char::from_u32(*c as u32),
+            _ => None,
+        }
+    }
+
+    pub fn as_char_u16(&self) -> Option<u16> {
         match self {
             Value::Char(c) => Some(*c),
             _ => None,

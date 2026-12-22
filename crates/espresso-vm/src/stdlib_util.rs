@@ -1205,7 +1205,7 @@ fn zero_like(v: &Value) -> Value {
     match v {
         Value::Int(_) => Value::Int(0),
         Value::Double(_) => Value::Double(0.0),
-        Value::Char(_) => Value::Char('\0'),
+        Value::Char(_) => Value::Char(0),
         Value::Bool(_) => Value::Bool(false),
         _ => Value::Null,
     }

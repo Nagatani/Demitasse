@@ -1113,13 +1113,12 @@ impl Vm {
                 self.stack.push(Value::Int((a as i16) as i32));
             }
             OpCode::CharToInt => {
-                let c = self.stack.pop().and_then(|v| v.as_char()).unwrap_or('\0');
+                let c = self.stack.pop().and_then(|v| v.as_char_u16()).unwrap_or(0);
                 self.stack.push(Value::Int(c as i32));
             }
             OpCode::IntToChar => {
                 let a = self.pop_int();
-                let c = char::from_u32((a as u32) & 0xFFFF).unwrap_or('\u{FFFD}');
-                self.stack.push(Value::Char(c));
+                self.stack.push(Value::Char((a as u32 & 0xFFFF) as u16));
             }
             OpCode::ToString => {
                 let v = self.stack.pop().unwrap_or(Value::Null);
@@ -2068,7 +2067,7 @@ impl Vm {
                         .with_exception("StringIndexOutOfBoundsException"),
                     ));
                 }
-                let ch = utf16_char_at(&s, idx as usize).unwrap_or('\0');
+                let ch = utf16_char_at(&s, idx as usize).unwrap_or(0);
                 self.stack.push(Value::Char(ch));
                 None
             }
@@ -4489,7 +4488,7 @@ fn default_value_for(elem: ElemType) -> Value {
         ElemType::Long => Value::Long(0),
         ElemType::Float => Value::Float(0.0),
         ElemType::Double => Value::Double(0.0),
-        ElemType::Char => Value::Char('\0'),
+        ElemType::Char => Value::Char(0),
         ElemType::Boolean => Value::Bool(false),
         ElemType::String | ElemType::Class(_) | ElemType::Builtin(_) | ElemType::Object => Value::Null,
     }
@@ -4530,13 +4529,11 @@ pub(crate) fn utf16_len(s: &str) -> usize {
     }
 }
 
-pub(crate) fn utf16_char_at(s: &str, idx: usize) -> Option<char> {
+pub(crate) fn utf16_char_at(s: &str, idx: usize) -> Option<u16> {
     if s.is_ascii() {
-        s.as_bytes().get(idx).map(|&b| b as char)
+        s.as_bytes().get(idx).map(|&b| b as u16)
     } else {
-        s.encode_utf16()
-            .nth(idx)
-            .map(|u| char::from_u32(u as u32).unwrap_or('\u{FFFD}'))
+        s.encode_utf16().nth(idx)
     }
 }
 
