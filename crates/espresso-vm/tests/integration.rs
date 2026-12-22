@@ -3033,6 +3033,39 @@ fn output_size_limit_stops_safely_with_output_limit_exceeded() {
     }
 }
 
+#[test]
+fn issue28_new_string_ref_eq_surrogate_char_and_codepointcount() {
+    let out = run_ok(
+        r#"
+        void main() {
+            // 1. new String(...) reference identity vs literal & equals()
+            String a = "hi";
+            String b = new String("hi");
+            String c = b;
+            String d = new String("hi");
+            IO.println((a == "hi") + " " + (a == b) + " " + (a != b) + " " + (b == c) + " " + (b == d) + " " + a.equals(b));
+
+            // 2. Surrogate UTF-16 char units
+            String s = "a🍣b";
+            IO.println((int) s.charAt(1));
+            IO.println((int) s.charAt(2));
+            char hi = '\uD83C';
+            char lo = '\uDF63';
+            IO.println((int) hi + " " + (int) lo);
+            IO.println(new String(new char[]{hi, lo}));
+
+            // 3. codePointCount & codePointAt
+            IO.println(s.codePointCount(0, s.length()));
+            IO.println(s.codePointAt(1));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true false true true false true\n55356\n57187\n55356 57187\n🍣\n3\n127843\n"
+    );
+}
+
 
 
 

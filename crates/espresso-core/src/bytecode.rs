@@ -177,7 +177,7 @@ pub enum TypeTag {
 pub enum OpCode {
     PushConst(u16),
     PushInt(i32),
-    PushChar(char),
+    PushChar(u16),
     PushTrue,
     PushFalse,
     PushNull,

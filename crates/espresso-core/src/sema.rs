@@ -148,7 +148,7 @@ pub enum TypedExprKind {
     LongLit(i64),
     FloatLit(f32),
     DoubleLit(f64),
-    CharLit(char),
+    CharLit(u16),
     BoolLit(bool),
     StringLit(String),
     NullLit,
@@ -364,6 +364,7 @@ struct LocalVar {
     is_final: bool,
     initialized: bool,
     boxed_int_group: Option<u32>,
+    new_string_group: Option<u32>,
 }
 
 pub struct Analyzer {
@@ -1309,6 +1310,18 @@ impl Analyzer {
                             lv.boxed_int_group = Some(group);
                         }
                     }
+                } else if resolved_ty == Type::String {
+                    if let Some(init_group) = typed_init.as_ref().and_then(|e| self.new_string_group_of(e)) {
+                        let group = match init_group {
+                            Some(g) => g,
+                            None => self.alloc_boxed_group(),
+                        };
+                        if let Some(scope) = self.scopes.last_mut() {
+                            if let Some(lv) = scope.get_mut(name) {
+                                lv.new_string_group = Some(group);
+                            }
+                        }
+                    }
                 }
                 TypedStmtKind::VarDecl {
                     slot,
@@ -1532,7 +1545,7 @@ impl Analyzer {
                                             ty: target,
                                             is_final: false,
                                             initialized: true,
-                                            boxed_int_group: None,
+                                            boxed_int_group: None, new_string_group: None,
                                         },
                                     );
                                 }
@@ -1999,7 +2012,7 @@ impl Analyzer {
                                     ty: target,
                                     is_final: false,
                                     initialized: true,
-                                    boxed_int_group: None,
+                                    boxed_int_group: None, new_string_group: None,
                                 },
                             );
                         }
@@ -3185,7 +3198,7 @@ impl Analyzer {
                                             ty: target,
                                             is_final: false,
                                             initialized: true,
-                                            boxed_int_group: None,
+                                            boxed_int_group: None, new_string_group: None,
                                         },
                                     );
                                 }
@@ -3595,6 +3608,35 @@ impl Analyzer {
                 }
             }
             BinaryOp::Eq | BinaryOp::Ne => {
+                if tl.ty == Type::String && tr.ty == Type::String {
+                    let sg_l = self.new_string_group_of(&tl);
+                    let sg_r = self.new_string_group_of(&tr);
+                    if sg_l.is_some() || sg_r.is_some() {
+                        let same_ref = matches!((sg_l, sg_r), (Some(Some(gl)), Some(Some(gr))) if gl == gr);
+                        if !same_ref {
+                            let call = TypedExpr {
+                                kind: TypedExprKind::CallNative {
+                                    name: "String::distinctRefEq".to_string(),
+                                    args: vec![tl, tr],
+                                },
+                                ty: Type::Boolean,
+                                line,
+                            };
+                            return if op == BinaryOp::Ne {
+                                TypedExpr {
+                                    kind: TypedExprKind::Unary {
+                                        op: UnaryOp::Not,
+                                        operand: Box::new(call),
+                                    },
+                                    ty: Type::Boolean,
+                                    line,
+                                }
+                            } else {
+                                call
+                            };
+                        }
+                    }
+                }
                 let boxed_l = self.boxed_int_group_of(&tl);
                 let boxed_r = self.boxed_int_group_of(&tr);
                 if let (Some(gl), Some(gr)) = (boxed_l, boxed_r) {
@@ -7173,7 +7215,7 @@ impl Analyzer {
                     line,
                 }
             }
-            "lastIndexOf" | "compareTo" | "compareToIgnoreCase" => {
+            "lastIndexOf" | "compareTo" | "compareToIgnoreCase" | "codePointCount" | "codePointAt" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
                 TypedExpr {
@@ -7185,6 +7227,7 @@ impl Analyzer {
                     line,
                 }
             }
+            "intern" => receiver,
             "toCharArray" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "String::toCharArray".to_string(),
@@ -8106,7 +8149,7 @@ impl Analyzer {
             if let TypedExprKind::IntLit(n) = expr.kind {
                 if (0..=65535).contains(&n) {
                     return TypedExpr {
-                        kind: TypedExprKind::CharLit(char::from_u32(n as u32).unwrap_or('\0')),
+                        kind: TypedExprKind::CharLit(n as u16),
                         ty: Type::Char,
                         line: expr.line,
                     };
@@ -8255,6 +8298,23 @@ impl Analyzer {
         let g = self.next_boxed_group;
         self.next_boxed_group = self.next_boxed_group.wrapping_add(1);
         g
+    }
+
+    fn new_string_group_of(&self, expr: &TypedExpr) -> Option<Option<u32>> {
+        match &expr.kind {
+            TypedExprKind::LocalGet(slot) => {
+                for scope in self.scopes.iter().rev() {
+                    for lv in scope.values() {
+                        if lv.slot == *slot {
+                            return lv.new_string_group.map(Some);
+                        }
+                    }
+                }
+                None
+            }
+            TypedExprKind::CallNative { name, .. } if name == "String::fromBytesOrChars" => Some(None),
+            _ => None,
+        }
     }
 
     fn boxed_int_group_of(&self, expr: &TypedExpr) -> Option<Option<u32>> {
@@ -8588,7 +8648,7 @@ impl Analyzer {
                     ty,
                     is_final,
                     initialized,
-                    boxed_int_group: None,
+                    boxed_int_group: None, new_string_group: None,
                 },
             );
         }
@@ -9722,7 +9782,7 @@ impl Analyzer {
                                 ty: resolved_ty,
                                 is_final: false,
                                 initialized: true,
-                                boxed_int_group: None,
+                                boxed_int_group: None, new_string_group: None,
                             },
                         );
                     }
@@ -9901,7 +9961,7 @@ fn default_typed_expr(ty: Type, line: u32) -> TypedExpr {
         Type::Long => TypedExprKind::LongLit(0),
         Type::Float => TypedExprKind::FloatLit(0.0),
         Type::Double => TypedExprKind::DoubleLit(0.0),
-        Type::Char => TypedExprKind::CharLit('\0'),
+        Type::Char => TypedExprKind::CharLit(0),
         Type::Boolean => TypedExprKind::BoolLit(false),
         _ => TypedExprKind::NullLit,
     };

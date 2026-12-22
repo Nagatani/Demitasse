@@ -95,7 +95,7 @@ impl Compiler {
                             let idx = self.add_const(Constant::Double(0.0));
                             self.emit(OpCode::PushConst(idx), line);
                         }
-                        Type::Char => self.emit(OpCode::PushChar('\0'), line),
+                        Type::Char => self.emit(OpCode::PushChar(0), line),
                         Type::Boolean => self.emit(OpCode::PushFalse, line),
                         _ => self.emit(OpCode::PushNull, line),
                     }
