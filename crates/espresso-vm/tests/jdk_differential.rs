@@ -3938,6 +3938,199 @@ void main() {
 "#,
         expected_output: "4\n6\n2\nt\n7\nagain\n3\nc0\n0\nf\n9\nz\n4\nok\n",
     },
+    PositiveCase {
+        name: "issue95_streams",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+void main() {
+
+    IO.println(Stream.generate(() -> "a").limit(2).toList());
+    int[] n = {0};
+    IO.println(Stream.generate(() -> n[0]++).limit(4).map(x -> x * 2).toList());
+    Stream<Integer> g = Stream.generate(() -> 5);
+    IO.println(g.limit(3).mapToInt(x -> x).sum());
+    Random r = new Random(1);
+    IO.println(Stream.generate(() -> r.nextInt(6)).limit(5).allMatch(x -> x >= 0 && x < 6));
+    IO.println(Stream.generate(() -> "z").limit(3).collect(Collectors.joining("-")));
+    IO.println(Stream.generate(() -> 1).peek(x -> IO.print("p")).limit(0).count());
+    IO.println(Stream.generate(() -> n[0]++).takeWhile(x -> x < 7).toList());
+    IO.println(Stream.generate(() -> "q").findFirst().get());
+
+    IO.println(Stream.of(1, 2).mapToLong(x -> x).sum());
+    IO.println(IntStream.rangeClosed(1, 20).mapToLong(x -> x).reduce(1L, (a, b) -> a * b));
+    long t = Stream.of("aa", "b").mapToLong(String::length).sum();
+    IO.println(t);
+    IO.println(Stream.of(3000000000L, 1L).mapToLong(x -> x).max().getAsLong());
+    IO.println(Stream.of(1, 2).mapToLong(x -> x * 10L).boxed().toList());
+    IO.println(Stream.of(1, 2, 4).mapToLong(x -> x).average().getAsDouble());
+
+    int[] arr = {1, 2, 3};
+    IO.println(IntStream.of(arr).sum());
+    IO.println(IntStream.of(new int[]{4, 5}).max().getAsInt());
+    IO.println(IntStream.of(arr).map(x -> x * x).boxed().toList());
+    IO.println(IntStream.of(7).sum() + IntStream.of(1, 2).sum());
+    IO.println(DoubleStream.of(new double[]{1.5, 2}).sum());
+    IO.println(IntStream.of(arr).anyMatch(x -> x == 3));
+    IntStream is = IntStream.of(arr);
+    IO.println(is.filter(x -> x > 1).count());
+    IO.println(LongStream.of(1L, 2L).sum());
+    IO.println(Arrays.toString(IntStream.of(arr).toArray()));
+    IO.println(DoubleStream.of(3).sum());
+
+}
+"#,
+        expected_output: "[a, a]\n[0, 2, 4, 6]\n15\ntrue\nz-z-z\n0\n[4, 5, 6]\nq\n3\n2432902008176640000\n3\n3000000000\n[10, 20]\n2.3333333333333335\n6\n5\n[1, 4, 9]\n10\n3.5\ntrue\n2\n3\n[1, 2, 3]\n3.0\n",
+    },
+    PositiveCase {
+        name: "issue95_system_and_text",
+        source: r#"
+import java.util.*;
+
+void main() {
+
+    long s = System.currentTimeMillis();
+    long n = System.nanoTime();
+    int k = 0;
+    for (int i = 0; i < 1000; i++) k += i;
+    long e = System.nanoTime() - n;
+    IO.println(s > 1700000000000L);
+    IO.println(e >= 0);
+    IO.println(System.currentTimeMillis() - s < 60000);
+    double sec = (System.nanoTime() - n) / 1e9;
+    IO.println(sec < 60 && k == 499500);
+    IO.println("a" + System.lineSeparator() + "b");
+
+    System.out.format("%d %s%n", 1, "x");
+    System.out.format("done%n");
+    System.out.printf("%03d%n", 7);
+
+    IO.println(Integer.BYTES + Integer.SIZE + Long.BYTES + Long.SIZE + Double.BYTES + Character.BYTES + Byte.SIZE + Short.BYTES + Float.SIZE);
+    IO.println(Character.compare('a', 'b') + " " + Character.compare('c', 'a') + Character.compare('x', 'x'));
+    IO.println(Math.toIntExact(3L) + 1);
+    long big = 1L << 40;
+    try {
+        IO.println(Math.toIntExact(big));
+    } catch (ArithmeticException x) {
+        IO.println(x.getMessage());
+    }
+
+    CharSequence c = "abc";
+    IO.println(c.length() + "" + c.charAt(1) + c);
+    IO.println(len("hello") + "" + new StringBuilder().append("abcdef", 1, 3).append("xyz", 0, 0).append('!'));
+    StringBuilder sb = new StringBuilder("0123");
+    IO.println(new StringBuilder("a").append(sb, 2, 4));
+    try {
+        new StringBuilder().append("abc", 1, 9);
+    } catch (IndexOutOfBoundsException x) {
+        IO.println(x.getMessage());
+    }
+
+    int[] a = new int[4];
+    Arrays.setAll(a, i -> i * i);
+    IO.println(Arrays.toString(a));
+    double[] d = new double[3];
+    Arrays.setAll(d, i -> i / 2.0);
+    IO.println(Arrays.toString(d));
+    String[] ss = new String[2];
+    Arrays.setAll(ss, i -> "s" + i);
+    IO.println(ss[1].length() + ss[0]);
+    int[][] g = new int[2][];
+    Arrays.setAll(g, i -> new int[i + 1]);
+    IO.println(g[1].length);
+    long[] l = new long[2];
+    Arrays.setAll(l, i -> i + 1L);
+    IO.println(l[1]);
+
+}
+
+static int len(CharSequence s) {
+    return s.length();
+}
+"#,
+        expected_output: "true\ntrue\ntrue\ntrue\na\nb\n1 x\ndone\n007\n160\n-1 20\n4\ninteger overflow\n3babc\n5bc!\na23\nRange [1, 9) out of bounds for length 3\n[0, 1, 4, 9]\n[0.0, 0.5, 1.0]\n2s0\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue95_time_and_sorted_maps",
+        source: r#"
+import java.time.*;
+
+import java.util.*;
+
+static String kind(DayOfWeek d) {
+    return switch (d) {
+        case SATURDAY, SUNDAY -> "off";
+        default -> "on";
+    };
+}
+
+static int all(DayOfWeek d) {
+    return switch (d) {
+        case MONDAY -> 1;
+        case TUESDAY -> 2;
+        case WEDNESDAY -> 3;
+        case THURSDAY -> 4;
+        case FRIDAY -> 5;
+        case SATURDAY -> 6;
+        case SUNDAY -> 7;
+    };
+}
+
+static String season(Month m) {
+    switch (m) {
+        case MARCH: case APRIL: case MAY: return "spring";
+        case DECEMBER: return "winter";
+        default: return "?";
+    }
+}
+
+void main() {
+
+    LocalDate d = LocalDate.of(2025, 11, 1);
+    switch (d.getDayOfWeek()) {
+        case SATURDAY: IO.println("sat");
+        break;
+        case SUNDAY: IO.println("sun");
+        break;
+        default: IO.println("no");
+    }
+    IO.println(kind(d.getDayOfWeek()) + kind(DayOfWeek.MONDAY));
+    IO.println(all(d.plusDays(2).getDayOfWeek()));
+    IO.println(season(d.getMonth()) + season(Month.MAY) + season(Month.DECEMBER));
+    switch (d.getDayOfWeek()) {
+        case FRIDAY -> IO.println("fri");
+        case SATURDAY -> IO.println("SAT");
+    }
+
+    IO.println(LocalTime.NOON);
+    IO.println(LocalTime.MIDNIGHT.plusMinutes(5));
+    IO.println(LocalTime.of(13, 0).isAfter(LocalTime.NOON));
+    IO.println(d.plus(Period.ofDays(3)));
+    IO.println(d.plus(Period.of(1, 2, 3)));
+    IO.println(LocalDate.of(2025, 3, 31).minus(Period.ofMonths(1)));
+    IO.println(LocalDate.of(2024, 1, 31).plus(Period.of(0, 1, 1)));
+    LocalDate x = d.minus(Period.ofWeeks(1));
+    IO.println(x);
+
+    SortedMap<String, Integer> m = new TreeMap<>();
+    m.put("b", 2);
+    m.put("a", 1);
+    IO.println(m.firstKey() + m.lastKey() + m);
+    NavigableMap<Integer, String> nm = new TreeMap<>();
+    nm.put(1, "x");
+    nm.put(5, "y");
+    IO.println(nm.floorKey(4) + nm.get(5));
+    SortedSet<Integer> ss = new TreeSet<>(List.of(3, 1));
+    IO.println(ss.first() + ss.last());
+    NavigableSet<Integer> ns = new TreeSet<>(List.of(3, 1));
+    IO.println(ns.higher(1));
+
+}
+"#,
+        expected_output: "sat\noffon\n1\n?springwinter\nSAT\n12:00\n00:05\ntrue\n2025-11-04\n2027-01-04\n2025-02-28\n2024-03-01\n2025-10-25\nab{a=1, b=2}\n1y\n4\n3\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -5267,6 +5460,105 @@ void main() {
     int x = 1;
     x + 1;
     IO.println(x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_days_not_covered",
+        source: r#"
+import java.time.*;
+static int f(DayOfWeek d) {
+    return switch (d) {
+        case MONDAY -> 1;
+        case SUNDAY -> 2;
+    };
+}
+void main() {
+    IO.println(f(DayOfWeek.MONDAY));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_duplicate_day_label",
+        source: r#"
+import java.time.*;
+static int f(DayOfWeek d) {
+    return switch (d) {
+        case MONDAY -> 1;
+        case MONDAY -> 2;
+        default -> 3;
+    };
+}
+void main() {
+    IO.println(f(DayOfWeek.MONDAY));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_int_stream_of_strings",
+        source: r#"
+import java.util.stream.*;
+void main() {
+    IO.println(IntStream.of(new String[]{"a"}).sum());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_io_format",
+        source: r#"
+void main() {
+    IO.format("%d", 1);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_millis_to_int",
+        source: r#"
+void main() {
+    int t = System.currentTimeMillis();
+    IO.println(t);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_plus_int_to_date",
+        source: r#"
+import java.time.*;
+void main() {
+    IO.println(LocalDate.of(2025, 1, 1).plus(3));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_set_all_wrong_type",
+        source: r#"
+import java.util.*;
+void main() {
+    int[] a = new int[2];
+    Arrays.setAll(a, i -> "x");
+    IO.println(a[0]);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_to_int_exact_string",
+        source: r#"
+void main() {
+    int x = Math.toIntExact("a");
+    IO.println(x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue95_unknown_day_label",
+        source: r#"
+import java.time.*;
+void main() {
+    switch (LocalDate.of(2025, 1, 1).getDayOfWeek()) {
+        case HOLIDAY: IO.println("h");
+        break;
+        default: IO.println("d");
+    }
 }
 "#,
     },

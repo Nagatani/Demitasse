@@ -459,6 +459,18 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::new_array(Vec::new())))
         }
+        "Arrays::setAll" => {
+            if let (Some(Value::Array(rc)), Some(Value::Closure(generator))) = (args.first(), args.get(1)) {
+                let len = rc.borrow().len();
+                for i in 0..len {
+                    match vm.call_closure_sync(generator, vec![Value::Int(i as i32)], line) {
+                        Ok(v) => rc.borrow_mut()[i] = v,
+                        Err(o) => return Some(Err(o)),
+                    }
+                }
+            }
+            Some(Ok(Value::Null))
+        }
         "Arrays::fill" => {
             if let Some(Value::Array(rc)) = args.first() {
                 let len = rc.borrow().len();

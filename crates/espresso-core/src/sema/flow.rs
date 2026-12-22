@@ -145,6 +145,8 @@ pub(super) fn const_int(expr: &TypedExpr) -> Option<i32> {
 pub(super) struct SwitchCoverage {
     pub(super) enum_slots: HashSet<u16>,
     pub(super) bools: (bool, bool),
+    /// `DayOfWeek` と `Month` の定数
+    pub(super) builtin_consts: HashSet<String>,
     pub(super) types: HashSet<String>,
     /// ガードのない record パターン
     pub(super) records: Vec<Pattern>,
@@ -185,11 +187,27 @@ impl Analyzer {
         typed
     }
 
+    /// `switch (date.getDayOfWeek())` の `case SATURDAY` を `DayOfWeek.SATURDAY` として読む
+    pub(super) fn qualify_case_label(selector: Type, label: &Expr) -> Option<Expr> {
+        let (Type::Builtin(class @ (BuiltinClass::DayOfWeek | BuiltinClass::Month)), ExprKind::Ident(name)) =
+            (selector, &label.kind)
+        else {
+            return None;
+        };
+        let owner = Expr { kind: ExprKind::Ident(class.display_name().to_string()), span: label.span };
+        Some(Expr {
+            kind: ExprKind::FieldAccess { target: Box::new(owner), name: name.clone() },
+            span: label.span,
+        })
+    }
+
     pub(super) fn covers_all(&self, selector: Type, cov: &SwitchCoverage) -> bool {
         cov.catch_all
             || match selector {
                 Type::Class(cid) => self.class_covered(cid, cov, 0),
                 Type::Boolean => cov.bools == (true, true),
+                Type::Builtin(BuiltinClass::DayOfWeek) => cov.builtin_consts.len() == 7,
+                Type::Builtin(BuiltinClass::Month) => cov.builtin_consts.len() == 12,
                 Type::Error => true,
                 _ => false,
             }

@@ -81,7 +81,7 @@ pub(crate) fn dispatch_time(
 
         // ===== LocalDate =====
         "LocalDate::now" => {
-            let ms = current_epoch_ms();
+            let ms = crate::clock::now_millis();
             let days = ms.div_euclid(86_400_000);
             let (year, month, day) = civil_from_days(days);
             Some(Ok(Value::Native(NativeValue::LocalDate { year, month, day })))
@@ -169,6 +169,14 @@ pub(crate) fn dispatch_time(
         "LocalDate::toEpochDay" => {
             let (y, m, d) = extract_date(args.first()?)?;
             Some(Ok(Value::Int(days_from_civil(y, m, d) as i32)))
+        }
+        "LocalDate::plus" | "LocalDate::minus" => {
+            let (y, m, d) = extract_date(args.first()?)?;
+            let (years, months, days) = extract_period(args.get(1)?)?;
+            let sign = if name == "LocalDate::plus" { 1 } else { -1 };
+            let (y, m, d) = add_months(y, m, d, sign * (years * 12 + months));
+            let (year, month, day) = civil_from_days(days_from_civil(y, m, d) + i64::from(sign * days));
+            Some(Ok(Value::Native(NativeValue::LocalDate { year, month, day })))
         }
         "LocalDate::plusDays" => {
             let (y, m, d) = extract_date(args.first()?)?;
@@ -304,7 +312,7 @@ pub(crate) fn dispatch_time(
 
         // ===== LocalTime =====
         "LocalTime::now" => {
-            let ms = current_epoch_ms();
+            let ms = crate::clock::now_millis();
             let secs_of_day = ms.div_euclid(1000).rem_euclid(86400);
             let hour = (secs_of_day / 3600) as u8;
             let minute = ((secs_of_day % 3600) / 60) as u8;
@@ -357,7 +365,7 @@ pub(crate) fn dispatch_time(
 
         // ===== LocalDateTime =====
         "LocalDateTime::now" => {
-            let ms = current_epoch_ms();
+            let ms = crate::clock::now_millis();
             let days = ms.div_euclid(86_400_000);
             let secs_of_day = ms.div_euclid(1000).rem_euclid(86400);
             let (year, month, day) = civil_from_days(days);
@@ -503,7 +511,7 @@ pub(crate) fn dispatch_time(
 
         // ===== Instant =====
         "Instant::now" => {
-            let ms = current_epoch_ms();
+            let ms = crate::clock::now_millis();
             let epoch_sec = ms.div_euclid(1000);
             let nano = (ms.rem_euclid(1000) * 1_000_000) as u32;
             Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
@@ -659,6 +667,10 @@ pub(crate) fn dispatch_time(
         "Period::ofYears" => Some(Ok(Value::Native(NativeValue::Period { years: args.first().and_then(|v| v.as_int()).unwrap_or(0), months: 0, days: 0 }))),
         "Period::ofMonths" => Some(Ok(Value::Native(NativeValue::Period { years: 0, months: args.first().and_then(|v| v.as_int()).unwrap_or(0), days: 0 }))),
         "Period::ofDays" => Some(Ok(Value::Native(NativeValue::Period { years: 0, months: 0, days: args.first().and_then(|v| v.as_int()).unwrap_or(0) }))),
+        "Period::ofWeeks" => {
+            let weeks = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            Some(Ok(Value::Native(NativeValue::Period { years: 0, months: 0, days: weeks * 7 })))
+        }
         "Period::between" => {
             let (y1, m1, d1) = extract_date(args.first()?)?;
             let (y2, m2, d2) = extract_date(args.get(1)?)?;
@@ -689,22 +701,6 @@ pub(crate) fn dispatch_time(
         }
 
         _ => None,
-    }
-}
-
-fn current_epoch_ms() -> i64 {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        // Safe fallback on wasm32-unknown-unknown without js-sys dependency in espresso-vm
-        1_735_689_600_000 // 2025-01-01T00:00:00Z
     }
 }
 

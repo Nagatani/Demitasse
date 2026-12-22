@@ -3,6 +3,19 @@ use espresso_core::{compile, compile_files};
 use espresso_vm::{Vm, VmConfig, VmOutcome};
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    fn performance_now() -> f64;
+    #[wasm_bindgen(thread_local_v2, js_namespace = performance, js_name = timeOrigin)]
+    static TIME_ORIGIN: f64;
+}
+
+/// `System.currentTimeMillis()` などに使う現在時刻（ミリ秒）
+fn host_now_ms() -> f64 {
+    TIME_ORIGIN.with(|origin| *origin) + performance_now()
+}
+
 /// ブラウザから Espresso VM を制御するためのセッション
 #[wasm_bindgen]
 pub struct EspressoSession {
@@ -39,6 +52,7 @@ impl EspressoSession {
         max_steps: u32,
         rng_seed: Option<u32>,
     ) -> EspressoSession {
+        espresso_vm::clock::set_host_clock(host_now_ms);
         match result {
             Ok(program) => {
                 let config = VmConfig {
