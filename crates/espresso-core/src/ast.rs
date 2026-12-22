@@ -5,6 +5,7 @@ pub struct Program {
     pub globals: Vec<FieldDecl>,
     pub methods: Vec<MethodDecl>,
     pub classes: Vec<ClassDecl>,
+    pub public_top_level_types: Vec<(String, Span)>,
 }
 
 #[derive(Debug, Clone)]

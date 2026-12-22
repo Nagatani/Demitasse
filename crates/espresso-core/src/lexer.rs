@@ -190,7 +190,7 @@ impl<'a> Lexer<'a> {
     fn skip_whitespace_and_comments(&mut self) {
         loop {
             while let Some(ch) = self.peek_char() {
-                if ch.is_whitespace() {
+                if matches!(ch, ' ' | '\t' | '\r' | '\n' | '\x0C') {
                     self.advance_char();
                 } else {
                     break;
@@ -374,6 +374,13 @@ impl<'a> Lexer<'a> {
             }
             '^' => TokenKind::Caret,
             '~' => TokenKind::Tilde,
+            '\u{3000}' => {
+                self.diagnostics.push(Diagnostic::lex(
+                    "全角スペース（'　'）が含まれています。半角スペースに修正してください",
+                    Span::new(start, self.pos, line, col),
+                ));
+                return None;
+            }
             _ => {
                 self.diagnostics.push(Diagnostic::lex(
                     format!("認識できない文字 '{}' があります", ch),

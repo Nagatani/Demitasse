@@ -3435,6 +3435,89 @@ fn issue41_fqn_types_boxed_casts_new_object_and_object_methods() {
     );
 }
 
+#[test]
+fn issue35_javac_strict_checks_fullwidth_public_class_imports_and_primitive_generics() {
+    // 1. Full-width space U+3000 is rejected
+    let err = compile("void main() {\n    IO.println(1);\u{3000}\n}\n").unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("全角スペース")),
+        "expected full-width space error, got: {:?}",
+        err
+    );
+
+    // 2. public class filename mismatch is checked ONLY when filename is explicitly provided
+    let pub_test_src = r#"
+        public class Test {
+            public static void main(String[] args) {
+                IO.println("ok");
+            }
+        }
+    "#;
+    // Anonymous single-source compile() allows it
+    assert!(compile(pub_test_src).is_ok());
+    // Explicit filename mismatch fails
+    let err = espresso_core::compile_files(&[("Main.java", pub_test_src)]).unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("Test.java")),
+        "expected public class filename error, got: {:?}",
+        err
+    );
+    // Matching explicit filename succeeds
+    assert!(espresso_core::compile_files(&[("Test.java", pub_test_src)]).is_ok());
+
+    // 3. Missing import in class-based file fails; compact source file & imported class-based file succeed
+    let class_missing_import = r#"
+        public class Main {
+            public static void main(String[] args) {
+                Scanner sc = new Scanner(System.in);
+                IO.println(sc.hasNext());
+            }
+        }
+    "#;
+    let err = compile(class_missing_import).unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("import java.util.Scanner;")),
+        "expected missing import error, got: {:?}",
+        err
+    );
+
+    let class_with_import = r#"
+        import java.util.Scanner;
+        public class Main {
+            public static void main(String[] args) {
+                Scanner sc = new Scanner(System.in);
+                IO.println(sc.hasNext());
+            }
+        }
+    "#;
+    assert!(compile(class_with_import).is_ok());
+
+    // Compact source file implicitly imports java.base (no import needed)
+    let compact_no_import = r#"
+        void main() {
+            Scanner sc = new Scanner(System.in);
+            List<Integer> l = new ArrayList<>();
+            IO.println(l.size());
+        }
+    "#;
+    assert!(compile(compact_no_import).is_ok());
+
+    // 4. Primitive type arguments (List<int>, Map<int, String>) are rejected; List<int[]> is allowed
+    let err = compile("void main() { List<int> l = new ArrayList<>(); }").unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("ラッパークラス")),
+        "expected primitive type arg error, got: {:?}",
+        err
+    );
+    let err = compile("void main() { Map<String, double> m = new HashMap<>(); }").unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("ラッパークラス")),
+        "expected primitive type arg error, got: {:?}",
+        err
+    );
+    assert!(compile("void main() { List<int[]> a = new ArrayList<>(); IO.println(a.size()); }").is_ok());
+}
+
 
 
 
