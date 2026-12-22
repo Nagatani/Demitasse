@@ -3135,6 +3135,809 @@ void main() {
 "#,
         expected_output: "[1, 2, 4, 5, 3]\n5 1true\n1 2 4 5 3 \n[1, 2, 3, 5]\n1\n[2, 5, 3]\n2\n[3, 5]\n13\ntrue\nnull\n[1, 3, 2, 9, 8, 7]\n[0, 3, 1, 5, 8, 7, 2, 9]\n0,3,1,5,8,7,2,9,\n35\n[0, 3, 1, 5, 8, 7, 2, 9]\n215\n9\ntrue\n2\nb\nhilo-9\n1\nnull\n",
     },
+    PositiveCase {
+        name: "issue93_casts_switch_lambdas",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+sealed interface S permits C, R, T {}
+record C(int r) implements S {}
+record R(int w) implements S {}
+static final class T implements S {}
+
+interface I {}
+class K {}
+class KI extends K implements I {}
+final class Fin implements I {}
+enum E {
+    A, B;
+    int v() {
+        return ordinal();
+    }
+    static E first() {
+        return A;
+    }
+}
+
+static String f(S s) {
+    switch (s) {
+        case C c -> {
+            return "c" + c.r();
+        }
+        case R r -> {
+            return "r";
+        }
+        case T t -> {
+            return "t";
+        }
+    }
+}
+
+static void g(Object o) {
+    switch (o) {
+        case String s when s.isEmpty() -> IO.println("empty");
+        case String s -> IO.println(s);
+        case null -> IO.println("null");
+        default -> IO.println("other");
+    }
+}
+
+static void h(E e) {
+    switch (e) {
+        case A -> IO.println("a");
+    }
+    switch (3) {
+        case 1: IO.println("1");
+    }
+    switch ("x") {
+        case "y" -> IO.println("y");
+    }
+}
+
+static int run(Function<Integer, Integer> f) {
+    return f.apply(2);
+}
+static void run2(Runnable r) {
+    r.run();
+}
+
+void main() {
+
+    IO.println(f(new C(1)) + f(new T()));
+    g("");
+    g("q");
+    g(null);
+    g(1);
+    h(E.A);
+    I i = new KI();
+    K k = (K) i;
+    IO.println(k instanceof I);
+    K k2 = new KI();
+    I i2 = (I) k2;
+    IO.println(i2 instanceof KI);
+    Object o = "s";
+    IO.println((String) o + (o instanceof Integer));
+    S s = new C(2);
+    if (s instanceof C c) IO.println(((C) s).r());
+    Number n = 3;
+    IO.println(n instanceof Integer);
+
+    Function<Integer, Integer> a = x -> {
+        if (x > 0) return 1;
+        else return -1;
+    };
+    Function<Integer, Integer> b = x -> {
+        throw new IllegalStateException();
+    };
+    Supplier<Integer> c = () -> {
+        while (true) {
+        }
+    };
+    Function<Integer, Integer> d = x -> {
+        switch (x) {
+            case 1: return 5;
+            default: return 6;
+        }
+    };
+    IO.println(a.apply(1) + d.apply(1) + run(x -> {
+        int y = x;
+        return y * 2;
+    }));
+    run2(() -> {
+        IO.println("r");
+    });
+    Consumer<Integer> co = x -> {
+        if (x > 0) return;
+        IO.println("neg");
+    };
+    co.accept(-1);
+    BiFunction<Integer, Integer, Integer> bf = (x, y) -> {
+        return x + y;
+    };
+    IO.println(bf.apply(1, 2));
+    Comparator<String> cm = (x, y) -> {
+        return x.length() - y.length();
+    };
+    IO.println(cm.compare("a", "bb"));
+
+    IO.println(E.first().v() + E.B.v() + E.valueOf("B").ordinal() + E.values().length);
+    int x = 0;
+    x++;
+    ++x;
+    x += 1;
+    new K();
+    f(s);
+    (x)++;
+    IO.println(x);
+    for (int p = 0, q = 9; p < q; p += 3, q--) IO.print(p);
+    IO.println();
+    Map<String, Integer> m = new HashMap<>();
+    m.put("a", 1);
+    m.computeIfAbsent("b", z -> 3);
+    m.forEach((kk, v) -> {
+        IO.println(kk + v);
+    });
+    List.of(3, 1).forEach(z -> {
+        IO.print(z);
+    });
+    IO.println(List.of(1, 2).stream().reduce(0, (z, y) -> z + y));
+
+}
+"#,
+        expected_output: "c1t\nempty\nq\nnull\nother\na\ntrue\ntrue\nsfalse\n2\ntrue\n10\nr\nneg\n3\n-1\n4\n4\n036\na1\nb3\n313\n",
+    },
+    PositiveCase {
+        name: "issue93_declarations",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+interface A {
+    default String f() {
+        return "A";
+    }
+}
+interface B {
+    default String f() {
+        return "B";
+    }
+}
+interface B2 extends B {
+    default String f() {
+        return "B2";
+    }
+}
+interface A2 extends A {
+}
+
+class C implements A, B {
+    public String f() {
+        return A.super.f() + B.super.f();
+    }
+}
+class D implements B, B2 {}
+class E1 implements A, A2 {}
+class F0 {
+    public String f() {
+        return "F0";
+    }
+}
+class F extends F0 implements A, B {}
+class G extends C implements A, B {}
+interface Both extends A, B {
+    default String f() {
+        return "Both";
+    }
+}
+class H implements Both, A {}
+
+interface Sh extends Comparable<Sh> {
+    double area();
+    default int compareTo(Sh o) {
+        return Double.compare(area(), o.area());
+    }
+}
+record Sq(double s) implements Sh {
+    public double area() {
+        return s * s;
+    }
+}
+
+interface N1 {
+    void go();
+}
+interface N2 extends N1 {
+    default void go() {
+        IO.println("n2");
+    }
+}
+class N implements N2 {}
+
+abstract class Ab implements Comparable<Ab> {
+    int k;
+    abstract int key();
+    public int compareTo(Ab o) {
+        return key() - o.key();
+    }
+}
+class Ab1 extends Ab {
+    Ab1(int k) {
+        this.k = k;
+    }
+    int key() {
+        return k;
+    }
+}
+
+interface HasStatic {
+    static int s() {
+        return priv() + 1;
+    }
+    private static int priv() {
+        return 1;
+    }
+    private int q() {
+        return 5;
+    }
+    default int r() {
+        return q();
+    }
+    int K = 3;
+}
+class HS implements HasStatic {}
+
+abstract class Late implements Comparable<Late>, Runnable {}
+
+class Res implements AutoCloseable {
+    public void close() {
+        IO.println("close");
+    }
+}
+
+class Eq {
+    int v;
+    Eq(int v) {
+        this.v = v;
+    }
+    @Override public boolean equals(Object o) {
+        return o instanceof Eq e && e.v == v;
+    }
+    @Override public int hashCode() {
+        return v;
+    }
+    @Override public String toString() {
+        return "Eq" + v;
+    }
+    boolean equals(Eq a, Eq b) {
+        return a.equals(b);
+    }
+}
+
+interface Calc {
+    int applyAsInt(int a, int b);
+}
+enum Op implements Calc {
+    ADD {
+        public int applyAsInt(int a, int b) {
+            return a + b;
+        }
+    }, SUB {
+        public int applyAsInt(int a, int b) {
+            return a - b;
+        }
+    }
+}
+
+enum Lv {
+    LO, HI }
+
+void main() {
+
+    IO.println(new C().f() + new D().f() + new E1().f() + new F().f() + new G().f() + new H().f());
+    List<Sh> l = new ArrayList<>(List.of(new Sq(3), new Sq(1)));
+    Collections.sort(l);
+    IO.println(l);
+    new N().go();
+    List<Ab> ab = new ArrayList<>(List.of(new Ab1(4), new Ab1(2)));
+    Collections.sort(ab);
+    IO.println(ab.get(0).k);
+    IO.println(HasStatic.s() + new HS().r() + HasStatic.K + HS.K);
+
+    try (Res r = new Res()) {
+        IO.println("in");
+    }
+    IO.println(new Eq(1).equals(new Eq(1)) + " " + new Eq(2));
+    IO.println(Op.SUB.applyAsInt(5, 3));
+    List<Lv> lv = new ArrayList<>(List.of(Lv.HI, Lv.LO));
+    Collections.sort(lv);
+    IO.println(lv);
+
+}
+"#,
+        expected_output: "ABB2AF0ABBoth\n[Sq[s=1.0], Sq[s=3.0]]\nn2\n2\n13\nin\nclose\ntrue Eq2\n2\n[LO, HI]\n",
+    },
+    PositiveCase {
+        name: "issue93_final_fields",
+        source: r#"
+import java.util.*;
+
+class Acc {
+    private final int id;
+    private final List<Integer> log = new ArrayList<>();
+    final int[] a = {1, 2};
+    private static int next = 1;
+    final String tag;
+    {
+        tag = "t";
+    }
+    Acc() {
+        this(next++);
+    }
+    Acc(int id) {
+        this.id = id;
+    }
+    void add(int x) {
+        log.add(x);
+        a[0]++;
+    }
+    int id() {
+        return id;
+    }
+    int sum() {
+        int s = a[0];
+        for (int x : log) s += x;
+        return s;
+    }
+}
+
+class Two {
+    final int x;
+    final int y;
+    Two(boolean b) {
+        if (b) {
+            x = 1;
+        } else {
+            x = 2;
+        }
+        y = x + 1;
+    }
+}
+
+class Base {
+    final int v;
+    protected int w;
+    Base(int v) {
+        this.v = v;
+    }
+}
+class Sub extends Base {
+    final int z;
+    Sub() {
+        super(3);
+        z = v + 1;
+        w = 5;
+    }
+    int all() {
+        return v + w + z;
+    }
+}
+
+record P(int x, int y) {
+    P {
+        if (x < 0) x = 0;
+    }
+    P(int x) {
+        this(x, 1);
+    }
+    static int count = 0;
+    static final int MAX = 9;
+    int s() {
+        count++;
+        return x + y;
+    }
+}
+
+record Q(int a) {
+    Q(int a) {
+        this.a = a * 2;
+    }
+}
+
+enum Color {
+    RED("r"), BLUE("b");
+    private final String code;
+    Color(String c) {
+        code = c;
+    }
+    String code() {
+        return code;
+    }
+}
+
+static int f(final int x, final int[] a) {
+    a[0] = x;
+    return a[0];
+}
+
+static int g(int x) {
+    x = x + 1;
+    x++;
+    return x;
+}
+
+void main() {
+
+    Acc a = new Acc();
+    a.add(4);
+    IO.println(a.id() + " " + a.sum() + a.tag);
+    IO.println(new Two(true).y + new Two(false).y);
+    IO.println(new Sub().all());
+
+    P p = new P(-3, 2);
+    IO.println(p + " " + p.s() + P.count + P.MAX + new P(4));
+    IO.println(new Q(4));
+    IO.println(Color.RED.code());
+    IO.println(f(2, new int[1]) + g(1));
+
+    final int k;
+    if (p.x() == 0) k = 1;
+    else k = 2;
+    IO.println(k);
+    final int m;
+    m = 3;
+    IO.println(m);
+    for (final int q : new int[]{1, 2}) IO.println(q);
+
+}
+"#,
+        expected_output: "1 6t\n5\n12\nP[x=0, y=2] 219P[x=4, y=1]\nQ[a=8]\nr\n5\n1\n3\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue93_generics_and_boxing",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+class Animal {
+    String s() {
+        return "?";
+    }
+}
+class Dog extends Animal {
+    String s() {
+        return "wan";
+    }
+}
+
+static int n(List<? extends Animal> l) {
+    return l.size();
+}
+
+static <T extends Animal> String first(List<T> l) {
+    return l.get(0).s();
+}
+
+static int all(List<Animal> l) {
+    return l.size();
+}
+
+static int any(List<?> l) {
+    return l.size();
+}
+
+static int objs(Collection<? extends Animal> l) {
+    return l.size();
+}
+
+void main() {
+
+    List<Dog> d = new ArrayList<>();
+    d.add(new Dog());
+    IO.println(n(d) + first(d) + any(d));
+    IO.println(all(new ArrayList<>(d)) + all(List.of(new Dog(), new Dog())));
+
+    List<Animal> as = new ArrayList<>(d);
+    IO.println(all(as));
+    IO.println(all(d.stream().collect(Collectors.toList())));
+
+    Queue<Integer> q = new LinkedList<>();
+    q.offer(1);
+    q.offer('a' - 90);
+    Deque<Double> dq = new ArrayDeque<>();
+    dq.push(1.5);
+    dq.addFirst(2.0);
+    dq.offerLast(3.0);
+    dq.addLast(4.5);
+    IO.println(q + " " + dq);
+    Deque<Character> cs = new ArrayDeque<>();
+    cs.push('(');
+    IO.println(cs.peek() == '(');
+    Deque<Animal> da = new ArrayDeque<>();
+    da.push(new Dog());
+    IO.println(da.peek().s());
+    Queue<Object> qo = new LinkedList<>();
+    qo.offer("a");
+    qo.offer(1);
+    IO.println(qo);
+
+    long c = List.of(1, 2).stream().count();
+    int ci = (int) List.of(1, 2).stream().filter(x -> x > 1).count();
+    IO.println(c + ci);
+    IO.println(IntStream.range(0, 4).count());
+    if (Stream.of(1).count() == 1) IO.println("one");
+    double r = Stream.of(1, 2).count() / 4.0;
+    IO.println(r);
+    Long bc = Stream.of(1).count();
+    IO.println(bc);
+    long rr = Math.round(2.5);
+    int ri = Math.round(2.5f);
+    IO.println(rr + ri);
+
+    Double dd = 1.0;
+    Double de = 1 + 0.5;
+    Long l = 1L;
+    Long l2 = l + 1;
+    Integer i = 'a' + 1;
+    Character ch = 'a';
+    Object o = 1;
+    Number nn = 1;
+    double pd = 1;
+    long pl = 'a';
+    IO.println("" + dd + de + l2 + i + ch + o + nn + pd + pl);
+    dd = 2.5;
+    dd += 1;
+    IO.println(dd);
+    Float ff = 1f;
+    IO.println(ff);
+    Integer bx = 5;
+    IO.println(bx.toString().length() + bx.compareTo(3) + bx.hashCode() + bx.intValue());
+    for (Integer e : List.of(1, 2)) IO.print(e.equals(1) + " ");
+    for (var e : List.of(3)) IO.println(e.toString());
+    Object ob = 3;
+    if (ob instanceof Integer w) IO.println(w.compareTo(1));
+
+    ArrayList<Integer> al = new ArrayList<>(List.of(1, 2));
+    List<Integer> li = Arrays.asList(3, 4);
+    LinkedList<String> ll = new LinkedList<>();
+    IO.println(al + "" + li + ll);
+    Collections.sort(al);
+    List<String> ss = new ArrayList<>(List.of("b", "a"));
+    Collections.sort(ss);
+    IO.println(ss + Collections.max(ss));
+
+}
+"#,
+        expected_output: "1wan1\n3\n1\n1\n[1, 7] [2.0, 1.5, 3.0, 4.5]\ntrue\nwan\n[a, 1]\n3\n4\none\n0.5\n1\n6\n1.01.5298a111.097\n3.5\n1.0\n12\ntrue false 3\n1\n[1, 2][3, 4][]\n[a, b]b\n",
+    },
+    PositiveCase {
+        name: "issue93_private_members",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+class Animal {
+    private String name;
+    Animal(String n) {
+        name = n;
+    }
+    String getName() {
+        return name;
+    }
+    protected int age = 2;
+    private String secret() {
+        return "s";
+    }
+    boolean same(Animal o) {
+        return name.equals(o.name);
+    }
+    String s2() {
+        return secret();
+    }
+}
+
+class Dog extends Animal {
+    private String name = "dog";
+    Dog(String n) {
+        super(n);
+    }
+    String hi() {
+        return name + getName() + age + this.name;
+    }
+}
+
+static class S {
+    private static final S I = new S();
+    private int c;
+    private S() {}
+    static S get() {
+        return I;
+    }
+    int inc() {
+        return ++c;
+    }
+    static class B {
+        private int v;
+        private B() {}
+    }
+    static int useB() {
+        B b = new B();
+        b.v = 3;
+        return b.v;
+    }
+}
+
+static class Out {
+    private int x = 1;
+    class In {
+        private int y = x + 1;
+        int f() {
+            return x + y;
+        }
+    }
+    static class Ch extends Out {
+        int g() {
+            return ((Out) this).x;
+        }
+    }
+    int h() {
+        return new In().y;
+    }
+}
+
+class Sup {
+    private int p = 5;
+    Runnable r() {
+        return new Runnable() {
+            public void run() {
+                IO.println(p);
+                p++;
+            }
+        };
+    }
+    int p() {
+        return p;
+    }
+}
+
+void main() {
+
+    IO.println(new Dog("pochi").hi());
+    IO.println(new Dog("a").same(new Dog("a")));
+    IO.println(new Dog("a").s2());
+    IO.println(S.get().inc() + S.get().inc() + S.useB());
+    IO.println(new Out().h() + new Out.Ch().g());
+    Sup s = new Sup();
+    s.r().run();
+    IO.println(s.p());
+
+}
+"#,
+        expected_output: "dogpochi2dog\ntrue\ns\n6\n3\n5\n6\n",
+    },
+    PositiveCase {
+        name: "issue93_try_assignment",
+        source: r#"
+import java.util.*;
+
+static int parse(String s) {
+    int n;
+    try {
+        n = Integer.parseInt(s);
+    } catch (NumberFormatException e) {
+        n = -1;
+    }
+    return n;
+}
+
+static int ret(String s) {
+    int n;
+    try {
+        n = Integer.parseInt(s);
+    } catch (NumberFormatException e) {
+        return -2;
+    }
+    return n;
+}
+
+static int thr(String s) {
+    int n;
+    try {
+        n = Integer.parseInt(s);
+    } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("bad");
+    }
+    return n + 1;
+}
+
+static int fin() {
+    int n;
+    try {
+        IO.println("t");
+    } finally {
+        n = 7;
+    }
+    return n;
+}
+
+static int loop(Iterator<String> it) {
+    int n;
+    while (true) {
+        try {
+            n = Integer.parseInt(it.next());
+            break;
+        } catch (NumberFormatException e) {
+            IO.println("again");
+        }
+    }
+    return n;
+}
+
+static int pre() {
+    int n = 0;
+    try {
+        n = Integer.parseInt("x");
+    } catch (Exception e) {
+        IO.println("c" + n);
+    }
+    return n;
+}
+
+static int nested(String s) {
+    int n;
+    try {
+        try {
+            n = Integer.parseInt(s);
+        } finally {
+            IO.println("f");
+        }
+    } catch (RuntimeException e) {
+        n = 9;
+    }
+    return n;
+}
+
+static int multi(String s) {
+    int n;
+    try {
+        n = Integer.parseInt(s);
+    } catch (NumberFormatException | NullPointerException e) {
+        n = 1;
+    } finally {
+        IO.println("z");
+    }
+    return n;
+}
+
+void main() {
+
+    IO.println(parse("5") + parse("x"));
+    IO.println(ret("8") + ret("x"));
+    IO.println(thr("1"));
+    IO.println(fin());
+    IO.println(loop(List.of("a", "3").iterator()));
+    IO.println(pre());
+    IO.println(nested("q"));
+    IO.println(multi("4"));
+
+    String line;
+    try {
+        line = "ok";
+        IO.println(line);
+    } catch (RuntimeException e) {
+        IO.println("no");
+    }
+
+}
+"#,
+        expected_output: "4\n6\n2\nt\n7\nagain\n3\nc0\n0\nf\n9\nz\n4\nok\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -4052,6 +4855,418 @@ void main() {
     P<Integer, String> p = new P<>(1, "x");
     int n = p.b();
     IO.println(n);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_abstract_method_in_class",
+        source: r#"
+class A {
+    abstract void f();
+}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_after_break",
+        source: r#"
+void main() {
+    while (true) {
+        break;
+        IO.println("x");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_arraylist_from_list_of",
+        source: r#"
+import java.util.*;
+void main() {
+    ArrayList<Integer> l = List.of(1, 2);
+    IO.println(l);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_assigned_only_in_try",
+        source: r#"
+void main() {
+    int n;
+    try {
+        n = Integer.parseInt("abc");
+    } catch (NumberFormatException e) {
+        IO.println("bad");
+    }
+    IO.println(n);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_count_to_int",
+        source: r#"
+import java.util.*;
+void main() {
+    int c = List.of(1, 2).stream().count();
+    IO.println(c);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_double_from_int",
+        source: r#"
+void main() {
+    Double d = 1;
+    IO.println(d);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_duplicate_field",
+        source: r#"
+class A {
+    int x;
+    int x;
+}
+void main() {
+    new A();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_eq_statement",
+        source: r#"
+void main() {
+    int x = 1;
+    x == 2;
+    IO.println(x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_extends_interface",
+        source: r#"
+interface I {}
+class B extends I {}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_final_assigned_twice_in_try",
+        source: r#"
+void main() {
+    final int n;
+    try {
+        n = Integer.parseInt("1");
+    } catch (NumberFormatException e) {
+        n = 0;
+    }
+    IO.println(n);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_final_field_in_method",
+        source: r#"
+class C {
+    final int n;
+    C() {
+        n = 1;
+    }
+    void set(int v) {
+        this.n = v;
+    }
+}
+void main() {
+    new C().set(2);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_final_field_update",
+        source: r#"
+class C {
+    private final int n = 0;
+    void inc() {
+        n++;
+    }
+}
+void main() {
+    new C().inc();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_final_param",
+        source: r#"
+static void f(final int x) {
+    x = 3;
+}
+void main() {
+    f(1);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_implements_class",
+        source: r#"
+class K {}
+class B implements K {}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_inherited_private_field",
+        source: r#"
+class Animal {
+    private String name = "a";
+}
+class Dog extends Animal {
+    String bark() {
+        return name;
+    }
+}
+void main() {
+    IO.println(new Dog().bark());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_instance_method_by_class",
+        source: r#"
+class A {
+    void f() {}
+}
+void main() {
+    A.f();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_interface_body",
+        source: r#"
+interface I {
+    void f() {
+        IO.println("f");
+    }
+}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_invariant_list",
+        source: r#"
+import java.util.*;
+class Animal {}
+class Dog extends Animal {}
+static void f(List<Animal> l) {
+    IO.println(l.size());
+}
+void main() {
+    List<Dog> d = new ArrayList<>();
+    f(d);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_lambda_arity",
+        source: r#"
+import java.util.function.*;
+void main() {
+    Function<Integer, Integer> f = (x, y) -> x;
+    IO.println(f.apply(1));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_lambda_no_return",
+        source: r#"
+import java.util.function.*;
+void main() {
+    Function<Integer, Integer> f = x -> {
+        int y = x + 1;
+    };
+    IO.println(f.apply(1));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_method_on_int",
+        source: r#"
+void main() {
+    int a = 5;
+    IO.println(a.toString());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_missing_compare_to",
+        source: r#"
+class A implements Comparable<A> {
+}
+void main() {
+    new A();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_missing_enum_constant",
+        source: r#"
+enum E {
+    A }
+void main() {
+    E e = E.C;
+    IO.println(e);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_override_equals",
+        source: r#"
+class A {
+    @Override public boolean equals(A o) {
+        return true;
+    }
+}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_private_constructor",
+        source: r#"
+class S {
+    private S() {}
+    static S get() {
+        return new S();
+    }
+}
+class Main {
+    public static void main(String[] a) {
+        new S();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_queue_offer",
+        source: r#"
+import java.util.*;
+void main() {
+    Queue<Integer> q = new LinkedList<>();
+    q.offer("a");
+    IO.println(q);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_record_field_assign",
+        source: r#"
+record P(int x) {
+    void s() {
+        this.x = 2;
+    }
+}
+void main() {
+    new P(1).s();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_record_instance_field",
+        source: r#"
+record P(int x) {
+    int y;
+}
+void main() {
+    new P(1);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_sealed_switch_stmt",
+        source: r#"
+sealed interface S {}
+record C() implements S {}
+record R() implements S {}
+void main() {
+    S s = new R();
+    switch (s) {
+        case C c -> IO.println("c");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_sort_not_comparable",
+        source: r#"
+import java.util.*;
+class A {
+}
+void main() {
+    List<A> l = new ArrayList<>();
+    l.add(new A());
+    Collections.sort(l);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_throw_string",
+        source: r#"
+void main() {
+    throw "err";
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_two_defaults",
+        source: r#"
+interface A {
+    default void f() {
+    }
+}
+interface B {
+    default void f() {
+    }
+}
+class C implements A, B {}
+void main() {
+    new C().f();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_unrelated_cast",
+        source: r#"
+class A {}
+class B {}
+void main() {
+    A a = new A();
+    B b = (B) a;
+    IO.println(b);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_unrelated_instanceof",
+        source: r#"
+void main() {
+    String s = "a";
+    IO.println(s instanceof Integer);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue93_value_statement",
+        source: r#"
+void main() {
+    int x = 1;
+    x + 1;
+    IO.println(x);
 }
 "#,
     },

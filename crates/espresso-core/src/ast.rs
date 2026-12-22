@@ -50,6 +50,7 @@ pub struct FieldDecl {
 
 #[derive(Debug, Clone)]
 pub struct ConstructorDecl {
+    pub is_private: bool,
     pub params: Vec<Param>,
     pub throws: Vec<String>,
     pub body: Vec<Stmt>,
@@ -77,6 +78,9 @@ pub struct Param {
     pub name: String,
     pub ty: TypeRef,
     pub is_varargs: bool,
+    pub is_final: bool,
+    /// 型引数に `?` を含む
+    pub has_wildcard: bool,
     pub span: Span,
 }
 

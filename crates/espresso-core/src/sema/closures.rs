@@ -326,6 +326,9 @@ impl Analyzer {
                 ty: value.ty,
                 narrow_bits,
                 is_boxed,
+                owner: cid,
+                is_final: false,
+                has_init: false,
             };
             fields.push(info.clone());
             frame.captures.push((info.idx, value));

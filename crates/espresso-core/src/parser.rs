@@ -12,9 +12,12 @@ struct Modifiers {
     is_override: bool,
     is_sealed: bool,
     is_non_sealed: bool,
+    is_default: bool,
 }
 
 pub struct Parser {
+    /// 直前に読んだ型に `?` があった
+    saw_wildcard: bool,
     tokens: Vec<Token>,
     pos: usize,
     diagnostics: Vec<Diagnostic>,
@@ -70,6 +73,7 @@ impl Parser {
             tokens,
             pos: 0,
             diagnostics: Vec::new(),
+            saw_wildcard: false,
             anon_classes: Vec::new(),
             static_inits: Vec::new(),
             user_defined_types,
@@ -342,6 +346,8 @@ impl Parser {
                         name: pname.to_string(),
                         ty,
                         is_varargs: false,
+                        is_final: false,
+                        has_wildcard: false,
                         span,
                     })
                     .collect(),
@@ -521,6 +527,8 @@ impl Parser {
                     name: f_name.clone(),
                     ty: ty.clone(),
                     is_varargs: false,
+                    is_final: false,
+                    has_wildcard: false,
                     span,
                 });
                 // this.field = field;
@@ -684,6 +692,12 @@ impl Parser {
                         } else {
                             // Static constant / field in record
                             let span = mstart.merge(mspan);
+                            if !is_static {
+                                self.error(
+                                    format!("record にはインスタンスフィールド '{mname}' を宣言できません（ヘッダーの成分として書いてください）"),
+                                    span,
+                                );
+                            }
                             self.parse_field_rest(ty, mname, span, is_static, is_final, &mut fields);
                         }
                     } else {
@@ -709,6 +723,7 @@ impl Parser {
         let mut constructors = Vec::new();
         if !has_explicit_canonical {
             constructors.push(ConstructorDecl {
+                is_private: false,
                 params: ctor_params,
                 throws: Vec::new(),
                 body: full_ctor_body,
@@ -836,6 +851,13 @@ impl Parser {
                                 is_override,
                                 true,
                             ) {
+                                if !m.is_abstract && !(mods.is_default || is_static || mods.is_private) {
+                                    let msg = format!(
+                                        "インターフェースのメソッド '{}' に本体を書くには default が必要です",
+                                        m.name
+                                    );
+                                    self.error(msg, m.span);
+                                }
                                 m.type_params = m_tp;
                                 methods.push(m);
                             } else {
@@ -1061,12 +1083,16 @@ impl Parser {
                 name: "__name".to_string(),
                 ty: TypeRef::scalar(TypeAnn::String),
                 is_varargs: false,
+                is_final: false,
+                has_wildcard: false,
                 span: start,
             },
             Param {
                 name: "__ordinal".to_string(),
                 ty: TypeRef::scalar(TypeAnn::Int),
                 is_varargs: false,
+                is_final: false,
+                has_wildcard: false,
                 span: start,
             },
         ];
@@ -1129,6 +1155,7 @@ impl Parser {
                     permits: Vec::new(),
                     fields: cfields.clone(),
                     constructors: vec![ConstructorDecl {
+                        is_private: false,
                         params: ctor_params.clone(),
                         throws: Vec::new(),
                         body: vec![Stmt {
@@ -1206,6 +1233,8 @@ impl Parser {
                 name: "__other".to_string(),
                 ty: TypeRef::scalar(TypeAnn::Named(enum_name.clone())),
                 is_varargs: false,
+                is_final: false,
+                has_wildcard: false,
                 span: start,
             }],
             return_type: TypeRef::scalar(TypeAnn::Int),
@@ -1318,6 +1347,8 @@ impl Parser {
                 name: "__n".to_string(),
                 ty: TypeRef::scalar(TypeAnn::String),
                 is_varargs: false,
+                is_final: false,
+                has_wildcard: false,
                 span: start,
             }],
             return_type: TypeRef::scalar(TypeAnn::Named(enum_name.clone())),
@@ -1427,6 +1458,7 @@ impl Parser {
             permits: Vec::new(),
             fields,
             constructors: vec![ConstructorDecl {
+                is_private: false,
                 params: ctor_params,
                 throws: Vec::new(),
                 body: ctor_body,
@@ -1589,6 +1621,8 @@ impl Parser {
                         name: "__outer".to_string(),
                         ty: TypeRef::scalar(TypeAnn::Named(class_name.clone())),
                         is_varargs: false,
+                        is_final: false,
+                        has_wildcard: false,
                         span,
                     };
                     let set_outer = Stmt {
@@ -1605,12 +1639,14 @@ impl Parser {
                     };
                     if inner_cls.constructors.is_empty() {
                         inner_cls.constructors.push(ConstructorDecl {
+                            is_private: false,
                             params: Vec::new(),
                             throws: Vec::new(),
                             body: Vec::new(),
                             span,
                         });
                         inner_cls.constructors.push(ConstructorDecl {
+                            is_private: false,
                             params: vec![outer_param],
                             throws: Vec::new(),
                             body: vec![set_outer],
@@ -1626,6 +1662,7 @@ impl Parser {
                                 let mut body = vec![set_outer.clone()];
                                 body.extend(c.body.clone());
                                 ConstructorDecl {
+                                    is_private: c.is_private,
                                     params,
                                     throws: c.throws.clone(),
                                     body,
@@ -1662,7 +1699,8 @@ impl Parser {
             else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &class_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
-                if let Some(ctor) = self.parse_constructor() {
+                if let Some(mut ctor) = self.parse_constructor() {
+                    ctor.is_private = mods.is_private;
                     constructors.push(ctor);
                 } else {
                     self.synchronize_top_level();
@@ -1831,6 +1869,7 @@ impl Parser {
         let throws = self.parse_throws_clause();
         let body = self.parse_block_stmts()?;
         Some(ConstructorDecl {
+            is_private: false,
             params,
             throws,
             body,
@@ -1848,6 +1887,7 @@ impl Parser {
             is_override: false,
             is_sealed: false,
             is_non_sealed: false,
+            is_default: false,
         };
         loop {
             match self.peek_kind() {
@@ -1880,8 +1920,11 @@ impl Parser {
                     mods.is_private = true;
                     self.advance();
                 }
-                TokenKind::KwProtected
-                | TokenKind::KwDefault => {
+                TokenKind::KwProtected => {
+                    self.advance();
+                }
+                TokenKind::KwDefault => {
+                    mods.is_default = true;
                     self.advance();
                 }
                 TokenKind::KwSealed => {
@@ -2022,10 +2065,13 @@ impl Parser {
         if self.peek_kind() != &TokenKind::RParen {
             loop {
                 let p_start = self.current_span();
-                if self.peek_kind() == &TokenKind::KwFinal {
+                let is_final = self.peek_kind() == &TokenKind::KwFinal;
+                if is_final {
                     self.advance();
                 }
+                self.saw_wildcard = false;
                 let mut ty = self.parse_type_ref()?;
+                let has_wildcard = self.saw_wildcard;
                 let mut is_varargs = false;
                 if self.peek_kind() == &TokenKind::Dot
                     && self.peek_kind_at(1) == &TokenKind::Dot
@@ -2048,6 +2094,8 @@ impl Parser {
                     name: p_name,
                     ty,
                     is_varargs,
+                    is_final,
+                    has_wildcard,
                     span: p_start.merge(p_name_span),
                 });
                 if self.peek_kind() == &TokenKind::Comma {
@@ -2215,12 +2263,63 @@ impl Parser {
             _ => {
                 let expr = self.parse_expr()?;
                 let span = start.merge(expr.span);
-                self.expect(&TokenKind::Semicolon, "';'");
+                if self.expect(&TokenKind::Semicolon, "';'") {
+                    self.check_statement_expr(&expr);
+                }
                 Some(Stmt {
                     kind: StmtKind::ExprStmt(expr),
                     span,
                 })
             }
+        }
+    }
+
+    /// 計算するだけで結果を使わない式は、文にできない
+    fn check_statement_expr(&mut self, expr: &Expr) {
+        let hint = match &expr.kind {
+            ExprKind::Binary { op: BinaryOp::Eq, .. } => "代入するには '==' ではなく '=' を使います",
+            ExprKind::Binary { .. }
+            | ExprKind::Unary { .. }
+            | ExprKind::Ident(_)
+            | ExprKind::FieldAccess { .. }
+            | ExprKind::Index { .. }
+            | ExprKind::Ternary { .. }
+            | ExprKind::Cast { .. }
+            | ExprKind::InstanceOf { .. }
+            | ExprKind::IntLit(_)
+            | ExprKind::LongLit(_)
+            | ExprKind::FloatLit(_)
+            | ExprKind::DoubleLit(_)
+            | ExprKind::CharLit(_)
+            | ExprKind::BoolLit(_)
+            | ExprKind::StringLit(_)
+            | ExprKind::NullLit
+            | ExprKind::This
+            | ExprKind::Lambda { .. }
+            | ExprKind::MethodRef { .. } => "計算した値が使われていません",
+            _ => return,
+        };
+        self.error(format!("この式だけでは文になりません（{hint}）"), expr.span);
+    }
+
+    /// `ArrayList<Integer> l = List.of(1, 2);` のように、変更できないコレクションを具体的なクラスで受けていないか
+    fn check_collection_init(&mut self, declared: &str, init: &Expr) {
+        let ExprKind::MethodCall { target: Some(t), name, .. } = &init.kind else { return };
+        let ExprKind::Ident(owner) = &t.kind else { return };
+        let is_factory = match owner.as_str() {
+            "List" | "Set" | "Map" => matches!(name.as_str(), "of" | "copyOf"),
+            "Arrays" => name == "asList",
+            _ => false,
+        };
+        let is_concrete = matches!(
+            declared,
+            "ArrayList" | "LinkedList" | "HashSet" | "LinkedHashSet" | "TreeSet" | "HashMap" | "LinkedHashMap" | "TreeMap"
+        );
+        if is_factory && is_concrete {
+            let msg = format!(
+                "{owner}.{name}(...) の結果は {declared} 型ではありません（new {declared}<>({owner}.{name}(...)) としてください）"
+            );
+            self.error(msg, init.span);
         }
     }
 
@@ -2231,6 +2330,10 @@ impl Parser {
             true
         } else {
             false
+        };
+        let declared = match self.peek_kind() {
+            TokenKind::Ident(n) => n.clone(),
+            _ => String::new(),
         };
         let base_ty = self.parse_type_ref()?;
         let mut ty = base_ty.clone();
@@ -2246,6 +2349,9 @@ impl Parser {
         } else {
             None
         };
+        if let Some(init) = &init {
+            self.check_collection_init(&declared, init);
+        }
         let mut end_span = init.as_ref().map(|e| e.span).unwrap_or(name_span);
         let first_stmt = Stmt {
             kind: StmtKind::VarDecl {
@@ -4468,6 +4574,7 @@ impl Parser {
     fn parse_type_arg(&mut self) -> Option<TypeAnn> {
         if self.peek_kind() == &TokenKind::Question {
             self.advance();
+            self.saw_wildcard = true;
             return match self.peek_kind() {
                 TokenKind::KwExtends => {
                     self.advance();
