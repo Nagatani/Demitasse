@@ -433,6 +433,8 @@ pub enum ExprKind {
         init: Option<Box<Expr>>,
         linked: bool,
         sorted: bool,
+        /// `Hashtable`（HashMap とは並び順が違う）
+        legacy: bool,
     },
     NewStringBuilder {
         init: Option<Box<Expr>>,

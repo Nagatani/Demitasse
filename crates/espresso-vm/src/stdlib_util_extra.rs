@@ -620,6 +620,15 @@ pub(crate) fn dispatch_util_extra(
             }
             Some(Ok(Value::Double(0.0)))
         }
+        "DoubleStream::summaryStatistics" => {
+            let mut st = DoubleStatsState::default();
+            if let Some(Value::Stream(items)) = args.first() {
+                for value in items.iter().filter_map(Value::as_double) {
+                    st.accept(value);
+                }
+            }
+            Some(Ok(Value::Native(NativeValue::DoubleSummaryStatistics(Rc::new(RefCell::new(st))))))
+        }
         "Stream::summaryStatistics" => {
             let items = match args.first() {
                 Some(Value::Stream(v)) => v.clone(),

@@ -402,15 +402,32 @@ impl Vm {
     /// まだ読まれていない標準入力の残りを返す
     pub(crate) fn remaining_stdin(&self) -> String {
         match &self.stdin_buffer {
-            Some(buf) if self.stdin_pos < buf.len() => buf[self.stdin_pos..].to_string(),
+            Some(buf) if self.stdin_pos < buf.len() => {
+                String::from_utf8_lossy(&buf.as_bytes()[self.stdin_pos..]).into_owned()
+            }
             _ => String::new(),
         }
+    }
+
+    /// 例外が `catch` に渡されたかを、呼び出しの前後で比べるための数
+    pub(crate) fn handler_count(&self) -> usize {
+        self.handlers.len()
+    }
+
+    fn read_stdin_byte(&mut self) -> Option<u8> {
+        let byte = *self.stdin_buffer.as_ref()?.as_bytes().get(self.stdin_pos)?;
+        self.stdin_pos += 1;
+        Some(byte)
     }
 
     fn read_line_from_stdin_buffer(&mut self) -> Option<Option<String>> {
         let buf = self.stdin_buffer.as_ref()?;
         if self.stdin_pos >= buf.len() {
             return Some(None); // EOF
+        }
+        // `System.in.read()` で文字の途中まで読まれていることもある
+        while !buf.is_char_boundary(self.stdin_pos) {
+            self.stdin_pos += 1;
         }
         let rest = &buf[self.stdin_pos..];
         if let Some(nl) = rest.find('\n') {
@@ -4177,6 +4194,13 @@ impl Vm {
             return None;
         };
         let op = match name {
+            "Stream::iterateWhile" => {
+                let Some(Value::Closure(next)) = args.get(2).cloned() else { return None };
+                return Some(Value::LazyStream(Rc::new(LazyStream {
+                    source: StreamSource::Iterate(stream, next),
+                    ops: vec![StreamOp::TakeWhile(func)],
+                })));
+            }
             "Stream::iterateLazy" => {
                 return Some(Value::LazyStream(Rc::new(LazyStream {
                     source: StreamSource::Iterate(stream, func),
@@ -4241,6 +4265,12 @@ impl Vm {
                 });
             }
             return self.exec_native(name, &ready, line);
+        }
+        if name == "System.in::read" {
+            return Ok(Value::Int(self.read_stdin_byte().map_or(-1, i32::from)));
+        }
+        if name == "System.in::available" {
+            return Ok(Value::Int(self.remaining_stdin().len() as i32));
         }
         if name == "System::in" {
             return Ok(Value::str(self.remaining_stdin()));
@@ -4441,25 +4471,6 @@ impl Vm {
         if name == "Stream::sumDouble" {
             let sum = self.collect_stream(args.first().cloned().unwrap_or(Value::Null), line)?;
             return Ok(Value::Double(sum.iter().fold(0.0, |acc, v| acc + v.as_double().unwrap_or(0.0))));
-        }
-        if name == "Stream::iterateBounded" {
-            let mut cur = args.first().cloned().unwrap_or(Value::Null);
-            let mut out = Vec::new();
-            if let (Some(Value::Closure(pred)), Some(Value::Closure(step))) =
-                (args.get(1).cloned(), args.get(2).cloned())
-            {
-                let mut count = 0usize;
-                while count < self.config.max_array_length {
-                    let keep = self.call_closure_sync(&pred, vec![cur.clone()], line)?;
-                    if !keep.as_bool().unwrap_or(false) {
-                        break;
-                    }
-                    out.push(cur.clone());
-                    cur = self.call_closure_sync(&step, vec![cur], line)?;
-                    count += 1;
-                }
-            }
-            return Ok(Value::Stream(out));
         }
         if name == "Object::toString" {
             return match args.first() {

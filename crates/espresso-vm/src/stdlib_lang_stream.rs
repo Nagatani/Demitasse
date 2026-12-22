@@ -33,31 +33,39 @@ pub(crate) fn dispatch_lang_stream(
             }
             Some(Ok(Value::Stream(out)))
         }
-        "Stream::iterate3" => {
-            let mut cur = args.first().cloned().unwrap_or(Value::Null);
-            let Some(Value::Closure(has_next)) = args.get(1).cloned() else {
-                return Some(Ok(Value::Stream(Vec::new())));
+        // ===== Collectors extras =====
+        "Collectors::toCollection" => {
+            let (Some(Value::Stream(items)), Some(Value::Closure(supplier))) = (args.first(), args.get(1)) else {
+                return Some(Ok(Value::Null));
             };
-            let Some(Value::Closure(next_fn)) = args.get(2).cloned() else {
-                return Some(Ok(Value::Stream(Vec::new())));
-            };
-            let mut out = Vec::new();
-            for _ in 0..100_000 {
-                match vm.call_closure_sync(&has_next, vec![cur.clone()], line) {
-                    Ok(Value::Bool(true)) => {
-                        out.push(cur.clone());
-                        match vm.call_closure_sync(&next_fn, vec![cur], line) {
-                            Ok(n) => cur = n,
-                            Err(o) => return Some(Err(o)),
-                        }
+            let collection = try_vm!(vm.call_closure_sync(supplier, Vec::new(), line));
+            for item in items {
+                match &collection {
+                    Value::Set(set) => {
+                        try_vm!(vm.set_add(set, item.clone(), line));
                     }
-                    Ok(_) => break,
-                    Err(o) => return Some(Err(o)),
+                    Value::List(list) => list.borrow_mut().push(item.clone()),
+                    _ => {
+                        try_vm!(vm.exec_native("PriorityQueue::add", &[collection.clone(), item.clone()], line));
+                    }
                 }
             }
-            Some(Ok(Value::Stream(out)))
+            Some(Ok(collection))
         }
-        // ===== Collectors extras =====
+        "Collectors::finish" => {
+            let (Some(collected), Some(Value::Closure(finish))) = (args.first(), args.get(1)) else {
+                return Some(Ok(Value::Null));
+            };
+            Some(vm.call_closure_sync(finish, vec![collected.clone()], line))
+        }
+        "Collectors::teeing" => {
+            let [Value::Stream(items), first, second, Value::Closure(merge)] = args else {
+                return Some(Ok(Value::Null));
+            };
+            let a = try_vm!(collect_group(vm, Some(first), items.clone(), line));
+            let b = try_vm!(collect_group(vm, Some(second), items.clone(), line));
+            Some(vm.call_closure_sync(merge, vec![a, b], line))
+        }
         "Collectors::joining3" => {
             let items = match args.first() {
                 Some(Value::Stream(v)) => v.clone(),
@@ -124,6 +132,7 @@ pub(crate) fn dispatch_lang_stream(
                 match vm.call_closure_sync(&func, vec![item], line) {
                     Ok(Value::Double(d)) => sum += d,
                     Ok(Value::Int(k)) => sum += k as f64,
+                    Ok(Value::Long(k)) => sum += k as f64,
                     Ok(_) => {}
                     Err(o) => return Some(Err(o)),
                 }
@@ -588,6 +597,43 @@ pub(crate) fn dispatch_lang_stream(
             };
             Some(Ok(Value::str(parts.join(&delim))))
         }
+        "String::indexOf" => {
+            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let needle = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let from = arg_i32(args.get(2)).max(0) as usize;
+            let len = s.encode_utf16().count();
+            let found = crate::vm::utf16_index_of(&s, &needle, from.min(len));
+            Some(Ok(Value::Int(found)))
+        }
+        "String::startsWith" => {
+            let s: Vec<u16> = args.first().map(|v| vm.format_value(v)).unwrap_or_default().encode_utf16().collect();
+            let prefix: Vec<u16> = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default().encode_utf16().collect();
+            let offset = usize::try_from(arg_i32(args.get(2))).ok();
+            let rest = offset.and_then(|i| s.get(i..));
+            Some(Ok(Value::Bool(rest.is_some_and(|r| r.starts_with(&prefix)))))
+        }
+        "String::regionMatches" => {
+            let (ignore_case, args) = match args {
+                [s, Value::Bool(b), rest @ ..] => (*b, [std::slice::from_ref(s), rest].concat()),
+                _ => (false, args.to_vec()),
+            };
+            let units = |i: usize| -> Vec<u16> {
+                args.get(i).map(|v| v.to_java_string()).unwrap_or_default().encode_utf16().collect()
+            };
+            let (a, b) = (units(0), units(2));
+            let (at, bt, len) = (i64::from(arg_i32(args.get(1))), i64::from(arg_i32(args.get(3))), arg_i32(args.get(4)));
+            let fold = |u: u16| match char::from_u32(u32::from(u)) {
+                Some(c) if ignore_case => c.to_uppercase().next().and_then(|c| c.to_lowercase().next()).map_or(u32::from(u), u32::from),
+                _ => u32::from(u),
+            };
+            let end = i64::from(len);
+            let matches = at >= 0
+                && bt >= 0
+                && at + end <= a.len() as i64
+                && bt + end <= b.len() as i64
+                && (0..end.max(0)).all(|i| fold(a[(at + i) as usize]) == fold(b[(bt + i) as usize]));
+            Some(Ok(Value::Bool(matches)))
+        }
         "String::lastIndexOf" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let needle = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
@@ -819,6 +865,9 @@ pub(crate) fn dispatch_lang_stream(
             }
             Some(Ok(Value::str(String::new())))
         }
+        "StringBuilder::isEmpty" => {
+            Some(Ok(Value::Bool(matches!(args.first(), Some(Value::StringBuilder(rc)) if rc.borrow().is_empty()))))
+        }
         "StringBuilder::indexOf" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
                 let s = rc.borrow();
@@ -993,6 +1042,58 @@ pub(crate) fn dispatch_lang_stream(
             Some(Ok(Value::Int(f.to_bits() as i32)))
         }
         "Integer::hashCode" => Some(Ok(Value::Int(arg_i32(args.first())))),
+        "Short::parseShort" | "Byte::parseByte" => {
+            let handlers = vm.handler_count();
+            let parsed = try_vm!(vm.exec_native("Integer::parseIntRadix", &[args.first()?.clone(), Value::Int(10)], line));
+            let (min, max, ty) = if name == "Short::parseShort" { (-32768, 32767, "short") } else { (-128, 127, "byte") };
+            let n = arg_i32(Some(&parsed));
+            if vm.handler_count() == handlers && !(min..=max).contains(&n) {
+                let jdk = Some(format!("Value out of range. Value:\"{}\" Radix:10", vm.format_value(&args[0])));
+                let message = format!("{n} は {ty} 型の範囲（{min}〜{max}）に入りません（NumberFormatException）");
+                return Some(Err(vm.raise_and_stop("NumberFormatException", jdk, message, line)));
+            }
+            Some(Ok(parsed))
+        }
+        "Short::valueOf" | "Byte::valueOf" | "Short::hashCode" | "Byte::hashCode" => Some(Ok(Value::Int(arg_i32(args.first())))),
+        "Short::toUnsignedInt" => Some(Ok(Value::Int(arg_i32(args.first()) & 0xffff))),
+        "Byte::toUnsignedInt" => Some(Ok(Value::Int(arg_i32(args.first()) & 0xff))),
+        "Short::toString" | "Byte::toString" => Some(Ok(Value::str(arg_i32(args.first()).to_string()))),
+        "Short::compare" | "Byte::compare" => Some(Ok(Value::Int(arg_i32(args.first()) - arg_i32(args.get(1))))),
+        "Character::forDigit" => {
+            let digit = u32::try_from(arg_i32(args.first())).ok();
+            let radix = u32::try_from(arg_i32(args.get(1))).ok().filter(|r| (2..=36).contains(r));
+            let c = digit.zip(radix).and_then(|(d, r)| char::from_digit(d, r)).unwrap_or('\0');
+            Some(Ok(Value::Char(c as u16)))
+        }
+        "Character::digit" => {
+            let radix = u32::try_from(arg_i32(args.get(1))).ok().filter(|r| (2..=36).contains(r));
+            let digit = radix.and_then(|r| arg_char(args.first()).to_digit(r));
+            Some(Ok(Value::Int(digit.map_or(-1, |d| d as i32))))
+        }
+        "Integer::reverse" => Some(Ok(Value::Int(arg_i32(args.first()).reverse_bits()))),
+        "Integer::reverseBytes" => Some(Ok(Value::Int(arg_i32(args.first()).swap_bytes()))),
+        "Integer::highestOneBit" => {
+            let n = arg_i32(args.first()) as u32;
+            Some(Ok(Value::Int((if n == 0 { 0 } else { 1u32 << (31 - n.leading_zeros()) }) as i32)))
+        }
+        "Integer::lowestOneBit" => {
+            let n = arg_i32(args.first());
+            Some(Ok(Value::Int(n & n.wrapping_neg())))
+        }
+        "Integer::rotateLeft" => Some(Ok(Value::Int(arg_i32(args.first()).rotate_left(arg_i32(args.get(1)) as u32 & 31)))),
+        "Integer::rotateRight" => Some(Ok(Value::Int(arg_i32(args.first()).rotate_right(arg_i32(args.get(1)) as u32 & 31)))),
+        "Long::reverse" => Some(Ok(Value::Long(arg_i64(args.first()).reverse_bits()))),
+        "Long::reverseBytes" => Some(Ok(Value::Long(arg_i64(args.first()).swap_bytes()))),
+        "Long::highestOneBit" => {
+            let n = arg_i64(args.first()) as u64;
+            Some(Ok(Value::Long((if n == 0 { 0 } else { 1u64 << (63 - n.leading_zeros()) }) as i64)))
+        }
+        "Long::lowestOneBit" => {
+            let n = arg_i64(args.first());
+            Some(Ok(Value::Long(n & n.wrapping_neg())))
+        }
+        "Long::rotateLeft" => Some(Ok(Value::Long(arg_i64(args.first()).rotate_left(arg_i32(args.get(1)) as u32 & 63)))),
+        "Long::rotateRight" => Some(Ok(Value::Long(arg_i64(args.first()).rotate_right(arg_i32(args.get(1)) as u32 & 63)))),
         "Integer::bitCount" => Some(Ok(Value::Int(arg_i32(args.first()).count_ones() as i32))),
         "Integer::numberOfTrailingZeros" => Some(Ok(Value::Int(arg_i32(args.first()).trailing_zeros() as i32))),
         "Integer::numberOfLeadingZeros" => Some(Ok(Value::Int(arg_i32(args.first()).leading_zeros() as i32))),
