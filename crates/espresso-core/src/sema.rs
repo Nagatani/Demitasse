@@ -3098,6 +3098,7 @@ impl Analyzer {
             ExprKind::ClassLit(name) => {
                 let class = match self.class_name_to_id.get(name) {
                     Some(&cid) => self.classes[cid as usize].jvm_name.clone(),
+                    None if name.starts_with(|c: char| c.is_ascii_lowercase()) => name.clone(),
                     None => qualified_name(name),
                 };
                 self.class_object(class, line)
@@ -13538,7 +13539,13 @@ impl Analyzer {
             BuiltinClass::BigInteger => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "BigInteger::new".to_string(),
-                    args: typed_args,
+                    args: match <[TypedExpr; 2]>::try_from(typed_args) {
+                        Ok([digits, radix]) => vec![
+                            self.coerce_for_assignment(digits, Type::String, args[0].span, "BigInteger の引数"),
+                            self.coerce_for_assignment(radix, Type::Int, args[1].span, "BigInteger の基数"),
+                        ],
+                        Err(typed_args) => typed_args,
+                    },
                 },
                 ty: Type::Builtin(BuiltinClass::BigInteger),
                 line,

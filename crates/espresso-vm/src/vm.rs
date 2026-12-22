@@ -4161,22 +4161,22 @@ impl Vm {
             }
             BuiltinId::StreamMinBy | BuiltinId::StreamMaxBy => {
                 let comp = self.stack.pop().unwrap_or(Value::Null);
-                let mut st = match self.pop_stream(line) {
+                let st = match self.pop_stream(line) {
                     Ok(st) => st,
                     Err(e) => return Some(e),
                 };
-                if st.is_empty() {
-                    self.stack.push(Value::Optional(None));
-                    return None;
+                // 同じ順位の要素が複数あれば、最初のものを選ぶ
+                let better = if builtin == BuiltinId::StreamMinBy { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Less };
+                let mut items = st.into_iter();
+                let mut chosen = items.next();
+                for item in items {
+                    let Some(best) = &chosen else { break };
+                    match self.compare_with(Some(&comp), best, &item, line) {
+                        Ok(order) if order == better => chosen = Some(item),
+                        Ok(_) => {}
+                        Err(e) => return Some(e),
+                    }
                 }
-                if let Err(e) = self.sort_values_with_comparator_value(&mut st, &comp, line) {
-                    return Some(e);
-                }
-                let chosen = if builtin == BuiltinId::StreamMinBy {
-                    st.into_iter().next()
-                } else {
-                    st.into_iter().last()
-                };
                 self.stack.push(Value::Optional(chosen.map(Box::new)));
                 None
             }
@@ -6363,6 +6363,11 @@ impl Vm {
                 Some(v) => format!("Optional[{}]", self.format_value(v)),
                 None => "Optional.empty".to_string(),
             },
+            Value::Native(crate::value::NativeValue::Class(name)) => {
+                let is_interface = is_library_interface(name)
+                    || self.program.classes.iter().any(|c| c.is_interface && c.jvm_name == *name);
+                if is_interface { format!("interface {name}") } else { val.to_java_string() }
+            }
             other => other.to_java_string(),
         }
     }
@@ -6572,6 +6577,17 @@ impl Vm {
 const NULL_UNBOX: &str = "Cannot unbox null";
 
 /// `Class.getName()` の値から `getSimpleName()` の値を作る
+fn is_library_interface(name: &str) -> bool {
+    match name.rsplit_once('.') {
+        Some(("java.util.function", _)) => true,
+        Some(("java.lang", simple)) => matches!(simple, "Runnable" | "Comparable" | "Iterable" | "CharSequence"),
+        Some(("java.util", simple)) => {
+            matches!(simple, "List" | "Set" | "Map" | "Collection" | "Queue" | "Deque" | "Iterator" | "Comparator")
+        }
+        _ => false,
+    }
+}
+
 fn simple_class_name(name: &str) -> String {
     let elem = name.trim_start_matches('[');
     let dims = name.len() - elem.len();

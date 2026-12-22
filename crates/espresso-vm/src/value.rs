@@ -436,7 +436,10 @@ impl NativeValue {
             NativeValue::Period { years, months, days } => format_period(*years, *months, *days),
             NativeValue::DateTimeFormatter(pat) => format!("DateTimeFormatter({})", pat),
             NativeValue::DayOfWeek(d) => day_of_week_name(*d).to_string(),
-            NativeValue::Class(name) => format!("class {name}"),
+            NativeValue::Class(name) => match name.as_str() {
+                "int" | "long" | "short" | "byte" | "float" | "double" | "char" | "boolean" | "void" => name.clone(),
+                _ => format!("class {name}"),
+            },
             NativeValue::UsedStream | NativeValue::SharedStream(_) => "<Stream>".to_string(),
             NativeValue::Month(m) => month_name(*m).to_string(),
             NativeValue::ChronoUnit(u) => u.clone(),

@@ -14207,6 +14207,113 @@ class Main {
 "#,
         expected_output: "4.5\ndogb22\ndog\nX\n5.0\n4.0\n",
     },
+    PositiveCase {
+        name: "issue139_bigint_radix",
+        source: r#"
+import java.io.*;
+
+import java.math.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(new BigInteger("ff",16)+" "+new BigInteger("-1010",2)+" "+new BigInteger("zz",36)+" "+new BigInteger("+77",8)+new BigInteger("ffffffffffffffffffffffff",16)+" "+new BigInteger("12",10));
+
+        for(String s:new String[]{"12a","","-","1-2"}) try{
+            System.out.println(new BigInteger(s,10));
+        }catch(NumberFormatException e){
+            System.out.println("nfe");
+        }
+        try{
+            System.out.println(new BigInteger("2",2));
+        }catch(NumberFormatException e){
+            System.out.println("nfe2");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "255 -10 1295 6379228162514264337593543950335 12\nnfe\nnfe\nnfe\nnfe\nnfe2\n",
+    },
+    PositiveCase {
+        name: "issue139_class_literals",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+interface Pet{}
+class A1 implements Pet{}
+enum E{
+    X}
+record R(int x){}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(int.class+" "+boolean.class+void.class+double[].class+int.class.getName()+int.class.getSimpleName());
+
+        System.out.println(String.class+" "+Integer.class+int[].class.getSimpleName()+(int.class==int.class)+(int.class.equals(Integer.class)));
+
+        System.out.println(Pet.class+" "+Runnable.class+List.class+A1.class+E.class+R.class+Pet.class.getName()+Pet.class.getSimpleName());
+
+        System.out.println(new A1().getClass()+" "+new A1().getClass().getSimpleName()+(new A1().getClass()==A1.class)+Comparable.class);
+
+    }
+
+}
+"#,
+        expected_output: "int booleanvoidclass [Dintint\nclass java.lang.String class java.lang.Integerint[]truefalse\ninterface Pet interface java.lang.Runnableinterface java.util.Listclass A1class Eclass RPetPet\nclass A1 A1trueinterface java.lang.Comparable\n",
+    },
+    PositiveCase {
+        name: "issue139_max_ties",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Comparator<String> len=Comparator.comparing(String::length);
+        System.out.println(Stream.of("aa","bb","c").max(len).get()+Stream.of("aa","b","c").min(len).get());
+
+        System.out.println(Stream.of("aa","bb").collect(Collectors.maxBy(len)).get()+Stream.of("b","c").collect(Collectors.minBy(len)).get());
+
+        System.out.println(Collections.max(List.of("aa","bb"),len)+Collections.min(List.of("a","b"),len));
+
+        System.out.println(Stream.of("x","aa","yy","b").collect(Collectors.groupingBy(String::length,Collectors.maxBy(Comparator.comparing(s->0)))));
+
+        System.out.println(Stream.of("aa","bb").max(len.reversed()).get()+Stream.of("aa","bb").reduce(BinaryOperator.maxBy(len)).get());
+
+        Stream.of(3,1,2).max((a,b)->{
+            System.out.print(a+":"+b+" ");
+            return a-b;
+        }).ifPresent(System.out::println);
+        System.out.println(Stream.<Integer>empty().max(Integer::compare)+" "+IntStream.of(1,5,5).max()+DoubleStream.of(-0.0,0.0).max()+Stream.of(4).max(Comparator.naturalOrder()));
+
+        try{
+            Stream.of(1,2).max((a,b)->{
+                throw new IllegalStateException("cmp");
+            });
+        }catch(IllegalStateException e){
+            System.out.println(e.getMessage());
+        }
+
+    }
+
+}
+"#,
+        expected_output: "aab\naab\naaa\n{1=Optional[x], 2=Optional[aa]}\naaaa\n3:1 3:2 3\nOptional.empty OptionalInt[5]OptionalDouble[0.0]Optional[4]\ncmp\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -19702,6 +19809,22 @@ class Main {
 
         String s="""  abc
   """;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue139_bigint_radix_type",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        new java.math.BigInteger("1","2");
 
     }
 
