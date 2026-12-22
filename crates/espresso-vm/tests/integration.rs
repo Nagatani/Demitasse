@@ -3728,6 +3728,22 @@ fn issue57_copyof_returns_immutable_collections() {
     );
 }
 
+#[test]
+fn issue59_collect_with_fqn_collectors() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            List<Integer> l = List.of(3, 1).stream().sorted().collect(java.util.stream.Collectors.toList());
+            IO.println(l);
+            IO.println(List.of("a", "b").stream().collect(java.util.stream.Collectors.joining(",")));
+        }
+        "#,
+    );
+    assert_eq!(out, "[1, 3]\na,b\n");
+}
+
 
 
 
