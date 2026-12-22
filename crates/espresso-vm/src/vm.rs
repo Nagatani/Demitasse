@@ -59,6 +59,7 @@ pub struct Vm {
     stack: Vec<Value>,
     globals: Vec<Value>,
     frames: Vec<CallFrame>,
+    free_locals: Vec<Vec<Value>>,
     handlers: Vec<ExceptionHandler>,
     next_handler_group: u32,
     steps: u64,
@@ -101,6 +102,7 @@ impl Vm {
             stack: Vec::with_capacity(64),
             globals: vec![Value::Null; global_count],
             frames,
+            free_locals: Vec::with_capacity(16),
             handlers: Vec::new(),
             next_handler_group: 1,
             steps: 0,
@@ -208,6 +210,23 @@ impl Vm {
         }
     }
 
+    #[inline]
+    fn alloc_locals(&mut self, local_count: usize) -> Vec<Value> {
+        let mut locals = self.free_locals.pop().unwrap_or_default();
+        locals.clear();
+        locals.resize(local_count, Value::Null);
+        locals
+    }
+
+    #[inline]
+    fn pop_frame(&mut self) {
+        if let Some(frame) = self.frames.pop() {
+            if self.free_locals.len() < 64 {
+                self.free_locals.push(frame.locals);
+            }
+        }
+    }
+
     /// 終了・入力待ち・実行時エラーのいずれかになるまで実行する
     pub fn run(&mut self) -> VmOutcome {
         if self.finished {
@@ -220,7 +239,10 @@ impl Vm {
             return VmOutcome::WaitingForInput { prompt: None };
         }
 
-        loop {
+        let max_steps = self.config.max_steps;
+        let max_stack_size = self.config.max_stack_size;
+
+        'outer: loop {
             if self.frames.is_empty() {
                 self.finished = true;
                 return VmOutcome::Finished {
@@ -229,146 +251,425 @@ impl Vm {
                 };
             }
 
-            if self.steps >= self.config.max_steps {
-                let line = self.current_line();
-                self.finished = true;
-                return VmOutcome::RuntimeError(Diagnostic::runtime(
-                    format!(
-                        "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
-                        self.config.max_steps
-                    ),
-                    line,
-                ));
-            }
-
             let frame_idx = self.frames.len() - 1;
             let func_id = self.frames[frame_idx].func_id as usize;
-            let ip = self.frames[frame_idx].ip;
-            let chunk = &self.program.functions[func_id];
+            let mut ip = self.frames[frame_idx].ip;
+            let mut steps = self.steps;
 
-            if ip >= chunk.code.len() {
-                self.frames.pop();
-                continue;
-            }
+            // Inner hot loop: borrows code, constants, locals, and stack directly without re-indexing `self.frames`.
+            let slow_op: Option<(OpCode, usize)> = {
+                let code = &self.program.functions[func_id].code;
+                let constants = &self.program.constants;
+                let locals = &mut self.frames[frame_idx].locals;
+                let stack = &mut self.stack;
 
-            let op = chunk.code[ip];
-            self.frames[frame_idx].ip = ip + 1;
-            self.steps += 1;
+                loop {
+                    if steps >= max_steps {
+                        self.steps = steps;
+                        self.frames[frame_idx].ip = ip;
+                        let line = self.current_line();
+                        self.finished = true;
+                        return VmOutcome::RuntimeError(Diagnostic::runtime(
+                            format!(
+                                "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
+                                max_steps
+                            ),
+                            line,
+                        ));
+                    }
+                    if ip >= code.len() {
+                        break None;
+                    }
+                    let op = code[ip];
+                    let op_ip = ip;
+                    ip += 1;
+                    steps += 1;
 
-            // Hot-loop fast path for frequent primitive/branch/local opcodes
+                    match op {
+                        OpCode::IncLocalInt(slot, delta) => {
+                            if let Value::Int(ref mut n) = locals[slot as usize] {
+                                *n = n.wrapping_add(delta);
+                            } else {
+                                let cur = locals[slot as usize].as_int().unwrap_or(0);
+                                locals[slot as usize] = Value::Int(cur.wrapping_add(delta));
+                            }
+                        }
+                        OpCode::IncLocalLong(slot, delta) => {
+                            if let Value::Long(ref mut n) = locals[slot as usize] {
+                                *n = n.wrapping_add(delta as i64);
+                            } else {
+                                let cur = locals[slot as usize].as_long().unwrap_or(0);
+                                locals[slot as usize] = Value::Long(cur.wrapping_add(delta as i64));
+                            }
+                        }
+                        OpCode::AddAssignLocalInt(slot) => {
+                            let rhs = match stack.pop() {
+                                Some(Value::Int(n)) => n,
+                                Some(other) => other.as_int().unwrap_or(0),
+                                None => 0,
+                            };
+                            if let Value::Int(ref mut n) = locals[slot as usize] {
+                                *n = n.wrapping_add(rhs);
+                            } else {
+                                let cur = locals[slot as usize].as_int().unwrap_or(0);
+                                locals[slot as usize] = Value::Int(cur.wrapping_add(rhs));
+                            }
+                        }
+                        OpCode::AddAssignLocalLong(slot) => {
+                            let rhs = match stack.pop() {
+                                Some(Value::Long(n)) => n,
+                                Some(other) => other.as_long().unwrap_or(0),
+                                None => 0,
+                            };
+                            if let Value::Long(ref mut n) = locals[slot as usize] {
+                                *n = n.wrapping_add(rhs);
+                            } else {
+                                let cur = locals[slot as usize].as_long().unwrap_or(0);
+                                locals[slot as usize] = Value::Long(cur.wrapping_add(rhs));
+                            }
+                        }
+                        OpCode::AddAssignLocalDouble(slot) => {
+                            let rhs = match stack.pop() {
+                                Some(Value::Double(d)) => d,
+                                Some(other) => other.as_double().unwrap_or(0.0),
+                                None => 0.0,
+                            };
+                            if let Value::Double(ref mut d) = locals[slot as usize] {
+                                *d += rhs;
+                            } else {
+                                let cur = locals[slot as usize].as_double().unwrap_or(0.0);
+                                locals[slot as usize] = Value::Double(cur + rhs);
+                            }
+                        }
+                        OpCode::JumpIfGeLocalInt(a, b, offset) => {
+                            let va = match locals[a as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            let vb = match locals[b as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            if va >= vb {
+                                ip = (ip as isize + offset as isize) as usize;
+                            }
+                        }
+                        OpCode::JumpIfGtLocalInt(a, b, offset) => {
+                            let va = match locals[a as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            let vb = match locals[b as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            if va > vb {
+                                ip = (ip as isize + offset as isize) as usize;
+                            }
+                        }
+                        OpCode::JumpIfGeLocalIntConst(a, k, offset) => {
+                            let va = match locals[a as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            if va >= k {
+                                ip = (ip as isize + offset as isize) as usize;
+                            }
+                        }
+                        OpCode::JumpIfGtLocalIntConst(a, k, offset) => {
+                            let va = match locals[a as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            if va > k {
+                                ip = (ip as isize + offset as isize) as usize;
+                            }
+                        }
+                        OpCode::JumpIfGeLocalLong(a, b, offset) => {
+                            let va = match locals[a as usize] {
+                                Value::Long(n) => n,
+                                ref other => other.as_long().unwrap_or(0),
+                            };
+                            let vb = match locals[b as usize] {
+                                Value::Long(n) => n,
+                                ref other => other.as_long().unwrap_or(0),
+                            };
+                            if va >= vb {
+                                ip = (ip as isize + offset as isize) as usize;
+                            }
+                        }
+                        OpCode::JumpIfGtLocalLong(a, b, offset) => {
+                            let va = match locals[a as usize] {
+                                Value::Long(n) => n,
+                                ref other => other.as_long().unwrap_or(0),
+                            };
+                            let vb = match locals[b as usize] {
+                                Value::Long(n) => n,
+                                ref other => other.as_long().unwrap_or(0),
+                            };
+                            if va > vb {
+                                ip = (ip as isize + offset as isize) as usize;
+                            }
+                        }
+                        OpCode::LoadLocalModIntConst(slot, k) => {
+                            let va = match locals[slot as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            stack.push(Value::Int(va.wrapping_rem(k)));
+                        }
+                        OpCode::LoadLocalModLongConst(slot, k) => {
+                            let va = match locals[slot as usize] {
+                                Value::Long(n) => n,
+                                ref other => other.as_long().unwrap_or(0),
+                            };
+                            stack.push(Value::Long(va.wrapping_rem(k as i64)));
+                        }
+                        OpCode::ArrayGetLocal(arr_slot, idx_slot) => {
+                            let idx = match locals[idx_slot as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            if let Value::Array(ref rc) = locals[arr_slot as usize] {
+                                let borrow = rc.borrow();
+                                if idx >= 0 && (idx as usize) < borrow.len() {
+                                    let val = match &borrow[idx as usize] {
+                                        Value::Int(n) => Value::Int(*n),
+                                        Value::Long(n) => Value::Long(*n),
+                                        Value::Float(f) => Value::Float(*f),
+                                        Value::Double(d) => Value::Double(*d),
+                                        Value::Bool(b) => Value::Bool(*b),
+                                        Value::Char(c) => Value::Char(*c),
+                                        Value::Null => Value::Null,
+                                        other => other.clone(),
+                                    };
+                                    stack.push(val);
+                                    continue;
+                                }
+                            }
+                            break Some((op, op_ip));
+                        }
+                        OpCode::ArraySetLocalPop(arr_slot, idx_slot) => {
+                            let idx = match locals[idx_slot as usize] {
+                                Value::Int(n) => n,
+                                ref other => other.as_int().unwrap_or(0),
+                            };
+                            if let Value::Array(ref rc) = locals[arr_slot as usize] {
+                                let mut borrow = rc.borrow_mut();
+                                if idx >= 0 && (idx as usize) < borrow.len() {
+                                    borrow[idx as usize] = stack.pop().unwrap_or(Value::Null);
+                                    continue;
+                                }
+                            }
+                            break Some((op, op_ip));
+                        }
+                        OpCode::PushInt(n) => stack.push(Value::Int(n)),
+                        OpCode::PushTrue => stack.push(Value::Bool(true)),
+                        OpCode::PushFalse => stack.push(Value::Bool(false)),
+                        OpCode::PushNull => stack.push(Value::Null),
+                        OpCode::PushConst(idx) => {
+                            let val = match &constants[idx as usize] {
+                                Constant::Int(n) => Value::Int(*n),
+                                Constant::Long(n) => Value::Long(*n),
+                                Constant::Float(f) => Value::Float(*f),
+                                Constant::Double(d) => Value::Double(*d),
+                                Constant::String(s) => Value::Str(s.clone()),
+                            };
+                            stack.push(val);
+                        }
+                        OpCode::LoadLocal(slot) => {
+                            let val = match &locals[slot as usize] {
+                                Value::Int(n) => Value::Int(*n),
+                                Value::Long(n) => Value::Long(*n),
+                                Value::Float(f) => Value::Float(*f),
+                                Value::Double(d) => Value::Double(*d),
+                                Value::Bool(b) => Value::Bool(*b),
+                                Value::Char(c) => Value::Char(*c),
+                                Value::Null => Value::Null,
+                                other => other.clone(),
+                            };
+                            stack.push(val);
+                        }
+                        OpCode::StoreLocal(slot) => {
+                            if let Some(val) = stack.pop() {
+                                locals[slot as usize] = val;
+                            }
+                        }
+                        OpCode::AddInt => {
+                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Int(a.wrapping_add(b)));
+                        }
+                        OpCode::SubInt => {
+                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Int(a.wrapping_sub(b)));
+                        }
+                        OpCode::MulInt => {
+                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Int(a.wrapping_mul(b)));
+                        }
+                        OpCode::AddLong => {
+                            let b = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            stack.push(Value::Long(a.wrapping_add(b)));
+                        }
+                        OpCode::SubLong => {
+                            let b = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            stack.push(Value::Long(a.wrapping_sub(b)));
+                        }
+                        OpCode::MulLong => {
+                            let b = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            stack.push(Value::Long(a.wrapping_mul(b)));
+                        }
+                        OpCode::AddDouble => {
+                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            stack.push(Value::Double(a + b));
+                        }
+                        OpCode::SubDouble => {
+                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            stack.push(Value::Double(a - b));
+                        }
+                        OpCode::MulDouble => {
+                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            stack.push(Value::Double(a * b));
+                        }
+                        OpCode::DivDouble => {
+                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            stack.push(Value::Double(a / b));
+                        }
+                        OpCode::IntToLong => {
+                            let n = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Long(n as i64));
+                        }
+                        OpCode::IntToDouble => {
+                            let n = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Double(n as f64));
+                        }
+                        OpCode::LongToDouble => {
+                            let n = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            stack.push(Value::Double(n as f64));
+                        }
+                        OpCode::LtInt => {
+                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Bool(a < b));
+                        }
+                        OpCode::LeInt => {
+                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Bool(a <= b));
+                        }
+                        OpCode::GtInt => {
+                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Bool(a > b));
+                        }
+                        OpCode::GeInt => {
+                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
+                            stack.push(Value::Bool(a >= b));
+                        }
+                        OpCode::LtLong => {
+                            let b = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            stack.push(Value::Bool(a < b));
+                        }
+                        OpCode::LeLong => {
+                            let b = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            let a = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
+                            stack.push(Value::Bool(a <= b));
+                        }
+                        OpCode::LtDouble => {
+                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            stack.push(Value::Bool(a < b));
+                        }
+                        OpCode::LeDouble => {
+                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
+                            stack.push(Value::Bool(a <= b));
+                        }
+                        OpCode::Not => {
+                            let b = match stack.pop() { Some(Value::Bool(b)) => b, Some(v) => v.as_bool().unwrap_or(false), None => false };
+                            stack.push(Value::Bool(!b));
+                        }
+                        OpCode::Jump(offset) => {
+                            ip = (ip as isize + offset as isize) as usize;
+                        }
+                        OpCode::JumpIfFalse(offset) => {
+                            let cond = match stack.pop() {
+                                Some(Value::Bool(b)) => b,
+                                Some(v) => v.as_bool().unwrap_or(false),
+                                None => false,
+                            };
+                            if !cond {
+                                ip = (ip as isize + offset as isize) as usize;
+                            }
+                        }
+                        OpCode::JumpIfTrue(offset) => {
+                            let cond = match stack.pop() {
+                                Some(Value::Bool(b)) => b,
+                                Some(v) => v.as_bool().unwrap_or(false),
+                                None => false,
+                            };
+                            if cond {
+                                ip = (ip as isize + offset as isize) as usize;
+                            }
+                        }
+                        OpCode::Pop => {
+                            stack.pop();
+                        }
+                        OpCode::Dup => {
+                            if let Some(top) = stack.last() {
+                                let v = match top {
+                                    Value::Int(n) => Value::Int(*n),
+                                    Value::Long(n) => Value::Long(*n),
+                                    Value::Float(f) => Value::Float(*f),
+                                    Value::Double(d) => Value::Double(*d),
+                                    Value::Bool(b) => Value::Bool(*b),
+                                    Value::Char(c) => Value::Char(*c),
+                                    Value::Null => Value::Null,
+                                    other => other.clone(),
+                                };
+                                stack.push(v);
+                            }
+                        }
+                        _ => break Some((op, op_ip)),
+                    }
+                }
+            };
+
+            self.steps = steps;
+            self.frames[frame_idx].ip = ip;
+
+            let Some((op, op_ip)) = slow_op else {
+                self.pop_frame();
+                continue 'outer;
+            };
+
+            // Fast path for Return / ReturnVoid
             match op {
-                OpCode::PushInt(n) => {
-                    self.stack.push(Value::Int(n));
-                    continue;
-                }
-                OpCode::LoadLocal(slot) => {
-                    let val = match &self.frames[frame_idx].locals[slot as usize] {
-                        Value::Int(n) => Value::Int(*n),
-                        Value::Double(d) => Value::Double(*d),
-                        Value::Bool(b) => Value::Bool(*b),
-                        Value::Char(c) => Value::Char(*c),
-                        Value::Null => Value::Null,
-                        other => other.clone(),
-                    };
-                    self.stack.push(val);
-                    continue;
-                }
-                OpCode::StoreLocal(slot) => {
-                    if let Some(val) = self.stack.pop() {
-                        self.frames[frame_idx].locals[slot as usize] = val;
-                    }
-                    continue;
-                }
-                OpCode::AddInt => {
-                    let b = self.pop_int();
-                    let a = self.pop_int();
-                    self.stack.push(Value::Int(a.wrapping_add(b)));
-                    continue;
-                }
-                OpCode::SubInt => {
-                    let b = self.pop_int();
-                    let a = self.pop_int();
-                    self.stack.push(Value::Int(a.wrapping_sub(b)));
-                    continue;
-                }
-                OpCode::MulInt => {
-                    let b = self.pop_int();
-                    let a = self.pop_int();
-                    self.stack.push(Value::Int(a.wrapping_mul(b)));
-                    continue;
-                }
-                OpCode::LtInt => {
-                    let b = self.pop_int();
-                    let a = self.pop_int();
-                    self.stack.push(Value::Bool(a < b));
-                    continue;
-                }
-                OpCode::LeInt => {
-                    let b = self.pop_int();
-                    let a = self.pop_int();
-                    self.stack.push(Value::Bool(a <= b));
-                    continue;
-                }
-                OpCode::GtInt => {
-                    let b = self.pop_int();
-                    let a = self.pop_int();
-                    self.stack.push(Value::Bool(a > b));
-                    continue;
-                }
-                OpCode::GeInt => {
-                    let b = self.pop_int();
-                    let a = self.pop_int();
-                    self.stack.push(Value::Bool(a >= b));
-                    continue;
-                }
-                OpCode::Jump(offset) => {
-                    let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
-                    self.frames[frame_idx].ip = next_ip as usize;
-                    continue;
-                }
-                OpCode::JumpIfFalse(offset) => {
-                    let cond = self.stack.pop().and_then(|v| v.as_bool()).unwrap_or(false);
-                    if !cond {
-                        let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
-                        self.frames[frame_idx].ip = next_ip as usize;
-                    }
-                    continue;
-                }
-                OpCode::JumpIfTrue(offset) => {
-                    let cond = self.stack.pop().and_then(|v| v.as_bool()).unwrap_or(false);
-                    if cond {
-                        let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
-                        self.frames[frame_idx].ip = next_ip as usize;
-                    }
-                    continue;
-                }
-                OpCode::Pop => {
-                    self.stack.pop();
-                    continue;
-                }
-                OpCode::Dup => {
-                    if let Some(top) = self.stack.last() {
-                        let v = match top {
-                            Value::Int(n) => Value::Int(*n),
-                            Value::Double(d) => Value::Double(*d),
-                            Value::Bool(b) => Value::Bool(*b),
-                            Value::Char(c) => Value::Char(*c),
-                            Value::Null => Value::Null,
-                            other => other.clone(),
-                        };
-                        self.stack.push(v);
-                    }
-                    continue;
+                OpCode::Return | OpCode::ReturnVoid => {
+                    self.pop_frame();
+                    continue 'outer;
                 }
                 _ => {}
             }
 
-            let line = self.program.functions[func_id].lines[ip];
+            let line = self.program.functions[func_id].lines[op_ip];
             if let Some(outcome) = self.exec_op(op, line, frame_idx) {
                 return outcome;
             }
 
-            if self.stack.len() > self.config.max_stack_size {
+            if self.stack.len() > max_stack_size {
                 self.finished = true;
                 return VmOutcome::RuntimeError(
                     Diagnostic::runtime("スタック容量の上限を超えました", line)
@@ -1305,10 +1606,162 @@ impl Vm {
             }
             OpCode::Return => {
                 // Return value stays on top of stack
-                self.frames.pop();
+                self.pop_frame();
             }
             OpCode::ReturnVoid => {
-                self.frames.pop();
+                self.pop_frame();
+            }
+            OpCode::IncLocalInt(slot, delta) => {
+                let cur = self.frames[frame_idx].locals[slot as usize].as_int().unwrap_or(0);
+                self.frames[frame_idx].locals[slot as usize] = Value::Int(cur.wrapping_add(delta));
+            }
+            OpCode::IncLocalLong(slot, delta) => {
+                let cur = self.frames[frame_idx].locals[slot as usize].as_long().unwrap_or(0);
+                self.frames[frame_idx].locals[slot as usize] = Value::Long(cur.wrapping_add(delta as i64));
+            }
+            OpCode::AddAssignLocalInt(slot) => {
+                let rhs = self.pop_int();
+                let cur = self.frames[frame_idx].locals[slot as usize].as_int().unwrap_or(0);
+                self.frames[frame_idx].locals[slot as usize] = Value::Int(cur.wrapping_add(rhs));
+            }
+            OpCode::AddAssignLocalLong(slot) => {
+                let rhs = self.pop_long();
+                let cur = self.frames[frame_idx].locals[slot as usize].as_long().unwrap_or(0);
+                self.frames[frame_idx].locals[slot as usize] = Value::Long(cur.wrapping_add(rhs));
+            }
+            OpCode::AddAssignLocalDouble(slot) => {
+                let rhs = self.pop_double();
+                let cur = self.frames[frame_idx].locals[slot as usize].as_double().unwrap_or(0.0);
+                self.frames[frame_idx].locals[slot as usize] = Value::Double(cur + rhs);
+            }
+            OpCode::JumpIfGeLocalInt(a, b, offset) => {
+                let va = self.frames[frame_idx].locals[a as usize].as_int().unwrap_or(0);
+                let vb = self.frames[frame_idx].locals[b as usize].as_int().unwrap_or(0);
+                if va >= vb {
+                    let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = next_ip as usize;
+                }
+            }
+            OpCode::JumpIfGtLocalInt(a, b, offset) => {
+                let va = self.frames[frame_idx].locals[a as usize].as_int().unwrap_or(0);
+                let vb = self.frames[frame_idx].locals[b as usize].as_int().unwrap_or(0);
+                if va > vb {
+                    let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = next_ip as usize;
+                }
+            }
+            OpCode::JumpIfGeLocalIntConst(a, k, offset) => {
+                let va = self.frames[frame_idx].locals[a as usize].as_int().unwrap_or(0);
+                if va >= k {
+                    let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = next_ip as usize;
+                }
+            }
+            OpCode::JumpIfGtLocalIntConst(a, k, offset) => {
+                let va = self.frames[frame_idx].locals[a as usize].as_int().unwrap_or(0);
+                if va > k {
+                    let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = next_ip as usize;
+                }
+            }
+            OpCode::JumpIfGeLocalLong(a, b, offset) => {
+                let va = self.frames[frame_idx].locals[a as usize].as_long().unwrap_or(0);
+                let vb = self.frames[frame_idx].locals[b as usize].as_long().unwrap_or(0);
+                if va >= vb {
+                    let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = next_ip as usize;
+                }
+            }
+            OpCode::JumpIfGtLocalLong(a, b, offset) => {
+                let va = self.frames[frame_idx].locals[a as usize].as_long().unwrap_or(0);
+                let vb = self.frames[frame_idx].locals[b as usize].as_long().unwrap_or(0);
+                if va > vb {
+                    let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = next_ip as usize;
+                }
+            }
+            OpCode::LoadLocalModIntConst(slot, k) => {
+                let va = self.frames[frame_idx].locals[slot as usize].as_int().unwrap_or(0);
+                self.stack.push(Value::Int(va.wrapping_rem(k)));
+            }
+            OpCode::LoadLocalModLongConst(slot, k) => {
+                let va = self.frames[frame_idx].locals[slot as usize].as_long().unwrap_or(0);
+                self.stack.push(Value::Long(va.wrapping_rem(k as i64)));
+            }
+            OpCode::ArrayGetLocal(arr_slot, idx_slot) => {
+                let idx = self.frames[frame_idx].locals[idx_slot as usize].as_int().unwrap_or(0);
+                let target = self.frames[frame_idx].locals[arr_slot as usize].clone();
+                match target {
+                    Value::Array(rc) => {
+                        let borrow = rc.borrow();
+                        if idx < 0 || (idx as usize) >= borrow.len() {
+                            self.finished = true;
+                            return Some(VmOutcome::RuntimeError(
+                                Diagnostic::runtime(
+                                    format!("配列のインデックス {} が範囲外です（配列の長さ: {}）", idx, borrow.len()),
+                                    line,
+                                )
+                                .with_exception("ArrayIndexOutOfBoundsException"),
+                            ));
+                        }
+                        self.stack.push(borrow[idx as usize].clone());
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                "null の配列を参照しました（NullPointerException）",
+                                line,
+                            )
+                            .with_exception("NullPointerException"),
+                        ));
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "配列ではない値にインデックスアクセスしました",
+                            line,
+                        )));
+                    }
+                }
+            }
+            OpCode::ArraySetLocalPop(arr_slot, idx_slot) => {
+                let val = self.stack.pop().unwrap_or(Value::Null);
+                let idx = self.frames[frame_idx].locals[idx_slot as usize].as_int().unwrap_or(0);
+                let target = self.frames[frame_idx].locals[arr_slot as usize].clone();
+                match target {
+                    Value::Array(rc) => {
+                        let mut borrow = rc.borrow_mut();
+                        if idx < 0 || (idx as usize) >= borrow.len() {
+                            self.finished = true;
+                            return Some(VmOutcome::RuntimeError(
+                                Diagnostic::runtime(
+                                    format!("配列のインデックス {} が範囲外です（配列の長さ: {}）", idx, borrow.len()),
+                                    line,
+                                )
+                                .with_exception("ArrayIndexOutOfBoundsException"),
+                            ));
+                        }
+                        borrow[idx as usize] = val;
+                    }
+                    Value::Null => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                "null の配列に代入しようとしました（NullPointerException）",
+                                line,
+                            )
+                            .with_exception("NullPointerException"),
+                        ));
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+                            "配列ではない値にインデックス代入しました",
+                            line,
+                        )));
+                    }
+                }
             }
         }
         None
@@ -3235,7 +3688,7 @@ impl Vm {
                     )));
                 }
                 let local_count = self.program.functions[*func_id as usize].local_count as usize;
-                let mut locals = vec![Value::Null; local_count];
+                let mut locals = self.alloc_locals(local_count);
                 for (i, a) in args.into_iter().enumerate() {
                     if i < locals.len() {
                         locals[i] = a;
@@ -3392,7 +3845,7 @@ impl Vm {
             );
         }
         let local_count = self.program.functions[target_id as usize].local_count as usize;
-        let mut locals = vec![Value::Null; local_count];
+        let mut locals = self.alloc_locals(local_count);
         let argc = argc as usize;
         for i in (0..argc).rev() {
             locals[i] = self.stack.pop().unwrap_or(Value::Null);
