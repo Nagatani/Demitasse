@@ -3700,6 +3700,34 @@ fn issue53_null_object_and_wrapper_methods_throw_npe() {
     );
 }
 
+#[test]
+fn issue57_copyof_returns_immutable_collections() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            try { List.copyOf(new ArrayList<>(List.of(1))).add(2); } catch (UnsupportedOperationException e) { IO.println("list-copyof-add"); }
+            try { List.copyOf(List.of(1)).set(0, 2); } catch (UnsupportedOperationException e) { IO.println("list-copyof-set"); }
+            try { Set.copyOf(new HashSet<>(Set.of(1))).add(2); } catch (UnsupportedOperationException e) { IO.println("set-copyof-add"); }
+            try { Map.copyOf(new HashMap<>(Map.of("a", 1))).put("b", 2); } catch (UnsupportedOperationException e) { IO.println("map-copyof-put"); }
+
+            // Copying from copyOf into mutable constructor works
+            List<Integer> mutList = new ArrayList<>(List.copyOf(List.of(1)));
+            mutList.add(2);
+            IO.println(mutList);
+            Map<String, Integer> mutMap = new HashMap<>(Map.copyOf(Map.of("a", 1)));
+            mutMap.put("b", 2);
+            IO.println(mutMap.size());
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "list-copyof-add\nlist-copyof-set\nset-copyof-add\nmap-copyof-put\n[1, 2]\n2\n"
+    );
+}
+
 
 
 
