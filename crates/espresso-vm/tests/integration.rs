@@ -2681,6 +2681,61 @@ fn char_literal_unicode_escapes() {
     assert_eq!(out, "ABあ\n");
 }
 
+#[test]
+fn scanner_eof_throws_no_such_element_exception() {
+    let prog = compile(
+        r#"
+        import java.util.*;
+        void main() {
+            Scanner sc = new Scanner(System.in);
+            IO.println(sc.nextInt());
+            IO.println(sc.nextInt());
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm = Vm::new(prog, VmConfig::default());
+    vm.set_stdin("5".to_string());
+    match vm.run() {
+        VmOutcome::RuntimeError(diag) => {
+            assert_eq!(diag.exception.as_deref(), Some("NoSuchElementException"));
+            assert_eq!(vm.take_output(), "5\n");
+        }
+        other => panic!("expected NoSuchElementException, got {:?}", other),
+    }
+
+    let out = run_ok(
+        r#"
+        import java.util.*;
+        void main() {
+            Scanner sc = new Scanner("3000000000 1.5 true");
+            IO.println(sc.nextLong());
+            IO.println(sc.nextDouble());
+            IO.println(sc.nextBoolean());
+            try {
+                sc.nextDouble();
+                IO.println("BAD");
+            } catch (NoSuchElementException e) {
+                IO.println("EOF-DOUBLE");
+            }
+            try {
+                sc.nextLong();
+                IO.println("BAD");
+            } catch (NoSuchElementException e) {
+                IO.println("EOF-LONG");
+            }
+            try {
+                sc.nextBoolean();
+                IO.println("BAD");
+            } catch (NoSuchElementException e) {
+                IO.println("EOF-BOOL");
+            }
+        }
+        "#,
+    );
+    assert_eq!(out, "3000000000\n1.5\ntrue\nEOF-DOUBLE\nEOF-LONG\nEOF-BOOL\n");
+}
+
 
 
 

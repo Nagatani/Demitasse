@@ -111,16 +111,84 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::nextInt" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
+                let old_pos = st.pos;
                 if let Some(tok) = next_token(&mut st) {
                     if let Ok(n) = tok.parse::<i32>() {
                         return Some(Ok(Value::Int(n)));
                     }
+                    st.pos = old_pos;
+                    drop(st);
                     if let Some(o) = vm.raise_exception("InputMismatchException", format!("整数として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
                     }
+                    return Some(Ok(Value::Int(0)));
+                }
+                drop(st);
+                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                    return Some(Err(o));
                 }
             }
             Some(Ok(Value::Int(0)))
+        }
+        "Scanner::hasNextLong" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let st = rc.borrow();
+                let ok = peek_token(&st).is_some_and(|t| t.parse::<i64>().is_ok());
+                return Some(Ok(Value::Bool(ok)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Scanner::nextLong" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                let old_pos = st.pos;
+                if let Some(tok) = next_token(&mut st) {
+                    if let Ok(n) = tok.parse::<i64>() {
+                        return Some(Ok(Value::Long(n)));
+                    }
+                    st.pos = old_pos;
+                    drop(st);
+                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("long 整数として読み込めません: '{}'", tok), line) {
+                        return Some(Err(o));
+                    }
+                    return Some(Ok(Value::Long(0)));
+                }
+                drop(st);
+                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                    return Some(Err(o));
+                }
+            }
+            Some(Ok(Value::Long(0)))
+        }
+        "Scanner::hasNextFloat" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let st = rc.borrow();
+                let ok = peek_token(&st).is_some_and(|t| t.parse::<f32>().is_ok());
+                return Some(Ok(Value::Bool(ok)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "Scanner::nextFloat" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                let old_pos = st.pos;
+                if let Some(tok) = next_token(&mut st) {
+                    if let Ok(f) = tok.parse::<f32>() {
+                        return Some(Ok(Value::Float(f)));
+                    }
+                    st.pos = old_pos;
+                    drop(st);
+                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("float として読み込めません: '{}'", tok), line) {
+                        return Some(Err(o));
+                    }
+                    return Some(Ok(Value::Float(0.0)));
+                }
+                drop(st);
+                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                    return Some(Err(o));
+                }
+            }
+            Some(Ok(Value::Float(0.0)))
         }
         "Scanner::hasNextDouble" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
@@ -133,20 +201,38 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::nextDouble" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
+                let old_pos = st.pos;
                 if let Some(tok) = next_token(&mut st) {
                     if let Ok(d) = tok.parse::<f64>() {
                         return Some(Ok(Value::Double(d)));
                     }
+                    st.pos = old_pos;
+                    drop(st);
                     if let Some(o) = vm.raise_exception("InputMismatchException", format!("実数として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
                     }
+                    return Some(Ok(Value::Double(0.0)));
+                }
+                drop(st);
+                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                    return Some(Err(o));
                 }
             }
             Some(Ok(Value::Double(0.0)))
         }
+        "Scanner::hasNextBoolean" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                let st = rc.borrow();
+                let ok = peek_token(&st)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("false"));
+                return Some(Ok(Value::Bool(ok)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
         "Scanner::nextBoolean" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
+                let old_pos = st.pos;
                 if let Some(tok) = next_token(&mut st) {
                     if tok.eq_ignore_ascii_case("true") {
                         return Some(Ok(Value::Bool(true)));
@@ -154,6 +240,16 @@ pub(crate) fn dispatch_util_extra(
                     if tok.eq_ignore_ascii_case("false") {
                         return Some(Ok(Value::Bool(false)));
                     }
+                    st.pos = old_pos;
+                    drop(st);
+                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("真偽値として読み込めません: '{}'", tok), line) {
+                        return Some(Err(o));
+                    }
+                    return Some(Ok(Value::Bool(false)));
+                }
+                drop(st);
+                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                    return Some(Err(o));
                 }
             }
             Some(Ok(Value::Bool(false)))

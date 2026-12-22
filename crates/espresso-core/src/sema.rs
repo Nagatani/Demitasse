@@ -9174,9 +9174,21 @@ impl Analyzer {
             (BuiltinClass::Matcher, "reset") => Type::Builtin(BuiltinClass::Matcher),
 
             (BuiltinClass::Scanner, "useDelimiter") => Type::Builtin(BuiltinClass::Scanner),
-            (BuiltinClass::Scanner, "hasNext" | "hasNextLine" | "hasNextInt" | "hasNextDouble" | "nextBoolean") => Type::Boolean,
+            (
+                BuiltinClass::Scanner,
+                "hasNext"
+                | "hasNextLine"
+                | "hasNextInt"
+                | "hasNextLong"
+                | "hasNextFloat"
+                | "hasNextDouble"
+                | "hasNextBoolean"
+                | "nextBoolean",
+            ) => Type::Boolean,
             (BuiltinClass::Scanner, "next" | "nextLine") => Type::String,
-            (BuiltinClass::Scanner, "nextInt" | "nextLong") => Type::Int,
+            (BuiltinClass::Scanner, "nextInt") => Type::Int,
+            (BuiltinClass::Scanner, "nextLong") => Type::Long,
+            (BuiltinClass::Scanner, "nextFloat") => Type::Float,
             (BuiltinClass::Scanner, "nextDouble") => Type::Double,
             (BuiltinClass::Scanner, "close") => Type::Void,
 
@@ -9263,8 +9275,6 @@ impl Analyzer {
             }
         };
         let native_method = if bc == BuiltinClass::Random && method == "nextLong" {
-            "nextInt"
-        } else if bc == BuiltinClass::Scanner && method == "nextLong" {
             "nextInt"
         } else if matches!(bc, BuiltinClass::BigDecimal | BuiltinClass::BigInteger) && method == "longValue" {
             "intValue"
