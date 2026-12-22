@@ -3,8 +3,44 @@
 
 use super::*;
 
-/// `literal_width` に入れる、`Integer[]` のような配列を表す値
-pub(super) const BOXED_ARRAY: u8 = u8::MAX;
+/// 配列の要素が基本型か、`Integer` などのラッパー型か
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ArrayKind {
+    Primitive,
+    Boxed,
+}
+
+impl ArrayKind {
+    pub(super) fn of(ty: &TypeRef) -> Option<Self> {
+        match &ty.base {
+            _ if ty.dims == 0 => None,
+            base if base.is_primitive() => Some(Self::Primitive),
+            base if base.is_boxed_primitive() => Some(Self::Boxed),
+            _ => None,
+        }
+    }
+}
+
+/// ラムダ式が基本型の値を返す、標準の関数型インターフェースか
+fn returns_primitive(interface: &str) -> bool {
+    let to_primitive = ["ToInt", "ToLong", "ToDouble"].iter().any(|s| interface.starts_with(s));
+    to_primitive
+        || interface.ends_with("Predicate")
+        || interface.ends_with("ToIntFunction")
+        || interface.ends_with("ToLongFunction")
+        || interface.ends_with("ToDoubleFunction")
+        || interface == "BooleanSupplier"
+        || ["Int", "Long", "Double"].iter().any(|p| {
+            interface.strip_prefix(p).is_some_and(|rest| matches!(rest, "Supplier" | "UnaryOperator" | "BinaryOperator"))
+        })
+}
+
+/// 渡したラムダ式の結果を、基本型として使うメソッドか
+fn uses_primitive_result(method: &str) -> bool {
+    let kinds = ["Int", "Long", "Double"];
+    let prefixes = ["mapTo", "summing", "averaging", "summarizing", "comparing", "thenComparing"];
+    prefixes.iter().any(|p| method.strip_prefix(p).is_some_and(|kind| kinds.contains(&kind)))
+}
 
 pub(super) fn is_value_type(ty: Type) -> bool {
     ty.is_numeric() || ty == Type::Boolean
@@ -19,7 +55,7 @@ impl Analyzer {
         match &expr.kind {
             TypedExprKind::NullLit | TypedExprKind::CheckCast { .. } => true,
             TypedExprKind::GlobalGet(slot) => self.boxed_globals.contains(slot),
-            TypedExprKind::ArrayGet { target, .. } => self.is_boxed_var_expr(target),
+            TypedExprKind::ArrayGet { target, .. } => self.array_kind(target) == Some(ArrayKind::Boxed),
             TypedExprKind::CallClosure { .. } => true,
             TypedExprKind::Ternary { then_expr, else_expr, .. } => {
                 [then_expr, else_expr].iter().any(|e| e.ty == Type::Null || self.is_boxed_value(e))
@@ -59,11 +95,87 @@ impl Analyzer {
         }
     }
 
-    /// `int[]` と宣言した変数か（`Integer[]` かもしれないものは含めない）
-    pub(super) fn is_primitive_array_var(&self, expr: &TypedExpr) -> bool {
-        let TypedExprKind::LocalGet(slot) = expr.kind else { return false };
-        let mut vars = self.scopes.iter().rev().flat_map(|s| s.values());
-        vars.find(|v| v.slot == slot).is_some_and(|v| v.is_primitive_array)
+    /// 配列の式が、`int[]` と `Integer[]` のどちらで宣言されたものか。分からなければ `None`
+    pub(super) fn array_kind(&self, expr: &TypedExpr) -> Option<ArrayKind> {
+        match &expr.kind {
+            TypedExprKind::LocalGet(slot) => {
+                let mut vars = self.scopes.iter().rev().flat_map(|s| s.values());
+                vars.find(|v| v.slot == *slot)?.array_kind
+            }
+            TypedExprKind::GlobalGet(slot) => self.global_arrays.get(slot).copied(),
+            TypedExprKind::GetField { target, field_idx } => {
+                let Type::Class(cid) = target.ty else { return None };
+                let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx)?;
+                self.field_arrays.get(&(field.owner, field.name.clone())).copied()
+            }
+            TypedExprKind::ArrayGet { target, .. } => self.array_kind(target),
+            TypedExprKind::CallUser { func_id, .. } => self.func_arrays.get(func_id).copied(),
+            TypedExprKind::CallVirtual { receiver, method_name, .. } => {
+                let Type::Class(cid) = receiver.ty else { return None };
+                let mut methods = self.classes[cid as usize].methods.values().flatten();
+                let func_id = methods.find(|m| &m.key == method_name)?.func_id;
+                self.func_arrays.get(&func_id).copied()
+            }
+            TypedExprKind::CallNative { name, args } if name == "Array::clone" => self.array_kind(args.first()?),
+            _ => None,
+        }
+    }
+
+    /// `var a = new int[3];` のように、`var` で宣言した変数の配列の種類
+    pub(super) fn inferred_array_kind(&self, init: &Expr, value: &TypedExpr) -> Option<ArrayKind> {
+        match &init.kind {
+            ExprKind::NewArray { elem_ty, .. } => ArrayKind::of(&TypeRef { dims: 1, ..TypeRef::scalar(elem_ty.clone()) }),
+            ExprKind::ArrayLiteral { elem_ty: Some(ty), .. } => ArrayKind::of(ty),
+            _ => self.array_kind(value),
+        }
+    }
+
+    /// 宣言した型に合わせて、ラムダ式の結果を検査する
+    pub(super) fn check_declared_lambda(&mut self, declared: &TypeRef, value: &TypedExpr) {
+        if matches!(&declared.base, TypeAnn::Named(name) if returns_primitive(name)) {
+            self.unbox_lambda_result(value);
+        }
+    }
+
+    /// `mapToInt(x -> x)` のように、結果を基本型として使うメソッドに渡したラムダ式を検査する
+    pub(super) fn check_lambda_args(&mut self, method: &str, call: &TypedExpr) {
+        let (method, args) = match &call.kind {
+            // `collect(Collectors.summingInt(...))` は、1つの呼び出しにまとめられている
+            TypedExprKind::CallNative { name, args } => (name.strip_prefix("Collectors::").unwrap_or(method), args),
+            TypedExprKind::CallBuiltin { args, .. } => (method, args),
+            _ => return,
+        };
+        let is_number = method == "averaging" || uses_primitive_result(method);
+        if is_number || (method == "map" && args.first().is_some_and(is_primitive_stream)) {
+            for arg in args {
+                self.unbox_lambda_result(arg);
+            }
+        }
+    }
+
+    /// `Predicate` や、`int` を返す自作のインターフェースとして使うラムダ式か
+    pub(super) fn is_primitive_lambda(&self, target: Type) -> bool {
+        match target {
+            Type::Predicate(_) | Type::Comparator(_) => true,
+            Type::Class(cid) => {
+                let mut methods = self.classes[cid as usize].methods.values().flatten();
+                methods.find(|m| m.is_abstract).is_some_and(|m| !m.returns_boxed)
+            }
+            _ => false,
+        }
+    }
+
+    /// ラムダ式が返す値を基本型として扱い、`null` なら `NullPointerException` にする
+    pub(super) fn unbox_lambda_result(&mut self, lambda: &TypedExpr) {
+        let TypedExprKind::MakeClosure { func_id, .. } = lambda.kind else { return };
+        let name = format!("<lambda#{func_id}>");
+        let mut nulls = Vec::new();
+        if let Some(function) = self.lambda_functions.iter_mut().rev().find(|f| f.name == name) {
+            function.body.iter_mut().for_each(|s| unbox_returns(s, &mut nulls));
+        }
+        for line in nulls {
+            self.error("基本型を返すラムダ式で、null を返すことはできません", Span::new(0, 0, line, 1));
+        }
     }
 
     /// 自作のメソッドやコンストラクタの、`index` 番目の引数。
@@ -98,5 +210,49 @@ impl Analyzer {
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => (left, right),
             _ => (self.unbox(left), self.unbox(right)),
         }
+    }
+}
+
+/// 文の中の `return` の値に、`null` の検査を付ける。`return null` の行は `nulls` に加える
+fn unbox_returns(stmt: &mut TypedStmt, nulls: &mut Vec<u32>) {
+    match &mut stmt.kind {
+        TypedStmtKind::Return(Some(value)) => {
+            let is_safe = matches!(
+                value.kind,
+                TypedExprKind::UnboxCheck(_)
+                    | TypedExprKind::IntLit(_)
+                    | TypedExprKind::BoolLit(_)
+                    | TypedExprKind::Binary { .. }
+                    | TypedExprKind::Unary { .. }
+                    | TypedExprKind::InstanceOf { .. }
+            );
+            if !is_safe {
+                let line = value.line;
+                if value.ty == Type::Null {
+                    nulls.push(line);
+                }
+                let inner = std::mem::replace(value, error_typed_expr(line));
+                *value = TypedExpr { ty: inner.ty, line, kind: TypedExprKind::UnboxCheck(Box::new(inner)) };
+            }
+        }
+        TypedStmtKind::Block(body) => body.iter_mut().for_each(|s| unbox_returns(s, nulls)),
+        TypedStmtKind::If { then_branch, else_branch, .. } => {
+            unbox_returns(then_branch, nulls);
+            else_branch.iter_mut().for_each(|b| unbox_returns(b, nulls));
+        }
+        TypedStmtKind::While { body, .. }
+        | TypedStmtKind::DoWhile { body, .. }
+        | TypedStmtKind::For { body, .. }
+        | TypedStmtKind::ForEach { body, .. }
+        | TypedStmtKind::Labeled { stmt: body, .. } => unbox_returns(body, nulls),
+        TypedStmtKind::Switch { arms, .. } => {
+            arms.iter_mut().flat_map(|arm| &mut arm.body).for_each(|s| unbox_returns(s, nulls));
+        }
+        TypedStmtKind::TryCatch { try_body, catches, finally_body } => {
+            try_body.iter_mut().for_each(|s| unbox_returns(s, nulls));
+            catches.iter_mut().flat_map(|c| &mut c.body).for_each(|s| unbox_returns(s, nulls));
+            finally_body.iter_mut().flatten().for_each(|s| unbox_returns(s, nulls));
+        }
+        _ => {}
     }
 }

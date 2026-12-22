@@ -16,7 +16,7 @@ mod checks;
 mod collections;
 mod generics;
 mod library;
-use boxing::{is_value_type, BOXED_ARRAY};
+use boxing::{is_value_type, ArrayKind};
 use checks::int_width;
 use flow::{pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
 use checks::OwnMethod;
@@ -468,8 +468,8 @@ struct LocalVar {
     is_primitive: bool,
     /// `Object` 型と書いて宣言した
     is_declared_object: bool,
-    /// `int[]` のように、基本型の配列として宣言した
-    is_primitive_array: bool,
+    /// 配列なら、`int[]` と `Integer[]` のどちらで宣言したか
+    array_kind: Option<ArrayKind>,
     /// try の途中までで代入されたかもしれない
     maybe_assigned: bool,
     /// 定数式で初期化した final 変数なら、`constants` での番号
@@ -599,6 +599,12 @@ pub struct Analyzer {
     primitive_params: HashSet<(u16, usize)>,
     /// `Integer` などで宣言した static フィールド
     boxed_globals: HashSet<u16>,
+    /// 配列の static フィールド・フィールド・メソッドの戻り値が、基本型の配列かどうか
+    global_arrays: HashMap<u16, ArrayKind>,
+    field_arrays: HashMap<(u16, String), ArrayKind>,
+    func_arrays: HashMap<u16, ArrayKind>,
+    /// 解析中の `{1, 2}` を代入する配列の種類
+    literal_kind: Option<ArrayKind>,
     /// `PriorityQueue<T>` 型のフィールドの要素型
     queue_fields: HashMap<(u16, String), ElemType>,
     /// 解析中のメソッドが null を返せるか（`Integer` などを返す）
@@ -667,6 +673,10 @@ impl Analyzer {
             backing_inits: HashMap::new(),
             primitive_params: HashSet::new(),
             boxed_globals: HashSet::new(),
+            global_arrays: HashMap::new(),
+            field_arrays: HashMap::new(),
+            func_arrays: HashMap::new(),
+            literal_kind: None,
             queue_fields: HashMap::new(),
             returns_boxed: false,
             primitive_funcs: std::collections::HashSet::new(),
@@ -972,6 +982,9 @@ impl Analyzer {
             self.next_global_slot += 1;
             global_owner_class.push(None);
             self.note_global_width(slot, &g.ty, g.is_final);
+            if let Some(kind) = ArrayKind::of(&g.ty) {
+                self.global_arrays.insert(slot, kind);
+            }
             if !g.ty.base.is_primitive() {
                 self.boxed_globals.insert(slot);
             }
@@ -1045,6 +1058,9 @@ impl Analyzer {
                     let slot = self.next_global_slot;
                     self.next_global_slot += 1;
                     self.note_global_width(slot, &f.ty, f.is_final);
+                    if let Some(kind) = ArrayKind::of(&f.ty) {
+                        self.global_arrays.insert(slot, kind);
+                    }
                     if !f.ty.base.is_primitive() {
                         self.boxed_globals.insert(slot);
                     }
@@ -1075,6 +1091,9 @@ impl Analyzer {
                     }
                 } else {
                     let is_boxed = f.ty.dims == 0 && f.ty.base.is_boxed_primitive();
+                    if let Some(kind) = ArrayKind::of(&f.ty) {
+                        self.field_arrays.insert((i as u16, f.name.clone()), kind);
+                    }
                     if let ("__backing", Some(init)) = (f.name.as_str(), &f.init) {
                         self.backing_inits.insert(i as u16, init.kind.clone());
                     }
@@ -1455,6 +1474,7 @@ impl Analyzer {
             for (slot, gty, init_opt, span, name, is_static) in global_init_list {
                 self.in_static_method = is_static;
                 let val_expr = if let Some(expr) = init_opt {
+                    self.literal_kind = self.global_arrays.get(&slot).copied();
                     let te = self.analyze_expr_with_expected(&expr, Some(gty));
                     if !gty.is_array() {
                         let width = self.global_widths.get(&slot).copied().unwrap_or(0);
@@ -1527,6 +1547,7 @@ impl Analyzer {
             let mut body = Vec::new();
             for (slot, gty, init_opt, span, name) in static_fields {
                 let val_expr = if let Some(expr) = init_opt {
+                    self.literal_kind = self.global_arrays.get(&slot).copied();
                     let te = self.analyze_expr_with_expected(&expr, Some(gty));
                     if !gty.is_array() {
                         let width = self.global_widths.get(&slot).copied().unwrap_or(0);
@@ -1642,6 +1663,9 @@ impl Analyzer {
     }
 
     fn note_return_width(&mut self, func_id: u16, ty: &TypeRef) {
+        if let Some(kind) = ArrayKind::of(ty) {
+            self.func_arrays.insert(func_id, kind);
+        }
         if let Some(widths) = self.func_widths.get_mut(&func_id) {
             widths.0 = int_width(ty);
         }
@@ -1724,7 +1748,9 @@ impl Analyzer {
                 let fty = self.classes[cid as usize].fields[field_idx as usize].ty;
                 let queue_elem = self.queue_fields.get(&(cid, f.name.clone())).map(|e| e.to_type());
                 let saved = std::mem::replace(&mut self.comparator_lambda_param, queue_elem);
+                self.literal_kind = ArrayKind::of(&f.ty);
                 let te = self.analyze_expr_with_expected(init_expr, Some(fty));
+                self.check_declared_lambda(&f.ty, &te);
                 self.comparator_lambda_param = saved;
                 if !fty.is_array() {
                     self.check_narrowing(&te, int_width(&f.ty), init_expr.span);
@@ -2191,9 +2217,10 @@ impl Analyzer {
                     }
                     self.literal_width = match ty.dims {
                         0 => 0,
-                        _ if is_boxed_array => BOXED_ARRAY,
+                        _ if is_boxed_array => 0,
                         _ => int_width(ty),
                     };
+                    self.literal_kind = ArrayKind::of(ty);
                     let typed_init = init.as_ref().map(|expr| {
                         let te = if is_boxed_array {
                             if let ExprKind::ArrayLiteral { elem_ty: None, elements } = &expr.kind {
@@ -2201,7 +2228,7 @@ impl Analyzer {
                                 let mut typed_elems = Vec::with_capacity(elements.len());
                                 for el in elements {
                                     let is_nested = matches!(el.kind, ExprKind::ArrayLiteral { .. });
-                                    self.literal_width = if is_nested { BOXED_ARRAY } else { 0 };
+                                    self.literal_kind = if is_nested { Some(ArrayKind::Boxed) } else { None };
                                     let el_te = self.analyze_expr_with_expected(el, elem_expected);
                                     let el_te = if el_te.ty == Type::Null {
                                         el_te
@@ -2267,10 +2294,15 @@ impl Analyzer {
                     }
                 }
                 self.mark_primitive(name, ty);
+                if let Some(value) = &typed_init {
+                    self.check_declared_lambda(ty, value);
+                }
                 if let (TypeAnn::Var, Some(e)) = (&ty.base, &typed_init) {
                     let width = self.int_width_of(e);
+                    let kind = init.as_ref().and_then(|raw| self.inferred_array_kind(raw, e));
                     if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
                         v.int_width = width;
+                        v.array_kind = kind;
                     }
                 }
                 let is_constant_type = ty.dims == 0 && (ty.base.is_primitive() || resolved_ty == Type::String);
@@ -2490,6 +2522,10 @@ impl Analyzer {
                 let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let item_slot = self.declare_var(name, item_ty, *is_final, true, stmt.span);
+                let row_kind = ArrayKind::of(ty).or_else(|| self.array_kind(&ti)).filter(|_| item_ty.is_array());
+                if let Some(lv) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
+                    lv.array_kind = row_kind;
+                }
                 let is_boxed_item = ty.dims == 0 && (ty.base.is_boxed_primitive() || (ty.base == TypeAnn::Var && is_list));
                 if let Some(lv) = self.scopes.last_mut().and_then(|s| s.get_mut(name)).filter(|_| is_boxed_item) {
                     lv.is_boxed = true;
@@ -2502,7 +2538,7 @@ impl Analyzer {
                 self.next_slot -= 3;
 
                 let unboxes_item =
-                    ty.dims == 0 && ty.base.is_primitive() && (is_list || self.is_boxed_var_expr(&ti));
+                    ty.dims == 0 && ty.base.is_primitive() && (is_list || self.array_kind(&ti) == Some(ArrayKind::Boxed));
                 TypedStmtKind::ForEach {
                     unboxes_item,
                     iterable: ti,
@@ -2629,7 +2665,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                     is_declared_object: false,
-                    is_primitive_array: false,
+                    array_kind: None,
                                             maybe_assigned: false,
                                             constant: None,
                                             int_width: 0,
@@ -2954,10 +2990,15 @@ impl Analyzer {
     }
 
     fn analyze_expr_with_expected(&mut self, expr: &Expr, expected: Option<Type>) -> TypedExpr {
+        if !matches!(expr.kind, ExprKind::ArrayLiteral { .. }) {
+            self.literal_kind = None;
+        }
         // 深く入れ子になりやすい式は、スタックを多く使う analyze_expr_inner を通さない
         let te = match &expr.kind {
             ExprKind::MethodCall { target, name, args } => {
-                self.analyze_method_call(target.as_deref(), name, args, expected, expr.span)
+                let call = self.analyze_method_call(target.as_deref(), name, args, expected, expr.span);
+                self.check_lambda_args(name, &call);
+                call
             }
             ExprKind::Binary { op, left, right } => self.analyze_binary(*op, left, right, expr.span),
             _ => self.analyze_expr_inner(expr, expected),
@@ -3388,7 +3429,7 @@ impl Analyzer {
                                     generic_arg0: None,
                                     is_primitive: false,
                     is_declared_object: false,
-                    is_primitive_array: false,
+                    array_kind: None,
                                     maybe_assigned: false,
                                     constant: None,
                                     int_width: 0,
@@ -4979,7 +5020,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                     is_declared_object: false,
-                    is_primitive_array: false,
+                    array_kind: None,
                                             maybe_assigned: false,
                                             constant: None,
                                             int_width: 0,
@@ -5078,13 +5119,15 @@ impl Analyzer {
                         }
                     }
                 };
+                // `new Integer[3]` の要素は、0 ではなく null で始まる
+                let initial = if elem_ty.is_boxed_primitive() { ElemType::Object } else { elem };
                 match (sizes.len(), *empty_dims) {
                     (1, 0) => {
                         let s0 = self.analyze_expr(&sizes[0]);
                         let s0 = self.coerce_to_primitive(s0, Type::Int, sizes[0].span, "配列サイズ");
                         TypedExpr {
                             kind: TypedExprKind::NewArray {
-                                elem,
+                                elem: initial,
                                 size: Box::new(s0),
                             },
                             ty: Type::Array(elem, 1),
@@ -5110,7 +5153,7 @@ impl Analyzer {
                         let s1 = self.coerce_to_primitive(s1, Type::Int, sizes[1].span, "配列の列数");
                         TypedExpr {
                             kind: TypedExprKind::NewArray2D {
-                                elem,
+                                elem: initial,
                                 rows: Box::new(s0),
                                 cols: Box::new(s1),
                             },
@@ -5154,23 +5197,24 @@ impl Analyzer {
 
                 let elem_expected = arr_ty.array_element_type();
                 let inherited = std::mem::take(&mut self.literal_width);
-                let holds_null = elem_ty.as_ref().map_or(inherited == BOXED_ARRAY, |t| t.base.is_boxed_primitive());
-                let is_boxed = elem_ty.as_ref().map_or(inherited == 0 || holds_null, |t| !t.base.is_primitive());
-                let inherited = if holds_null { 0 } else { inherited };
+                let inherited_kind = self.literal_kind.take();
+                let kind = elem_ty.as_ref().map_or(inherited_kind, ArrayKind::of);
+                let holds_null = kind == Some(ArrayKind::Boxed);
                 let width = elem_ty.as_ref().map_or(inherited, int_width);
                 let mut typed_elems = Vec::with_capacity(elements.len());
                 for el in elements {
                     self.literal_width = if matches!(el.kind, ExprKind::ArrayLiteral { .. }) {
-                        if holds_null { BOXED_ARRAY } else { width }
+                        width
                     } else {
                         0
                     };
+                    self.literal_kind = kind.filter(|_| matches!(el.kind, ExprKind::ArrayLiteral { .. }));
                     let te = self.analyze_expr_with_expected(el, elem_expected);
                     self.check_narrowing(&te, width, el.span);
                     let te = if te.ty == Type::Null && holds_null {
                         te
                     } else if let Some(et) = elem_expected {
-                        self.coerce_declared(te, et, is_boxed, el.span, "配列要素")
+                        self.coerce_declared(te, et, kind != Some(ArrayKind::Primitive), el.span, "配列要素")
                     } else {
                         te
                     };
@@ -5231,7 +5275,7 @@ impl Analyzer {
                 if !elem_ty.is_array() {
                     self.check_narrowing(&tv, self.int_width_of(&tt), value.span);
                 }
-                let coerced = self.coerce_declared(tv, elem_ty, !self.is_primitive_array_var(&tt), value.span, "配列要素への代入");
+                let coerced = self.coerce_declared(tv, elem_ty, self.array_kind(&tt) != Some(ArrayKind::Primitive), value.span, "配列要素への代入");
                 TypedExpr {
                     kind: TypedExprKind::ArraySet {
                         target: Box::new(tt),
@@ -5653,8 +5697,8 @@ impl Analyzer {
                             call
                         }
                     }
-                } else if ((boxed_l.is_some() || self.is_nullable_boxed(&tl)) && tr.ty == Type::Null)
-                    || ((boxed_r.is_some() || self.is_nullable_boxed(&tr)) && tl.ty == Type::Null)
+                } else if ((boxed_l.is_some() || self.is_boxed_value(&tl)) && tr.ty == Type::Null)
+                    || ((boxed_r.is_some() || self.is_boxed_value(&tr)) && tl.ty == Type::Null)
                 {
                     TypedExpr {
                         kind: TypedExprKind::Binary {
@@ -9250,6 +9294,7 @@ impl Analyzer {
                                     _ => "mapToLong",
                                 };
                                 let mapped = self.analyze_stream_method(receiver, elem, op, col_args, span);
+                                self.check_lambda_args(op, &mapped);
                                 let Type::Stream(e) = mapped.ty else { return mapped };
                                 let last = if col_name == "summingLong" { "sum" } else { "summaryStatistics" };
                                 return self.analyze_stream_method(mapped, e, last, &[], span);
@@ -11332,7 +11377,7 @@ impl Analyzer {
             // `(Integer) x`
             TypedExprKind::CheckCast { .. } => true,
             TypedExprKind::CallNative { name, .. } if name.ends_with("::valueOf") => true,
-            TypedExprKind::ArrayGet { target, .. } => self.is_boxed_var_expr(target),
+            TypedExprKind::ArrayGet { target, .. } => self.array_kind(target) == Some(ArrayKind::Boxed),
             _ => self.is_nullable_boxed(a) || Self::is_boxed_int_element(a),
         };
         args.iter().map(is_boxed).collect()
@@ -12507,7 +12552,7 @@ impl Analyzer {
                     generic_arg0: None,
                     is_primitive: false,
                     is_declared_object: false,
-                    is_primitive_array: false,
+                    array_kind: None,
                     maybe_assigned: false,
                     constant: None,
                     int_width: 0,
@@ -12896,14 +12941,18 @@ impl Analyzer {
             other => other,
         };
 
-        TypedExpr {
+        let lambda = TypedExpr {
             kind: TypedExprKind::MakeClosure {
                 func_id,
                 capture_slots,
             },
             ty: final_ty,
             line,
+        };
+        if self.is_primitive_lambda(lambda_ty) {
+            self.unbox_lambda_result(&lambda);
         }
+        lambda
     }
 
     fn is_variable_name(&self, name: &str) -> bool {
@@ -14153,7 +14202,7 @@ impl Analyzer {
                                 generic_arg0: None,
                                 is_primitive: false,
                     is_declared_object: false,
-                    is_primitive_array: false,
+                    array_kind: None,
                                 maybe_assigned: false,
                                 constant: None,
                                 int_width: 0,
