@@ -4897,6 +4897,10 @@ impl Vm {
                 _ => {}
             }
         }
+        if let ("Array::newMulti", Some((initial, sizes))) = (name, args.split_first()) {
+            let sizes: Vec<i32> = sizes.iter().map(|s| s.as_int().unwrap_or(0)).collect();
+            return self.new_multi_array(initial, &sizes, line);
+        }
         if name == "Array::clone" {
             return match args.first() {
                 Some(Value::Array(rc)) => Ok(Value::new_array(rc.borrow().clone())),
@@ -4918,6 +4922,9 @@ impl Vm {
             return res;
         }
         if let Some(res) = crate::stdlib_math::dispatch_math(self, name, args, line) {
+            return res;
+        }
+        if let Some(res) = crate::stdlib_bigint::dispatch_bigint(self, name, args, line) {
             return res;
         }
         if let Some(res) = crate::stdlib_time::dispatch_time(self, name, args, line) {
@@ -5672,6 +5679,33 @@ impl Vm {
             Value::Native(n) => lib(n.builtin_class().display_name()),
             _ => lib("Object"),
         }
+    }
+
+    /// `new int[2][3][4]` のような、3次元以上の配列
+    fn new_multi_array(&mut self, initial: &Value, sizes: &[i32], line: u32) -> Result<Value, VmOutcome> {
+        if let Some(size) = sizes.iter().find(|&&s| s < 0) {
+            let message = "配列のサイズに負の数は指定できません（NegativeArraySizeException）".to_string();
+            let outcome = self.raise_exception_jdk("NegativeArraySizeException", Some(size.to_string()), message, line);
+            return outcome.map_or(Ok(Value::Null), Err);
+        }
+        let mut count = 1usize;
+        let mut total = 0usize;
+        for &size in sizes {
+            count = count.saturating_mul(size as usize);
+            total = total.saturating_add(count);
+        }
+        if total > self.config.max_array_length {
+            self.finished = true;
+            let message = format!("配列の総要素数が上限（{}）を超えています", self.config.max_array_length);
+            return Err(VmOutcome::RuntimeError(Diagnostic::runtime(message, line).with_exception("OutOfMemoryError")));
+        }
+        fn build(initial: &Value, sizes: &[i32]) -> Value {
+            match sizes.split_first() {
+                Some((&size, rest)) => Value::new_array((0..size).map(|_| build(initial, rest)).collect()),
+                None => initial.clone(),
+            }
+        }
+        Ok(build(initial, sizes))
     }
 
     /// JDK と同じ形の ClassCastException のメッセージ

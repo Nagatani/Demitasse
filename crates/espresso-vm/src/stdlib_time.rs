@@ -14,6 +14,16 @@ pub(crate) fn dispatch_time(
             let v = args.first().and_then(|x| x.as_int()).unwrap_or(1).clamp(1, 7) as u8;
             Some(Ok(Value::Native(NativeValue::DayOfWeek(v))))
         }
+        "DayOfWeek::plus" | "DayOfWeek::minus" | "Month::plus" | "Month::minus" => {
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
+            let n = if name.ends_with("minus") { n.wrapping_neg() } else { n };
+            let shift = |v: u8, len: i64| ((i64::from(v) - 1 + n % len).rem_euclid(len) + 1) as u8;
+            Some(Ok(Value::Native(match args.first() {
+                Some(Value::Native(NativeValue::Month(v))) => NativeValue::Month(shift(*v, 12)),
+                Some(Value::Native(NativeValue::DayOfWeek(v))) => NativeValue::DayOfWeek(shift(*v, 7)),
+                _ => return None,
+            })))
+        }
         "DayOfWeek::getValue" => {
             if let Some(Value::Native(NativeValue::DayOfWeek(v))) = args.first() {
                 return Some(Ok(Value::Int(*v as i32)));

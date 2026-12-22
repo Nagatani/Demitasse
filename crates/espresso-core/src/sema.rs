@@ -547,6 +547,7 @@ pub struct Analyzer {
     next_slot: u16,
     max_slot: u16,
     current_return_type: Type,
+    labels: Vec<flow::LabelContext>,
     loop_depth: u32,
     switch_depth: u32,
     next_boxed_group: u32,
@@ -645,6 +646,7 @@ impl Analyzer {
             next_slot: 0,
             max_slot: 0,
             current_return_type: Type::Void,
+            labels: Vec::new(),
             loop_depth: 0,
             switch_depth: 0,
             next_boxed_group: 1,
@@ -1487,6 +1489,11 @@ impl Analyzer {
 
         // 5. Build <clinit> function if any global/static fields or static initializer blocks exist
         global_init_list.splice(0..0, constant_inits);
+        let enum_owners: HashMap<u16, u16> = (0u16..)
+            .zip(&program.classes)
+            .filter(|(_, c)| c.is_enum)
+            .flat_map(|(i, _)| self.classes[i as usize].static_fields.values().map(move |g| (g.slot, i)))
+            .collect();
         let init_function = if !global_init_list.is_empty() || !program.static_inits.is_empty() {
             let init_id = typed_functions.len() as u16;
             self.next_func_id = init_id + 1;
@@ -1497,8 +1504,9 @@ impl Analyzer {
             self.push_scope();
             let mut init_body = Vec::new();
             for (slot, gty, init_opt, span, name, is_static) in global_init_list {
-                self.in_static_method = is_static;
-                self.current_class = constant_owners.get(&slot).copied();
+                self.in_static_method = is_static || enum_owners.contains_key(&slot);
+                self.current_class = constant_owners.get(&slot).or_else(|| enum_owners.get(&slot)).copied();
+                self.current_nest_host = self.current_class.map(|c| self.classes[c as usize].nest_host.clone());
                 let val_expr = if let Some(expr) = init_opt {
                     self.literal_kind = self.global_arrays.get(&slot).copied();
                     let te = self.analyze_expr_with_expected(&expr, Some(gty));
@@ -2415,6 +2423,8 @@ impl Analyzer {
                 if matches!(tc.kind, TypedExprKind::BoolLit(false)) {
                     self.error("while の条件が常に false なので、中の文は実行されません（unreachable statement）", cond.span);
                 }
+                // `while (!(o instanceof P p))` の p は、本体では使えず、ループのあとで使える
+                let when_false = self.hide_vars(&pattern_vars(cond, false));
                 self.loop_depth += 1;
                 self.loop_break_inits.push(Vec::new());
                 let tb = Box::new(self.analyze_stmt(body));
@@ -2425,15 +2435,24 @@ impl Analyzer {
                 if is_const_true && !breaks.is_empty() {
                     self.apply_intersection_initialized(&breaks);
                 }
+                if breaks.is_empty() {
+                    self.show_vars(when_false);
+                }
                 TypedStmtKind::While { cond: tc, body: tb }
             }
             StmtKind::DoWhile { body, cond } => {
                 self.loop_depth += 1;
                 self.loop_break_inits.push(Vec::new());
                 let tb = Box::new(self.analyze_stmt(body));
-                let _ = self.loop_break_inits.pop();
+                let breaks = self.loop_break_inits.pop().unwrap_or_default();
                 self.loop_depth -= 1;
+                self.push_scope();
                 let tc = self.analyze_condition(cond, "do-while 文の条件");
+                let when_false = self.hide_vars(&pattern_vars(cond, false));
+                self.pop_scope();
+                if breaks.is_empty() {
+                    self.show_vars(when_false);
+                }
                 TypedStmtKind::DoWhile { body: tb, cond: tc }
             }
             StmtKind::For {
@@ -2452,6 +2471,7 @@ impl Analyzer {
                 if let (Some(c), Some(TypedExpr { kind: TypedExprKind::BoolLit(false), .. })) = (cond, &tc) {
                     self.error("for の条件が常に false なので、中の文は実行されません（unreachable statement）", c.span);
                 }
+                let when_false = cond.as_ref().map(|c| self.hide_vars(&pattern_vars(c, false))).unwrap_or_default();
                 let tu: Vec<TypedExpr> = update.iter().map(|u| self.analyze_expr(u)).collect();
                 self.loop_depth += 1;
                 self.loop_break_inits.push(Vec::new());
@@ -2463,6 +2483,9 @@ impl Analyzer {
                     self.apply_intersection_initialized(&breaks);
                 }
                 self.pop_scope();
+                if breaks.is_empty() {
+                    self.show_vars(when_false);
+                }
                 TypedStmtKind::For {
                     init: ti,
                     cond: tc,
@@ -2934,15 +2957,11 @@ impl Analyzer {
                 }
                 TypedStmtKind::Throw(value)
             }
-            StmtKind::Labeled { label, stmt } => {
-                let ts = self.analyze_stmt(stmt);
-                TypedStmtKind::Labeled {
-                    label: label.clone(),
-                    stmt: Box::new(ts),
-                }
-            }
+            StmtKind::Labeled { label, stmt } => self.analyze_labeled(label, stmt),
             StmtKind::Break(label) => {
-                if self.loop_depth == 0 && self.switch_depth == 0 {
+                if let Some(label) = label {
+                    self.check_label(label, false, stmt.span);
+                } else if self.loop_depth == 0 && self.switch_depth == 0 {
                     self.error(
                         "break 文はループまたは switch 文の中でのみ使用できます",
                         stmt.span,
@@ -2959,6 +2978,8 @@ impl Analyzer {
             StmtKind::Continue(label) => {
                 if self.loop_depth == 0 {
                     self.error("continue 文はループ（for / while / do-while）の中でのみ使用できます", stmt.span);
+                } else if let Some(label) = label {
+                    self.check_label(label, true, stmt.span);
                 }
                 TypedStmtKind::Continue(label.clone())
             }
@@ -4250,6 +4271,21 @@ impl Analyzer {
                             line,
                         };
                     }
+                    let time_constant = match (q.as_str(), name.as_str()) {
+                        ("LocalDate", "MIN") => Some((BuiltinClass::LocalDate, vec![-999_999_999, 1, 1])),
+                        ("LocalDate", "MAX") => Some((BuiltinClass::LocalDate, vec![999_999_999, 12, 31])),
+                        ("LocalDate", "EPOCH") => Some((BuiltinClass::LocalDate, vec![1970, 1, 1])),
+                        ("LocalTime", "MIN" | "MIDNIGHT") => Some((BuiltinClass::LocalTime, vec![0, 0])),
+                        ("LocalTime", "NOON") => Some((BuiltinClass::LocalTime, vec![12, 0])),
+                        ("LocalTime", "MAX") => Some((BuiltinClass::LocalTime, vec![23, 59, 59, 999_999_999])),
+                        _ => None,
+                    };
+                    if let Some((class, parts)) = time_constant {
+                        let part = |n| TypedExpr { kind: TypedExprKind::IntLit(n), ty: Type::Int, line };
+                        let args = parts.into_iter().map(part).collect();
+                        let kind = TypedExprKind::CallNative { name: format!("{}::of", class.display_name()), args };
+                        return TypedExpr { kind, ty: Type::Builtin(class), line };
+                    }
                     if q == "StandardCharsets" {
                         let cs = match name.as_str() {
                             "UTF_8" => Some("UTF-8"),
@@ -5229,14 +5265,22 @@ impl Analyzer {
                             line,
                         }
                     }
-                    (n, e) => {
-                        self.error(
-                            format!("Phase 2 では 1次元・2次元配列のみ対応しています（{}次元が指定されました）", n + e as usize),
-                            expr.span,
-                        );
+                    (n, empty) => {
+                        let dims = n as u8 + *empty_dims;
+                        // 大きさを書かなかった次元の要素は null
+                        let initial = if empty > 0 || elem.to_type().is_reference() || initial == ElemType::Object {
+                            TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line }
+                        } else {
+                            default_typed_expr(elem.to_type(), line)
+                        };
+                        let mut args = vec![initial];
+                        for size in sizes {
+                            let value = self.analyze_expr(size);
+                            args.push(self.coerce_to_primitive(value, Type::Int, size.span, "配列のサイズ"));
+                        }
                         TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::Error,
+                            kind: TypedExprKind::CallNative { name: "Array::newMulti".to_string(), args },
+                            ty: Type::Array(elem, dims),
                             line,
                         }
                     }
@@ -8040,7 +8084,7 @@ impl Analyzer {
             );
         }
         for (ta, a) in pre_analyzed.into_iter().zip(args.iter()) {
-            let ta = self.coerce_for_assignment(ta, inferred_ty, a.span, "List.of の要素");
+            let ta = self.coerce_element(ta, inferred_ty, a.span, "List.of の要素");
             typed_args.push(ta);
         }
         let ty = match elem {
@@ -8097,7 +8141,7 @@ impl Analyzer {
         let elem = type_to_elem_opt(inferred_ty);
         let mut typed_args = Vec::with_capacity(args.len());
         for (ta, a) in analyzed.into_iter().zip(args) {
-            typed_args.push(self.coerce_for_assignment(ta, inferred_ty, a.span, "Set.of の要素"));
+            typed_args.push(self.coerce_element(ta, inferred_ty, a.span, "Set.of の要素"));
         }
         TypedExpr {
             kind: TypedExprKind::BuildSet(typed_args),
@@ -12562,13 +12606,6 @@ impl Analyzer {
         } else if tr.dims == 0 {
             self.resolve_type_ann(&tr.base, span, allow_void, allow_var)
         } else {
-            if tr.dims > 2 {
-                self.error(
-                    format!("1次元・2次元配列のみ対応しています（{}次元）", tr.dims),
-                    span,
-                );
-                return Type::Error;
-            }
             match self.resolve_elem_type(&tr.base, span) {
                 Some(elem) => Type::Array(elem, tr.dims),
                 None => Type::Error,
@@ -12834,6 +12871,8 @@ impl Analyzer {
         } else if let Some((slot, _)) = self.try_capture_outer_var("this", span) {
             slot
         } else {
+            // static フィールドの初期値や static ブロックの中
+            self.error("static の場所では、this やインスタンスメソッドは使えません", span);
             0
         }
     }
@@ -12995,6 +13034,7 @@ impl Analyzer {
         let saved_ret = self.current_return_type;
         let saved_lambda_return = self.lambda_return.take();
         let saved_loop = self.loop_depth;
+        let saved_labels = std::mem::take(&mut self.labels);
         let saved_switch = self.switch_depth;
 
         let is_class = std::mem::take(&mut self.next_lambda_is_class);
@@ -13093,6 +13133,7 @@ impl Analyzer {
         self.max_slot = saved_max_slot;
         self.current_return_type = saved_ret;
         self.loop_depth = saved_loop;
+        self.labels = saved_labels;
         self.switch_depth = saved_switch;
 
         let func_id = self.next_func_id;
@@ -14118,15 +14159,27 @@ impl Analyzer {
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "pow" | "abs"
                 | "negate" | "min" | "max" | "setScale" | "stripTrailingZeros",
             ) => Type::Builtin(BuiltinClass::BigDecimal),
-            (BuiltinClass::BigDecimal, "compareTo" | "scale" | "signum" | "intValue") => Type::Int,
+            (BuiltinClass::BigDecimal, "compareTo" | "scale" | "precision" | "signum" | "intValue") => Type::Int,
             (BuiltinClass::BigDecimal, "longValue") => Type::Long,
             (BuiltinClass::BigDecimal, "doubleValue") => Type::Double,
             (BuiltinClass::BigDecimal, "toPlainString") => Type::String,
             (
                 BuiltinClass::BigInteger,
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "mod" | "pow" | "gcd"
-                | "abs" | "negate" | "min" | "max",
+                | "abs" | "negate" | "min" | "max" | "sqrt" | "and" | "or" | "xor" | "not" | "modPow"
+                | "nextProbablePrime",
             ) => Type::Builtin(BuiltinClass::BigInteger),
+            (BuiltinClass::BigInteger, "shiftLeft" | "shiftRight" | "testBit" | "isProbablePrime" | "toString")
+                if args.len() == 1 =>
+            {
+                let arg = call_args.remove(1);
+                call_args.push(self.coerce_for_assignment(arg, Type::Int, args[0].span, &format!("BigInteger.{method} の引数")));
+                match method {
+                    "toString" => Type::String,
+                    "testBit" | "isProbablePrime" => Type::Boolean,
+                    _ => Type::Builtin(BuiltinClass::BigInteger),
+                }
+            }
             (BuiltinClass::BigInteger, "compareTo" | "signum" | "intValue" | "bitLength" | "bitCount") => Type::Int,
             (BuiltinClass::BigInteger, "longValue") => Type::Long,
             (BuiltinClass::BigInteger, "doubleValue") => Type::Double,
@@ -14209,6 +14262,7 @@ impl Analyzer {
             (BuiltinClass::DateTimeFormatter, "withResolverStyle" | "withLocale") => {
                 Type::Builtin(BuiltinClass::DateTimeFormatter)
             }
+            (BuiltinClass::DayOfWeek | BuiltinClass::Month, "plus" | "minus") if args.len() == 1 => Type::Builtin(bc),
             (BuiltinClass::DayOfWeek, "getValue") => Type::Int,
             (BuiltinClass::DayOfWeek, "name") => Type::String,
             (BuiltinClass::Month, "getValue" | "length") => Type::Int,

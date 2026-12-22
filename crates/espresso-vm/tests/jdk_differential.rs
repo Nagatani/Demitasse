@@ -14314,6 +14314,572 @@ class Main {
 "#,
         expected_output: "aab\naab\naaa\n{1=Optional[x], 2=Optional[aa]}\naaaa\n3:1 3:2 3\nOptional.empty OptionalInt[5]OptionalDouble[0.0]Optional[4]\ncmp\n",
     },
+    PositiveCase {
+        name: "issue140_arrays_3d",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    static int[][] f(int[][][] a){
+        return new int[][]{a[0][0],{1,2,a[1][2][3]}};
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        int[][][] c=new int[2][3][4];
+        c[1][2][3]=5;
+        c[0][0][0]++;
+        int s=0;
+        for(int[][] a:c) for(int[] b:a) for(int x:b) s+=x;
+        System.out.println(s+" "+c.length+c[0].length+c[0][0].length);
+        int[][][] l={{{1,2},{3}},{{4}}};
+        System.out.println(Arrays.deepToString(l)+l[0][1][0]+l[1].length);
+        String[][][] t=new String[1][2][];
+        System.out.println(t[0][1]+Arrays.deepToString(t));
+        t[0][0]=new String[]{"a"};
+        System.out.println(t[0][0][0]);
+        char[][][] g=new char[2][][];
+        g[0]=new char[][]{"xy".toCharArray()};
+        System.out.println(g[0][0][1]);
+        System.out.println(f(c)[1][2]);
+        long[][][][] q=new long[2][2][2][2];
+        q[1][1][1][1]=9L;
+        System.out.println(q[1][1][1][1]+q[0][0][0][0]);
+        Integer[][][] n=new Integer[1][1][1];
+        System.out.println(n[0][0][0]);
+        boolean[][][] vis=new boolean[3][3][3];
+        vis[0][1][2]=true;
+        System.out.println(vis[0][1][2]&&!vis[2][1][0]);
+        try{
+            int[][][] z=new int[1][-2][3];
+        }catch(NegativeArraySizeException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            c[2][0][0]=1;
+        }catch(ArrayIndexOutOfBoundsException e){
+            System.out.println(e.getMessage());
+        }
+        int[][][] u=c.clone();
+        System.out.println(u[1]==c[1]);
+        List<int[][][]> w=new ArrayList<>();
+        w.add(c);
+        System.out.println(w.get(0)[1][2][3]);
+        var h=new int[][][]{{{7}}};
+        System.out.println(h[0][0][0]);
+
+    }
+
+}
+"#,
+        expected_output: "6 234\n[[[1, 2], [3]], [[4]]]31\nnull[[null, null]]\na\ny\n5\n9\nnull\ntrue\n-2\nIndex 2 out of bounds for length 2\ntrue\n5\n7\n",
+    },
+    PositiveCase {
+        name: "issue140_bigdecimal_precision",
+        source: r#"
+import java.io.*;
+
+import java.math.*;
+import java.time.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(new BigDecimal("12.30").precision()+" "+BigDecimal.ZERO.precision()+new BigDecimal("0.001").precision()+new BigDecimal("-100").precision()+new BigDecimal("0.00").precision());
+
+    }
+
+}
+"#,
+        expected_output: "4 1131\n",
+    },
+    PositiveCase {
+        name: "issue140_biginteger_bits",
+        source: r#"
+import java.io.*;
+
+import java.math.*;
+import java.time.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        BigInteger a=new BigInteger("123456789012345678901234567890"),b=BigInteger.valueOf(-255);
+        System.out.println(a.sqrt()+" "+a.multiply(a).sqrt().equals(a)+BigInteger.ZERO.sqrt()+new BigInteger("143").sqrt());
+
+        System.out.println(a.and(b)+" "+a.or(b)+" "+a.xor(b)+" "+a.not()+" "+b.not()+BigInteger.ZERO.not());
+
+        System.out.println(a.shiftLeft(70)+" "+a.shiftRight(65)+" "+b.shiftRight(3)+" "+b.shiftRight(100)+" "+b.shiftLeft(3)+" "+a.shiftLeft(-3)+BigInteger.ONE.shiftLeft(32));
+
+        System.out.println(a.toString(16)+" "+b.toString(2)+" "+a.toString(36)+BigInteger.ZERO.toString(2)+a.toString()+" "+a.testBit(0)+a.testBit(1)+b.testBit(200)+b.testBit(1));
+
+        System.out.println(BigInteger.valueOf(3).modPow(BigInteger.valueOf(4),BigInteger.valueOf(5))+" "+a.modPow(a,new BigInteger("1000000007"))+" "+b.modPow(BigInteger.valueOf(3),BigInteger.valueOf(1000))+BigInteger.TWO.modPow(BigInteger.ZERO,BigInteger.ONE));
+
+        StringBuilder s=new StringBuilder();
+        for(int i=-2;i<60;i++) if(BigInteger.valueOf(i).isProbablePrime(20)) s.append(i).append(",");
+        System.out.println(s);
+        System.out.println(BigInteger.TWO.pow(127).subtract(BigInteger.ONE).isProbablePrime(50)+" "+BigInteger.TWO.pow(67).subtract(BigInteger.ONE).isProbablePrime(50)+" "+new BigInteger("1000000000").nextProbablePrime()+BigInteger.ZERO.nextProbablePrime()+BigInteger.valueOf(3215031751L).isProbablePrime(20));
+
+        try{
+            b.sqrt();
+        }catch(ArithmeticException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            a.modPow(a,BigInteger.ZERO);
+        }catch(ArithmeticException e){
+            System.out.println(e.getMessage());
+        }
+        BigInteger x=new BigInteger("2305843009213693951");
+        System.out.println(x.shiftLeft(3).longValue()+" "+x.shiftRight(1).intValue());
+
+    }
+
+}
+"#,
+        expected_output: "351364182882014 true011\n123456789012345678901234567680 -45 -123456789012345678901234567725 -123456789012345678901234567891 254-1\n145752050628652680975897013633443949312730317455360 3346302971 -32 -1 -2040 154320986265432098626543209864294967296\n18ee90ff6c373e0ee4e3f0ad2 -11111111 byw97um9s91dlz68tsi0123456789012345678901234567890 falsetruetruefalse\n1 301787077 6250\n-2,2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59,\ntrue false 10000000072false\nNegative BigInteger\nBigInteger: modulus not positive\n-8 -1\n",
+    },
+    PositiveCase {
+        name: "issue140_enum_statics",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+enum Op{
+    A(1),B(2);
+    static final int cnt=values().length;
+    static int k=f();
+    static final Op D=valueOf("B");
+    static final Map<String,Op> M=mk();
+    static final List<Op> L=List.of(values());
+    static final Op LAST=values()[cnt-1];
+    final int v;
+    Op(int v){
+        this.v=v;
+    }
+    static int f(){
+        return A.v+B.v;
+    }
+    private static Map<String,Op> mk(){
+        Map<String,Op> m=new TreeMap<>();
+        for(Op x:values()) m.put(x.name(),x);
+        return m;
+    }
+    static Op of(String s){
+        return M.get(s);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(Op.cnt+Op.k+" "+Op.D+Op.M+Op.L.size()+Op.of("B")+Op.LAST);
+
+    }
+
+}
+"#,
+        expected_output: "5 B{A=A, B=B}2BB\n",
+    },
+    PositiveCase {
+        name: "issue140_float_literals",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        double a=.5,b=1.,d=.5e1,e=0x1p3,f=0x1.8p1,g=0xA.8p-1,h=1.e2;
+        float i=.25f,j=1.f,k=0x1p-2f;
+        System.out.println(a+" "+b+" "+d+" "+e+" "+f+" "+g+" "+h+" "+i+" "+j+" "+k+" "+1.d+(1.+.5)+" "+0x1P+4);
+        int[] q={1,2};
+        System.out.println(q[1]*.5);
+        System.out.println(0x1F+0xeL);
+
+    }
+
+}
+"#,
+        expected_output: "0.5 1.0 5.0 8.0 3.0 5.25 100.0 0.25 1.0 0.25 1.01.5 16.0\n1.0\n45\n",
+    },
+    PositiveCase {
+        name: "issue140_labeled_blocks",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    static int f(int k){
+        int x;
+        p:{
+            if(k==1){
+                x=10;
+                break p;
+            }
+            x=20;
+        }
+        return x;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        int n=1;
+        blk:{
+            if(n>0) break blk;
+            System.out.println("no");
+        }
+        a: if(n>0){
+            if(n==1) break a;
+            System.out.println("no");
+        }
+        b:{
+            for(int i=0;i<3;i++){
+                if(i==1) break b;
+                System.out.println("i"+i);
+            }
+            System.out.println("no");
+        }
+        c:{
+            for(int i=0;i<3;i++){
+                if(i==1) break;
+                System.out.println("c"+i);
+            }
+            System.out.println("yes");
+        }
+        d: try{
+            if(n==1) break d;
+            System.out.println("no");
+        }finally{
+            System.out.println("fin");
+        }
+        e:{
+            try{
+                break e;
+            }finally{
+                System.out.println("fin2");
+            }
+        }
+        for(int i=0;i<3;i++){
+            f:{
+                if(i==0) continue;
+                if(i==1) break f;
+                System.out.println("f"+i);
+            }
+            System.out.println("g"+i);
+        }
+        h:{
+            i:{
+                if(n==1) break h;
+            }
+            System.out.println("no");
+        }
+        switch(n){
+            case 1: j:{
+                if(n==1) break j;
+                System.out.println("no");
+            }
+            System.out.println("sw");
+            break;
+            default: System.out.println("no");
+        }
+        System.out.println(f(1)+f(2));
+
+        Runnable r=()->{
+            z:{
+                if(n>0) break z;
+                System.out.println("no");
+            }
+            System.out.println("lam");
+        };
+        r.run();
+
+    }
+
+}
+"#,
+        expected_output: "i0\nc0\nyes\nfin\nfin2\ng1\nf2\ng2\nsw\n30\nlam\n",
+    },
+    PositiveCase {
+        name: "issue140_labeled_iterable",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class R implements Iterable<Integer>{
+    public Iterator<Integer> iterator(){
+        return List.of(1,2,3).iterator();
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        a: for(int x:new R()){
+            for(int y:new R()){
+                if(y==2) continue a;
+                if(x==3) break a;
+                System.out.println(x+","+y);
+            }
+        }
+        b:{
+            for(int x:new R()){
+                if(x==2) break b;
+                System.out.println(x);
+            }
+        }
+        c: for(String s:new TreeMap<>(Map.of("k",1,"j",2)).keySet()){
+            for(;;){
+                System.out.println(s);
+                continue c;
+            }
+        }
+
+    }
+
+}
+"#,
+        expected_output: "1,1\n2,1\n1\nj\nk\n",
+    },
+    PositiveCase {
+        name: "issue140_labeled_loops2",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        o: while(true){
+            int k=0;
+            while(true){
+                if(++k>3) break o;
+                if(k==2) continue;
+                System.out.println(k);
+            }
+        }
+        p: do{
+            for(int i:new int[]{1,2,3}){
+                if(i==2) continue p;
+                System.out.println("p"+i);
+            }
+        }while(false);
+        q: for(int x:List.of(1,2,3)) for(int y:List.of(1,2)){
+            if(y==2) continue q;
+            if(x==3) break q;
+            System.out.println(x+""+y);
+        }
+        s: switch(1){
+            case 1: for(;;){
+                break s;
+            }
+        }
+        System.out.println("end");
+        final int v;
+        t: while(true){
+            v=5;
+            break t;
+        }
+        System.out.println(v);
+
+    }
+
+}
+"#,
+        expected_output: "1\n3\np1\n11\n21\nend\n5\n",
+    },
+    PositiveCase {
+        name: "issue140_null_in_of",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        try{
+            List.of(1,null);
+        }catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Set.of(null,2.5);
+        }catch(NullPointerException e){
+            System.out.println("npe2");
+        }
+        try{
+            List.of("a",null);
+        }catch(NullPointerException e){
+            System.out.println("npe3");
+        }
+        System.out.println(Arrays.asList(1,null,3)+""+Stream.of(1,null).toList());
+        List<Integer> l=Arrays.asList(null,2);
+        System.out.println(l.get(0));
+        try{
+            Map.of("a",null);
+        }catch(NullPointerException e){
+            System.out.println("npe4");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\nnpe2\nnpe3\n[1, null, 3][1, null]\nnull\nnpe4\n",
+    },
+    PositiveCase {
+        name: "issue140_pattern_after_loop",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object x="a";
+        while(!(x instanceof Integer i)){
+            x=5;
+        }
+        System.out.println(i+1);
+        Object y="b";
+        for(;!(y instanceof Integer j);){
+            y=7;
+        }
+        System.out.println(j+1);
+        Object z="c";
+        do{
+            z=9;
+        }while(!(z instanceof Integer k));
+        System.out.println(k+1);
+        Object w=1;
+        while(w instanceof Integer m && m<3){
+            w=m+1;
+        }
+        int m=4;
+        System.out.println(w+""+m);
+        do{
+            w="q";
+        }while(w instanceof Integer q);
+        String q="ok";
+        System.out.println(q);
+        for(Object u=1;u instanceof Integer t&&t<3;u=t+1) System.out.print(t);
+        int t=0;
+        System.out.println(t);
+
+    }
+
+}
+"#,
+        expected_output: "6\n8\n10\n34\nok\n120\n",
+    },
+    PositiveCase {
+        name: "issue140_static_init_anon",
+        source: r#"
+import java.util.function.*;
+
+import java.io.*;
+
+enum E{
+    A;
+    static final Supplier<Integer> r=new Supplier<Integer>(){
+        int n=2;
+        int h(){
+            return n;
+        }
+        public Integer get(){
+            return h()+this.n+hashCode()*0;
+        }
+    };
+    static int k=new Q().f();
+    int g(){
+        return f();
+    }
+    int f(){
+        return 7;
+    }
+}
+class Q{
+    static Q me=new Q();
+    int f(){
+        return 5;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(E.r.get()+E.k+E.A.g());
+
+    }
+
+}
+"#,
+        expected_output: "16\n",
+    },
+    PositiveCase {
+        name: "issue140_time_constants",
+        source: r#"
+import java.io.*;
+
+import java.math.*;
+import java.time.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(LocalDate.MAX+" "+LocalDate.MIN+" "+LocalDate.EPOCH+LocalTime.NOON+LocalTime.MIDNIGHT+LocalTime.MAX+LocalTime.MIN);
+
+        System.out.println(LocalDate.of(2024,1,1).isBefore(LocalDate.MAX)+""+LocalDate.of(2024,1,1).isAfter(LocalDate.MIN));
+
+        System.out.println(DayOfWeek.MONDAY.plus(8)+" "+DayOfWeek.MONDAY.minus(1)+DayOfWeek.SUNDAY.plus(-7)+Month.DECEMBER.plus(1)+Month.MARCH.minus(15)+Month.MAY.plus(1200L));
+
+        System.out.println(LocalDate.of(12345,1,2)+" "+LocalDate.of(5,1,2)+LocalDate.of(-5,1,2));
+
+    }
+
+}
+"#,
+        expected_output: "+999999999-12-31 -999999999-01-01 1970-01-0112:0000:0023:59:59.99999999900:00\ntruetrue\nTUESDAY SUNDAYSUNDAYJANUARYDECEMBERMAY\n+12345-01-02 0005-01-02-0005-01-02\n",
+    },
+    PositiveCase {
+        name: "issue140_unicode_ident",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int \u0061b=5;
+        System.out.println(ab+a\u0062);
+        String \u3042="x";
+        System.out.println(\u3042+あ);
+        \u0069nt z=3;
+        System.out.println(z);
+
+    }
+
+}
+"#,
+        expected_output: "10\nxx\n3\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -19825,6 +20391,405 @@ class Main {
     public static void main(String[] args) throws Exception {
 
         new java.math.BigInteger("1","2");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_array_3d_elem",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int[][][] a=new int[2][2][2];
+        a[0][0]=1;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_array_3d_size",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int[][][] a=new int[2]["a"][2];
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_array_3d_type",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int[][][] a=new int[2][2];
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_bigint_shift_type",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        new java.math.BigInteger("1").shiftLeft("a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_enum_static_instance",
+        source: r#"
+import java.io.*;
+
+enum E{
+    A;
+    static int k=f();
+    int f(){
+        return 1;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_hexfloat_no_exp",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        double d=0x1.8;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_label_block_break",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        a:{
+            break;
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_label_block_continue",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        a:{
+            for(;;){
+                continue a;
+            }
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_label_duplicate",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        a: for(;;){
+            a: for(;;){
+                break a;
+            }
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_label_lambda",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        a: for(;;){
+            Runnable r=()->{
+                break a;
+            };
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_label_missing",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        for(;;){
+            break foo;
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_label_missing_continue",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        for(;;){
+            continue foo;
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_label_uninit",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int x;
+        a:{
+            if(args.length>0) break a;
+            x=1;
+        }
+        System.out.println(x);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_list_of_null_type",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<Integer> l=List.of(null,"a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_pattern_after_break",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object x=1;
+        while(!(x instanceof Integer i)){
+            break;
+        }
+        System.out.println(i);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_pattern_do_true",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object x=1;
+        do{
+            x="";
+        }while(x instanceof Integer i);
+        System.out.println(i);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_pattern_in_body",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object x=1;
+        while(!(x instanceof Integer i)){
+            System.out.println(i);
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_pattern_true_after",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object x=1;
+        while(x instanceof Integer i){
+            x="";
+        }
+        System.out.println(i);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_static_block_instance",
+        source: r#"
+import java.io.*;
+
+enum E{
+    A;
+    static int k;
+    static{
+        k=f();
+    }
+    int f(){
+        return 1;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_static_field_instance",
+        source: r#"
+import java.io.*;
+
+class E{
+    static int k=f();
+    int f(){
+        return 1;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue140_static_field_this",
+        source: r#"
+import java.io.*;
+
+class E{
+    static E k=this;
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
 
     }
 

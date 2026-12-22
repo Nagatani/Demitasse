@@ -152,6 +152,15 @@ pub(super) fn const_int_with(expr: &TypedExpr, lookup: &dyn Fn(&TypedExpr) -> Op
     }
 }
 
+/// 解析中のラベル付きの文
+#[derive(Default)]
+pub(super) struct LabelContext {
+    name: String,
+    is_loop: bool,
+    /// `break ラベル` のときに、代入が済んでいた変数
+    breaks: Vec<Vec<HashMap<String, bool>>>,
+}
+
 /// switch の case が、どの値を受けたかの記録
 #[derive(Default)]
 pub(super) struct SwitchCoverage {
@@ -199,6 +208,50 @@ impl Analyzer {
             typed.push(ts);
         }
         typed
+    }
+
+    pub(super) fn analyze_labeled(&mut self, label: &str, stmt: &Stmt) -> TypedStmtKind {
+        if self.labels.iter().any(|l| l.name == label) {
+            self.error(format!("ラベル '{label}' は、外側で既に使われています"), stmt.span);
+        }
+        let is_loop = matches!(
+            stmt.kind,
+            StmtKind::While { .. } | StmtKind::DoWhile { .. } | StmtKind::For { .. } | StmtKind::ForEach { .. }
+        );
+        let before = self.snapshot_initialized();
+        self.labels.push(LabelContext { name: label.to_string(), is_loop, breaks: Vec::new() });
+        let mut typed = self.analyze_stmt(stmt);
+        let mut exits = self.labels.pop().map(|l| l.breaks).unwrap_or_default();
+        if !exits.is_empty() {
+            if stmt_completes(&typed) {
+                exits.push(self.snapshot_initialized());
+            }
+            self.restore_initialized(&before);
+            self.apply_intersection_initialized(&exits);
+        }
+        // 自作の Iterable の拡張 for 文は `{ Iterator it = …; while (…) … }` になっているので、中のループに付ける
+        if let (true, TypedStmtKind::Block(stmts)) = (is_loop, &mut typed.kind) {
+            if let Some(body) = stmts.pop() {
+                let line = body.line;
+                let kind = TypedStmtKind::Labeled { label: label.to_string(), stmt: Box::new(body) };
+                stmts.push(TypedStmt { kind, line });
+            }
+            return typed.kind;
+        }
+        TypedStmtKind::Labeled { label: label.to_string(), stmt: Box::new(typed) }
+    }
+
+    /// `break ラベル` と `continue ラベル` の行き先があるか
+    pub(super) fn check_label(&mut self, label: &str, is_continue: bool, span: Span) {
+        let snapshot = self.snapshot_initialized();
+        match self.labels.iter_mut().rev().find(|l| l.name == label) {
+            None => self.error(format!("ラベル '{label}' が見つかりません"), span),
+            Some(l) if is_continue && !l.is_loop => {
+                self.error(format!("ラベル '{label}' はループに付いていないので、continue には使えません"), span);
+            }
+            Some(l) if !is_continue => l.breaks.push(snapshot),
+            Some(_) => {}
+        }
     }
 
     /// `case int i` のような、基本型のパターン（JDK 25 ではプレビュー機能）

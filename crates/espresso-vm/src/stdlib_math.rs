@@ -208,6 +208,10 @@ pub(crate) fn dispatch_math(
                 negative: chosen.2,
             })))
         }
+        "BigDecimal::precision" => {
+            let (digits, ..) = extract_bd(args.first()?)?;
+            Some(Ok(Value::Int(trim_leading_zeros(&digits).len() as i32)))
+        }
         "BigDecimal::scale" => {
             let a = extract_bd(args.first()?)?;
             Some(Ok(Value::Int(a.1)))
@@ -516,7 +520,7 @@ fn extract_two_bd(args: &[Value]) -> Option<((String, i32, bool), (String, i32, 
     Some((extract_bd(args.first()?)?, extract_bd(args.get(1)?)?))
 }
 
-fn extract_bi(v: &Value) -> Option<(String, bool)> {
+pub(crate) fn extract_bi(v: &Value) -> Option<(String, bool)> {
     match v {
         Value::Native(NativeValue::BigInteger { digits, negative }) => Some((digits.clone(), *negative)),
         _ => None,
@@ -707,7 +711,7 @@ fn low_long(digits: &str, negative: bool) -> i64 {
 }
 
 /// 10進の数字の並びを、下の桁から順に並べた 2^32 進の数にする
-fn to_words(digits: &str) -> Vec<u32> {
+pub(crate) fn to_words(digits: &str) -> Vec<u32> {
     let mut words: Vec<u32> = Vec::new();
     for d in digits.bytes() {
         let mut carry = u64::from(d - b'0');
