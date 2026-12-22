@@ -182,6 +182,71 @@ impl JavaHashMap {
         self.buckets = new_buckets;
     }
 
+    pub fn put_with_hash<E, F>(&mut self, h: u32, key: Value, value: Value, mut eq: F) -> Result<Option<Value>, E>
+    where
+        F: FnMut(&Value, &Value) -> Result<bool, E>,
+    {
+        if self.buckets.is_empty() {
+            self.buckets = vec![Vec::new(); 16];
+        }
+        let mask = self.buckets.len() - 1;
+        let idx = (h as usize) & mask;
+        for (eh, ek, ev, _) in &mut self.buckets[idx] {
+            if *eh == h && eq(ek, &key)? {
+                let prev = std::mem::replace(ev, value);
+                return Ok(Some(prev));
+            }
+        }
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.buckets[idx].push((h, key, value, seq));
+        self.len += 1;
+        self.mod_count += 1;
+        self.ensure_cap();
+        Ok(None)
+    }
+
+    pub fn get_with_hash<E, F>(&self, h: u32, key: &Value, mut eq: F) -> Result<Option<Value>, E>
+    where
+        F: FnMut(&Value, &Value) -> Result<bool, E>,
+    {
+        if self.buckets.is_empty() {
+            return Ok(None);
+        }
+        let idx = (h as usize) & (self.buckets.len() - 1);
+        for (eh, ek, ev, _) in &self.buckets[idx] {
+            if *eh == h && eq(ek, key)? {
+                return Ok(Some(ev.clone()));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn remove_with_hash<E, F>(&mut self, h: u32, key: &Value, mut eq: F) -> Result<Option<Value>, E>
+    where
+        F: FnMut(&Value, &Value) -> Result<bool, E>,
+    {
+        if self.buckets.is_empty() {
+            return Ok(None);
+        }
+        let idx = (h as usize) & (self.buckets.len() - 1);
+        let mut found_pos = None;
+        for (pos, (eh, ek, _, _)) in self.buckets[idx].iter().enumerate() {
+            if *eh == h && eq(ek, key)? {
+                found_pos = Some(pos);
+                break;
+            }
+        }
+        if let Some(pos) = found_pos {
+            let (_, _, v, _) = self.buckets[idx].remove(pos);
+            self.len -= 1;
+            self.mod_count += 1;
+            Ok(Some(v))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub fn put_with<F>(&mut self, key: Value, value: Value, eq: F) -> Option<Value>
     where
         F: Fn(&Value, &Value) -> bool,
@@ -447,6 +512,70 @@ impl JavaHashSet {
             }
         }
         self.buckets = new_buckets;
+    }
+
+    pub fn add_with_hash<E, F>(&mut self, h: u32, val: Value, mut eq: F) -> Result<bool, E>
+    where
+        F: FnMut(&Value, &Value) -> Result<bool, E>,
+    {
+        if self.buckets.is_empty() {
+            self.buckets = vec![Vec::new(); 16];
+        }
+        let mask = self.buckets.len() - 1;
+        let idx = (h as usize) & mask;
+        for (eh, ev, _) in &self.buckets[idx] {
+            if *eh == h && eq(ev, &val)? {
+                return Ok(false);
+            }
+        }
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.buckets[idx].push((h, val, seq));
+        self.len += 1;
+        self.mod_count += 1;
+        self.ensure_cap();
+        Ok(true)
+    }
+
+    pub fn contains_with_hash<E, F>(&self, h: u32, val: &Value, mut eq: F) -> Result<bool, E>
+    where
+        F: FnMut(&Value, &Value) -> Result<bool, E>,
+    {
+        if self.buckets.is_empty() {
+            return Ok(false);
+        }
+        let idx = (h as usize) & (self.buckets.len() - 1);
+        for (eh, ev, _) in &self.buckets[idx] {
+            if *eh == h && eq(ev, val)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn remove_with_hash<E, F>(&mut self, h: u32, val: &Value, mut eq: F) -> Result<bool, E>
+    where
+        F: FnMut(&Value, &Value) -> Result<bool, E>,
+    {
+        if self.buckets.is_empty() {
+            return Ok(false);
+        }
+        let idx = (h as usize) & (self.buckets.len() - 1);
+        let mut found_pos = None;
+        for (pos, (eh, ev, _)) in self.buckets[idx].iter().enumerate() {
+            if *eh == h && eq(ev, val)? {
+                found_pos = Some(pos);
+                break;
+            }
+        }
+        if let Some(pos) = found_pos {
+            self.buckets[idx].remove(pos);
+            self.len -= 1;
+            self.mod_count += 1;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 
     pub fn add_with<F>(&mut self, val: Value, eq: F) -> bool

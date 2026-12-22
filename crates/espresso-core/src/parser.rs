@@ -2428,7 +2428,7 @@ impl Parser {
                 span: c_start,
             });
         }
-        let mut finally_body = if self.peek_kind() == &TokenKind::KwFinally {
+        let finally_body = if self.peek_kind() == &TokenKind::KwFinally {
             self.advance();
             Some(self.parse_block_stmts()?)
         } else {
@@ -2436,8 +2436,8 @@ impl Parser {
         };
 
         if !resource_decls.is_empty() {
-            // Close resources in reverse order inside finally
-            let mut close_stmts: Vec<Stmt> = resource_names
+            // Close resources in reverse order BEFORE catch clauses (JLS 14.20.3.2)
+            let close_stmts: Vec<Stmt> = resource_names
                 .into_iter()
                 .rev()
                 .map(|(rname, rspan)| Stmt {
@@ -2455,21 +2455,27 @@ impl Parser {
                     span: rspan,
                 })
                 .collect();
-            if let Some(user_fin) = finally_body {
-                close_stmts.extend(user_fin);
-            }
-            finally_body = Some(close_stmts);
-            let try_stmt = Stmt {
+            let inner_try = Stmt {
                 kind: StmtKind::TryCatch {
                     try_body,
-                    catches,
-                    finally_body,
+                    catches: Vec::new(),
+                    finally_body: Some(close_stmts),
                 },
                 span: start,
             };
-            resource_decls.push(try_stmt);
+            resource_decls.push(inner_try);
+            if catches.is_empty() && finally_body.is_none() {
+                return Some(Stmt {
+                    kind: StmtKind::Block(resource_decls),
+                    span: start,
+                });
+            }
             return Some(Stmt {
-                kind: StmtKind::Block(resource_decls),
+                kind: StmtKind::TryCatch {
+                    try_body: resource_decls,
+                    catches,
+                    finally_body,
+                },
                 span: start,
             });
         }

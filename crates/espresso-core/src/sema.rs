@@ -375,6 +375,7 @@ struct LocalVar {
     captured: bool,
     boxed_int_group: Option<u32>,
     is_boxed: bool,
+    narrow_bits: u8,
     generic_arg0: Option<Type>,
 }
 
@@ -1510,6 +1511,14 @@ impl Analyzer {
                         }
                     }
                 }
+                if matches!(ty.base, TypeAnn::Byte | TypeAnn::Short) && ty.dims == 0 {
+                    let bits = if ty.base == TypeAnn::Byte { 8 } else { 16 };
+                    if let Some(scope) = self.scopes.last_mut() {
+                        if let Some(lv) = scope.get_mut(name) {
+                            lv.narrow_bits = bits;
+                        }
+                    }
+                }
                 if ty.base == TypeAnn::BoxedInt && ty.dims == 0 {
                     let group = match typed_init.as_ref().and_then(|e| self.boxed_int_group_of(e)) {
                         Some(Some(g)) => g,
@@ -1800,6 +1809,7 @@ impl Analyzer {
                                             captured: false,
                                             boxed_int_group: None,
                                             is_boxed: false,
+                                            narrow_bits: 0,
                                             generic_arg0: None,
                                         },
                                     );
@@ -1949,19 +1959,31 @@ impl Analyzer {
             }
             StmtKind::Throw(expr) => {
                 let (exception_type, message) = match &expr.kind {
-                    ExprKind::NewObject { class_name, args } => {
+                    ExprKind::NewObject { class_name, args } if args.len() <= 1 => {
                         self.check_thrown_exception(class_name, stmt.span);
-                        let msg = if let Some(first) = args.first() {
+                        if let Some(first) = args.first() {
                             let te = self.analyze_expr(first);
-                            to_string_if_needed(te)
-                        } else {
-                            TypedExpr {
-                                kind: TypedExprKind::NullLit,
-                                ty: Type::Null,
-                                line,
+                            if te.ty == Type::Exception {
+                                let ex = self.analyze_expr(expr);
+                                (class_name.clone(), ex)
+                            } else {
+                                (class_name.clone(), to_string_if_needed(te))
                             }
-                        };
-                        (class_name.clone(), msg)
+                        } else {
+                            (
+                                class_name.clone(),
+                                TypedExpr {
+                                    kind: TypedExprKind::NullLit,
+                                    ty: Type::Null,
+                                    line,
+                                },
+                            )
+                        }
+                    }
+                    ExprKind::NewObject { class_name, .. } => {
+                        self.check_thrown_exception(class_name, stmt.span);
+                        let ex = self.analyze_expr(expr);
+                        (class_name.clone(), ex)
                     }
                     _ => {
                         let te = self.analyze_expr(expr);
@@ -2444,6 +2466,7 @@ impl Analyzer {
                                     captured: false,
                                     boxed_int_group: None,
                                     is_boxed: false,
+                                    narrow_bits: 0,
                                     generic_arg0: None,
                                 },
                             );
@@ -2876,6 +2899,51 @@ impl Analyzer {
                                 };
                             }
                         }
+                        if var.ty == Type::Int && (var.narrow_bits == 8 || var.narrow_bits == 16) {
+                            let bin_op = match op {
+                                AssignOp::AddAssign => Some(BinaryOp::Add),
+                                AssignOp::SubAssign => Some(BinaryOp::Sub),
+                                AssignOp::MulAssign => Some(BinaryOp::Mul),
+                                AssignOp::DivAssign => Some(BinaryOp::Div),
+                                AssignOp::ModAssign => Some(BinaryOp::Mod),
+                                _ => None,
+                            };
+                            if let Some(bop) = bin_op {
+                                let lhs = TypedExpr {
+                                    kind: TypedExprKind::LocalGet(var.slot),
+                                    ty: Type::Int,
+                                    line,
+                                };
+                                let rhs = self.coerce_for_assignment(tv, Type::Int, value.span, "複合代入の右辺");
+                                let calc = TypedExpr {
+                                    kind: TypedExprKind::Binary {
+                                        op: bop,
+                                        left: Box::new(lhs),
+                                        right: Box::new(rhs),
+                                    },
+                                    ty: Type::Int,
+                                    line,
+                                };
+                                let narrowed = TypedExpr {
+                                    kind: if var.narrow_bits == 8 {
+                                        TypedExprKind::IntToByte(Box::new(calc))
+                                    } else {
+                                        TypedExprKind::IntToShort(Box::new(calc))
+                                    },
+                                    ty: Type::Int,
+                                    line,
+                                };
+                                return TypedExpr {
+                                    kind: TypedExprKind::Assign {
+                                        slot: var.slot,
+                                        op: AssignOp::Assign,
+                                        value: Box::new(narrowed),
+                                    },
+                                    ty: Type::Int,
+                                    line,
+                                };
+                            }
+                        }
                         self.coerce_for_assignment(tv, var.ty, value.span, &format!("変数 '{}'", name))
                     }
                 };
@@ -2905,6 +2973,38 @@ impl Analyzer {
                     (Type::Error, tt, te)
                 } else if tt.ty == te.ty {
                     (tt.ty, tt, te)
+                } else if tt.ty == Type::Char
+                    && matches!(te.kind, TypedExprKind::IntLit(n) if (0..=65535).contains(&n))
+                {
+                    let n = match te.kind {
+                        TypedExprKind::IntLit(n) => n as u16,
+                        _ => 0,
+                    };
+                    (
+                        Type::Char,
+                        tt,
+                        TypedExpr {
+                            kind: TypedExprKind::CharLit(n),
+                            ty: Type::Char,
+                            line: te.line,
+                        },
+                    )
+                } else if te.ty == Type::Char
+                    && matches!(tt.kind, TypedExprKind::IntLit(n) if (0..=65535).contains(&n))
+                {
+                    let n = match tt.kind {
+                        TypedExprKind::IntLit(n) => n as u16,
+                        _ => 0,
+                    };
+                    (
+                        Type::Char,
+                        TypedExpr {
+                            kind: TypedExprKind::CharLit(n),
+                            ty: Type::Char,
+                            line: tt.line,
+                        },
+                        te,
+                    )
                 } else if tt.ty.is_numeric() && te.ty.is_numeric() {
                     let (ty, tt, te) = unify_numeric(tt, te);
                     (ty, tt, te)
@@ -3492,14 +3592,29 @@ impl Analyzer {
                     };
                 }
                 if is_builtin_exception_name(class_name) {
-                    let msg = if let Some(first) = args.first() {
-                        let te = self.analyze_expr(first);
-                        to_string_if_needed(te)
-                    } else {
-                        TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::Null,
-                            line,
+                    let (msg, cause) = match args.len() {
+                        0 => (
+                            TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
+                            TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
+                        ),
+                        1 => {
+                            let te = self.analyze_expr(&args[0]);
+                            if te.ty == Type::Exception {
+                                (
+                                    TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
+                                    te,
+                                )
+                            } else {
+                                (
+                                    to_string_if_needed(te),
+                                    TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
+                                )
+                            }
+                        }
+                        _ => {
+                            let m = to_string_if_needed(self.analyze_expr(&args[0]));
+                            let c = self.analyze_expr(&args[1]);
+                            (m, c)
                         }
                     };
                     return TypedExpr {
@@ -3512,6 +3627,7 @@ impl Analyzer {
                                     line,
                                 },
                                 msg,
+                                cause,
                             ],
                         },
                         ty: Type::Exception,
@@ -3864,6 +3980,7 @@ impl Analyzer {
                                             captured: false,
                                             boxed_int_group: None,
                                             is_boxed: false,
+                                            narrow_bits: 0,
                                             generic_arg0: None,
                                         },
                                     );
@@ -5375,12 +5492,25 @@ impl Analyzer {
                     };
                 }
             }
-            if matches!(tt.ty, Type::Array(_, _)) && name == "toString" && args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::ToString(Box::new(tt)),
-                    ty: Type::String,
-                    line,
-                };
+            if let Type::Array(elem, dims) = tt.ty {
+                if name == "toString" && args.is_empty() {
+                    let prefix = self.format_array_jvm_prefix(elem, dims);
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Array::toObjectString".to_string(),
+                            args: vec![
+                                tt,
+                                TypedExpr {
+                                    kind: TypedExprKind::StringLit(prefix),
+                                    ty: Type::String,
+                                    line,
+                                },
+                            ],
+                        },
+                        ty: Type::String,
+                        line,
+                    };
+                }
             }
             if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
                 let ty = tt.ty;
@@ -5685,7 +5815,10 @@ impl Analyzer {
             }
             if tt.ty == Type::Exception && name == "getCause" && typed_args.is_empty() {
                 return TypedExpr {
-                    kind: TypedExprKind::NullLit,
+                    kind: TypedExprKind::CallNative {
+                        name: "Exception::getCause".to_string(),
+                        args: vec![tt],
+                    },
                     ty: Type::Exception,
                     line,
                 };
@@ -5787,12 +5920,25 @@ impl Analyzer {
                     };
                 }
             }
-            if matches!(tt.ty, Type::Array(_, _)) && name == "toString" && args.is_empty() {
-                return TypedExpr {
-                    kind: TypedExprKind::ToString(Box::new(tt)),
-                    ty: Type::String,
-                    line,
-                };
+            if let Type::Array(elem, dims) = tt.ty {
+                if name == "toString" && args.is_empty() {
+                    let prefix = self.format_array_jvm_prefix(elem, dims);
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Array::toObjectString".to_string(),
+                            args: vec![
+                                tt,
+                                TypedExpr {
+                                    kind: TypedExprKind::StringLit(prefix),
+                                    ty: Type::String,
+                                    line,
+                                },
+                            ],
+                        },
+                        ty: Type::String,
+                        line,
+                    };
+                }
             }
             if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
                 let ty = tt.ty;
@@ -9537,6 +9683,34 @@ impl Analyzer {
         }
     }
 
+    fn format_array_jvm_prefix(&self, elem: ElemType, dims: u8) -> String {
+        let mut s = String::new();
+        for _ in 0..dims {
+            s.push('[');
+        }
+        match elem {
+            ElemType::Int => s.push('I'),
+            ElemType::Long => s.push('J'),
+            ElemType::Float => s.push('F'),
+            ElemType::Double => s.push('D'),
+            ElemType::Char => s.push('C'),
+            ElemType::Boolean => s.push('Z'),
+            ElemType::String => s.push_str("Ljava.lang.String;"),
+            ElemType::Class(id) => {
+                let name = self
+                    .classes
+                    .get(id as usize)
+                    .map(|c| c.jvm_name.as_str())
+                    .unwrap_or("java.lang.Object");
+                s.push('L');
+                s.push_str(name);
+                s.push(';');
+            }
+            _ => s.push_str("Ljava.lang.Object;"),
+        }
+        s
+    }
+
     fn format_array_simple_name(&self, elem: ElemType, dims: u8) -> String {
         let mut s = match elem {
             ElemType::Int => "int".to_string(),
@@ -9640,7 +9814,7 @@ impl Analyzer {
             | TypeAnn::UnaryOperator
             | TypeAnn::BinaryOperator
             | TypeAnn::Array(_, _) => Some(ElemType::Object),
-            TypeAnn::Named(name) if name == "Number" => Some(ElemType::Double),
+            TypeAnn::Named(name) if name == "Number" => Some(ElemType::Object),
             TypeAnn::Named(name) if name == "Locale" => Some(ElemType::String),
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
@@ -9804,7 +9978,7 @@ impl Analyzer {
             TypeAnn::String => Type::String,
             TypeAnn::StringBuilder => Type::StringBuilder,
             TypeAnn::Object => Type::Object,
-            TypeAnn::Named(name) if name == "Number" => Type::Double,
+            TypeAnn::Named(name) if name == "Number" => Type::Object,
             TypeAnn::Named(name) if name == "Locale" => Type::String,
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
@@ -9925,6 +10099,7 @@ impl Analyzer {
                     captured: false,
                     boxed_int_group: None,
                     is_boxed: false,
+                    narrow_bits: 0,
                     generic_arg0: None,
                 },
             );
@@ -11287,6 +11462,7 @@ impl Analyzer {
                                 captured: false,
                                 boxed_int_group: None,
                                 is_boxed: false,
+                                narrow_bits: 0,
                                 generic_arg0: None,
                             },
                         );

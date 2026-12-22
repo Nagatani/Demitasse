@@ -28,6 +28,7 @@ pub enum Value {
     Exception {
         ex_type: String,
         message: Option<String>,
+        cause: Option<Box<Value>>,
     },
     Null,
 }
@@ -783,7 +784,7 @@ impl Value {
             Value::Closure(_) => "<lambda>".to_string(),
             Value::Native(n) => n.to_java_string(),
             Value::Object { class_id, .. } => format!("Object#{}", class_id),
-            Value::Exception { ex_type, message } => match message {
+            Value::Exception { ex_type, message, .. } => match message {
                 Some(m) => format!("{}: {}", ex_type, m),
                 None => ex_type.clone(),
             },
@@ -819,6 +820,7 @@ impl Value {
         match self {
             Value::Int(n) => Some(*n),
             Value::Long(n) => Some(*n as i32),
+            Value::Char(c) => Some(*c as i32),
             _ => None,
         }
     }
@@ -917,10 +919,12 @@ impl Value {
                 Value::Exception {
                     ex_type: ta,
                     message: ma,
+                    ..
                 },
                 Value::Exception {
                     ex_type: tb,
                     message: mb,
+                    ..
                 },
             ) => ta == tb && ma == mb,
             (Value::Null, Value::Null) => true,

@@ -17,7 +17,10 @@ pub(crate) fn dispatch_util(
         "Objects::equals" => {
             let a = args.first().unwrap_or(&Value::Null);
             let b = args.get(1).unwrap_or(&Value::Null);
-            Some(Ok(Value::Bool(vm.values_equal(a, b))))
+            match vm.values_equal_vm(a, b, line) {
+                Ok(eq) => Some(Ok(Value::Bool(eq))),
+                Err(e) => Some(Err(e)),
+            }
         }
         "Objects::deepEquals" => {
             let a = args.first().unwrap_or(&Value::Null);
@@ -522,10 +525,12 @@ pub(crate) fn dispatch_util(
         "List::indexOf" => {
             let target = args.get(1).unwrap_or(&Value::Null);
             if let Some(Value::List(rc)) = args.first() {
-                let v = rc.borrow();
-                for (i, el) in v.iter().enumerate() {
-                    if vm.values_equal(el, target) {
-                        return Some(Ok(Value::Int(i as i32)));
+                let elems = rc.borrow().clone();
+                for (i, el) in elems.iter().enumerate() {
+                    match vm.values_equal_vm(el, target, line) {
+                        Ok(true) => return Some(Ok(Value::Int(i as i32))),
+                        Ok(false) => {}
+                        Err(e) => return Some(Err(e)),
                     }
                 }
             }
@@ -534,10 +539,12 @@ pub(crate) fn dispatch_util(
         "List::lastIndexOf" => {
             let target = args.get(1).unwrap_or(&Value::Null);
             if let Some(Value::List(rc)) = args.first() {
-                let v = rc.borrow();
-                for (i, el) in v.iter().enumerate().rev() {
-                    if vm.values_equal(el, target) {
-                        return Some(Ok(Value::Int(i as i32)));
+                let elems = rc.borrow().clone();
+                for (i, el) in elems.iter().enumerate().rev() {
+                    match vm.values_equal_vm(el, target, line) {
+                        Ok(true) => return Some(Ok(Value::Int(i as i32))),
+                        Ok(false) => {}
+                        Err(e) => return Some(Err(e)),
                     }
                 }
             }
@@ -591,9 +598,9 @@ pub(crate) fn dispatch_util(
                 _ => {
                     if let Some(Value::Closure(sup)) = args.get(1).cloned() {
                         match vm.call_closure_sync(&sup, vec![], line) {
-                            Ok(Value::Exception { ex_type, message }) => {
+                            Ok(Value::Exception { ex_type, message, cause }) => {
                                 let jp = message.clone().unwrap_or_else(|| ex_type.clone());
-                                if let Some(o) = vm.raise_exception_jdk(&ex_type, message, jp, line) {
+                                if let Some(o) = vm.raise_exception_with_cause(&ex_type, message, cause, jp, line) {
                                     return Some(Err(o));
                                 }
                                 return Some(Ok(Value::Null));
