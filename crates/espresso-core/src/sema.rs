@@ -11,6 +11,7 @@ pub struct TypedProgram {
     pub functions: Vec<TypedFunction>,
     pub classes: Vec<ClassMeta>,
     pub global_count: u16,
+    pub global_owner_class: Vec<Option<u16>>,
     pub init_function: Option<u16>,
     pub entry_function: u16,
 }
@@ -680,10 +681,14 @@ impl Analyzer {
 
         // Register top-level global variables (Compact Source Files)
         let mut global_init_list: Vec<(u16, Type, Option<Expr>, Span, String)> = Vec::new();
+        let mut global_owner_class: Vec<Option<u16>> = Vec::new();
+        let mut class_static_inits: Vec<Vec<(u16, Type, Option<Expr>, Span, String)>> =
+            vec![Vec::new(); program.classes.len()];
         for g in &program.globals {
             let gty = self.resolve_type_ref(&g.ty, g.span, false, false);
             let slot = self.next_global_slot;
             self.next_global_slot += 1;
+            global_owner_class.push(None);
             self.globals.insert(
                 g.name.clone(),
                 GlobalVar {
@@ -745,7 +750,13 @@ impl Analyzer {
                             is_final: f.is_final,
                         },
                     );
-                    global_init_list.push((slot, fty, f.init.clone(), f.span, f.name.clone()));
+                    if cls.is_enum {
+                        global_owner_class.push(None);
+                        global_init_list.push((slot, fty, f.init.clone(), f.span, f.name.clone()));
+                    } else {
+                        global_owner_class.push(Some(i as u16));
+                        class_static_inits[i].push((slot, fty, f.init.clone(), f.span, f.name.clone()));
+                    }
                 } else {
                     own_fields_all[i].push((f.name.clone(), fty, f.is_final, f.span));
                 }
@@ -1079,11 +1090,70 @@ impl Analyzer {
             None
         };
 
+        // 5b. Build lazy per-class <clinit> functions (JLS 12.4.1)
+        let mut class_clinit_ids: Vec<Option<u16>> = vec![None; program.classes.len()];
+        for (i, cls) in program.classes.iter().enumerate() {
+            let static_fields = std::mem::take(&mut class_static_inits[i]);
+            if static_fields.is_empty() && cls.static_inits.is_empty() {
+                continue;
+            }
+            let clinit_id = typed_functions.len() as u16;
+            self.next_func_id = clinit_id + 1;
+            self.scopes.clear();
+            self.next_slot = 0;
+            self.max_slot = 0;
+            self.current_return_type = Type::Void;
+            self.current_class = Some(i as u16);
+            self.current_nest_host = Some(self.classes[i].nest_host.clone());
+            self.push_scope();
+            let mut body = Vec::new();
+            for (slot, gty, init_opt, span, name) in static_fields {
+                let val_expr = if let Some(expr) = init_opt {
+                    let te = self.analyze_expr_with_expected(&expr, Some(gty));
+                    self.coerce_for_assignment(te, gty, expr.span, &format!("変数 '{}'", name))
+                } else {
+                    default_typed_expr(gty, span.line)
+                };
+                body.push(TypedStmt {
+                    kind: TypedStmtKind::ExprStmt(TypedExpr {
+                        kind: TypedExprKind::GlobalSet {
+                            slot,
+                            op: AssignOp::Assign,
+                            value: Box::new(val_expr),
+                        },
+                        ty: gty,
+                        line: span.line,
+                    }),
+                    line: span.line,
+                });
+            }
+            for block in &cls.static_inits {
+                self.push_scope();
+                for s in block {
+                    body.push(self.analyze_stmt(s));
+                }
+                self.pop_scope();
+            }
+            self.pop_scope();
+            self.current_class = None;
+            self.current_nest_host = None;
+            typed_functions.push(TypedFunction {
+                name: format!("<clinit:{}>", cls.name),
+                param_count: 0,
+                local_count: self.max_slot,
+                return_type: Type::Void,
+                body,
+            });
+            typed_functions.extend(std::mem::take(&mut self.lambda_functions));
+            class_clinit_ids[i] = Some(clinit_id);
+        }
+
         // Build ClassMeta for VM
         let class_metas: Vec<ClassMeta> = self
             .classes
             .iter()
-            .map(|c| {
+            .enumerate()
+            .map(|(i, c)| {
                 let field_names = c.fields.iter().map(|f| f.name.clone()).collect();
                 let field_defaults = c
                     .fields
@@ -1100,6 +1170,7 @@ impl Analyzer {
                     field_names,
                     field_defaults,
                     vtable,
+                    clinit_func_id: class_clinit_ids[i],
                 }
             })
             .collect();
@@ -1109,6 +1180,7 @@ impl Analyzer {
                 functions: typed_functions,
                 classes: class_metas,
                 global_count: self.next_global_slot,
+                global_owner_class,
                 init_function,
                 entry_function: entry_id,
             })
@@ -4382,8 +4454,8 @@ impl Analyzer {
                             line,
                         };
                     }
-                    let tl = to_string_if_needed(tl);
-                    let tr = to_string_if_needed(tr);
+                    let tl = self.to_string_with_array_prefix(tl);
+                    let tr = self.to_string_with_array_prefix(tr);
                     TypedExpr {
                         kind: TypedExprKind::Binary {
                             op: BinaryOp::Add,
@@ -5252,7 +5324,7 @@ impl Analyzer {
                             line,
                         };
                     }
-                    return to_string_if_needed(arg);
+                    return self.to_string_with_array_prefix(arg);
                 } else {
                     if typed_args.is_empty() {
                         self.error("String.format にはフォーマット文字列が必要です", span);
@@ -7528,16 +7600,31 @@ impl Analyzer {
                                     Type::Function(_, r) => r,
                                     _ => ElemType::Object,
                                 };
-                                if col_args.len() == 2 {
-                                    if let ExprKind::MethodCall { target: Some(dt), name: dname, args: dargs } = &col_args[1].kind {
+                                let (map_supplier, downstream_expr) = if col_args.len() == 3 {
+                                    let sup = self.analyze_expr_with_expected(
+                                        &col_args[1],
+                                        Some(Type::Supplier(ElemType::Object)),
+                                    );
+                                    (Some(sup), Some(&col_args[2]))
+                                } else if col_args.len() == 2 {
+                                    (None, Some(&col_args[1]))
+                                } else {
+                                    (None, None)
+                                };
+                                if let Some(dexpr) = downstream_expr {
+                                    if let ExprKind::MethodCall { target: Some(dt), name: dname, args: dargs } = &dexpr.kind {
                                         if matches!(&dt.kind, ExprKind::Ident(dq) if dq == "Collectors") {
                                             if dname == "counting" {
+                                                let mut call_args = vec![receiver, classifier];
+                                                if let Some(sup) = map_supplier {
+                                                    call_args.push(sup);
+                                                }
                                                 return TypedExpr {
                                                     kind: TypedExprKind::CallNative {
                                                         name: "Collectors::groupingByCounting".to_string(),
-                                                        args: vec![receiver, classifier],
+                                                        args: call_args,
                                                     },
-                                                    ty: Type::Map(key_elem, ElemType::Int),
+                                                    ty: Type::Map(key_elem, ElemType::Long),
                                                     line,
                                                 };
                                             }
@@ -7546,22 +7633,75 @@ impl Analyzer {
                                                     &dargs[0],
                                                     Some(Type::Function(elem, ElemType::Int)),
                                                 );
+                                                let mut call_args = vec![receiver, classifier, mapper];
+                                                if let Some(sup) = map_supplier {
+                                                    call_args.push(sup);
+                                                }
                                                 return TypedExpr {
                                                     kind: TypedExprKind::CallNative {
                                                         name: "Collectors::groupingBySummingInt".to_string(),
-                                                        args: vec![receiver, classifier, mapper],
+                                                        args: call_args,
                                                     },
                                                     ty: Type::Map(key_elem, ElemType::Int),
+                                                    line,
+                                                };
+                                            }
+                                            if dname == "mapping" && dargs.len() == 2 {
+                                                let mapper = self.analyze_expr_with_expected(
+                                                    &dargs[0],
+                                                    Some(Type::Function(elem, ElemType::Object)),
+                                                );
+                                                let to_set = matches!(
+                                                    &dargs[1].kind,
+                                                    ExprKind::MethodCall { name, .. } if name == "toSet"
+                                                );
+                                                let mut call_args = vec![
+                                                    receiver,
+                                                    classifier,
+                                                    mapper,
+                                                    TypedExpr {
+                                                        kind: TypedExprKind::BoolLit(to_set),
+                                                        ty: Type::Boolean,
+                                                        line,
+                                                    },
+                                                ];
+                                                if let Some(sup) = map_supplier {
+                                                    call_args.push(sup);
+                                                }
+                                                return TypedExpr {
+                                                    kind: TypedExprKind::CallNative {
+                                                        name: "Collectors::groupingByMapping".to_string(),
+                                                        args: call_args,
+                                                    },
+                                                    ty: Type::Map(key_elem, ElemType::Object),
+                                                    line,
+                                                };
+                                            }
+                                            if dname == "toList" {
+                                                let mut call_args = vec![receiver, classifier];
+                                                if let Some(sup) = map_supplier {
+                                                    call_args.push(sup);
+                                                }
+                                                return TypedExpr {
+                                                    kind: TypedExprKind::CallNative {
+                                                        name: "Collectors::groupingBy".to_string(),
+                                                        args: call_args,
+                                                    },
+                                                    ty: Type::Map(key_elem, ElemType::Object),
                                                     line,
                                                 };
                                             }
                                         }
                                     }
                                 }
+                                let mut call_args = vec![receiver, classifier];
+                                if let Some(sup) = map_supplier {
+                                    call_args.push(sup);
+                                }
                                 return TypedExpr {
                                     kind: TypedExprKind::CallNative {
                                         name: "Collectors::groupingBy".to_string(),
-                                        args: vec![receiver, classifier],
+                                        args: call_args,
                                     },
                                     ty: Type::Map(key_elem, ElemType::Object),
                                     line,
@@ -11940,6 +12080,49 @@ fn to_string_if_needed(expr: TypedExpr) -> TypedExpr {
         kind: TypedExprKind::ToString(Box::new(expr)),
         ty: Type::String,
         line,
+    }
+}
+
+impl Analyzer {
+    fn to_string_with_array_prefix(&self, expr: TypedExpr) -> TypedExpr {
+        if let Type::Array(elem, dims) = expr.ty {
+            let line = expr.line;
+            let elem_desc = match elem {
+                ElemType::Int => "I".to_string(),
+                ElemType::Long => "J".to_string(),
+                ElemType::Double => "D".to_string(),
+                ElemType::Float => "F".to_string(),
+                ElemType::Boolean => "Z".to_string(),
+                ElemType::Char => "C".to_string(),
+                ElemType::String => "Ljava.lang.String;".to_string(),
+                ElemType::Class(cid) => {
+                    let jvm_name = self
+                        .classes
+                        .get(cid as usize)
+                        .map(|c| c.jvm_name.as_str())
+                        .unwrap_or("java.lang.Object");
+                    format!("L{};", jvm_name)
+                }
+                _ => "Ljava.lang.Object;".to_string(),
+            };
+            let prefix = format!("{}{}", "[".repeat(dims as usize), elem_desc);
+            return TypedExpr {
+                kind: TypedExprKind::CallNative {
+                    name: "Array::toStringWithPrefix".to_string(),
+                    args: vec![
+                        expr,
+                        TypedExpr {
+                            kind: TypedExprKind::StringLit(prefix),
+                            ty: Type::String,
+                            line,
+                        },
+                    ],
+                },
+                ty: Type::String,
+                line,
+            };
+        }
+        to_string_if_needed(expr)
     }
 }
 

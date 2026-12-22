@@ -181,6 +181,14 @@ pub(crate) fn dispatch_lang_stream(
             let Some(Value::Closure(classifier)) = args.get(1).cloned() else {
                 return Some(Ok(Value::new_map(Vec::new())));
             };
+            let map_val = if let Some(Value::Closure(sup)) = args.get(2).cloned() {
+                match vm.call_closure_sync(&sup, vec![], line) {
+                    Ok(v) => v,
+                    Err(o) => return Some(Err(o)),
+                }
+            } else {
+                Value::new_map(Vec::new())
+            };
             let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
             for item in items {
                 let key = match vm.call_closure_sync(&classifier, vec![item.clone()], line) {
@@ -193,11 +201,13 @@ pub(crate) fn dispatch_lang_stream(
                     groups.push((key, vec![item]));
                 }
             }
-            let entries: Vec<(Value, Value)> = groups
-                .into_iter()
-                .map(|(k, bucket)| (k, Value::new_list(bucket)))
-                .collect();
-            Some(Ok(Value::new_map(entries)))
+            if let Value::Map(ref rc) = map_val {
+                let mut m = rc.borrow_mut();
+                for (k, bucket) in groups {
+                    m.put_with(k, Value::new_list(bucket), |a, b| vm.values_equal(a, b));
+                }
+            }
+            Some(Ok(map_val))
         }
         "Collectors::groupingByCounting" => {
             let items = match args.first() {
@@ -207,7 +217,15 @@ pub(crate) fn dispatch_lang_stream(
             let Some(Value::Closure(classifier)) = args.get(1).cloned() else {
                 return Some(Ok(Value::new_map(Vec::new())));
             };
-            let mut counts: Vec<(Value, i32)> = Vec::new();
+            let map_val = if let Some(Value::Closure(sup)) = args.get(2).cloned() {
+                match vm.call_closure_sync(&sup, vec![], line) {
+                    Ok(v) => v,
+                    Err(o) => return Some(Err(o)),
+                }
+            } else {
+                Value::new_map(Vec::new())
+            };
+            let mut counts: Vec<(Value, i64)> = Vec::new();
             for item in items {
                 let key = match vm.call_closure_sync(&classifier, vec![item], line) {
                     Ok(k) => k,
@@ -219,8 +237,13 @@ pub(crate) fn dispatch_lang_stream(
                     counts.push((key, 1));
                 }
             }
-            let entries = counts.into_iter().map(|(k, c)| (k, Value::Int(c))).collect();
-            Some(Ok(Value::new_map(entries)))
+            if let Value::Map(ref rc) = map_val {
+                let mut m = rc.borrow_mut();
+                for (k, c) in counts {
+                    m.put_with(k, Value::Long(c), |a, b| vm.values_equal(a, b));
+                }
+            }
+            Some(Ok(map_val))
         }
         "Collectors::groupingBySummingInt" => {
             let items = match args.first() {
@@ -231,6 +254,14 @@ pub(crate) fn dispatch_lang_stream(
                 (args.get(1).cloned(), args.get(2).cloned())
             else {
                 return Some(Ok(Value::new_map(Vec::new())));
+            };
+            let map_val = if let Some(Value::Closure(sup)) = args.get(3).cloned() {
+                match vm.call_closure_sync(&sup, vec![], line) {
+                    Ok(v) => v,
+                    Err(o) => return Some(Err(o)),
+                }
+            } else {
+                Value::new_map(Vec::new())
             };
             let mut sums: Vec<(Value, i32)> = Vec::new();
             for item in items {
@@ -250,8 +281,61 @@ pub(crate) fn dispatch_lang_stream(
                     sums.push((key, val));
                 }
             }
-            let entries = sums.into_iter().map(|(k, s)| (k, Value::Int(s))).collect();
-            Some(Ok(Value::new_map(entries)))
+            if let Value::Map(ref rc) = map_val {
+                let mut m = rc.borrow_mut();
+                for (k, s) in sums {
+                    m.put_with(k, Value::Int(s), |a, b| vm.values_equal(a, b));
+                }
+            }
+            Some(Ok(map_val))
+        }
+        "Collectors::groupingByMapping" => {
+            let items = match args.first() {
+                Some(Value::Stream(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let (Some(Value::Closure(classifier)), Some(Value::Closure(mapper))) =
+                (args.get(1).cloned(), args.get(2).cloned())
+            else {
+                return Some(Ok(Value::new_map(Vec::new())));
+            };
+            let to_set = args.get(3).and_then(|v| v.as_bool()).unwrap_or(false);
+            let map_val = if let Some(Value::Closure(sup)) = args.get(4).cloned() {
+                match vm.call_closure_sync(&sup, vec![], line) {
+                    Ok(v) => v,
+                    Err(o) => return Some(Err(o)),
+                }
+            } else {
+                Value::new_map(Vec::new())
+            };
+            let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
+            for item in items {
+                let key = match vm.call_closure_sync(&classifier, vec![item.clone()], line) {
+                    Ok(k) => k,
+                    Err(o) => return Some(Err(o)),
+                };
+                let mapped = match vm.call_closure_sync(&mapper, vec![item], line) {
+                    Ok(v) => v,
+                    Err(o) => return Some(Err(o)),
+                };
+                if let Some((_, bucket)) = groups.iter_mut().find(|(k, _)| vm.values_equal(k, &key)) {
+                    bucket.push(mapped);
+                } else {
+                    groups.push((key, vec![mapped]));
+                }
+            }
+            if let Value::Map(ref rc) = map_val {
+                let mut m = rc.borrow_mut();
+                for (k, bucket) in groups {
+                    let col = if to_set {
+                        Value::new_set(bucket)
+                    } else {
+                        Value::new_list(bucket)
+                    };
+                    m.put_with(k, col, |a, b| vm.values_equal(a, b));
+                }
+            }
+            Some(Ok(map_val))
         }
         "Collectors::partitioningBy" => {
             let items = match args.first() {

@@ -511,6 +511,44 @@ void main() {
 "#,
         expected_output: "6\n7\n6\n1one\n2\n{a=[1]}\n[[42]] [[1, 2], [3]]\nint:5 Integer:10 AB\naXYZe\na,true,a\n2.0,3,4\n3,5,7\n",
     },
+    PositiveCase {
+        name: "issue80_views_groupingby_lazy_clinit_enum_valueof_and_arrays",
+        source: r#"
+import java.util.*;
+import java.util.stream.*;
+class LazyA {
+    static { IO.println("static A"); }
+    static int v = 1;
+}
+enum Dir { N, S }
+void main() {
+    Map<String, Integer> m = new HashMap<>(Map.of("a", 1, "b", 2, "c", 3));
+    m.keySet().removeIf(k -> k.equals("b"));
+    m.values().removeIf(v -> v == 3);
+    m.entrySet().removeIf(e -> e.getValue() > 5);
+    IO.println(m);
+
+    List<Integer> l = new ArrayList<>(List.of(1, 2, 3, 4));
+    l.subList(1, 3).clear();
+    IO.println(l);
+
+    IO.println(Stream.of("b", "a", "ab").collect(Collectors.groupingBy(s -> s.charAt(0), TreeMap::new, Collectors.counting())));
+    IO.println(Stream.of("a", "ab", "b").collect(Collectors.groupingBy(String::length, Collectors.mapping(String::toUpperCase, Collectors.toList()))));
+
+    IO.println("start");
+    IO.println(LazyA.v);
+
+    try { Dir.valueOf("X"); }
+    catch (IllegalArgumentException e) { IO.println(e.getMessage().startsWith("No enum constant ") && e.getMessage().endsWith("Dir.X")); }
+
+    IO.println(String.valueOf(new double[0]).startsWith("[D@"));
+    IO.println(("" + new long[0]).startsWith("[J@"));
+    IO.println(("" + new char[0][0]).startsWith("[[C@"));
+    IO.println(("" + new boolean[0]).startsWith("[Z@"));
+}
+"#,
+        expected_output: "{a=1}\n[1, 4]\n{a=2, b=1}\n{1=[A, B], 2=[AB]}\nstart\nstatic A\n1\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    },
 ];
 
 /// 異常系コーパス:

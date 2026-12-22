@@ -12,6 +12,21 @@ pub(crate) fn dispatch_util_extra(
     line: u32,
 ) -> Option<Result<Value, VmOutcome>> {
     match name {
+        "Array::toStringWithPrefix" => {
+            let prefix = match args.get(1) {
+                Some(Value::Str(s)) => s.as_str(),
+                _ => "[Ljava.lang.Object;",
+            };
+            match args.first() {
+                Some(Value::Null) | None => Some(Ok(Value::Str(Rc::new("null".to_string())))),
+                Some(Value::Array(rc)) => Some(Ok(Value::Str(Rc::new(format!(
+                    "{}@{:x}",
+                    prefix,
+                    Rc::as_ptr(rc) as usize
+                ))))),
+                Some(other) => Some(Ok(Value::Str(Rc::new(other.to_java_string())))),
+            }
+        }
         // ===== String byte/char conversions =====
         "String::fromBytesOrChars" => {
             match args.first() {

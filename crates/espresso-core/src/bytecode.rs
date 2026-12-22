@@ -358,6 +358,8 @@ pub struct ClassMeta {
     pub field_defaults: Vec<ElemType>,
     /// メソッド名 -> func_id の vtable（親クラスのメソッドも継承済み）
     pub vtable: Vec<(String, u16)>,
+    /// クラス固有の遅延 <clinit> 関数 ID（JLS 12.4.1）
+    pub clinit_func_id: Option<u16>,
 }
 
 /// コンパイル済みプログラム全体
@@ -367,6 +369,7 @@ pub struct BytecodeProgram {
     pub functions: Vec<FunctionChunk>,
     pub classes: Vec<ClassMeta>,
     pub global_count: u16,
+    pub global_owner_class: Vec<Option<u16>>,
     pub init_function: Option<u16>,
     pub entry_function: u16,
 }

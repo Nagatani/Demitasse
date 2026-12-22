@@ -62,6 +62,7 @@ impl Compiler {
             functions,
             classes: program.classes.clone(),
             global_count: program.global_count,
+            global_owner_class: program.global_owner_class.clone(),
             init_function: program.init_function,
             entry_function: program.entry_function,
         }
