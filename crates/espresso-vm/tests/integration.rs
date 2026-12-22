@@ -3744,6 +3744,101 @@ fn issue59_collect_with_fqn_collectors() {
     assert_eq!(out, "[1, 3]\na,b\n");
 }
 
+#[test]
+fn issue58_map_set_iteration_and_list_foreach_cme() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            // 1. HashMap keySet remove first -> CME
+            Map<String, Integer> m1 = new HashMap<>();
+            m1.put("a", 1); m1.put("b", 2); m1.put("c", 3);
+            try {
+                for (String k : m1.keySet()) if (k.equals("a")) m1.remove(k);
+                IO.println("no-cme-a");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-a");
+            }
+
+            // 2. HashMap keySet remove second -> CME
+            Map<String, Integer> m2 = new HashMap<>();
+            m2.put("a", 1); m2.put("b", 2); m2.put("c", 3);
+            try {
+                for (String k : m2.keySet()) if (k.equals("b")) m2.remove(k);
+                IO.println("no-cme-b");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-b");
+            }
+
+            // 3. HashMap keySet remove last -> NO CME (matches JDK)
+            Map<String, Integer> m3 = new HashMap<>();
+            m3.put("a", 1); m3.put("b", 2); m3.put("c", 3);
+            for (String k : m3.keySet()) if (k.equals("c")) m3.remove(k);
+            IO.println(m3);
+
+            // 4. HashMap entrySet add new key -> CME
+            Map<String, Integer> m4 = new HashMap<>();
+            m4.put("a", 1); m4.put("b", 2);
+            try {
+                for (var e : m4.entrySet()) if (e.getKey().equals("a")) m4.put("z", 9);
+                IO.println("no-cme-put");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-put");
+            }
+
+            // 5. HashMap entrySet update existing key -> NO CME
+            Map<String, Integer> m5 = new HashMap<>();
+            m5.put("a", 1); m5.put("b", 2);
+            for (var e : m5.entrySet()) m5.put(e.getKey(), e.getValue() * 10);
+            IO.println(m5.get("a") + "," + m5.get("b"));
+
+            // 6. HashMap values remove -> CME
+            Map<String, Integer> m6 = new HashMap<>();
+            m6.put("a", 1); m6.put("b", 2); m6.put("c", 3);
+            try {
+                for (int v : m6.values()) if (v == 1) m6.remove("a");
+                IO.println("no-cme-values");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-values");
+            }
+
+            // 7. HashSet remove during for-each -> CME
+            Set<Integer> s = new HashSet<>(Set.of(1, 2, 3));
+            try {
+                for (int v : s) if (v == 1) s.remove(1);
+                IO.println("no-cme-set");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-set");
+            }
+
+            // 8. LinkedHashMap / TreeMap keySet remove first -> CME
+            Map<String, Integer> lm = new LinkedHashMap<>();
+            lm.put("a", 1); lm.put("b", 2);
+            try {
+                for (String k : lm.keySet()) if (k.equals("a")) lm.remove(k);
+                IO.println("no-cme-lhm");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-lhm");
+            }
+
+            // 9. List.forEach remove -> CME
+            List<Integer> l = new ArrayList<>(List.of(1, 2, 3));
+            try {
+                l.forEach(v -> { if (v == 2) l.remove(Integer.valueOf(v)); });
+                IO.println("no-cme-foreach");
+            } catch (ConcurrentModificationException e) {
+                IO.println("cme-foreach");
+            }
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "cme-a\ncme-b\n{a=1, b=2}\ncme-put\n10,20\ncme-values\ncme-set\ncme-lhm\ncme-foreach\n"
+    );
+}
+
 
 
 
