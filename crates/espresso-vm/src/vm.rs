@@ -2091,7 +2091,9 @@ impl Vm {
                     Err(e) => return Some(e),
                 };
                 let keys: Vec<Value> = map.borrow().iter().map(|(k, _)| k.clone()).collect();
-                self.stack.push(Value::new_set(keys));
+                self.stack.push(Value::Set(std::rc::Rc::new(std::cell::RefCell::new(
+                    crate::hash_table::JavaHashSet::from_ordered_elems(keys),
+                ))));
                 None
             }
             BuiltinId::MapValues => {

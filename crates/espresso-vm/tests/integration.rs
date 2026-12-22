@@ -2736,6 +2736,47 @@ fn scanner_eof_throws_no_such_element_exception() {
     assert_eq!(out, "3000000000\n1.5\ntrue\nEOF-DOUBLE\nEOF-LONG\nEOF-BOOL\n");
 }
 
+#[test]
+fn map_entryset_order_linkedhashmap_and_removeif() {
+    let prog = compile(
+        r#"
+        import java.util.*;
+        void main() {
+            Map<Character, Integer> c = new HashMap<>();
+            for (char ch : IO.readln().toCharArray()) {
+                c.put(ch, c.getOrDefault(ch, 0) + 1);
+            }
+            StringBuilder sb = new StringBuilder();
+            for (Map.Entry<Character, Integer> e : c.entrySet()) {
+                if (sb.length() > 0) sb.append(",");
+                sb.append(e.getKey()).append(":").append(e.getValue());
+            }
+            IO.println(sb.toString());
+
+            Map<String, Integer> l = new LinkedHashMap<>();
+            l.put("b", 1);
+            l.put("a", 2);
+            l.put("c", 3);
+            l.put("d", 4);
+            for (var e : l.entrySet()) IO.print(e.getKey());
+            IO.println();
+
+            l.entrySet().removeIf(e -> e.getValue() % 2 == 0);
+            for (var e : l.entrySet()) IO.print(e.getKey());
+            IO.println();
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm = Vm::new(prog, VmConfig::default());
+    vm.set_stdin("mississippi banana".to_string());
+    assert!(matches!(vm.run(), VmOutcome::Finished { .. }));
+    assert_eq!(
+        vm.take_output(),
+        "p:2, :1,a:3,b:1,s:4,i:4,m:1,n:2\nbacd\nbc\n"
+    );
+}
+
 
 
 

@@ -1,4 +1,7 @@
-use crate::value::Value;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::value::{NativeValue, Value};
 
 /// Java-compatible `Object.hashCode()` for primitive/String/built-in values.
 pub fn java_hash_code(v: &Value) -> i32 {
@@ -70,11 +73,14 @@ fn jdk_spread(v: &Value) -> u32 {
     h ^ (h >> 16)
 }
 
-/// O(1) hash table reproducing OpenJDK `HashMap` bucket sizing, spreading, and iteration order.
+/// O(1) hash table reproducing OpenJDK `HashMap` bucket sizing, spreading, and iteration order,
+/// with optional insertion-order preservation for `LinkedHashMap`.
 #[derive(Debug, Clone)]
 pub struct JavaHashMap {
-    buckets: Vec<Vec<(u32, Value, Value)>>,
+    buckets: Vec<Vec<(u32, Value, Value, u64)>>,
     len: usize,
+    linked: bool,
+    next_seq: u64,
 }
 
 impl Default for JavaHashMap {
@@ -88,6 +94,17 @@ impl JavaHashMap {
         Self {
             buckets: Vec::new(),
             len: 0,
+            linked: false,
+            next_seq: 0,
+        }
+    }
+
+    pub fn new_linked() -> Self {
+        Self {
+            buckets: Vec::new(),
+            len: 0,
+            linked: true,
+            next_seq: 0,
         }
     }
 
@@ -114,6 +131,7 @@ impl JavaHashMap {
             b.clear();
         }
         self.len = 0;
+        self.next_seq = 0;
     }
 
     fn ensure_cap(&mut self) {
@@ -129,12 +147,12 @@ impl JavaHashMap {
     }
 
     fn resize(&mut self, new_cap: usize) {
-        let mut new_buckets: Vec<Vec<(u32, Value, Value)>> = vec![Vec::new(); new_cap];
+        let mut new_buckets: Vec<Vec<(u32, Value, Value, u64)>> = vec![Vec::new(); new_cap];
         let mask = new_cap - 1;
         for bucket in self.buckets.drain(..) {
-            for (h, k, v) in bucket {
+            for (h, k, v, seq) in bucket {
                 let idx = (h as usize) & mask;
-                new_buckets[idx].push((h, k, v));
+                new_buckets[idx].push((h, k, v, seq));
             }
         }
         self.buckets = new_buckets;
@@ -150,13 +168,15 @@ impl JavaHashMap {
         let h = jdk_spread(&key);
         let mask = self.buckets.len() - 1;
         let idx = (h as usize) & mask;
-        for (eh, ek, ev) in &mut self.buckets[idx] {
+        for (eh, ek, ev, _) in &mut self.buckets[idx] {
             if *eh == h && eq(ek, &key) {
                 let prev = std::mem::replace(ev, value);
                 return Some(prev);
             }
         }
-        self.buckets[idx].push((h, key, value));
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.buckets[idx].push((h, key, value, seq));
         self.len += 1;
         self.ensure_cap();
         None
@@ -171,7 +191,7 @@ impl JavaHashMap {
         }
         let h = jdk_spread(key);
         let idx = (h as usize) & (self.buckets.len() - 1);
-        for (eh, ek, ev) in &self.buckets[idx] {
+        for (eh, ek, ev, _) in &self.buckets[idx] {
             if *eh == h && eq(ek, key) {
                 return Some(ev);
             }
@@ -192,7 +212,7 @@ impl JavaHashMap {
     {
         self.buckets
             .iter()
-            .any(|b| b.iter().any(|(_, _, ev)| eq(ev, val)))
+            .any(|b| b.iter().any(|(_, _, ev, _)| eq(ev, val)))
     }
 
     pub fn remove_with<F>(&mut self, key: &Value, eq: F) -> Option<Value>
@@ -205,8 +225,8 @@ impl JavaHashMap {
         let h = jdk_spread(key);
         let idx = (h as usize) & (self.buckets.len() - 1);
         let bucket = &mut self.buckets[idx];
-        if let Some(pos) = bucket.iter().position(|(eh, ek, _)| *eh == h && eq(ek, key)) {
-            let (_, _, v) = bucket.remove(pos);
+        if let Some(pos) = bucket.iter().position(|(eh, ek, _, _)| *eh == h && eq(ek, key)) {
+            let (_, _, v, _) = bucket.remove(pos);
             self.len -= 1;
             Some(v)
         } else {
@@ -214,10 +234,26 @@ impl JavaHashMap {
         }
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&Value, &Value)> {
-        self.buckets
-            .iter()
-            .flat_map(|b| b.iter().map(|(_, k, v)| (k, v)))
+    pub fn iter(&self) -> std::vec::IntoIter<(&Value, &Value)> {
+        if self.linked {
+            let mut items: Vec<(u64, &Value, &Value)> = Vec::with_capacity(self.len);
+            for b in &self.buckets {
+                for (_, k, v, seq) in b {
+                    items.push((*seq, k, v));
+                }
+            }
+            items.sort_by_key(|(seq, _, _)| *seq);
+            let ordered: Vec<(&Value, &Value)> = items.into_iter().map(|(_, k, v)| (k, v)).collect();
+            ordered.into_iter()
+        } else {
+            let mut ordered: Vec<(&Value, &Value)> = Vec::with_capacity(self.len);
+            for b in &self.buckets {
+                for (_, k, v, _) in b {
+                    ordered.push((k, v));
+                }
+            }
+            ordered.into_iter()
+        }
     }
 
     pub fn keys(&self) -> Vec<Value> {
@@ -233,11 +269,15 @@ impl JavaHashMap {
     }
 }
 
-/// O(1) hash set reproducing OpenJDK `HashSet` bucket sizing, spreading, and iteration order.
+/// O(1) hash set reproducing OpenJDK `HashSet` bucket sizing, spreading, and iteration order,
+/// with optional insertion-order preservation (`LinkedHashSet` / `Map.entrySet()` / `Map.keySet()`).
 #[derive(Debug, Clone)]
 pub struct JavaHashSet {
-    buckets: Vec<Vec<(u32, Value)>>,
+    buckets: Vec<Vec<(u32, Value, u64)>>,
     len: usize,
+    linked: bool,
+    next_seq: u64,
+    pub backing_map: Option<Rc<RefCell<JavaHashMap>>>,
 }
 
 impl Default for JavaHashSet {
@@ -251,6 +291,19 @@ impl JavaHashSet {
         Self {
             buckets: Vec::new(),
             len: 0,
+            linked: false,
+            next_seq: 0,
+            backing_map: None,
+        }
+    }
+
+    pub fn new_linked() -> Self {
+        Self {
+            buckets: Vec::new(),
+            len: 0,
+            linked: true,
+            next_seq: 0,
+            backing_map: None,
         }
     }
 
@@ -259,6 +312,27 @@ impl JavaHashSet {
         for e in elems {
             s.add_with(e, |a, b| a.equals(b));
         }
+        s
+    }
+
+    pub fn from_ordered_elems(elems: Vec<Value>) -> Self {
+        let mut s = Self::new_linked();
+        for e in elems {
+            s.add_with(e, |a, b| a.equals(b));
+        }
+        s
+    }
+
+    pub fn from_map_entries(map: Rc<RefCell<JavaHashMap>>) -> Self {
+        let mut s = Self::new_linked();
+        {
+            let m = map.borrow();
+            for (k, v) in m.iter() {
+                let entry = Value::Native(NativeValue::MapEntry(Box::new((k.clone(), v.clone()))));
+                s.add_with(entry, |a, b| a.equals(b));
+            }
+        }
+        s.backing_map = Some(map);
         s
     }
 
@@ -277,6 +351,10 @@ impl JavaHashSet {
             b.clear();
         }
         self.len = 0;
+        self.next_seq = 0;
+        if let Some(ref map) = self.backing_map {
+            map.borrow_mut().clear();
+        }
     }
 
     fn ensure_cap(&mut self) {
@@ -292,12 +370,12 @@ impl JavaHashSet {
     }
 
     fn resize(&mut self, new_cap: usize) {
-        let mut new_buckets: Vec<Vec<(u32, Value)>> = vec![Vec::new(); new_cap];
+        let mut new_buckets: Vec<Vec<(u32, Value, u64)>> = vec![Vec::new(); new_cap];
         let mask = new_cap - 1;
         for bucket in self.buckets.drain(..) {
-            for (h, v) in bucket {
+            for (h, v, seq) in bucket {
                 let idx = (h as usize) & mask;
-                new_buckets[idx].push((h, v));
+                new_buckets[idx].push((h, v, seq));
             }
         }
         self.buckets = new_buckets;
@@ -312,12 +390,14 @@ impl JavaHashSet {
         }
         let h = jdk_spread(&val);
         let idx = (h as usize) & (self.buckets.len() - 1);
-        for (eh, ev) in &self.buckets[idx] {
+        for (eh, ev, _) in &self.buckets[idx] {
             if *eh == h && eq(ev, &val) {
                 return false;
             }
         }
-        self.buckets[idx].push((h, val));
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.buckets[idx].push((h, val, seq));
         self.len += 1;
         self.ensure_cap();
         true
@@ -332,7 +412,7 @@ impl JavaHashSet {
         }
         let h = jdk_spread(val);
         let idx = (h as usize) & (self.buckets.len() - 1);
-        self.buckets[idx].iter().any(|(eh, ev)| *eh == h && eq(ev, val))
+        self.buckets[idx].iter().any(|(eh, ev, _)| *eh == h && eq(ev, val))
     }
 
     pub fn remove_with<F>(&mut self, val: &Value, eq: F) -> bool
@@ -345,9 +425,14 @@ impl JavaHashSet {
         let h = jdk_spread(val);
         let idx = (h as usize) & (self.buckets.len() - 1);
         let bucket = &mut self.buckets[idx];
-        if let Some(pos) = bucket.iter().position(|(eh, ev)| *eh == h && eq(ev, val)) {
-            bucket.remove(pos);
+        if let Some(pos) = bucket.iter().position(|(eh, ev, _)| *eh == h && eq(ev, val)) {
+            let (_, removed, _) = bucket.remove(pos);
             self.len -= 1;
+            if let Some(ref map) = self.backing_map {
+                if let Value::Native(NativeValue::MapEntry(pair)) = removed {
+                    map.borrow_mut().remove_with(&pair.0, |a, b| a.equals(b));
+                }
+            }
             true
         } else {
             false
@@ -361,15 +446,33 @@ impl JavaHashSet {
         let before = self.len;
         let mut new_len = 0;
         for b in &mut self.buckets {
-            b.retain(|(_, v)| keep(v));
+            b.retain(|(_, v, _)| keep(v));
             new_len += b.len();
         }
         self.len = new_len;
         self.len != before
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Value> {
-        self.buckets.iter().flat_map(|b| b.iter().map(|(_, v)| v))
+    pub fn iter(&self) -> std::vec::IntoIter<&Value> {
+        if self.linked {
+            let mut items: Vec<(u64, &Value)> = Vec::with_capacity(self.len);
+            for b in &self.buckets {
+                for (_, v, seq) in b {
+                    items.push((*seq, v));
+                }
+            }
+            items.sort_by_key(|(seq, _)| *seq);
+            let ordered: Vec<&Value> = items.into_iter().map(|(_, v)| v).collect();
+            ordered.into_iter()
+        } else {
+            let mut ordered: Vec<&Value> = Vec::with_capacity(self.len);
+            for b in &self.buckets {
+                for (_, v, _) in b {
+                    ordered.push(v);
+                }
+            }
+            ordered.into_iter()
+        }
     }
 
     pub fn to_vec(&self) -> Vec<Value> {

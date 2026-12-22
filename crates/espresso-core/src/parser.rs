@@ -267,6 +267,7 @@ impl Parser {
                     kind: ExprKind::NewSet {
                         elem_ty: Some(elem_ty.base.clone()),
                         init: None,
+                        linked: coll_super == "LinkedHashSet",
                     },
                     span,
                 }),
@@ -303,6 +304,7 @@ impl Parser {
                         key_ty: Some(k_ty.base.clone()),
                         val_ty: Some(v_ty.base.clone()),
                         init: None,
+                        linked: coll_super == "LinkedHashMap",
                     },
                     span,
                 }),
@@ -3181,6 +3183,10 @@ impl Parser {
 
     fn parse_new_expr(&mut self, start: Span) -> Option<Expr> {
         let base = self.parse_type_ann()?;
+        let is_linked = matches!(
+            self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
+            Some(TokenKind::Ident(s)) if s == "LinkedHashMap" || s == "LinkedHashSet"
+        );
         if base == TypeAnn::List || base == TypeAnn::Set {
             let elem_ty = if self.peek_kind() == &TokenKind::Lt {
                 self.advance(); // '<'
@@ -3211,7 +3217,7 @@ impl Parser {
             let kind = if base == TypeAnn::List {
                 ExprKind::NewList { elem_ty, init }
             } else {
-                ExprKind::NewSet { elem_ty, init }
+                ExprKind::NewSet { elem_ty, init, linked: is_linked }
             };
             return Some(Expr {
                 kind,
@@ -3293,7 +3299,7 @@ impl Parser {
             self.expect(&TokenKind::RParen, "')'");
             let end = self.prev_span();
             return Some(Expr {
-                kind: ExprKind::NewMap { key_ty, val_ty, init },
+                kind: ExprKind::NewMap { key_ty, val_ty, init, linked: is_linked },
                 span: start.merge(end),
             });
         }
