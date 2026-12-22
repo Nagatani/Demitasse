@@ -80,8 +80,12 @@ pub enum TypedStmtKind {
         exception_type: String,
         message: TypedExpr,
     },
-    Break,
-    Continue,
+    Labeled {
+        label: String,
+        stmt: Box<TypedStmt>,
+    },
+    Break(Option<String>),
+    Continue(Option<String>),
     Return(Option<TypedExpr>),
     Yield(TypedExpr),
     Empty,
@@ -141,6 +145,8 @@ pub struct TypedExpr {
 #[derive(Debug, Clone)]
 pub enum TypedExprKind {
     IntLit(i32),
+    LongLit(i64),
+    FloatLit(f32),
     DoubleLit(f64),
     CharLit(char),
     BoolLit(bool),
@@ -160,6 +166,11 @@ pub enum TypedExprKind {
     },
     IntToDouble(Box<TypedExpr>),
     DoubleToInt(Box<TypedExpr>),
+    ConvertNum {
+        expr: Box<TypedExpr>,
+        from: Type,
+        to: Type,
+    },
     IntToByte(Box<TypedExpr>),
     IntToShort(Box<TypedExpr>),
     CharToInt(Box<TypedExpr>),
@@ -1088,8 +1099,16 @@ impl Analyzer {
         }
 
         let mut body = Vec::with_capacity(method.body.len());
+        let mut terminated = false;
         for stmt in &method.body {
-            body.push(self.analyze_stmt(stmt));
+            if terminated && !matches!(stmt.kind, StmtKind::Empty) {
+                self.error("到達不能な文です（unreachable statement）", stmt.span);
+            }
+            let ts = self.analyze_stmt(stmt);
+            if stmt_definitely_return(&ts) {
+                terminated = true;
+            }
+            body.push(ts);
         }
 
         self.pop_scope();
@@ -1136,8 +1155,16 @@ impl Analyzer {
         };
 
         let mut body = Vec::with_capacity(method.body.len());
+        let mut terminated = false;
         for stmt in &method.body {
-            body.push(self.analyze_stmt(stmt));
+            if terminated && !matches!(stmt.kind, StmtKind::Empty) {
+                self.error("到達不能な文です（unreachable statement）", stmt.span);
+            }
+            let ts = self.analyze_stmt(stmt);
+            if stmt_definitely_return(&ts) {
+                terminated = true;
+            }
+            body.push(ts);
         }
 
         self.pop_scope();
@@ -1175,8 +1202,16 @@ impl Analyzer {
             StmtKind::Block(stmts) => {
                 self.push_scope();
                 let mut typed = Vec::with_capacity(stmts.len());
+                let mut terminated = false;
                 for s in stmts {
-                    typed.push(self.analyze_stmt(s));
+                    if terminated && !matches!(s.kind, StmtKind::Empty) {
+                        self.error("到達不能な文です（unreachable statement）", s.span);
+                    }
+                    let ts = self.analyze_stmt(s);
+                    if stmt_definitely_return(&ts) {
+                        terminated = true;
+                    }
+                    typed.push(ts);
                 }
                 self.pop_scope();
                 TypedStmtKind::Block(typed)
@@ -1581,20 +1616,27 @@ impl Analyzer {
                     message,
                 }
             }
-            StmtKind::Break => {
+            StmtKind::Labeled { label, stmt } => {
+                let ts = self.analyze_stmt(stmt);
+                TypedStmtKind::Labeled {
+                    label: label.clone(),
+                    stmt: Box::new(ts),
+                }
+            }
+            StmtKind::Break(label) => {
                 if self.loop_depth == 0 && self.switch_depth == 0 {
                     self.error(
                         "break 文はループまたは switch 文の中でのみ使用できます",
                         stmt.span,
                     );
                 }
-                TypedStmtKind::Break
+                TypedStmtKind::Break(label.clone())
             }
-            StmtKind::Continue => {
+            StmtKind::Continue(label) => {
                 if self.loop_depth == 0 {
                     self.error("continue 文はループ（for / while / do-while）の中でのみ使用できます", stmt.span);
                 }
-                TypedStmtKind::Continue
+                TypedStmtKind::Continue(label.clone())
             }
             StmtKind::Return(expr_opt) => match (self.current_return_type, expr_opt) {
                 (Type::Void, None) => TypedStmtKind::Return(None),
@@ -1647,6 +1689,16 @@ impl Analyzer {
             ExprKind::IntLit(v) => TypedExpr {
                 kind: TypedExprKind::IntLit(*v),
                 ty: Type::Int,
+                line,
+            },
+            ExprKind::LongLit(v) => TypedExpr {
+                kind: TypedExprKind::LongLit(*v),
+                ty: Type::Long,
+                line,
+            },
+            ExprKind::FloatLit(v) => TypedExpr {
+                kind: TypedExprKind::FloatLit(*v),
+                ty: Type::Float,
                 line,
             },
             ExprKind::DoubleLit(v) => TypedExpr {
@@ -1793,31 +1845,7 @@ impl Analyzer {
                     ti
                 } else {
                     match (ti.ty, target) {
-                        (Type::Int, Type::Double) => promote_to_double(ti),
-                        (Type::Double, Type::Int) => TypedExpr {
-                            kind: TypedExprKind::DoubleToInt(Box::new(ti)),
-                            ty: Type::Int,
-                            line,
-                        },
-                        (Type::Char, Type::Int) => promote_char_to_int(ti),
-                        (Type::Char, Type::Double) => promote_to_double(promote_char_to_int(ti)),
-                        (Type::Int, Type::Char) => TypedExpr {
-                            kind: TypedExprKind::IntToChar(Box::new(ti)),
-                            ty: Type::Char,
-                            line,
-                        },
-                        (Type::Double, Type::Char) => {
-                            let as_int = TypedExpr {
-                                kind: TypedExprKind::DoubleToInt(Box::new(ti)),
-                                ty: Type::Int,
-                                line,
-                            };
-                            TypedExpr {
-                                kind: TypedExprKind::IntToChar(Box::new(as_int)),
-                                ty: Type::Char,
-                                line,
-                            }
-                        }
+                        (a, b) if a.is_numeric() && b.is_numeric() => convert_numeric(ti, b),
                         (Type::Object, Type::String) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
@@ -2215,6 +2243,46 @@ impl Analyzer {
                                 expr.span,
                             );
                         }
+                        if var.ty == Type::Int && tv.ty == Type::Double {
+                            let bin_op = match op {
+                                AssignOp::AddAssign => Some(BinaryOp::Add),
+                                AssignOp::SubAssign => Some(BinaryOp::Sub),
+                                AssignOp::MulAssign => Some(BinaryOp::Mul),
+                                AssignOp::DivAssign => Some(BinaryOp::Div),
+                                AssignOp::ModAssign => Some(BinaryOp::Mod),
+                                _ => None,
+                            };
+                            if let Some(bop) = bin_op {
+                                let lhs = promote_to_double(TypedExpr {
+                                    kind: TypedExprKind::LocalGet(var.slot),
+                                    ty: Type::Int,
+                                    line,
+                                });
+                                let calc = TypedExpr {
+                                    kind: TypedExprKind::Binary {
+                                        op: bop,
+                                        left: Box::new(lhs),
+                                        right: Box::new(tv),
+                                    },
+                                    ty: Type::Double,
+                                    line,
+                                };
+                                let narrowed = TypedExpr {
+                                    kind: TypedExprKind::DoubleToInt(Box::new(calc)),
+                                    ty: Type::Int,
+                                    line,
+                                };
+                                return TypedExpr {
+                                    kind: TypedExprKind::Assign {
+                                        slot: var.slot,
+                                        op: AssignOp::Assign,
+                                        value: Box::new(narrowed),
+                                    },
+                                    ty: Type::Int,
+                                    line,
+                                };
+                            }
+                        }
                         self.coerce_for_assignment(tv, var.ty, value.span, &format!("変数 '{}'", name))
                     }
                 };
@@ -2245,9 +2313,8 @@ impl Analyzer {
                 } else if tt.ty == te.ty {
                     (tt.ty, tt, te)
                 } else if tt.ty.is_numeric() && te.ty.is_numeric() {
-                    let tt = promote_to_double(tt);
-                    let te = promote_to_double(te);
-                    (Type::Double, tt, te)
+                    let (ty, tt, te) = unify_numeric(tt, te);
+                    (ty, tt, te)
                 } else if (tt.ty == Type::String && te.ty == Type::Null)
                     || (tt.ty == Type::Null && te.ty == Type::String)
                 {
@@ -2269,6 +2336,8 @@ impl Analyzer {
                     (tt.ty, tt, te)
                 } else if tt.ty == Type::Null && te.ty.is_reference() {
                     (te.ty, tt, te)
+                } else if tt.ty != Type::Void && te.ty != Type::Void {
+                    (Type::Object, tt, te)
                 } else {
                     self.error(
                         format!(
@@ -2290,7 +2359,8 @@ impl Analyzer {
                 }
             }
             ExprKind::FieldAccess { target, name } => {
-                if let ExprKind::Ident(ref q) = target.kind {
+                if let Some(q) = extract_java_qualified_class(target) {
+                    let q = &q;
                     if let Some(&cid) = self.class_name_to_id.get(q) {
                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
                             return TypedExpr {
@@ -2315,10 +2385,35 @@ impl Analyzer {
                         };
                     }
                     if q == "Long" && name == "MAX_VALUE" {
-                        return TypedExpr { kind: TypedExprKind::IntLit(i32::MAX), ty: Type::Int, line };
+                        return TypedExpr { kind: TypedExprKind::LongLit(i64::MAX), ty: Type::Long, line };
                     }
                     if q == "Long" && name == "MIN_VALUE" {
-                        return TypedExpr { kind: TypedExprKind::IntLit(i32::MIN), ty: Type::Int, line };
+                        return TypedExpr { kind: TypedExprKind::LongLit(i64::MIN), ty: Type::Long, line };
+                    }
+                    if q == "Float" && name == "MAX_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::MAX), ty: Type::Float, line };
+                    }
+                    if q == "Float" && name == "MIN_VALUE" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::from_bits(1)), ty: Type::Float, line };
+                    }
+                    if q == "Float" && name == "NaN" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::NAN), ty: Type::Float, line };
+                    }
+                    if q == "Float" && name == "POSITIVE_INFINITY" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::INFINITY), ty: Type::Float, line };
+                    }
+                    if q == "Float" && name == "NEGATIVE_INFINITY" {
+                        return TypedExpr { kind: TypedExprKind::FloatLit(f32::NEG_INFINITY), ty: Type::Float, line };
+                    }
+                    if q == "System" && name == "in" {
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "System::in".to_string(),
+                                args: vec![],
+                            },
+                            ty: Type::String,
+                            line,
+                        };
                     }
                     if q == "Locale" || q == "ResolverStyle" {
                         return TypedExpr {
@@ -2337,7 +2432,7 @@ impl Analyzer {
                         return TypedExpr { kind: TypedExprKind::DoubleLit(f64::MAX), ty: Type::Double, line };
                     }
                     if q == "Double" && name == "MIN_VALUE" {
-                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::MIN_POSITIVE), ty: Type::Double, line };
+                        return TypedExpr { kind: TypedExprKind::DoubleLit(f64::from_bits(1)), ty: Type::Double, line };
                     }
                     if q == "Double" && name == "NaN" {
                         return TypedExpr { kind: TypedExprKind::DoubleLit(f64::NAN), ty: Type::Double, line };
@@ -3472,16 +3567,32 @@ impl Analyzer {
                 } else {
                     let tl = if tl.ty == Type::Char { promote_char_to_int(tl) } else { tl };
                     let tr = if tr.ty == Type::Char { promote_char_to_int(tr) } else { tr };
-                    if tl.ty != Type::Int || tr.ty != Type::Int {
+                    if !tl.ty.is_integral() || !tr.ty.is_integral() {
                         self.error("ビット演算子には整数型または boolean 型が必要です", span);
+                        return TypedExpr {
+                            kind: TypedExprKind::Binary {
+                                op,
+                                left: Box::new(tl),
+                                right: Box::new(tr),
+                            },
+                            ty: Type::Int,
+                            line,
+                        };
                     }
+                    let res_ty = if tl.ty == Type::Long || tr.ty == Type::Long {
+                        Type::Long
+                    } else {
+                        Type::Int
+                    };
+                    let tl = convert_numeric(tl, res_ty);
+                    let tr = convert_numeric(tr, res_ty);
                     TypedExpr {
                         kind: TypedExprKind::Binary {
                             op,
                             left: Box::new(tl),
                             right: Box::new(tr),
                         },
-                        ty: Type::Int,
+                        ty: res_ty,
                         line,
                     }
                 }
@@ -3489,16 +3600,18 @@ impl Analyzer {
             BinaryOp::Shl | BinaryOp::Shr | BinaryOp::Ushr => {
                 let tl = if tl.ty == Type::Char { promote_char_to_int(tl) } else { tl };
                 let tr = if tr.ty == Type::Char { promote_char_to_int(tr) } else { tr };
-                if tl.ty != Type::Int || tr.ty != Type::Int {
+                if !tl.ty.is_integral() || !tr.ty.is_integral() {
                     self.error("シフト演算子には整数型が必要です", span);
                 }
+                let res_ty = if tl.ty == Type::Long { Type::Long } else { Type::Int };
+                let tr = convert_numeric(tr, Type::Int);
                 TypedExpr {
                     kind: TypedExprKind::Binary {
                         op,
                         left: Box::new(tl),
                         right: Box::new(tr),
                     },
-                    ty: Type::Int,
+                    ty: res_ty,
                     line,
                 }
             }
@@ -3610,12 +3723,9 @@ impl Analyzer {
             }
         }
 
-        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*, Arrays.*, String.valueOf/format, List.of(...)
-        if let Some(Expr {
-            kind: ExprKind::Ident(q),
-            ..
-        }) = target
-        {
+        // Static / qualified calls: IO.*, Integer.*, Double.*, Math.*, Arrays.*, String.valueOf/format, List.of(...), java.util.Arrays.*
+        if let Some(q_owned) = target.and_then(extract_java_qualified_class) {
+            let q = &q_owned;
             if q == "List" && name == "of" {
                 return self.analyze_list_of(args, expected, span);
             }
@@ -3911,7 +4021,20 @@ impl Analyzer {
             if q == "Boolean" && name == "hashCode" {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
-            if q == "Long" && name == "hashCode" {
+            if q == "Long"
+                && matches!(
+                    name,
+                    "parseLong" | "valueOf" | "toString" | "compare" | "max" | "min" | "sum" | "hashCode" | "signum"
+                )
+            {
+                return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if q == "Float"
+                && matches!(
+                    name,
+                    "parseFloat" | "valueOf" | "toString" | "isNaN" | "isInfinite" | "isFinite" | "compare" | "hashCode"
+                )
+            {
                 return self.analyze_util_static_call(q, name, args, expected, span);
             }
             if q == "Double"
@@ -3946,6 +4069,27 @@ impl Analyzer {
                 )
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if q == "System" && name == "exit" {
+                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                if typed_args.len() != 1 {
+                    self.error("System.exit の引数は 1個（int）である必要があります", span);
+                    return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                let code = self.coerce_for_assignment(
+                    typed_args.into_iter().next().unwrap(),
+                    Type::Int,
+                    args[0].span,
+                    "System.exit の引数",
+                );
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "System::exit".to_string(),
+                        args: vec![code],
+                    },
+                    ty: Type::Void,
+                    line,
+                };
             }
             if q == "String" && (name == "valueOf" || name == "format") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
@@ -4232,6 +4376,16 @@ impl Analyzer {
             if let Type::Stream(elem) = tt.ty {
                 return self.analyze_stream_method(tt, elem, name, args, span);
             }
+            if matches!(tt.ty, Type::Array(_, _)) && name == "getClass" && args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Object::getClass".to_string(),
+                        args: vec![tt],
+                    },
+                    ty: Type::String,
+                    line,
+                };
+            }
             if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
                 let ty = tt.ty;
                 return TypedExpr {
@@ -4467,7 +4621,16 @@ impl Analyzer {
             }
             if matches!(
                 tt.ty,
-                Type::String | Type::List(_) | Type::Set(_) | Type::Map(_, _) | Type::Object | Type::Any
+                Type::String
+                    | Type::List(_)
+                    | Type::Set(_)
+                    | Type::Map(_, _)
+                    | Type::Object
+                    | Type::Any
+                    | Type::Int
+                    | Type::Double
+                    | Type::Boolean
+                    | Type::Char
             ) && name == "hashCode"
                 && typed_args.is_empty()
             {
@@ -4482,8 +4645,8 @@ impl Analyzer {
             }
             if tt.ty == Type::Exception && name == "printStackTrace" && typed_args.is_empty() {
                 return TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::IoPrintln,
+                    kind: TypedExprKind::CallNative {
+                        name: "System.err::println".to_string(),
                         args: vec![TypedExpr {
                             kind: TypedExprKind::ToString(Box::new(tt)),
                             ty: Type::String,
@@ -4496,6 +4659,16 @@ impl Analyzer {
             }
             if tt.ty == Type::String {
                 return self.analyze_string_method(tt, name, typed_args, args, span);
+            }
+            if matches!(tt.ty, Type::Array(_, _)) && name == "getClass" && args.is_empty() {
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "Object::getClass".to_string(),
+                        args: vec![tt],
+                    },
+                    ty: Type::String,
+                    line,
+                };
             }
             if matches!(tt.ty, Type::Array(_, _)) && name == "clone" && args.is_empty() {
                 let ty = tt.ty;
@@ -6384,6 +6557,54 @@ impl Analyzer {
                 ty: Type::StringBuilder,
                 line,
             },
+            "setLength" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "StringBuilder::setLength".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::Void,
+                    line,
+                }
+            }
+            "insert" | "delete" | "deleteCharAt" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: format!("StringBuilder::{}", name),
+                        args: call_args,
+                    },
+                    ty: Type::StringBuilder,
+                    line,
+                }
+            }
+            "charAt" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "StringBuilder::charAt".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::Char,
+                    line,
+                }
+            }
+            "substring" => {
+                let mut call_args = vec![receiver];
+                call_args.extend(typed_args);
+                TypedExpr {
+                    kind: TypedExprKind::CallNative {
+                        name: "StringBuilder::substring".to_string(),
+                        args: call_args,
+                    },
+                    ty: Type::String,
+                    line,
+                }
+            }
             _ => {
                 self.error(format!("StringBuilder 型にメソッド '.{}' は存在しません", name), span);
                 TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
@@ -6694,8 +6915,31 @@ impl Analyzer {
                 }
             }
             "split" => {
+                if typed_args.len() == 2 {
+                    let mut it = typed_args.into_iter();
+                    let sep = self.coerce_for_assignment(
+                        it.next().unwrap(),
+                        Type::String,
+                        raw_args[0].span,
+                        "String.split の第1引数",
+                    );
+                    let limit = self.coerce_for_assignment(
+                        it.next().unwrap(),
+                        Type::Int,
+                        raw_args[1].span,
+                        "String.split の第2引数",
+                    );
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "String::splitLimit".to_string(),
+                            args: vec![receiver, sep, limit],
+                        },
+                        ty: Type::Array(ElemType::String, 1),
+                        line,
+                    };
+                }
                 if typed_args.len() != 1 {
-                    self.error("String.split の引数は 1個（String）である必要があります", span);
+                    self.error("String.split の引数は 1個または 2個である必要があります", span);
                     return TypedExpr {
                         kind: TypedExprKind::NullLit,
                         ty: Type::Array(ElemType::String, 1),
@@ -6757,12 +7001,16 @@ impl Analyzer {
                     line,
                 }
             }
-            "lines" => TypedExpr {
+            "lines" | "chars" => TypedExpr {
                 kind: TypedExprKind::CallNative {
-                    name: "String::lines".to_string(),
+                    name: format!("String::{}", name),
                     args: vec![receiver],
                 },
-                ty: Type::Stream(ElemType::String),
+                ty: if name == "chars" {
+                    Type::Stream(ElemType::Int)
+                } else {
+                    Type::Stream(ElemType::String)
+                },
                 line,
             },
             "getSimpleName" | "getName" if typed_args.is_empty() => receiver,
@@ -6818,12 +7066,20 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
+        let is_err = prefix == "System.err";
         match name {
             "println" => match typed_args.len() {
                 0 => TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::IoPrintlnEmpty,
-                        args: vec![],
+                    kind: if is_err {
+                        TypedExprKind::CallNative {
+                            name: "System.err::printlnEmpty".to_string(),
+                            args: vec![],
+                        }
+                    } else {
+                        TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::IoPrintlnEmpty,
+                            args: vec![],
+                        }
                     },
                     ty: Type::Void,
                     line,
@@ -6842,9 +7098,16 @@ impl Analyzer {
                         arg
                     };
                     TypedExpr {
-                        kind: TypedExprKind::CallBuiltin {
-                            builtin: BuiltinId::IoPrintln,
-                            args: vec![arg],
+                        kind: if is_err {
+                            TypedExprKind::CallNative {
+                                name: "System.err::println".to_string(),
+                                args: vec![arg],
+                            }
+                        } else {
+                            TypedExprKind::CallBuiltin {
+                                builtin: BuiltinId::IoPrintln,
+                                args: vec![arg],
+                            }
                         },
                         ty: Type::Void,
                         line,
@@ -6895,9 +7158,16 @@ impl Analyzer {
                     arg
                 };
                 TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::IoPrint,
-                        args: vec![arg],
+                    kind: if is_err {
+                        TypedExprKind::CallNative {
+                            name: "System.err::print".to_string(),
+                            args: vec![arg],
+                        }
+                    } else {
+                        TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::IoPrint,
+                            args: vec![arg],
+                        }
                     },
                     ty: Type::Void,
                     line,
@@ -6909,9 +7179,16 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                 }
                 TypedExpr {
-                    kind: TypedExprKind::CallBuiltin {
-                        builtin: BuiltinId::IoPrintf,
-                        args: typed_args,
+                    kind: if is_err {
+                        TypedExprKind::CallNative {
+                            name: "System.err::printf".to_string(),
+                            args: typed_args,
+                        }
+                    } else {
+                        TypedExprKind::CallBuiltin {
+                            builtin: BuiltinId::IoPrintf,
+                            args: typed_args,
+                        }
                     },
                     ty: Type::Void,
                     line,
@@ -7609,14 +7886,25 @@ impl Analyzer {
                 return expr;
             }
         }
-        if expr.ty == Type::Int && target == Type::Double {
-            return promote_to_double(expr);
+        if target == Type::Char {
+            if let TypedExprKind::IntLit(n) = expr.kind {
+                if (0..=65535).contains(&n) {
+                    return TypedExpr {
+                        kind: TypedExprKind::CharLit(char::from_u32(n as u32).unwrap_or('\0')),
+                        ty: Type::Char,
+                        line: expr.line,
+                    };
+                }
+            }
         }
-        if expr.ty == Type::Char && target == Type::Int {
-            return promote_char_to_int(expr);
-        }
-        if expr.ty == Type::Char && target == Type::Double {
-            return promote_to_double(promote_char_to_int(expr));
+        if matches!(
+            (expr.ty, target),
+            (Type::Int, Type::Long | Type::Float | Type::Double)
+                | (Type::Long, Type::Float | Type::Double)
+                | (Type::Float, Type::Double)
+                | (Type::Char, Type::Int | Type::Long | Type::Float | Type::Double)
+        ) {
+            return convert_numeric(expr, target);
         }
         if expr.ty == Type::Null && target.is_reference() {
             return expr;
@@ -7635,8 +7923,10 @@ impl Analyzer {
 
     fn resolve_elem_type(&mut self, ann: &TypeAnn, span: Span) -> Option<ElemType> {
         match ann {
-            TypeAnn::Int | TypeAnn::Long | TypeAnn::Short | TypeAnn::Byte => Some(ElemType::Int),
-            TypeAnn::Double | TypeAnn::Float => Some(ElemType::Double),
+            TypeAnn::Int | TypeAnn::Short | TypeAnn::Byte => Some(ElemType::Int),
+            TypeAnn::Long => Some(ElemType::Long),
+            TypeAnn::Float => Some(ElemType::Float),
+            TypeAnn::Double => Some(ElemType::Double),
             TypeAnn::Char => Some(ElemType::Char),
             TypeAnn::Boolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
@@ -7804,8 +8094,10 @@ impl Analyzer {
         allow_var: bool,
     ) -> Type {
         match ann {
-            TypeAnn::Int | TypeAnn::Long | TypeAnn::Short | TypeAnn::Byte => Type::Int,
-            TypeAnn::Double | TypeAnn::Float => Type::Double,
+            TypeAnn::Int | TypeAnn::Short | TypeAnn::Byte => Type::Int,
+            TypeAnn::Long => Type::Long,
+            TypeAnn::Float => Type::Float,
+            TypeAnn::Double => Type::Double,
             TypeAnn::Char => {
                 if let Some(&cid) = self.class_name_to_id.get("Character") {
                     Type::Class(cid)
@@ -8572,6 +8864,7 @@ impl Analyzer {
             ("Objects", "toString") => Type::String,
             ("Objects", "hash" | "hashCode") => Type::Int,
 
+            ("Collections", "reverseOrder") => Type::Comparator(ElemType::Object),
             ("Collections", "sort" | "reverse" | "shuffle" | "swap" | "fill" | "copy") => Type::Void,
             ("Collections", "min" | "max") => match typed_args.first().map(|a| a.ty) {
                 Some(Type::List(e)) | Some(Type::Set(e)) => e.to_type(),
@@ -8684,7 +8977,13 @@ impl Analyzer {
             ("Integer", "valueOf" | "compare" | "max" | "min" | "sum" | "signum" | "hashCode" | "bitCount") => Type::Int,
             ("Integer", "toString" | "toBinaryString" | "toHexString" | "toOctalString") => Type::String,
 
-            ("Long", "hashCode") => Type::Int,
+            ("Long", "parseLong" | "valueOf" | "max" | "min" | "sum") => Type::Long,
+            ("Long", "compare" | "hashCode" | "signum") => Type::Int,
+            ("Long", "toString") => Type::String,
+            ("Float", "parseFloat" | "valueOf") => Type::Float,
+            ("Float", "toString") => Type::String,
+            ("Float", "isNaN" | "isInfinite" | "isFinite") => Type::Boolean,
+            ("Float", "compare" | "hashCode") => Type::Int,
             ("Boolean", "hashCode") => Type::Int,
 
             ("Double", "valueOf" | "max" | "min" | "sum") => Type::Double,
@@ -9104,6 +9403,8 @@ impl Analyzer {
         match target {
             Type::String => TypeTag::String,
             Type::Int => TypeTag::Int,
+            Type::Long => TypeTag::Long,
+            Type::Float => TypeTag::Float,
             Type::Double => TypeTag::Double,
             Type::Char => TypeTag::Char,
             Type::Boolean => TypeTag::Boolean,
@@ -9174,6 +9475,8 @@ fn mangle_method_key(name: &str, params: &[Type]) -> String {
 fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
     match ty {
         Type::Int => Some(ElemType::Int),
+        Type::Long => Some(ElemType::Long),
+        Type::Float => Some(ElemType::Float),
         Type::Double => Some(ElemType::Double),
         Type::Char => Some(ElemType::Char),
         Type::Boolean => Some(ElemType::Boolean),
@@ -9188,6 +9491,8 @@ fn type_to_elem_opt(ty: Type) -> Option<ElemType> {
 fn default_typed_expr(ty: Type, line: u32) -> TypedExpr {
     let kind = match ty {
         Type::Int => TypedExprKind::IntLit(0),
+        Type::Long => TypedExprKind::LongLit(0),
+        Type::Float => TypedExprKind::FloatLit(0.0),
         Type::Double => TypedExprKind::DoubleLit(0.0),
         Type::Char => TypedExprKind::CharLit('\0'),
         Type::Boolean => TypedExprKind::BoolLit(false),
@@ -9219,6 +9524,7 @@ fn promote_char_to_int(expr: TypedExpr) -> TypedExpr {
     }
 }
 
+#[allow(dead_code)]
 fn promote_to_double(expr: TypedExpr) -> TypedExpr {
     if expr.ty == Type::Double {
         return expr;
@@ -9236,16 +9542,34 @@ fn promote_to_double(expr: TypedExpr) -> TypedExpr {
     }
 }
 
-fn unify_numeric(left: TypedExpr, right: TypedExpr) -> (Type, TypedExpr, TypedExpr) {
-    if left.ty == Type::Double || right.ty == Type::Double {
-        (Type::Double, promote_to_double(left), promote_to_double(right))
-    } else {
-        (
-            Type::Int,
-            promote_char_to_int(left),
-            promote_char_to_int(right),
-        )
+fn convert_numeric(expr: TypedExpr, target: Type) -> TypedExpr {
+    if expr.ty == target {
+        return expr;
     }
+    let from = expr.ty;
+    let line = expr.line;
+    TypedExpr {
+        kind: TypedExprKind::ConvertNum {
+            expr: Box::new(expr),
+            from,
+            to: target,
+        },
+        ty: target,
+        line,
+    }
+}
+
+fn unify_numeric(left: TypedExpr, right: TypedExpr) -> (Type, TypedExpr, TypedExpr) {
+    let target = if left.ty == Type::Double || right.ty == Type::Double {
+        Type::Double
+    } else if left.ty == Type::Float || right.ty == Type::Float {
+        Type::Float
+    } else if left.ty == Type::Long || right.ty == Type::Long {
+        Type::Long
+    } else {
+        Type::Int
+    };
+    (target, convert_numeric(left, target), convert_numeric(right, target))
 }
 
 fn to_string_if_needed(expr: TypedExpr) -> TypedExpr {
@@ -9273,6 +9597,7 @@ fn stmt_definitely_return(stmt: &TypedStmt) -> bool {
     match &stmt.kind {
         TypedStmtKind::Return(_) | TypedStmtKind::Throw { .. } => true,
         TypedStmtKind::Block(stmts) => stmts_definitely_return(stmts),
+        TypedStmtKind::Labeled { stmt, .. } => stmt_definitely_return(stmt),
         TypedStmtKind::If {
             then_branch,
             else_branch: Some(else_b),
@@ -9308,9 +9633,27 @@ fn stmt_definitely_return(stmt: &TypedStmt) -> bool {
     }
 }
 
+fn extract_java_qualified_class(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Ident(s) => Some(s.clone()),
+        ExprKind::FieldAccess { target, name } => {
+            let mut cur = target.as_ref();
+            loop {
+                match &cur.kind {
+                    ExprKind::Ident(root) if root == "java" => return Some(name.clone()),
+                    ExprKind::FieldAccess { target: inner, .. } => cur = inner.as_ref(),
+                    _ => return None,
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
 fn stmt_contains_break(stmt: &TypedStmt) -> bool {
     match &stmt.kind {
-        TypedStmtKind::Break => true,
+        TypedStmtKind::Break(_) => true,
+        TypedStmtKind::Labeled { stmt, .. } => stmt_contains_break(stmt),
         TypedStmtKind::Block(stmts) => stmts.iter().any(stmt_contains_break),
         TypedStmtKind::If {
             then_branch,

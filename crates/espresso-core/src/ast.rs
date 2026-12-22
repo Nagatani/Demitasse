@@ -167,8 +167,12 @@ pub enum StmtKind {
         finally_body: Option<Vec<Stmt>>,
     },
     Throw(Expr),
-    Break,
-    Continue,
+    Labeled {
+        label: String,
+        stmt: Box<Stmt>,
+    },
+    Break(Option<String>),
+    Continue(Option<String>),
     Return(Option<Expr>),
     Yield(Expr),
     Empty,
@@ -239,6 +243,8 @@ pub struct Expr {
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     IntLit(i32),
+    LongLit(i64),
+    FloatLit(f32),
     DoubleLit(f64),
     CharLit(char),
     BoolLit(bool),

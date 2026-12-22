@@ -5,6 +5,11 @@ pub fn java_hash_code(v: &Value) -> i32 {
     match v {
         Value::Null => 0,
         Value::Int(n) => *n,
+        Value::Long(n) => {
+            let bits = *n as u64;
+            (bits ^ (bits >> 32)) as i32
+        }
+        Value::Float(f) => f.to_bits() as i32,
         Value::Bool(b) => if *b { 1231 } else { 1237 },
         Value::Char(c) => *c as i32,
         Value::Double(d) => {

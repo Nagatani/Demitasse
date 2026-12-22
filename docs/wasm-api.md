@@ -64,7 +64,15 @@ VM を「正常終了」「入力待ち」「エラー」のいずれかに到�
 
 ### `session.provide_input(line) : string`
 
-`status: "waiting_input"` で一時停止中の VM に 1 行分の入力文字列を渡し、実行を再開します。戻り値は `run()` と同じ JSON 文字列です。
+`status: "waiting_input"` で一時停止中の VM に 1 行分の入力文字列を渡し、実行を再開します（末尾の `\r\n` / `\n` は自動除去されます）。戻り値は `run()` と同じ JSON 文字列です。
+
+### `session.provide_eof() : string`
+
+`status: "waiting_input"` に対して EOF（入力終了）を伝えて実行を再開します。`IO.readln()` は `null` を返します。
+
+### `session.run_with_stdin(stdin) : string`
+
+標準入力全体（複数行・CRLF 可）を一括で渡して実行します。`IO.readln()`、`new Scanner(System.in)`、`new BufferedReader(new InputStreamReader(System.in))` すべてがこの入力を読み取り、終端で EOF（`null` / `hasNext* == false`）を返します。自動採点やバッチ実行に便利です。
 
 ### `session.free() : void` / `session[Symbol.dispose]() : void`
 
@@ -82,9 +90,13 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 {
   "status": "finished",
   "output": "Hello, Espresso!\n",
-  "steps": 42
+  "stderr": "",
+  "steps": 42,
+  "exit_code": 0
 }
 ```
+
+- `System.exit(n)` で終了した場合は `exit_code` に `n` が入ります（通常終了は `0`）。
 
 ### 2. 入力待ち (`waiting_input`)
 
@@ -94,6 +106,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 {
   "status": "waiting_input",
   "output": "途中までの出力\n",
+  "stderr": "",
   "prompt": "お名前を入力してください: "
 }
 ```
@@ -128,13 +141,15 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 {
   "status": "runtime_error",
   "output": "エラー直前までの標準出力\n",
+  "stderr": "",
   "error": {
     "kind": "runtime",
     "label": "実行時エラー",
     "file": null,
     "line": 8,
     "column": 1,
-    "message": "実行ステップ数が上限（1000000）を超えました。無限ループになっていませんか？"
+    "message": "実行ステップ数が上限（1000000）を超えました。無限ループになっていませんか？",
+    "exception": null
   }
 }
 ```
@@ -151,6 +166,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 | `line` | `number` | 1 始まりの行番号（不明時は `0`） |
 | `column` | `number` | 1 始まりの列番号 |
 | `message` | `string` | 日本語のエラーメッセージ |
+| `exception` | `string \| null` | 実行時例外クラス名（例: `"ArithmeticException"`、該当なしの場合は `null`） |
 
 ---
 
@@ -168,11 +184,12 @@ export interface EspressoDiagnostic {
   line: number;
   column: number;
   message: string;
+  exception: string | null;
 }
 
 export type EspressoResult =
-  | { status: "finished"; output: string; steps: number }
-  | { status: "waiting_input"; output: string; prompt: string | null }
+  | { status: "finished"; output: string; stderr: string; steps: number; exit_code: number }
+  | { status: "waiting_input"; output: string; stderr: string; prompt: string | null }
   | { status: "compile_error"; errors: EspressoDiagnostic[] }
-  | { status: "runtime_error"; output: string; error: EspressoDiagnostic };
+  | { status: "runtime_error"; output: string; stderr: string; error: EspressoDiagnostic };
 ```

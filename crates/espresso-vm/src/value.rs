@@ -6,6 +6,8 @@ use std::rc::Rc;
 #[derive(Debug, Clone)]
 pub enum Value {
     Int(i32),
+    Long(i64),
+    Float(f32),
     Double(f64),
     Char(char),
     Bool(bool),
@@ -643,6 +645,7 @@ pub enum ClosureValue {
     Compose(Rc<ClosureValue>, Rc<ClosureValue>),
     Comparing(Rc<ClosureValue>),
     Reversed(Rc<ClosureValue>),
+    ReverseNatural,
     ThenComparing(Rc<ClosureValue>, Rc<ClosureValue>),
 }
 
@@ -678,6 +681,8 @@ impl Value {
     pub fn to_java_string(&self) -> String {
         match self {
             Value::Int(n) => n.to_string(),
+            Value::Long(n) => n.to_string(),
+            Value::Float(f) => format_java_float(*f),
             Value::Double(d) => format_java_double(*d),
             Value::Char(c) => c.to_string(),
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
@@ -761,6 +766,25 @@ impl Value {
     pub fn as_int(&self) -> Option<i32> {
         match self {
             Value::Int(n) => Some(*n),
+            Value::Long(n) => Some(*n as i32),
+            _ => None,
+        }
+    }
+
+    pub fn as_long(&self) -> Option<i64> {
+        match self {
+            Value::Long(n) => Some(*n),
+            Value::Int(n) => Some(*n as i64),
+            _ => None,
+        }
+    }
+
+    pub fn as_float(&self) -> Option<f32> {
+        match self {
+            Value::Float(f) => Some(*f),
+            Value::Double(d) => Some(*d as f32),
+            Value::Long(n) => Some(*n as f32),
+            Value::Int(n) => Some(*n as f32),
             _ => None,
         }
     }
@@ -768,6 +792,9 @@ impl Value {
     pub fn as_double(&self) -> Option<f64> {
         match self {
             Value::Double(d) => Some(*d),
+            Value::Float(f) => Some(*f as f64),
+            Value::Long(n) => Some(*n as f64),
+            Value::Int(n) => Some(*n as f64),
             _ => None,
         }
     }
@@ -789,7 +816,19 @@ impl Value {
     pub fn equals(&self, other: &Value) -> bool {
         match (self, other) {
             (Value::Int(a), Value::Int(b)) => a == b,
+            (Value::Long(a), Value::Long(b)) => a == b,
+            (Value::Int(a), Value::Long(b)) => (*a as i64) == *b,
+            (Value::Long(a), Value::Int(b)) => *a == (*b as i64),
+            (Value::Float(a), Value::Float(b)) => a == b,
             (Value::Double(a), Value::Double(b)) => a == b,
+            (Value::Float(a), Value::Double(b)) => (*a as f64) == *b,
+            (Value::Double(a), Value::Float(b)) => *a == (*b as f64),
+            (Value::Int(a), Value::Double(b)) => (*a as f64) == *b,
+            (Value::Double(a), Value::Int(b)) => *a == (*b as f64),
+            (Value::Long(a), Value::Double(b)) => (*a as f64) == *b,
+            (Value::Double(a), Value::Long(b)) => *a == (*b as f64),
+            (Value::Int(a), Value::Float(b)) => (*a as f32) == *b,
+            (Value::Float(a), Value::Int(b)) => *a == (*b as f32),
             (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => a == b,
@@ -821,6 +860,76 @@ impl Value {
     }
 }
 
+fn format_java_float(f: f32) -> String {
+    if f.is_nan() {
+        return "NaN".to_string();
+    }
+    if f.is_infinite() {
+        return if f.is_sign_positive() {
+            "Infinity".to_string()
+        } else {
+            "-Infinity".to_string()
+        };
+    }
+    if f == 0.0 {
+        return if f.is_sign_negative() {
+            "-0.0".to_string()
+        } else {
+            "0.0".to_string()
+        };
+    }
+    let neg = f.is_sign_negative();
+    let abs = f.abs();
+    let sci = format!("{:e}", abs);
+    let (mantissa, exp_str) = match sci.split_once('e') {
+        Some(pair) => pair,
+        None => return format!("{}", f),
+    };
+    let exp: i32 = exp_str.parse().unwrap_or(0);
+    let digits: String = mantissa.chars().filter(|&c| c != '.').collect();
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if (-3..7).contains(&exp) {
+        if exp >= 0 {
+            let int_len = (exp + 1) as usize;
+            if digits.len() <= int_len {
+                out.push_str(&digits);
+                for _ in 0..(int_len - digits.len()) {
+                    out.push('0');
+                }
+                out.push_str(".0");
+            } else {
+                out.push_str(&digits[..int_len]);
+                out.push('.');
+                out.push_str(&digits[int_len..]);
+            }
+        } else {
+            out.push_str("0.");
+            for _ in 0..((-exp - 1) as usize) {
+                out.push('0');
+            }
+            out.push_str(&digits);
+        }
+    } else {
+        let mut chars = digits.chars();
+        if let Some(first) = chars.next() {
+            out.push(first);
+            out.push('.');
+            let rest: String = chars.collect();
+            if rest.is_empty() {
+                out.push('0');
+            } else {
+                out.push_str(&rest);
+            }
+            out.push('E');
+            out.push_str(&exp.to_string());
+        }
+    }
+    out
+}
+
 fn format_java_double(d: f64) -> String {
     if d.is_nan() {
         return "NaN".to_string();
@@ -832,9 +941,68 @@ fn format_java_double(d: f64) -> String {
             "-Infinity".to_string()
         };
     }
-    if d.fract() == 0.0 && d.abs() < 1e15 {
-        format!("{:.1}", d)
-    } else {
-        format!("{}", d)
+    if d == 0.0 {
+        return if d.is_sign_negative() {
+            "-0.0".to_string()
+        } else {
+            "0.0".to_string()
+        };
     }
+    let neg = d.is_sign_negative();
+    let abs = d.abs();
+    if abs.to_bits() == 1 {
+        return if neg {
+            "-4.9E-324".to_string()
+        } else {
+            "4.9E-324".to_string()
+        };
+    }
+    let sci = format!("{:e}", abs);
+    let (mantissa, exp_str) = match sci.split_once('e') {
+        Some(pair) => pair,
+        None => return format!("{}", d),
+    };
+    let exp: i32 = exp_str.parse().unwrap_or(0);
+    let digits: String = mantissa.chars().filter(|&c| c != '.').collect();
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if (-3..7).contains(&exp) {
+        if exp >= 0 {
+            let int_len = (exp + 1) as usize;
+            if digits.len() <= int_len {
+                out.push_str(&digits);
+                for _ in 0..(int_len - digits.len()) {
+                    out.push('0');
+                }
+                out.push_str(".0");
+            } else {
+                out.push_str(&digits[..int_len]);
+                out.push('.');
+                out.push_str(&digits[int_len..]);
+            }
+        } else {
+            out.push_str("0.");
+            for _ in 0..((-exp - 1) as usize) {
+                out.push('0');
+            }
+            out.push_str(&digits);
+        }
+    } else {
+        let mut chars = digits.chars();
+        if let Some(first) = chars.next() {
+            out.push(first);
+            out.push('.');
+            let rest: String = chars.collect();
+            if rest.is_empty() {
+                out.push('0');
+            } else {
+                out.push_str(&rest);
+            }
+            out.push('E');
+            out.push_str(&exp.to_string());
+        }
+    }
+    out
 }

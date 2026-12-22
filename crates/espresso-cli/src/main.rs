@@ -74,25 +74,29 @@ fn main() {
             print!("{}", out);
             let _ = stdout.flush();
         }
+        let err = vm.take_stderr();
+        if !err.is_empty() {
+            eprint!("{}", err);
+        }
 
         match outcome {
-            VmOutcome::Finished { .. } => break,
+            VmOutcome::Finished { exit_code, .. } => {
+                if exit_code != 0 {
+                    process::exit(exit_code);
+                }
+                break;
+            }
             VmOutcome::WaitingForInput { prompt } => {
                 if let Some(p) = prompt {
                     print!("{}", p);
                     let _ = stdout.flush();
                 }
                 let mut line = String::new();
-                if stdin.read_line(&mut line).is_err() {
-                    break;
+                match stdin.read_line(&mut line) {
+                    Ok(0) => vm.provide_eof(),
+                    Ok(_) => vm.provide_input(line),
+                    Err(_) => break,
                 }
-                if line.ends_with('\n') {
-                    line.pop();
-                    if line.ends_with('\r') {
-                        line.pop();
-                    }
-                }
-                vm.provide_input(line);
             }
             VmOutcome::RuntimeError(diag) => {
                 eprintln!("{}", diag);
