@@ -2938,7 +2938,7 @@ impl Analyzer {
                     }
                 }
             }
-            ExprKind::NewSet { elem_ty, init } => {
+            ExprKind::NewSet { elem_ty, init, linked } => {
                 let typed_init = init.as_ref().map(|e| self.analyze_expr_with_expected(e, expected));
                 let resolved_elem = if let Some(ann) = elem_ty {
                     self.resolve_elem_type(ann, expr.span)
@@ -2956,7 +2956,17 @@ impl Analyzer {
                     Some(e) => Type::Set(e),
                     None => Type::Error,
                 };
-                if let Some(ti) = typed_init {
+                if *linked {
+                    let args = typed_init.into_iter().collect();
+                    TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "LinkedHashSet::new".to_string(),
+                            args,
+                        },
+                        ty,
+                        line,
+                    }
+                } else if let Some(ti) = typed_init {
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin: BuiltinId::SetCopy,
@@ -2976,7 +2986,7 @@ impl Analyzer {
                     }
                 }
             }
-            ExprKind::NewMap { key_ty, val_ty, init } => {
+            ExprKind::NewMap { key_ty, val_ty, init, linked } => {
                 let typed_init = init.as_ref().map(|e| self.analyze_expr(e));
                 let resolved = match (key_ty, val_ty) {
                     (Some(k), Some(v)) => {
@@ -3000,7 +3010,20 @@ impl Analyzer {
                     Some((ke, ve)) => Type::Map(ke, ve),
                     None => Type::Error,
                 };
-                if let Some(ti) = typed_init {
+                if *linked {
+                    let args = match typed_init {
+                        Some(ti) if matches!(ti.ty, Type::Map(_, _)) => vec![ti],
+                        _ => vec![],
+                    };
+                    TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "LinkedHashMap::new".to_string(),
+                            args,
+                        },
+                        ty,
+                        line,
+                    }
+                } else if let Some(ti) = typed_init {
                     if matches!(ti.ty, Type::Map(_, _)) {
                         TypedExpr {
                             kind: TypedExprKind::CallNative {
@@ -3414,8 +3437,17 @@ impl Analyzer {
                         ty: Type::String,
                         line,
                     }
-                } else if tl.ty.is_numeric() && tr.ty.is_numeric() {
-                    let (ty, tl, tr) = unify_numeric(tl, tr);
+                } else if (tl.ty.is_numeric() || tl.ty == Type::Any)
+                    && (tr.ty.is_numeric() || tr.ty == Type::Any)
+                    && (tl.ty.is_numeric() || tr.ty.is_numeric())
+                {
+                    let (ty, tl, tr) = if tl.ty == Type::Any {
+                        (tr.ty, tl, tr)
+                    } else if tr.ty == Type::Any {
+                        (tl.ty, tl, tr)
+                    } else {
+                        unify_numeric(tl, tr)
+                    };
                     TypedExpr {
                         kind: TypedExprKind::Binary {
                             op,
@@ -3441,8 +3473,17 @@ impl Analyzer {
                 }
             }
             BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                if tl.ty.is_numeric() && tr.ty.is_numeric() {
-                    let (ty, tl, tr) = unify_numeric(tl, tr);
+                if (tl.ty.is_numeric() || tl.ty == Type::Any)
+                    && (tr.ty.is_numeric() || tr.ty == Type::Any)
+                    && (tl.ty.is_numeric() || tr.ty.is_numeric())
+                {
+                    let (ty, tl, tr) = if tl.ty == Type::Any {
+                        (tr.ty, tl, tr)
+                    } else if tr.ty == Type::Any {
+                        (tl.ty, tl, tr)
+                    } else {
+                        unify_numeric(tl, tr)
+                    };
                     TypedExpr {
                         kind: TypedExprKind::Binary {
                             op,
@@ -3468,8 +3509,15 @@ impl Analyzer {
                 }
             }
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                if tl.ty.is_numeric() && tr.ty.is_numeric() {
-                    let (_, tl, tr) = unify_numeric(tl, tr);
+                if (tl.ty.is_numeric() || tl.ty == Type::Any)
+                    && (tr.ty.is_numeric() || tr.ty == Type::Any)
+                    && (tl.ty.is_numeric() || tr.ty.is_numeric())
+                {
+                    let (_, tl, tr) = if tl.ty == Type::Any || tr.ty == Type::Any {
+                        (Type::Boolean, tl, tr)
+                    } else {
+                        unify_numeric(tl, tr)
+                    };
                     TypedExpr {
                         kind: TypedExprKind::Binary {
                             op,
@@ -4512,6 +4560,17 @@ impl Analyzer {
                             args: vec![tt, consumer],
                         },
                         ty: Type::Void,
+                        line,
+                    };
+                }
+                if name == "removeIf" && args.len() == 1 {
+                    let pred = self.analyze_expr_with_expected(&args[0], Some(Type::Predicate(elem)));
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Set::removeIf".to_string(),
+                            args: vec![tt, pred],
+                        },
+                        ty: Type::Boolean,
                         line,
                     };
                 }
@@ -8446,12 +8505,21 @@ impl Analyzer {
                 }
             } else if matches!(class_name.as_str(), "HashSet" | "LinkedHashSet" | "TreeSet") {
                 Expr {
-                    kind: ExprKind::NewSet { elem_ty: None, init: None },
+                    kind: ExprKind::NewSet {
+                        elem_ty: None,
+                        init: None,
+                        linked: class_name == "LinkedHashSet",
+                    },
                     span,
                 }
             } else if matches!(class_name.as_str(), "HashMap" | "LinkedHashMap" | "TreeMap") {
                 Expr {
-                    kind: ExprKind::NewMap { key_ty: None, val_ty: None, init: None },
+                    kind: ExprKind::NewMap {
+                        key_ty: None,
+                        val_ty: None,
+                        init: None,
+                        linked: class_name == "LinkedHashMap",
+                    },
                     span,
                 }
             } else {

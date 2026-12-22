@@ -711,14 +711,55 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
+        "LinkedHashMap::new" => {
+            let mut m = crate::hash_table::JavaHashMap::new_linked();
+            if let Some(Value::Map(src)) = args.first() {
+                for (k, v) in src.borrow().entries() {
+                    m.put_with(k, v, |a, b| vm.values_equal(a, b));
+                }
+            }
+            Some(Ok(Value::Map(Rc::new(RefCell::new(m)))))
+        }
+        "LinkedHashSet::new" => {
+            let mut s = crate::hash_table::JavaHashSet::new_linked();
+            match args.first() {
+                Some(Value::List(src)) => {
+                    for e in src.borrow().iter().cloned() {
+                        s.add_with(e, |a, b| vm.values_equal(a, b));
+                    }
+                }
+                Some(Value::Set(src)) => {
+                    for e in src.borrow().to_vec() {
+                        s.add_with(e, |a, b| vm.values_equal(a, b));
+                    }
+                }
+                _ => {}
+            }
+            Some(Ok(Value::Set(Rc::new(RefCell::new(s)))))
+        }
+        "Set::removeIf" => {
+            if let (Some(Value::Set(rc)), Some(Value::Closure(pred))) = (args.first(), args.get(1).cloned()) {
+                let items = rc.borrow().to_vec();
+                let mut to_remove = Vec::new();
+                for item in items {
+                    match vm.call_closure_sync(&pred, vec![item.clone()], line) {
+                        Ok(Value::Bool(true)) => to_remove.push(item),
+                        Ok(_) => {}
+                        Err(outcome) => return Some(Err(outcome)),
+                    }
+                }
+                let removed_any = !to_remove.is_empty();
+                for item in to_remove {
+                    rc.borrow_mut().remove_with(&item, |a, b| vm.values_equal(a, b));
+                }
+                return Some(Ok(Value::Bool(removed_any)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
         "Map::entrySet" => {
             if let Some(Value::Map(rc)) = args.first() {
-                let items: Vec<Value> = rc
-                    .borrow()
-                    .iter()
-                    .map(|(k, v)| Value::Native(NativeValue::MapEntry(Box::new((k.clone(), v.clone())))))
-                    .collect();
-                return Some(Ok(Value::new_set(items)));
+                let set = crate::hash_table::JavaHashSet::from_map_entries(rc.clone());
+                return Some(Ok(Value::Set(Rc::new(RefCell::new(set)))));
             }
             Some(Ok(Value::new_set(Vec::new())))
         }

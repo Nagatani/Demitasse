@@ -322,11 +322,13 @@ pub enum ExprKind {
     NewSet {
         elem_ty: Option<TypeAnn>,
         init: Option<Box<Expr>>,
+        linked: bool,
     },
     NewMap {
         key_ty: Option<TypeAnn>,
         val_ty: Option<TypeAnn>,
         init: Option<Box<Expr>>,
+        linked: bool,
     },
     NewStringBuilder {
         init: Option<Box<Expr>>,

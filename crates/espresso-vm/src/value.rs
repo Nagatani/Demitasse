@@ -483,6 +483,9 @@ impl NativeValue {
             ) => p1 == p2 && f1 == f2,
             (NativeValue::Matcher(a), NativeValue::Matcher(b)) => Rc::ptr_eq(a, b),
             (NativeValue::Scanner(a), NativeValue::Scanner(b)) => Rc::ptr_eq(a, b),
+            (NativeValue::MapEntry(a), NativeValue::MapEntry(b)) => {
+                a.0.equals(&b.0) && a.1.equals(&b.1)
+            }
             (NativeValue::BitSet(a), NativeValue::BitSet(b)) => a.borrow().bits == b.borrow().bits,
             (NativeValue::OptionalInt(a), NativeValue::OptionalInt(b)) => a == b,
             (NativeValue::OptionalDouble(a), NativeValue::OptionalDouble(b)) => a == b,
