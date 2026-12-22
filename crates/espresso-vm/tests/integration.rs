@@ -205,6 +205,7 @@ fn infinite_loop_is_stopped_safely() {
     match vm.run() {
         VmOutcome::RuntimeError(diag) => {
             assert_eq!(diag.kind, DiagnosticKind::Runtime);
+            assert_eq!(diag.exception.as_deref(), Some("StepLimitExceeded"));
             assert!(diag.message.contains("無限ループ"));
         }
         other => panic!("ステップ上限エラーを期待しましたが {:?} でした", other),
