@@ -430,16 +430,8 @@ impl<'a> Lexer<'a> {
                     Some('b') => value.push('\x08'),
                     Some('f') => value.push('\x0C'),
                     Some('u') => {
-                        let mut hex = String::new();
-                        for _ in 0..4 {
-                            if let Some(h) = self.advance_char() {
-                                hex.push(h);
-                            }
-                        }
-                        if let Ok(code) = u32::from_str_radix(&hex, 16) {
-                            if let Some(c) = char::from_u32(code) {
-                                value.push(c);
-                            }
+                        if let Some(c) = self.lex_unicode_escape(start, line, col) {
+                            value.push(c);
                         }
                     }
                     Some(other) => {
@@ -507,6 +499,13 @@ impl<'a> Lexer<'a> {
                     Some('\\') => raw.push('\\'),
                     Some('"') => raw.push('"'),
                     Some('\'') => raw.push('\''),
+                    Some('b') => raw.push('\x08'),
+                    Some('f') => raw.push('\x0C'),
+                    Some('u') => {
+                        if let Some(c) = self.lex_unicode_escape(start, line, col) {
+                            raw.push(c);
+                        }
+                    }
                     Some('\n') => {} // line continuation
                     Some(other) => {
                         raw.push('\\');
@@ -550,6 +549,36 @@ impl<'a> Lexer<'a> {
         })
     }
 
+    fn lex_unicode_escape(&mut self, start: usize, line: u32, col: u32) -> Option<char> {
+        // JLS §3.3 allows multiple 'u' characters (e.g. \uu0041)
+        while self.peek_char() == Some('u') {
+            self.advance_char();
+        }
+        let mut hex = String::with_capacity(4);
+        for _ in 0..4 {
+            match self.advance_char() {
+                Some(h) if h.is_ascii_hexdigit() => hex.push(h),
+                _ => {
+                    self.diagnostics.push(Diagnostic::lex(
+                        "Unicode エスケープ '\\u' には4桁の16進数が必要です",
+                        Span::new(start, self.pos, line, col),
+                    ));
+                    return None;
+                }
+            }
+        }
+        match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+            Some(c) => Some(c),
+            None => {
+                self.diagnostics.push(Diagnostic::lex(
+                    format!("無効な Unicode エスケープ '\\u{}' です", hex),
+                    Span::new(start, self.pos, line, col),
+                ));
+                None
+            }
+        }
+    }
+
     fn lex_char(&mut self) -> Option<Token> {
         let start = self.pos;
         let line = self.line;
@@ -578,6 +607,12 @@ impl<'a> Lexer<'a> {
                 Some('\'') => '\'',
                 Some('"') => '"',
                 Some('0') => '\0',
+                Some('b') => '\x08',
+                Some('f') => '\x0C',
+                Some('u') => match self.lex_unicode_escape(start, line, col) {
+                    Some(c) => c,
+                    None => return None,
+                },
                 Some(other) => {
                     self.diagnostics.push(Diagnostic::lex(
                         format!("不明なエスケープシーケンス '\\{}' です", other),

@@ -2666,6 +2666,21 @@ fn hashmap_o1_performance_jdk_order_limits_and_stackoverflow_catch() {
     assert_eq!(vm2.take_output(), "caught-so\n");
 }
 
+#[test]
+fn char_literal_unicode_escapes() {
+    let out = run_ok(
+        r#"
+        void main() {
+            char a = '\u0041';
+            char b = '\uu0042';
+            char jp = '\u3042';
+            IO.println("" + a + b + jp);
+        }
+        "#,
+    );
+    assert_eq!(out, "ABあ\n");
+}
+
 
 
 
