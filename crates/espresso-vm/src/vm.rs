@@ -1923,13 +1923,10 @@ impl Vm {
                 let count = count as usize;
                 let start = self.stack.len().saturating_sub(count);
                 let raw: Vec<Value> = self.stack.drain(start..).collect();
-                let mut elems = Vec::new();
-                for v in raw {
-                    if !elems.iter().any(|x| self.values_equal(x, &v)) {
-                        elems.push(v);
-                    }
-                }
-                let set = Value::new_set(elems);
+                let set = match self.make_set(raw, line) {
+                    Ok(s) => s,
+                    Err(e) => return Some(e),
+                };
                 if let Value::Set(ref rc) = set {
                     rc.borrow_mut().immutable = true;
                 }
@@ -1939,19 +1936,11 @@ impl Vm {
                 let total = (pair_count as usize) * 2;
                 let start = self.stack.len().saturating_sub(total);
                 let raw: Vec<Value> = self.stack.drain(start..).collect();
-                let mut entries: Vec<(Value, Value)> = Vec::new();
-                for chunk in raw.chunks(2) {
-                    if chunk.len() == 2 {
-                        let k = chunk[0].clone();
-                        let v = chunk[1].clone();
-                        if let Some(existing) = entries.iter_mut().find(|(ek, _)| self.values_equal(ek, &k)) {
-                            existing.1 = v;
-                        } else {
-                            entries.push((k, v));
-                        }
-                    }
-                }
-                let map = Value::new_map(entries);
+                let entries = raw.chunks_exact(2).map(|c| (c[0].clone(), c[1].clone())).collect();
+                let map = match self.make_map(entries, line) {
+                    Ok(m) => m,
+                    Err(e) => return Some(e),
+                };
                 if let Value::Map(ref rc) = map {
                     rc.borrow_mut().immutable = true;
                 }
@@ -2745,6 +2734,10 @@ impl Vm {
             }
             BuiltinId::ListCopy => {
                 let cloned = match self.stack.pop().unwrap_or(Value::Null) {
+                    Value::Int(n) if n >= 0 => Vec::new(),
+                    Value::Int(n) => {
+                        return self.raise_exception("IllegalArgumentException", format!("Illegal Capacity: {n}"), line);
+                    }
                     Value::List(rc) => rc.borrow().clone(),
                     Value::Set(rc) => rc.borrow().to_vec(),
                     Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.clone(),
@@ -2987,6 +2980,13 @@ impl Vm {
             BuiltinId::SetCopy => {
                 let src = self.stack.pop().unwrap_or(Value::Null);
                 let raw = match src {
+                    Value::Int(n) => match self.new_hash_set(n, line) {
+                        Ok(set) => {
+                            self.stack.push(set);
+                            return None;
+                        }
+                        Err(e) => return Some(e),
+                    },
                     Value::List(rc) => rc.borrow().clone(),
                     Value::Set(rc) => rc.borrow().to_vec(),
                     Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.clone(),
@@ -2998,7 +2998,9 @@ impl Vm {
                         );
                     }
                 };
-                let set = Rc::new(RefCell::new(crate::hash_table::JavaHashSet::new()));
+                let mut set = crate::hash_table::JavaHashSet::new();
+                set.set_initial_capacity(crate::hash_table::capacity_for(raw.len()).max(16));
+                let set = Rc::new(RefCell::new(set));
                 for v in raw {
                     if let Err(e) = self.set_add(&set, v, line) {
                         return Some(e);
@@ -3736,13 +3738,10 @@ impl Vm {
                     Ok(st) => st,
                     Err(e) => return Some(e),
                 };
-                let mut out = Vec::new();
-                for v in st {
-                    if !out.iter().any(|x| self.values_equal(x, &v)) {
-                        out.push(v);
-                    }
+                match self.make_set(st, line) {
+                    Ok(set) => self.stack.push(set),
+                    Err(e) => return Some(e),
                 }
-                self.stack.push(Value::new_set(out));
                 None
             }
             BuiltinId::StreamJoining => {
@@ -3989,7 +3988,9 @@ impl Vm {
                                 }
                             }
                             for k in keys_to_remove {
-                                map.borrow_mut().remove_with(&k, |a, b| self.values_equal(a, b));
+                                if let Err(e) = self.map_remove(&map, &k, line) {
+                                    return Some(e);
+                                }
                             }
                         }
                     }
@@ -4371,7 +4372,7 @@ impl Vm {
                 }
                 Some(a) => {
                     let b = args.get(1).unwrap_or(&Value::Null);
-                    Ok(Value::Bool(self.values_equal(a, b)))
+                    self.values_equal_vm(a, b, line).map(Value::Bool)
                 }
             };
         }
@@ -4388,7 +4389,7 @@ impl Vm {
                     }
                     Ok(Value::Null)
                 }
-                Some(v) => Ok(Value::Int(crate::hash_table::java_hash_code(v))),
+                Some(v) => self.value_hash(v, line).map(Value::Int),
             };
         }
         if name == "Exception::new" {
@@ -4456,7 +4457,7 @@ impl Vm {
             return match args.first() {
                 Some(Value::Null) => Ok(Value::str("null".to_string())),
                 Some(Value::Array(rc)) => {
-                    Ok(Value::str(format!("{}@{:x}", prefix, Rc::as_ptr(rc) as usize)))
+                    Ok(Value::str(format!("{}@{:x}", prefix, crate::value::identity_hash(rc))))
                 }
                 Some(other) => Ok(Value::str(self.format_value(other))),
                 None => Ok(Value::str("null".to_string())),
@@ -4786,6 +4787,100 @@ impl Vm {
         let h = self.map_key_hash(map, &key, line)?;
         let mut map = map.borrow_mut();
         map.put_with_hash(h, key, value, |a, b| self.values_equal_vm(a, b, line))
+    }
+
+    /// `merge` / `compute` / `computeIfAbsent` の前に、`key` の今の値を調べる
+    pub(crate) fn map_get_for_compute(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        key: &Value,
+        line: u32,
+    ) -> Result<Option<Value>, VmOutcome> {
+        if !map.borrow().is_sorted() {
+            map.borrow_mut().grow_before_compute();
+        }
+        self.map_get(map, key, line)
+    }
+
+    /// `merge` / `compute` / `computeIfAbsent` で、まだないキーを加える
+    pub(crate) fn map_insert_computed(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        key: Value,
+        value: Value,
+        line: u32,
+    ) -> Result<(), VmOutcome> {
+        let h = self.map_key_hash(map, &key, line)?;
+        map.borrow_mut().insert_first(h, key, value);
+        Ok(())
+    }
+
+    pub(crate) fn map_merge(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        key: Value,
+        value: Value,
+        func: &ClosureValue,
+        line: u32,
+    ) -> Result<Value, VmOutcome> {
+        let existing = self.map_get_for_compute(map, &key, line)?;
+        if existing.is_none() {
+            self.map_insert_computed(map, key, value.clone(), line)?;
+            return Ok(value);
+        }
+        let merged = match existing {
+            Some(old) if !matches!(old, Value::Null) => self.call_closure_sync(func, vec![old, value], line)?,
+            _ => value,
+        };
+        if matches!(merged, Value::Null) {
+            self.map_remove(map, &key, line)?;
+        } else {
+            self.map_put(map, key, merged.clone(), line)?;
+        }
+        Ok(merged)
+    }
+
+    /// `items` を順に加えた HashSet
+    pub(crate) fn make_set(&mut self, items: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
+        let set = Rc::new(RefCell::new(crate::hash_table::JavaHashSet::new()));
+        for item in items {
+            self.set_add(&set, item, line)?;
+        }
+        Ok(Value::Set(set))
+    }
+
+    /// `entries` を順に加えた HashMap
+    pub(crate) fn make_map(&mut self, entries: Vec<(Value, Value)>, line: u32) -> Result<Value, VmOutcome> {
+        let map = Rc::new(RefCell::new(crate::hash_table::JavaHashMap::new()));
+        for (k, v) in entries {
+            self.map_put(&map, k, v, line)?;
+        }
+        Ok(Value::Map(map))
+    }
+
+    fn check_capacity(&mut self, cap: i32, line: u32) -> Result<(), VmOutcome> {
+        if cap < 0 {
+            if let Some(o) =
+                self.raise_exception("IllegalArgumentException", format!("Illegal initial capacity: {cap}"), line)
+            {
+                return Err(o);
+            }
+        }
+        Ok(())
+    }
+
+    fn new_hash_set(&mut self, cap: i32, line: u32) -> Result<Value, VmOutcome> {
+        self.check_capacity(cap, line)?;
+        let mut set = crate::hash_table::JavaHashSet::new();
+        set.set_initial_capacity(cap.max(0) as usize);
+        Ok(Value::Set(Rc::new(RefCell::new(set))))
+    }
+
+    pub(crate) fn new_hash_map(&mut self, cap: i32, line: u32) -> Result<Value, VmOutcome> {
+        self.check_capacity(cap, line)?;
+        let mut map = crate::hash_table::JavaHashMap::new();
+        map.set_initial_capacity(cap.max(0) as usize);
+        Ok(Value::Map(Rc::new(RefCell::new(map))))
     }
 
     pub(crate) fn map_remove(
@@ -5550,7 +5645,7 @@ impl Vm {
             }
             Value::Object { class_id, fields } => {
                 if *class_id == u16::MAX {
-                    return format!("java.lang.Object@{:x}", Rc::as_ptr(fields) as usize);
+                    return format!("java.lang.Object@{:x}", crate::value::identity_hash(fields));
                 }
                 if let Some(meta) = self.program.classes.get(*class_id as usize) {
                     if meta.is_record {
@@ -5578,7 +5673,7 @@ impl Vm {
                             Some(m) => format!("{}: {}", meta.jvm_name, m.to_java_string()),
                         }
                     } else {
-                        format!("{}@{:x}", meta.jvm_name, Rc::as_ptr(fields) as usize)
+                        format!("{}@{:x}", meta.jvm_name, crate::value::identity_hash(fields))
                     }
                 } else {
                     val.to_java_string()
@@ -5633,7 +5728,7 @@ impl Vm {
     pub(crate) fn values_ref_equal(&self, a: &Value, b: &Value) -> bool {
         match (a, b) {
             (Value::Str(sa), Value::Str(sb)) => Rc::ptr_eq(sa, sb),
-            _ => self.values_equal(a, b),
+            _ => a.equals(b),
         }
     }
 
@@ -5666,28 +5761,71 @@ impl Vm {
     }
 
     pub(crate) fn value_spread_hash_vm(&mut self, v: &Value, line: u32) -> Result<u32, VmOutcome> {
-        let h = if let Value::Object { class_id, .. } = v {
-            let cid = *class_id as usize;
-            let func_id = self.program.classes.get(cid).and_then(|c| {
-                c.vtable
+        let h = self.value_hash(v, line)? as u32;
+        Ok(h ^ (h >> 16))
+    }
+
+    /// `hashCode()` の値。自作の `hashCode()` があれば呼び出し、record とコレクションは中の値から求める
+    pub(crate) fn value_hash(&mut self, v: &Value, line: u32) -> Result<i32, VmOutcome> {
+        match v {
+            Value::Object { class_id, fields } => {
+                let Some(class) = self.program.classes.get(*class_id as usize) else {
+                    return Ok(crate::hash_table::java_hash_code(v));
+                };
+                let is_record = class.is_record;
+                let func_id = class
+                    .vtable
                     .iter()
                     .find(|(k, _)| k == "hashCode()" || k == "hashCode")
-                    .map(|(_, fid)| *fid)
-            });
-            if let Some(fid) = func_id {
-                let closure = ClosureValue::Function {
-                    func_id: fid,
-                    captures: Vec::new(),
-                };
-                let res = self.call_closure_sync(&closure, vec![v.clone()], line)?;
-                res.as_int().unwrap_or(0) as u32
-            } else {
-                crate::hash_table::java_hash_code(v) as u32
+                    .map(|(_, fid)| *fid);
+                if let Some(func_id) = func_id {
+                    let closure = ClosureValue::Function {
+                        func_id,
+                        captures: Vec::new(),
+                    };
+                    let res = self.call_closure_sync(&closure, vec![v.clone()], line)?;
+                    return Ok(res.as_int().unwrap_or(0));
+                }
+                if !is_record {
+                    return Ok(crate::hash_table::java_hash_code(v));
+                }
+                let items = fields.borrow().clone();
+                self.combined_hash(0, &items, line)
             }
-        } else {
-            crate::hash_table::java_hash_code(v) as u32
-        };
-        Ok(h ^ (h >> 16))
+            Value::List(rc) => {
+                let items = rc.borrow().clone();
+                self.combined_hash(1, &items, line)
+            }
+            Value::Set(rc) => {
+                let items = rc.borrow().to_vec();
+                let mut h: i32 = 0;
+                for item in &items {
+                    h = h.wrapping_add(self.value_hash(item, line)?);
+                }
+                Ok(h)
+            }
+            Value::Map(rc) => {
+                let entries = rc.borrow().entries();
+                let mut h: i32 = 0;
+                for (k, v) in &entries {
+                    h = h.wrapping_add(self.value_hash(k, line)? ^ self.value_hash(v, line)?);
+                }
+                Ok(h)
+            }
+            Value::Native(crate::value::NativeValue::MapEntry(pair)) => {
+                Ok(self.value_hash(&pair.0, line)? ^ self.value_hash(&pair.1, line)?)
+            }
+            Value::Optional(Some(v)) => self.value_hash(v, line),
+            other => Ok(crate::hash_table::java_hash_code(other)),
+        }
+    }
+
+    pub(crate) fn combined_hash(&mut self, seed: i32, items: &[Value], line: u32) -> Result<i32, VmOutcome> {
+        let mut h = seed;
+        for item in items {
+            h = h.wrapping_mul(31).wrapping_add(self.value_hash(item, line)?);
+        }
+        Ok(h)
     }
 
     pub(crate) fn values_equal(&self, a: &Value, b: &Value) -> bool {

@@ -22,7 +22,7 @@ pub(crate) fn dispatch_util_extra(
                 Some(Value::Array(rc)) => Some(Ok(Value::Str(Rc::new(format!(
                     "{}@{:x}",
                     prefix,
-                    Rc::as_ptr(rc) as usize
+                    crate::value::identity_hash(rc)
                 ))))),
                 Some(other) => Some(Ok(Value::Str(Rc::new(other.to_java_string())))),
             }

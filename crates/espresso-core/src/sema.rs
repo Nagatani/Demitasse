@@ -2749,7 +2749,7 @@ impl Analyzer {
                 line,
             },
             ExprKind::StringLit(s) => TypedExpr {
-                kind: TypedExprKind::StringLit(s.clone()),
+                kind: TypedExprKind::StringLit(self.enum_constant_message(s).unwrap_or_else(|| s.clone())),
                 ty: Type::String,
                 line,
             },
@@ -4443,6 +4443,15 @@ impl Analyzer {
                             ty,
                             line,
                         }
+                    } else if ti.ty == Type::Int {
+                        TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "HashMap::new".to_string(),
+                                args: vec![ti],
+                            },
+                            ty,
+                            line,
+                        }
                     } else {
                         // e.g. `new EnumMap<>(Day.class)` where arg is a Class token string
                         TypedExpr {
@@ -5189,8 +5198,16 @@ impl Analyzer {
                 }
             }
             BinaryOp::Eq | BinaryOp::Ne => {
-                let boxed_l = self.boxed_int_group_of(&tl);
-                let boxed_r = self.boxed_int_group_of(&tr);
+                let mut boxed_l = self.boxed_int_group_of(&tl);
+                let mut boxed_r = self.boxed_int_group_of(&tr);
+                // `l.get(0) == l.get(1)` のように両方がコレクションの要素なら、Integer の参照を比べる
+                if Self::is_boxed_int_element(&tl)
+                    && Self::is_boxed_int_element(&tr)
+                    && format!("{:?}", tl.kind) != format!("{:?}", tr.kind)
+                {
+                    boxed_l = Some(None);
+                    boxed_r = Some(None);
+                }
                 if let (Some(gl), Some(gr)) = (boxed_l, boxed_r) {
                     if gl.is_some() && gl == gr {
                         TypedExpr {
@@ -5996,6 +6013,14 @@ impl Analyzer {
                 };
                 return TypedExpr { kind, ty, line };
             }
+            if q == "System" && name == "identityHashCode" && args.len() == 1 {
+                let arg = self.analyze_expr(&args[0]);
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "System::identityHashCode".to_string(), args: vec![arg] },
+                    ty: Type::Int,
+                    line,
+                };
+            }
             if q == "System" && name == "exit" {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 if typed_args.len() != 1 {
@@ -6438,6 +6463,17 @@ impl Analyzer {
                         line,
                     };
                 }
+            }
+            if matches!(tt.ty, Type::Optional(_) | Type::Array(_, _) | Type::Exception)
+                && matches!((name, args.len()), ("equals", 1) | ("hashCode", 0))
+            {
+                let mut call_args = vec![tt];
+                call_args.extend(args.iter().map(|a| self.analyze_expr(a)));
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative { name: format!("Object::{name}"), args: call_args },
+                    ty: if name == "equals" { Type::Boolean } else { Type::Int },
+                    line,
+                };
             }
             if let Type::Optional(elem) = tt.ty {
                 return self.analyze_optional_method(tt, elem, name, args, span);
@@ -7168,10 +7204,9 @@ impl Analyzer {
         if name == "equals" && typed_args.len() == 1 {
             let other = typed_args.into_iter().next().unwrap();
             return TypedExpr {
-                kind: TypedExprKind::Binary {
-                    op: BinaryOp::Eq,
-                    left: Box::new(receiver),
-                    right: Box::new(other),
+                kind: TypedExprKind::CallNative {
+                    name: "Object::equals".to_string(),
+                    args: vec![receiver, other],
                 },
                 ty: Type::Boolean,
                 line,
@@ -7879,7 +7914,7 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
                 }
                 let arg = typed_args.into_iter().next().unwrap();
-                if arg.ty == Type::Int && self.boxed_int_group_of(&arg).is_none() {
+                if arg.ty == Type::Int && self.boxed_int_group_of(&arg).is_none() && !Self::is_boxed_int_element(&arg) {
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin: BuiltinId::ListRemove,
@@ -10972,6 +11007,28 @@ impl Analyzer {
         }
     }
 
+    /// `valueOf` の例外メッセージのクラス名を、JDK と同じ `Main.Color` の形にする
+    fn enum_constant_message(&self, text: &str) -> Option<String> {
+        let name = text.strip_prefix("No enum constant ")?.strip_suffix('.')?;
+        let class = &self.classes[self.current_class? as usize];
+        (class.is_enum && class.name == name)
+            .then(|| format!("No enum constant {}.", class.jvm_name.replace('$', ".")))
+    }
+
+    /// コレクションから取り出した `Integer`。取り出すたびに同じオブジェクトとは限らない
+    fn is_boxed_int_element(expr: &TypedExpr) -> bool {
+        expr.ty == Type::Int
+            && match &expr.kind {
+                TypedExprKind::CallBuiltin { builtin, .. } => {
+                    matches!(builtin, BuiltinId::ListGet | BuiltinId::MapGet | BuiltinId::MapGetOrDefault)
+                }
+                TypedExprKind::CallNative { name, .. } => {
+                    matches!(name.as_str(), "List::getFirst" | "List::getLast" | "Map.Entry::getKey" | "Map.Entry::getValue")
+                }
+                _ => false,
+            }
+    }
+
     fn is_boxed_var_expr(&self, expr: &TypedExpr) -> bool {
         if let TypedExprKind::LocalGet(slot) = &expr.kind {
             for scope in self.scopes.iter().rev() {
@@ -12646,9 +12703,22 @@ impl Analyzer {
             };
         }
         let ret_ty = match (bc, method) {
-            (BuiltinClass::Random, "nextInt" | "nextLong") => Type::Int,
-            (BuiltinClass::Random, "nextDouble") => Type::Double,
-            (BuiltinClass::Random, "nextBoolean") => Type::Boolean,
+            (BuiltinClass::Random, _) if random_method(method, args.len()).is_some() => {
+                let (param, ret) = random_method(method, args.len()).unwrap_or((Type::Int, Type::Error));
+                let count = if matches!(method, "ints" | "longs" | "doubles") { args.len() % 2 } else { 0 };
+                call_args = call_args
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, a)| match i {
+                        0 => a,
+                        _ => {
+                            let ty = if i == count { Type::Long } else { param };
+                            self.coerce_for_assignment(a, ty, args[i - 1].span, &format!("Random.{method} の引数"))
+                        }
+                    })
+                    .collect();
+                ret
+            }
             (BuiltinClass::StringJoiner, "add" | "merge" | "setEmptyValue") => {
                 Type::Builtin(BuiltinClass::StringJoiner)
             }
@@ -12890,9 +12960,7 @@ impl Analyzer {
         ) {
             self.check_thrown_exception("IOException", span);
         }
-        let native_method = if bc == BuiltinClass::Random && method == "nextLong" {
-            "nextInt"
-        } else if matches!(bc, BuiltinClass::BigDecimal | BuiltinClass::BigInteger) && method == "longValue" {
+        let native_method = if matches!(bc, BuiltinClass::BigDecimal | BuiltinClass::BigInteger) && method == "longValue" {
             "intValue"
         } else {
             method
@@ -13354,6 +13422,23 @@ fn is_close_typo(actual: &str, candidate: &str) -> bool {
         }
     }
     dp[m][n] <= 2
+}
+
+/// `Random` のメソッドの、引数の型と戻り値の型
+fn random_method(method: &str, arg_count: usize) -> Option<(Type, Type)> {
+    Some(match (method, arg_count) {
+        ("setSeed", 1) => (Type::Long, Type::Void),
+        ("nextInt", 0..=2) => (Type::Int, Type::Int),
+        ("nextLong", 0..=2) => (Type::Long, Type::Long),
+        ("nextDouble", 0..=2) => (Type::Double, Type::Double),
+        ("nextFloat", 0) => (Type::Float, Type::Float),
+        ("nextBoolean", 0) => (Type::Boolean, Type::Boolean),
+        ("nextGaussian", 0) => (Type::Double, Type::Double),
+        ("ints", 0..=3) => (Type::Int, Type::Stream(ElemType::Int)),
+        ("longs", 0..=3) => (Type::Long, Type::Stream(ElemType::Long)),
+        ("doubles", 0..=3) => (Type::Double, Type::Stream(ElemType::Double)),
+        _ => return None,
+    })
 }
 
 fn switch_label_key(expr: &TypedExpr) -> Option<String> {

@@ -1,8 +1,10 @@
 //! Stream の中間操作。JDK と同じく、終端操作が呼ばれてから要素を1つずつ流す。
 //! そのため、`Stream.iterate` のような無限の Stream も `limit` などで打ち切れる。
 
+use crate::random::{JavaRandom, RandomKind};
 use crate::value::{ClosureValue, Value};
 use crate::vm::{Vm, VmOutcome};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -12,6 +14,8 @@ pub enum StreamSource {
     Iterate(Value, Rc<ClosureValue>),
     /// `Stream.generate(supplier)`
     Generate(Rc<ClosureValue>),
+    /// `Random.ints` など
+    Random(Rc<RefCell<JavaRandom>>, RandomKind),
 }
 
 /// `mapToInt` などで、変換結果をそろえる数値型
@@ -95,6 +99,12 @@ impl Vm {
                     cur = self.call_closure_sync(&next, vec![cur], line)?;
                 }
             }
+            StreamSource::Random(random, kind) => loop {
+                let item = Self::next_random_value(&random, kind);
+                if !self.feed_stream(&ops, &mut states, item, line, sink)? {
+                    break;
+                }
+            },
             StreamSource::Generate(supplier) => loop {
                 let item = self.call_closure_sync(&supplier, Vec::new(), line)?;
                 if !self.feed_stream(&ops, &mut states, item, line, sink)? {
@@ -103,6 +113,18 @@ impl Vm {
             },
         }
         Ok(())
+    }
+
+    fn next_random_value(random: &RefCell<JavaRandom>, kind: RandomKind) -> Value {
+        let mut r = random.borrow_mut();
+        match kind {
+            RandomKind::Int(None) => Value::Int(r.next_int()),
+            RandomKind::Int(Some((lo, hi))) => Value::Int(r.next_int_range(lo, hi)),
+            RandomKind::Long(None) => Value::Long(r.next_long()),
+            RandomKind::Long(Some((lo, hi))) => Value::Long(r.next_long_range(lo, hi)),
+            RandomKind::Double(None) => Value::Double(r.next_double()),
+            RandomKind::Double(Some((lo, hi))) => Value::Double(r.next_double_range(lo, hi)),
+        }
     }
 
     fn feed_stream(

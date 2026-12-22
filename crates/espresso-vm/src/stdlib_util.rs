@@ -1,19 +1,11 @@
-use crate::value::{NativeValue, StringJoinerState, Value};
+use crate::value::{identity_hash, NativeValue, StringJoinerState, Value};
 use crate::hash_table::{JavaHashMap, JavaHashSet};
+use crate::random::{JavaRandom, RandomKind};
+use crate::stdlib_stream::{LazyStream, StreamOp, StreamSource};
 use crate::vm::{compare_sortable_values, ListMutability, Vm, VmOutcome};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::rc::Rc;
-
-/// `Result` のエラーを、このモジュールの戻り値の形にして返す
-macro_rules! try_vm {
-    ($e:expr) => {
-        match $e {
-            Ok(v) => v,
-            Err(outcome) => return Some(Err(outcome)),
-        }
-    };
-}
 
 fn new_tree_set(vm: &mut Vm, comparator: Option<Value>, items: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
     let set = Rc::new(RefCell::new(JavaHashSet::new_sorted(comparator)));
@@ -182,16 +174,23 @@ pub(crate) fn dispatch_util(
                 Some(Ok(Value::str(vm.format_value(a))))
             }
         }
+        "System::identityHashCode" => {
+            let hash = match args.first() {
+                None | Some(Value::Null) => 0,
+                Some(Value::List(rc)) => identity_hash(rc),
+                Some(Value::Set(rc)) => identity_hash(rc),
+                Some(Value::Map(rc)) => identity_hash(rc),
+                Some(Value::Str(rc)) => identity_hash(rc),
+                Some(other) => crate::hash_table::java_hash_code(other),
+            };
+            Some(Ok(Value::Int(hash)))
+        }
         "Objects::hashCode" => {
             let a = args.first().unwrap_or(&Value::Null);
-            Some(Ok(Value::Int(hash_value(vm, a))))
+            Some(vm.value_hash(a, line).map(Value::Int))
         }
         "Objects::hash" => {
-            let mut h: i32 = 1;
-            for a in args {
-                h = h.wrapping_mul(31).wrapping_add(hash_value(vm, a));
-            }
-            Some(Ok(Value::Int(h)))
+            Some(vm.combined_hash(1, args, line).map(Value::Int))
         }
 
         // ===== java.util.Collections =====
@@ -220,11 +219,14 @@ pub(crate) fn dispatch_util(
         }
         "Collections::shuffle" => {
             if let Some(Value::List(rc)) = args.first() {
+                let random = match args.get(1) {
+                    Some(Value::Native(NativeValue::Random(r))) => r.clone(),
+                    _ => Rc::new(RefCell::new(JavaRandom::new(vm.next_random_u64() as i64))),
+                };
                 let mut v = rc.borrow_mut();
-                let n = v.len();
-                for i in (1..n).rev() {
-                    let j = (vm.next_random_u64() as usize) % (i + 1);
-                    v.swap(i, j);
+                for i in (2..=v.len()).rev() {
+                    let j = random.borrow_mut().next_int_bound(i as i32);
+                    v.swap(i - 1, j as usize);
                 }
             }
             Some(Ok(Value::Null))
@@ -343,7 +345,7 @@ pub(crate) fn dispatch_util(
         }
         "Collections::singleton" => {
             let v = args.first().cloned().unwrap_or(Value::Null);
-            let set = Value::new_set(vec![v]);
+            let set = try_vm!(vm.make_set(vec![v], line));
             if let Value::Set(ref rc) = set {
                 rc.borrow_mut().immutable = true;
             }
@@ -358,12 +360,12 @@ pub(crate) fn dispatch_util(
             Some(Ok(list))
         }
         "Collections::unmodifiableSet" => {
-            let items = extract_collection(args.first());
-            let set = Value::new_set(items);
-            if let Value::Set(ref rc) = set {
-                rc.borrow_mut().immutable = true;
-            }
-            Some(Ok(set))
+            let mut set = match args.first() {
+                Some(Value::Set(rc)) => rc.borrow().clone(),
+                _ => JavaHashSet::new(),
+            };
+            set.immutable = true;
+            Some(Ok(Value::Set(Rc::new(RefCell::new(set)))))
         }
         "Collections::unmodifiableMap" => {
             if let Some(Value::Map(rc)) = args.first() {
@@ -945,12 +947,11 @@ pub(crate) fn dispatch_util(
         }
         "Set::copyOf" => {
             let items = extract_collection(args.first());
-            let mut out = crate::hash_table::JavaHashSet::new();
-            for item in items {
-                out.add_with(item, |a, b| vm.values_equal(a, b));
+            let set = try_vm!(vm.make_set(items, line));
+            if let Value::Set(ref rc) = set {
+                rc.borrow_mut().immutable = true;
             }
-            out.immutable = true;
-            Some(Ok(Value::Set(Rc::new(RefCell::new(out)))))
+            Some(Ok(set))
         }
         "Set::forEach" => {
             if let (Some(Value::Set(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
@@ -1166,15 +1167,19 @@ pub(crate) fn dispatch_util(
                 Some(Ok(Value::Map(Rc::new(RefCell::new(m)))))
             }
         }
-        "Map::copy" => {
-            if let Some(Value::Map(rc)) = args.first() {
-                let mut cloned = rc.borrow().clone();
-                cloned.immutable = false;
-                Some(Ok(Value::Map(Rc::new(RefCell::new(cloned)))))
-            } else {
-                Some(Ok(Value::new_map(Vec::new())))
+        "Map::copy" | "HashMap::new" => match args.first() {
+            Some(Value::Map(src)) => {
+                let map = Rc::new(RefCell::new(JavaHashMap::new()));
+                let entries = src.borrow().entries();
+                map.borrow_mut().reserve(entries.len());
+                for (k, v) in entries {
+                    try_vm!(vm.map_put(&map, k, v, line));
+                }
+                Some(Ok(Value::Map(map)))
             }
-        }
+            Some(Value::Int(cap)) => Some(vm.new_hash_map(*cap, line)),
+            _ => Some(Ok(Value::new_map(Vec::new()))),
+        },
         "Map::putAll" => {
             if let (Some(Value::Map(dest)), Some(Value::Map(src))) = (args.first(), args.get(1)) {
                 if dest.borrow().immutable {
@@ -1189,6 +1194,7 @@ pub(crate) fn dispatch_util(
                     return Some(Ok(Value::Null));
                 }
                 let entries = src.borrow().entries();
+                dest.borrow_mut().reserve(entries.len());
                 for (k, v) in entries {
                     try_vm!(vm.map_put(dest, k, v, line));
                 }
@@ -1211,15 +1217,20 @@ pub(crate) fn dispatch_util(
             if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
                 (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
             {
-                let old_val = try_vm!(vm.map_get(&rc, &key, line))
-                    .unwrap_or(Value::Null);
+                let existing = try_vm!(vm.map_get_for_compute(&rc, &key, line));
+                let is_new = existing.is_none();
+                let old_val = existing.unwrap_or(Value::Null);
                 match vm.call_closure_sync(&func, vec![key.clone(), old_val], line) {
                     Ok(Value::Null) => {
                         try_vm!(vm.map_remove(&rc, &key, line));
                         return Some(Ok(Value::Null));
                     }
                     Ok(computed) => {
-                        try_vm!(vm.map_put(&rc, key, computed.clone(), line));
+                        if is_new {
+                            try_vm!(vm.map_insert_computed(&rc, key, computed.clone(), line));
+                        } else {
+                            try_vm!(vm.map_put(&rc, key, computed.clone(), line));
+                        }
                         return Some(Ok(computed));
                     }
                     Err(outcome) => return Some(Err(outcome)),
@@ -1254,18 +1265,20 @@ pub(crate) fn dispatch_util(
             if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
                 (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
             {
-                if let Some(existing) = try_vm!(vm.map_get(&rc, &key, line)) {
-                    return Some(Ok(existing));
+                let existing = try_vm!(vm.map_get_for_compute(&rc, &key, line));
+                let is_new = existing.is_none();
+                if let Some(v) = existing.filter(|v| !matches!(v, Value::Null)) {
+                    return Some(Ok(v));
                 }
-                match vm.call_closure_sync(&func, vec![key.clone()], line) {
-                    Ok(computed) => {
-                        if !matches!(computed, Value::Null) {
-                            try_vm!(vm.map_put(&rc, key, computed.clone(), line));
-                        }
-                        return Some(Ok(computed));
+                let computed = try_vm!(vm.call_closure_sync(&func, vec![key.clone()], line));
+                if !matches!(computed, Value::Null) {
+                    if is_new {
+                        try_vm!(vm.map_insert_computed(&rc, key, computed.clone(), line));
+                    } else {
+                        try_vm!(vm.map_put(&rc, key, computed.clone(), line));
                     }
-                    Err(outcome) => return Some(Err(outcome)),
                 }
+                return Some(Ok(computed));
             }
             Some(Ok(Value::Null))
         }
@@ -1276,17 +1289,7 @@ pub(crate) fn dispatch_util(
                 args.get(2).cloned(),
                 args.get(3).cloned(),
             ) {
-                let existing = try_vm!(vm.map_get(&rc, &key, line));
-                let new_val = if let Some(old_v) = existing {
-                    match vm.call_closure_sync(&func, vec![old_v, val], line) {
-                        Ok(res) => res,
-                        Err(outcome) => return Some(Err(outcome)),
-                    }
-                } else {
-                    val
-                };
-                try_vm!(vm.map_put(&rc, key, new_val.clone(), line));
-                return Some(Ok(new_val));
+                return Some(vm.map_merge(&rc, key, val, &func, line));
             }
             Some(Ok(Value::Null))
         }
@@ -1722,70 +1725,14 @@ pub(crate) fn dispatch_util(
 
         // ===== java.util.Random =====
         "Random::new" => {
-            let seed = if let Some(v) = args.first() {
-                let s = v.as_int().unwrap_or(0) as u64;
-                if s == 0 { 0x9E37_79B9_7F4A_7C15 } else { s ^ 0x5DEECE66D }
-            } else {
-                vm.next_random_u64()
+            let seed = args.first().and_then(|v| v.as_long()).unwrap_or_else(|| vm.next_random_u64() as i64);
+            Some(Ok(Value::Native(NativeValue::Random(Rc::new(RefCell::new(JavaRandom::new(seed)))))))
+        }
+        _ if name.starts_with("Random::") => {
+            let Some(Value::Native(NativeValue::Random(rc))) = args.first() else {
+                return Some(Ok(Value::Null));
             };
-            Some(Ok(Value::Native(NativeValue::Random(Rc::new(RefCell::new(seed))))))
-        }
-        "Random::nextInt" => {
-            if let Some(Value::Native(NativeValue::Random(rc))) = args.first() {
-                let raw = xorshift_next(&mut rc.borrow_mut());
-                let res = if args.len() == 1 {
-                    raw as i32
-                } else if args.len() == 2 {
-                    let bound = args[1].as_int().unwrap_or(1);
-                    if bound <= 0 {
-                        if let Some(o) = vm.raise_exception(
-                            "IllegalArgumentException",
-                            "Random.nextInt(bound) の bound は正の整数である必要があります".to_string(),
-                            line,
-                        ) {
-                            return Some(Err(o));
-                        }
-                        return Some(Ok(Value::Int(0)));
-                    }
-                    (raw % (bound as u64)) as i32
-                } else {
-                    let origin = args[1].as_int().unwrap_or(0);
-                    let bound = args[2].as_int().unwrap_or(1);
-                    if bound <= origin {
-                        if let Some(o) = vm.raise_exception(
-                            "IllegalArgumentException",
-                            "Random.nextInt(origin, bound) は origin < bound である必要があります".to_string(),
-                            line,
-                        ) {
-                            return Some(Err(o));
-                        }
-                        return Some(Ok(Value::Int(origin)));
-                    }
-                    origin + ((raw % ((bound - origin) as u64)) as i32)
-                };
-                return Some(Ok(Value::Int(res)));
-            }
-            Some(Ok(Value::Int(0)))
-        }
-        "Random::nextDouble" => {
-            if let Some(Value::Native(NativeValue::Random(rc))) = args.first() {
-                let raw = xorshift_next(&mut rc.borrow_mut());
-                let d = ((raw >> 11) as f64) * (1.0 / ((1u64 << 53) as f64));
-                let res = if args.len() >= 2 {
-                    d * args[1].as_double().unwrap_or(1.0)
-                } else {
-                    d
-                };
-                return Some(Ok(Value::Double(res)));
-            }
-            Some(Ok(Value::Double(0.0)))
-        }
-        "Random::nextBoolean" => {
-            if let Some(Value::Native(NativeValue::Random(rc))) = args.first() {
-                let raw = xorshift_next(&mut rc.borrow_mut());
-                return Some(Ok(Value::Bool((raw & 1) != 0)));
-            }
-            Some(Ok(Value::Bool(false)))
+            Some(random_method(vm, &name["Random::".len()..], rc, &args[1..], line))
         }
 
         // ===== java.util.UUID =====
@@ -1870,16 +1817,88 @@ pub(crate) fn dispatch_util(
     }
 }
 
-fn xorshift_next(state: &mut u64) -> u64 {
-    let mut x = *state;
-    if x == 0 {
-        x = 0x9E37_79B9_7F4A_7C15;
+/// 範囲が空なら IllegalArgumentException を投げる
+fn check_random_range(vm: &mut Vm, valid: bool, message: &str, line: u32) -> Result<(), VmOutcome> {
+    if !valid {
+        if let Some(o) = vm.raise_exception("IllegalArgumentException", message.to_string(), line) {
+            return Err(o);
+        }
     }
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    *state = x;
-    x
+    Ok(())
+}
+
+fn random_method(
+    vm: &mut Vm,
+    method: &str,
+    random: &Rc<RefCell<JavaRandom>>,
+    args: &[Value],
+    line: u32,
+) -> Result<Value, VmOutcome> {
+    const RANGE: &str = "bound must be greater than origin";
+    const POSITIVE: &str = "bound must be positive";
+    let int = |i: usize| args.get(i).and_then(|v| v.as_int()).unwrap_or(0);
+    let long = |i: usize| args.get(i).and_then(|v| v.as_long()).unwrap_or(0);
+    let double = |i: usize| args.get(i).and_then(|v| v.as_double()).unwrap_or(0.0);
+    Ok(match (method, args.len()) {
+        ("setSeed", _) => {
+            random.borrow_mut().set_seed(long(0));
+            Value::Null
+        }
+        ("nextInt", 0) => Value::Int(random.borrow_mut().next_int()),
+        ("nextInt", 1) => {
+            check_random_range(vm, int(0) > 0, POSITIVE, line)?;
+            Value::Int(random.borrow_mut().next_int_bound(int(0)))
+        }
+        ("nextInt", _) => {
+            check_random_range(vm, int(0) < int(1), RANGE, line)?;
+            Value::Int(random.borrow_mut().next_int_range(int(0), int(1)))
+        }
+        ("nextLong", 0) => Value::Long(random.borrow_mut().next_long()),
+        ("nextLong", 1) => {
+            check_random_range(vm, long(0) > 0, POSITIVE, line)?;
+            Value::Long(random.borrow_mut().next_long_range(0, long(0)))
+        }
+        ("nextLong", _) => {
+            check_random_range(vm, long(0) < long(1), RANGE, line)?;
+            Value::Long(random.borrow_mut().next_long_range(long(0), long(1)))
+        }
+        ("nextDouble", 0) => Value::Double(random.borrow_mut().next_double()),
+        ("nextDouble", 1) => {
+            check_random_range(vm, double(0) > 0.0, "bound must be finite and positive", line)?;
+            Value::Double(random.borrow_mut().next_double_range(0.0, double(0)))
+        }
+        ("nextDouble", _) => {
+            check_random_range(vm, double(0) < double(1), RANGE, line)?;
+            Value::Double(random.borrow_mut().next_double_range(double(0), double(1)))
+        }
+        ("nextFloat", _) => Value::Float(random.borrow_mut().next_float()),
+        ("nextBoolean", _) => Value::Bool(random.borrow_mut().next_boolean()),
+        ("nextGaussian", _) => Value::Double(random.borrow_mut().next_gaussian()),
+        ("ints" | "longs" | "doubles", n) => {
+            // 引数は（個数）、（下限, 上限）、（個数, 下限, 上限）のどれか
+            let count = (n % 2 == 1).then(|| long(0));
+            let at = n % 2;
+            let ranged = n >= 2;
+            check_random_range(vm, count.is_none_or(|c| c >= 0), "size must be non-negative", line)?;
+            let kind = match method {
+                "ints" => {
+                    check_random_range(vm, !ranged || int(at) < int(at + 1), RANGE, line)?;
+                    RandomKind::Int(ranged.then(|| (int(at), int(at + 1))))
+                }
+                "longs" => {
+                    check_random_range(vm, !ranged || long(at) < long(at + 1), RANGE, line)?;
+                    RandomKind::Long(ranged.then(|| (long(at), long(at + 1))))
+                }
+                _ => {
+                    check_random_range(vm, !ranged || double(at) < double(at + 1), RANGE, line)?;
+                    RandomKind::Double(ranged.then(|| (double(at), double(at + 1))))
+                }
+            };
+            let ops = count.map(|c| StreamOp::Limit(c as usize)).into_iter().collect();
+            Value::LazyStream(Rc::new(LazyStream { source: StreamSource::Random(random.clone(), kind), ops }))
+        }
+        _ => Value::Null,
+    })
 }
 
 fn extract_collection(v: Option<&Value>) -> Vec<Value> {
@@ -1909,34 +1928,6 @@ fn deep_equals(vm: &Vm, a: &Value, b: &Value) -> bool {
             xv.len() == yv.len() && xv.iter().zip(yv.iter()).all(|(e1, e2)| deep_equals(vm, e1, e2))
         }
         _ => vm.values_equal(a, b),
-    }
-}
-
-fn hash_value(vm: &Vm, v: &Value) -> i32 {
-    match v {
-        Value::Null => 0,
-        Value::Int(n) => *n,
-        Value::Bool(b) => if *b { 1231 } else { 1237 },
-        Value::Char(c) => *c as i32,
-        Value::Double(d) => {
-            let bits = d.to_bits();
-            (bits ^ (bits >> 32)) as i32
-        }
-        Value::Str(s) => {
-            let mut h: i32 = 0;
-            for ch in s.encode_utf16() {
-                h = h.wrapping_mul(31).wrapping_add(ch as i32);
-            }
-            h
-        }
-        other => {
-            let s = vm.format_value(other);
-            let mut h: i32 = 0;
-            for ch in s.encode_utf16() {
-                h = h.wrapping_mul(31).wrapping_add(ch as i32);
-            }
-            h
-        }
     }
 }
 
