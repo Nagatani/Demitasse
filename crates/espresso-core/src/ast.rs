@@ -40,6 +40,7 @@ pub struct FieldDecl {
 #[derive(Debug, Clone)]
 pub struct ConstructorDecl {
     pub params: Vec<Param>,
+    pub throws: Vec<String>,
     pub body: Vec<Stmt>,
     pub span: Span,
 }
@@ -50,6 +51,7 @@ pub struct MethodDecl {
     pub type_params: Vec<(String, Option<String>)>,
     pub params: Vec<Param>,
     pub return_type: TypeRef,
+    pub throws: Vec<String>,
     pub body: Vec<Stmt>,
     pub is_static: bool,
     pub is_override: bool,
