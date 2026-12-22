@@ -274,7 +274,7 @@ impl Analyzer {
                 generic_arg0: None,
                 is_primitive: false,
                 is_declared_object: false,
-                is_primitive_array: false,
+                array_kind: None,
                 maybe_assigned: false,
                 constant: None,
                 int_width: 0,
@@ -645,7 +645,7 @@ impl Analyzer {
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
             v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
-            v.is_primitive_array = ty.dims == 1 && ty.base.is_primitive();
+            v.array_kind = ArrayKind::of(ty);
             v.is_boxed |= ty.dims <= 1 && ty.base.is_boxed_primitive();
         }
         if ty.dims == 0 && ty.base.is_primitive() {
