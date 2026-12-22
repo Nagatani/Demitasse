@@ -1937,6 +1937,11 @@ impl Vm {
                 let count = count as usize;
                 let start = self.stack.len().saturating_sub(count);
                 let elems: Vec<Value> = self.stack.drain(start..).collect();
+                if elems.iter().any(|v| matches!(v, Value::Null)) {
+                    if let Err(e) = self.reject_null(&Value::Null, "List.of", line) {
+                        return Some(e);
+                    }
+                }
                 let list = Value::new_list(elems);
                 if let Value::List(ref rc) = list {
                     self.mark_list_mutability(rc, ListMutability::ListOf);
@@ -1947,28 +1952,19 @@ impl Vm {
                 let count = count as usize;
                 let start = self.stack.len().saturating_sub(count);
                 let raw: Vec<Value> = self.stack.drain(start..).collect();
-                let set = match self.make_set(raw, line) {
-                    Ok(s) => s,
+                match self.build_set_of(raw, line) {
+                    Ok(set) => self.stack.push(set),
                     Err(e) => return Some(e),
-                };
-                if let Value::Set(ref rc) = set {
-                    rc.borrow_mut().immutable = true;
                 }
-                self.stack.push(set);
             }
             OpCode::BuildMap(pair_count) => {
                 let total = (pair_count as usize) * 2;
                 let start = self.stack.len().saturating_sub(total);
                 let raw: Vec<Value> = self.stack.drain(start..).collect();
-                let entries = raw.chunks_exact(2).map(|c| (c[0].clone(), c[1].clone())).collect();
-                let map = match self.make_map(entries, line) {
-                    Ok(m) => m,
+                match self.build_map_of(&raw, line) {
+                    Ok(map) => self.stack.push(map),
                     Err(e) => return Some(e),
-                };
-                if let Value::Map(ref rc) = map {
-                    rc.borrow_mut().immutable = true;
                 }
-                self.stack.push(map);
             }
             OpCode::ArrayGet => {
                 let idx = self.pop_int();
@@ -4161,6 +4157,22 @@ impl Vm {
             as_list[0] = Value::new_list(rc.borrow().items.clone());
             return self.exec_native(name, &as_list, line);
         }
+        if name == "Stream::used" {
+            return Ok(Value::Native(crate::value::NativeValue::UsedStream));
+        }
+        if name == "Stream::take" {
+            let stream = args.first().cloned().unwrap_or(Value::Null);
+            if !matches!(stream, Value::Native(crate::value::NativeValue::UsedStream)) {
+                return Ok(stream);
+            }
+            let outcome = self.raise_exception_jdk(
+                "IllegalStateException",
+                Some("stream has already been operated upon or closed".to_string()),
+                "一度使った Stream は、もう使えません。もう一度作り直してください（IllegalStateException）".to_string(),
+                line,
+            );
+            return outcome.map_or(Ok(Value::Null), Err);
+        }
         if let Some(op) = Self::lazy_stream_native(name, args) {
             return Ok(op);
         }
@@ -4740,6 +4752,29 @@ impl Vm {
         comparator.is_some() || matches!(key, Value::Object { .. })
     }
 
+    /// 要素に null を入れられないコレクションで、null を使ったときの例外
+    pub(crate) fn reject_null(&mut self, val: &Value, owner: &str, line: u32) -> Result<(), VmOutcome> {
+        if !matches!(val, Value::Null) {
+            return Ok(());
+        }
+        let message = format!("{owner} に null は使えません（NullPointerException）");
+        Err(self.raise_and_stop("NullPointerException", None, message, line))
+    }
+
+    /// 例外を送出し、途中の処理をやめるための値を返す（同じメソッドの catch で捕まる場合も含む）
+    pub(crate) fn raise_and_stop(
+        &mut self,
+        ex_type: &str,
+        jdk_message: Option<String>,
+        jp_diag_message: String,
+        line: u32,
+    ) -> VmOutcome {
+        self.sync_bases.push(self.frames.len());
+        let outcome = self.raise_exception_jdk(ex_type, jdk_message, jp_diag_message, line);
+        self.sync_bases.pop();
+        outcome.unwrap_or_else(|| VmOutcome::RuntimeError(Diagnostic::runtime("例外を処理しています", line)))
+    }
+
     /// Set の操作に使うハッシュ値。順序付きの Set では、代わりに `key` の位置を調べておく
     pub(crate) fn set_key_hash(
         &mut self,
@@ -4751,6 +4786,9 @@ impl Vm {
             return self.value_spread_hash_vm(key, line);
         }
         let comparator = set.borrow().comparator();
+        if comparator.is_none() {
+            self.reject_null(key, "TreeSet", line)?;
+        }
         if Self::needs_vm_compare(comparator.as_ref(), key) {
             let len = set.borrow().len();
             let pos = self.tree_search(len, &|i| set.borrow().key_at(i), comparator.as_ref(), key, line)?;
@@ -4770,6 +4808,9 @@ impl Vm {
             return self.value_spread_hash_vm(key, line);
         }
         let comparator = map.borrow().comparator();
+        if comparator.is_none() {
+            self.reject_null(key, "TreeMap のキー", line)?;
+        }
         if Self::needs_vm_compare(comparator.as_ref(), key) {
             let len = map.borrow().len();
             let pos = self.tree_search(len, &|i| map.borrow().key_at(i), comparator.as_ref(), key, line)?;
@@ -4894,11 +4935,40 @@ impl Vm {
         Ok(Value::Set(set))
     }
 
-    /// `entries` を順に加えた HashMap
-    pub(crate) fn make_map(&mut self, entries: Vec<(Value, Value)>, line: u32) -> Result<Value, VmOutcome> {
-        let map = Rc::new(RefCell::new(crate::hash_table::JavaHashMap::new()));
-        for (k, v) in entries {
-            self.map_put(&map, k, v, line)?;
+    /// `Set.of`・`Map.of` の要素やキーが重複したときの例外
+    fn reject_duplicate(&mut self, kind: &str, val: &Value, line: u32) -> Result<(), VmOutcome> {
+        let shown = self.format_value(val);
+        let (jdk, what) = match kind {
+            "Map.of" => (format!("duplicate key: {shown}"), "キー"),
+            _ => (format!("duplicate element: {shown}"), "要素"),
+        };
+        let message = format!("{kind} の{what} '{shown}' が重複しています（IllegalArgumentException）");
+        Err(self.raise_and_stop("IllegalArgumentException", Some(jdk), message, line))
+    }
+
+    fn build_set_of(&mut self, items: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
+        let mut set = crate::hash_table::JavaHashSet::new();
+        set.immutable = true;
+        let set = Rc::new(RefCell::new(set));
+        for item in items {
+            self.reject_null(&item, "Set.of", line)?;
+            if !self.set_add(&set, item.clone(), line)? {
+                self.reject_duplicate("Set.of", &item, line)?;
+            }
+        }
+        Ok(Value::Set(set))
+    }
+
+    fn build_map_of(&mut self, items: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        let mut map = crate::hash_table::JavaHashMap::new();
+        map.immutable = true;
+        let map = Rc::new(RefCell::new(map));
+        for pair in items.chunks_exact(2) {
+            self.reject_null(&pair[0], "Map.of", line)?;
+            self.reject_null(&pair[1], "Map.of", line)?;
+            if self.map_put(&map, pair[0].clone(), pair[1].clone(), line)?.is_some() {
+                self.reject_duplicate("Map.of", &pair[0], line)?;
+            }
         }
         Ok(Value::Map(map))
     }

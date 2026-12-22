@@ -107,7 +107,9 @@ pub(super) struct BodyEnv {
     loop_break_inits: Vec<Vec<Vec<HashMap<String, bool>>>>,
     comparator_lambda_param: Option<Type>,
     handled_exceptions: Vec<Vec<String>>,
+    thrown_exceptions: Vec<Vec<String>>,
     returns_boxed: bool,
+    return_width: u8,
 }
 
 pub(super) struct AnonFrame {
@@ -165,7 +167,9 @@ impl Analyzer {
         swap(&mut self.loop_break_inits, &mut env.loop_break_inits);
         swap(&mut self.comparator_lambda_param, &mut env.comparator_lambda_param);
         swap(&mut self.handled_exceptions, &mut env.handled_exceptions);
+        swap(&mut self.thrown_exceptions, &mut env.thrown_exceptions);
         swap(&mut self.returns_boxed, &mut env.returns_boxed);
+        swap(&mut self.return_width, &mut env.return_width);
     }
 
     pub(super) fn register_anon_class(&mut self, cid: u16, decl: &ClassDecl, methods: Vec<ClassMethodInfo>) {

@@ -115,28 +115,40 @@ fn collect_pattern_names(pattern: &Pattern, out: &mut Vec<String>) {
     }
 }
 
-/// int の定数式の値（`'a' + 1` など）
-pub(super) fn const_int(expr: &TypedExpr) -> Option<i32> {
+/// int として計算できる定数式の値。変数の値は `lookup` で調べる
+pub(super) fn const_int_with(expr: &TypedExpr, lookup: &dyn Fn(&TypedExpr) -> Option<i32>) -> Option<i32> {
+    let value = |e: &TypedExpr| const_int_with(e, lookup);
     match &expr.kind {
         TypedExprKind::IntLit(n) => Some(*n),
         TypedExprKind::CharLit(c) => Some(i32::from(*c)),
-        TypedExprKind::CharToInt(e) => const_int(e),
-        TypedExprKind::ConvertNum { expr: e, to: Type::Int, from: Type::Char } => const_int(e),
-        TypedExprKind::Unary { op: UnaryOp::Neg, operand } if expr.ty == Type::Int => {
-            Some(const_int(operand)?.wrapping_neg())
-        }
+        TypedExprKind::CharToInt(e) => value(e),
+        TypedExprKind::IntToByte(e) => Some(i32::from(value(e)? as i8)),
+        TypedExprKind::IntToShort(e) => Some(i32::from(value(e)? as i16)),
+        TypedExprKind::ConvertNum { expr: e, to: Type::Int, from: Type::Char } => value(e),
+        TypedExprKind::Unary { op: UnaryOp::Neg, operand } if expr.ty == Type::Int => Some(value(operand)?.wrapping_neg()),
+        TypedExprKind::Unary { op: UnaryOp::BitNot, operand } if expr.ty == Type::Int => Some(!value(operand)?),
         TypedExprKind::Binary { op, left, right } if expr.ty == Type::Int => {
-            let (a, b) = (const_int(left)?, const_int(right)?);
+            let (a, b) = (value(left)?, value(right)?);
             match op {
                 BinaryOp::Add => Some(a.wrapping_add(b)),
                 BinaryOp::Sub => Some(a.wrapping_sub(b)),
                 BinaryOp::Mul => Some(a.wrapping_mul(b)),
                 BinaryOp::Div => a.checked_div(b),
                 BinaryOp::Mod => a.checked_rem(b),
+                BinaryOp::BitAnd => Some(a & b),
+                BinaryOp::BitOr => Some(a | b),
+                BinaryOp::BitXor => Some(a ^ b),
+                BinaryOp::Shl => Some(a.wrapping_shl(b as u32)),
+                BinaryOp::Shr => Some(a.wrapping_shr(b as u32)),
                 _ => None,
             }
         }
-        _ => None,
+        TypedExprKind::Ternary { cond, then_expr, else_expr } => match cond.kind {
+            TypedExprKind::BoolLit(true) => value(then_expr),
+            TypedExprKind::BoolLit(false) => value(else_expr),
+            _ => None,
+        },
+        _ => lookup(expr),
     }
 }
 

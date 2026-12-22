@@ -65,12 +65,22 @@ pub struct MethodDecl {
     pub return_type: TypeRef,
     pub throws: Vec<String>,
     pub body: Vec<Stmt>,
+    pub access: Access,
     pub is_static: bool,
     pub is_override: bool,
     pub is_final: bool,
     pub is_abstract: bool,
     pub enclosing_class: Option<String>,
     pub span: Span,
+}
+
+/// アクセス修飾子（弱い順）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Access {
+    Private,
+    Package,
+    Protected,
+    Public,
 }
 
 #[derive(Debug, Clone)]

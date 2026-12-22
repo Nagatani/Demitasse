@@ -221,7 +221,18 @@ pub(crate) fn dispatch_lang_stream(
                     if let Some(merge) = &merge_fn {
                         try_vm!(vm.map_merge(rc, k, v, merge, line));
                     } else {
-                        try_vm!(vm.map_put(rc, k, v, line));
+                        try_vm!(vm.reject_null(&v, "Collectors.toMap の値", line));
+                        let old = try_vm!(vm.map_put(rc, k.clone(), v.clone(), line));
+                        if let Some(old) = old {
+                            let (k, old, v) = (vm.format_value(&k), vm.format_value(&old), vm.format_value(&v));
+                            let outcome = vm.raise_exception_jdk(
+                                "IllegalStateException",
+                                Some(format!("Duplicate key {k} (attempted merging values {old} and {v})")),
+                                format!("Collectors.toMap のキー '{k}' が重複しています（値: {old} と {v}）。重複したときの値の決め方を、3番目の引数で指定してください"),
+                                line,
+                            );
+                            return Some(outcome.map_or(Ok(Value::Null), Err));
+                        }
                     }
                 }
             }

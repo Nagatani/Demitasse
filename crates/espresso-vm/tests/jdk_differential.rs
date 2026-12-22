@@ -5095,6 +5095,963 @@ void main() {
 "#,
         expected_output: "false\ntrue\nfalse\nfalse\ntrue\nfalse\n0\ntrue\nfalse\ntrue\ntrue\nfalse\nz\ntrue\ntrue\ntrue\ntrue\ntrue\n",
     },
+    PositiveCase {
+        name: "issue87_byte_members",
+        source: r#"
+static byte f(int x) {
+    return (byte) x;
+}
+static char g(char c) {
+    return c;
+}
+static short h() {
+    return 7;
+}
+static byte k() {
+    return 5;
+}
+record R(byte b, short s) {}
+class A {
+    byte v = 3;
+    short w;
+    void set(byte x) {
+        v = x;
+        w = x;
+    }
+}
+void main() {
+    IO.println(f(300) + g('a') + h() + k());
+    IO.println(new R((byte) 1, (short) 2));
+    A a = new A();
+    a.set((byte) 9);
+    IO.println(a.v + a.w);
+    a.v = 12;
+    a.v++;
+    a.v += 2;
+    IO.println(a.v);
+    byte q = "ab".getBytes()[0];
+    IO.println(q);
+}
+"#,
+        expected_output: "153\nR[b=1, s=2]\n18\n15\n97\n",
+    },
+    PositiveCase {
+        name: "issue87_checked_catch",
+        source: r#"
+import java.io.*;
+
+class My extends Exception {}
+class Res implements AutoCloseable {
+    public void close() throws Exception {
+    }
+}
+static void f() throws IOException {
+    throw new FileNotFoundException("x");
+}
+void main() {
+    try {
+        f();
+    } catch (IOException e) {
+        IO.println(e.getMessage());
+    }
+    try {
+        IO.println(1);
+    } catch (Exception e) {
+    }
+    try {
+        IO.println(2);
+    } catch (Throwable e) {
+    }
+    try {
+        throw new My();
+    } catch (My e) {
+        IO.println("my");
+    }
+    try {
+        f();
+    } catch (FileNotFoundException e) {
+        IO.println("fnf");
+    } catch (IOException e) {
+    }
+    try (Res r = new Res()) {
+    } catch (Exception e) {
+    }
+    try {
+        try {
+            f();
+        } finally {
+            IO.println("fin");
+        }
+    } catch (IOException e) {
+        IO.println("o");
+    }
+    try {
+        BufferedReader br = new BufferedReader(new StringReader("q"));
+        IO.println(br.readLine());
+    } catch (IOException e) {
+    }
+    try {
+        Exception ex = new IOException("z");
+        throw ex;
+    } catch (IOException e) {
+        IO.println("io");
+    } catch (Exception e) {
+    }
+}
+"#,
+        expected_output: "x\n1\n2\nmy\nfnf\nfin\no\nq\nio\n",
+    },
+    PositiveCase {
+        name: "issue87_duplicate_and_null",
+        source: r#"
+import java.util.*;
+
+void main() {
+    try {
+        IO.println(Map.of("a", 1, "a", 2));
+    } catch (IllegalArgumentException e) {
+        IO.println(e);
+    }
+    try {
+        Set.of(1, 1);
+    } catch (IllegalArgumentException e) {
+        IO.println(e);
+    }
+    try {
+        List.of("a", null);
+    } catch (NullPointerException e) {
+        IO.println("npe");
+    }
+    try {
+        Map.of("a", null);
+    } catch (NullPointerException e) {
+        IO.println("npe2");
+    }
+    try {
+        new TreeMap<String, Integer>().put(null, 1);
+    } catch (NullPointerException e) {
+        IO.println("npe3");
+    }
+    try {
+        new TreeSet<String>().add(null);
+    } catch (NullPointerException e) {
+        IO.println("npe4");
+    }
+}
+"#,
+        expected_output: "java.lang.IllegalArgumentException: duplicate key: a\njava.lang.IllegalArgumentException: duplicate element: 1\nnpe\nnpe2\nnpe3\nnpe4\n",
+    },
+    PositiveCase {
+        name: "issue87_inheritance_rules",
+        source: r#"
+class A {
+    A() {}
+    A(int x) {}
+    protected Object f() {
+        return 1;
+    }
+    Number n() {
+        return 1;
+    }
+    void g() throws Exception {}
+}
+class B extends A {
+    B() {
+    }
+    public String f() {
+        return "s";
+    }
+    Integer n() {
+        return 2;
+    }
+    void g() {}
+}
+class C extends A {
+}
+class V {
+    V(int... x) {
+        IO.println(x.length);
+    }
+}
+class W extends V {
+}
+class F {
+    final int a;
+    final int b = 2;
+    {
+        a = 5;
+    }
+}
+class G {
+    final int a;
+    G() {
+        this(3);
+    }
+    G(int a) {
+        this.a = a;
+    }
+}
+class H {
+    final int a;
+    H(boolean b) {
+        if (b) a = 1;
+        else a = 2;
+    }
+}
+class T {
+    final int a;
+    T(String s) {
+        int t;
+        try {
+            t = Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            t = 0;
+        }
+        a = t;
+    }
+}
+class U {
+    final int a;
+    U(int x) {
+        if (x < 0) throw new IllegalArgumentException();
+        a = x;
+    }
+}
+class X {
+    final int a;
+    X(int k) {
+        switch (k) {
+            case 1 -> a = 1;
+            default -> a = 2;
+        }
+    }
+}
+void main() {
+    IO.println(new B().f() + new B().n());
+    new C();
+    new W();
+    IO.println(new F().a + new G().a + new H(true).a + new T("4").a + new U(5).a + new X(1).a);
+}
+"#,
+        expected_output: "s2\n0\n19\n",
+    },
+    PositiveCase {
+        name: "issue87_narrowing_constants",
+        source: r#"
+void main() {
+    final int K = 10;
+    byte b = K;
+    b += 5;
+    b++;
+    short s = 100;
+    char c = 65;
+    c += 1;
+    c++;
+    byte d = (byte) 300;
+    byte[] a = {1, 2, 3};
+    a[0] = 5;
+    short t = b;
+    int i = b + s;
+    long l = i;
+    char e = (char) (c + 1);
+    byte n = -128;
+    final byte F = 3;
+    byte g = F + 1;
+    short h = 'a';
+    IO.println(b + s + c + d + a[0] + t + i + l + e + n + g + h);
+    byte[] bs = new byte[2];
+    bs[0] = 7;
+    bs[1] = (byte) (bs[0] * 2);
+    for (byte z : bs) IO.println(z);
+    short m = true ? 1 : 2;
+    IO.println(m);
+    byte u = b;
+    IO.println(u);
+    for (char q = 'a'; q < 'd'; q++) IO.print(q);
+    IO.println();
+    switch (b) {
+        case 16 -> IO.println("s");
+        default -> IO.println("d");
+    }
+    Byte bb = 5;
+    Short ss = 6;
+    IO.println(bb + ss);
+    byte w = b--;
+    IO.println(w);
+}
+"#,
+        expected_output: "521\n7\n14\n1\n16\nabc\ns\n11\n16\n",
+    },
+    PositiveCase {
+        name: "issue87_narrowing_edges",
+        source: r#"
+import java.util.*;
+
+class K {
+    static final int N = 5 * 2;
+    static final byte B = 4;
+    static final int M = Integer.parseInt("3");
+    final int f = 7;
+    byte g = 1;
+    static byte sb = 2;
+    void t() {
+        g = 3;
+        g = (byte) (g + 1);
+        this.g = 5;
+        sb = 6;
+        K.sb = 7;
+        byte q = N;
+        byte w = B;
+        IO.println(g + sb + q + w);
+    }
+}
+
+byte ret(int k) {
+    if (k > 0) return 1;
+    return (byte) k;
+}
+char rc() {
+    return 66;
+}
+short rs(byte b) {
+    return b;
+}
+byte arr(byte[] a) {
+    return a[0];
+}
+int wid(byte b) {
+    return b;
+}
+void va(byte... bs) {
+    IO.println(bs.length);
+}
+
+void main() {
+
+    final int k = 10;
+    final int k2 = k * 3 + 1;
+    byte b = k2;
+    short s = b;
+    s = 1000;
+    b = -128;
+    b = 'a';
+    char c = k2 + 40;
+    c = 'a' + 1;
+    IO.println(b + " " + s + " " + c);
+
+    byte[] ba = {1, -2, 'c', (byte) 200};
+    ba[1] = 4;
+    ba[0] = ba[1];
+    short[][] sa = {{1, 2}, {300}};
+    sa[1][0] = 5;
+    Byte[] bb = {1, 2};
+    IO.println(ba[3] + sa[1][0] + bb[1]);
+
+    new K().t();
+    IO.println(ret(3) + rc() + rs((byte) 4) + arr(ba) + wid(b));
+    byte x = arr(ba);
+    short y = rs(x);
+    var v = x;
+    byte z = v;
+    IO.println(x + y + z);
+
+    for (byte e : ba) {
+        byte f = e;
+        IO.print(f + " ");
+    }
+    IO.println();
+    byte t = true ? (byte) 1 : b;
+    boolean fl = b > 0;
+    byte u = fl ? b : x;
+    IO.println(t + u);
+    short sh = 0x7f;
+    byte bit = 0b101 & 7;
+    byte neg = ~5;
+    byte shf = 1 << 3;
+    IO.println(sh + bit + neg + shf);
+
+    List<Byte> lb = new ArrayList<>();
+    lb.add((byte) 3);
+    byte g = lb.get(0);
+    IO.println(g);
+    Integer boxed = 5;
+    int i = boxed;
+    long l = b;
+    float fl2 = s;
+    double d = b;
+    IO.println(i + l + fl2 + d);
+    char up = 'a';
+    up += 2;
+    up++;
+    int ci = up;
+    IO.println(up + "" + ci);
+    byte sw = switch (i) {
+        case 5 -> 9;
+        default -> 1;
+    };
+    IO.println(sw);
+    va((byte) 1, (byte) 2);
+    byte a1 = 1, a2 = 2;
+    a1 = a2;
+    a1 += 300;
+    IO.println(a1);
+    short r = (short) (a1 + a2);
+    IO.println(r);
+    final char fc = 'x';
+    short fs = fc;
+    byte fb = fc;
+    IO.println(fs + fb);
+    b = x = 3;
+    IO.println(b + x);
+
+}
+"#,
+        expected_output: "97 1000 b\n-49\n26\n172\n12\n4 4 99 -56 \n98\n134\n3\n1199.0\nd100\n9\n2\n46\n48\n240\n6\n",
+    },
+    PositiveCase {
+        name: "issue87_override_edges",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.io.*;
+
+abstract class Shape {
+    protected abstract double area();
+    public String toString() {
+        return "S" + area();
+    }
+    Shape self() {
+        return this;
+    }
+    Object any() {
+        return 1;
+    }
+    List<Integer> l() {
+        return new ArrayList<>();
+    }
+    int[] arr() {
+        return new int[1];
+    }
+    void t() throws IOException {}
+    private void p() {}
+    static void s() {}
+}
+
+class Sq extends Shape {
+    public double area() {
+        return 4;
+    }
+    Sq self() {
+        return this;
+    }
+    Integer any() {
+        return 2;
+    }
+    public ArrayList<Integer> l() {
+        return new ArrayList<>(List.of(1));
+    }
+    int[] arr() {
+        return new int[2];
+    }
+    void t() throws FileNotFoundException {}
+    int p() {
+        return 1;
+    }
+    static void s() {}
+}
+
+interface G<T> {
+    T get(T t);
+    default String nm() {
+        return "g";
+    }
+    static int st() {
+        return 1;
+    }
+}
+class GI implements G<Integer> {
+    public Integer get(Integer t) {
+        return t + 1;
+    }
+    public String nm() {
+        return "gi";
+    }
+    static String st() {
+        return "s";
+    }
+}
+
+abstract class GA<T extends Comparable<T>> {
+    abstract T best(List<T> l);
+    void put(T t) {
+    }
+}
+class GB extends GA<String> {
+    String best(List<String> l) {
+        return l.get(0);
+    }
+    void put(String t) {
+        IO.println(t);
+    }
+}
+
+class Cmp implements Comparable<Cmp>, Runnable, AutoCloseable {
+    public int compareTo(Cmp o) {
+        return 0;
+    }
+    public void run() {
+        IO.println("run");
+    }
+    public void close() {
+        IO.println("close");
+    }
+    @Override public boolean equals(Object o) {
+        return true;
+    }
+    public boolean equals(Cmp c) {
+        return false;
+    }
+    boolean equals(String s) {
+        return true;
+    }
+    public int hashCode() {
+        return 1;
+    }
+    String toString(int x) {
+        return "x";
+    }
+}
+
+enum Op {
+    ADD {
+        int ap(int a) {
+            return a + 1;
+        }
+    }, SUB {
+        int ap(int a) {
+            return a - 1;
+        }
+    };
+    abstract int ap(int a);
+}
+enum Lv {
+    LO(1), HI(2);
+    private final int v;
+    Lv(int v) {
+        this.v = v;
+    }
+    int v() {
+        return v;
+    }
+}
+record P(int x) {
+    public int x() {
+        return x + 1;
+    }
+    public String toString() {
+        return "P";
+    }
+    P {
+        if (x < 0) throw new IllegalArgumentException();
+    }
+}
+
+class Ex extends Exception {
+    final int code;
+    Ex(int c) {
+        super("e");
+        code = c;
+    }
+    public String getMessage() {
+        return "m" + code;
+    }
+}
+class V {
+    V(String s, int... x) {}
+    V(Object... o) {
+        IO.println("v" + o.length);
+    }
+}
+class W extends V {
+    W() {
+        IO.println("w");
+    }
+}
+class Outer {
+    class In {
+        In() {
+            IO.println("in");
+        }
+    }
+    class In2 extends In {
+    }
+    class Loc extends In {
+        final int q;
+        Loc() {
+            q = 1;
+        }
+    }
+}
+
+class Fin {
+    private final List<String> l;
+    private final int[] a = {1};
+    final String s;
+    final int n;
+    Fin(List<String> l) {
+        this(l, 1);
+    }
+    Fin(List<String> l, int n) {
+        this.l = l;
+        if (n > 0) {
+            this.n = 1;
+        } else {
+            this.n = 2;
+            return2();
+        }
+        String t;
+        for (int i = 0; ; i++) {
+            if (i > 2) {
+                t = "z";
+                break;
+            }
+        }
+        s = t;
+    }
+    void return2() {
+    }
+    int k() {
+        return l.size() + a[0] + s.length() + n;
+    }
+}
+class Fr {
+    final int a;
+    Fr(int x) {
+        if (x > 0) {
+            a = 1;
+            return;
+        }
+        a = 2;
+    }
+}
+class Ft {
+    final int a;
+    Ft() {
+        while (true) {
+            a = 1;
+            break;
+        }
+    }
+}
+
+class Fl {
+    final Function<Integer, Integer> f;
+    final Runnable r;
+    Fl() {
+        f = z -> {
+            if (z > 0) {
+                return z;
+            }
+            return 0;
+        };
+        r = () -> {
+            return;
+        };
+    }
+}
+class Fs {
+    final int a;
+    Fs(String s) {
+        a = switch (s) {
+            case "a" -> 1;
+            default -> 2;
+        };
+    }
+}
+class An {
+    final int z;
+    An() {
+        z = 3;
+        Runnable r = new Runnable() {
+            final int y = 4;
+            public void run() {
+                IO.println(z + y);
+            }
+        };
+        r.run();
+    }
+}
+
+void main() throws Exception {
+    Shape s = new Sq();
+    IO.println(s + "" + s.self().any() + s.l() + s.arr().length);
+    s.t();
+    IO.println(new GI().get(1) + new GI().nm() + GI.st() + G.st());
+    new GB().put("k");
+    try (Cmp c = new Cmp()) {
+        c.run();
+    }
+    IO.println(Op.ADD.ap(1) + Lv.HI.v() + new P(1).x() + "" + new P(2));
+    new W();
+    Outer o = new Outer();
+    o.new In2();
+    o.new Loc();
+    IO.println(new Fin(List.of("a")).k() + new Fr(1).a + new Fr(0).a + new Ft().a + new Fs("a").a);
+    new Fl().r.run();
+    IO.println(new Fl().f.apply(3));
+    new An();
+    try {
+        throw new Ex(3);
+    } catch (Ex e) {
+        IO.println(e.getMessage());
+    }
+    Comparator<String> cmp = new Comparator<>() {
+        public int compare(String a, String b) {
+            return b.compareTo(a);
+        }
+    };
+    IO.println(cmp.compare("a", "b"));
+}
+"#,
+        expected_output: "S4.02[1]2\n2gis1\nk\nrun\nclose\n6P\nv0\nw\nin\nin\n9\n3\n7\nm3\n1\n",
+    },
+    PositiveCase {
+        name: "issue87_thrown_and_nulls",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+import java.util.function.*;
+
+import java.util.concurrent.*;
+
+class My extends Exception {
+    My(String s) {
+        super(s);
+    }
+}
+class Sub extends My {
+    Sub() {
+        super("sub");
+    }
+}
+class Rs implements Closeable {
+    public void close() throws IOException {
+        IO.println("c");
+    }
+}
+class Ct {
+    Ct() throws My {
+        throw new My("ct");
+    }
+}
+class Cd extends Ct {
+    Cd() throws My {
+    }
+}
+interface Th {
+    void go() throws My;
+}
+
+void f() throws My {
+    throw new Sub();
+}
+void g(Th t) {
+    try {
+        t.go();
+    } catch (Sub e) {
+        IO.println("S");
+    } catch (My e) {
+        IO.println("M" + e.getMessage());
+    }
+}
+
+void main() throws Exception {
+
+    try {
+        f();
+    } catch (Sub e) {
+        IO.println("s");
+    } catch (My e) {
+        IO.println("m");
+    }
+    try (Rs r = new Rs()) {
+        IO.println("b");
+    } catch (IOException e) {
+    }
+    try {
+        new Ct();
+    } catch (My e) {
+        IO.println(e.getMessage());
+    }
+    try {
+        new Cd();
+    } catch (My e) {
+        IO.println("cd");
+    }
+    g(() -> {
+        throw new My("l");
+    });
+    g(() -> {
+        throw new Sub();
+    });
+    g(this::f);
+    try {
+        try {
+            f();
+        } catch (Sub e) {
+            throw e;
+        }
+    } catch (My e) {
+        IO.println("re");
+    }
+    try {
+        try {
+            f();
+        } catch (Exception e) {
+            throw e;
+        }
+    } catch (My e) {
+        IO.println("re2");
+    }
+    try {
+        throw new Exception("q");
+    } catch (RuntimeException e) {
+    } catch (Exception e) {
+        IO.println("q");
+    }
+    Callable<Integer> cl = () -> 3;
+    try {
+        IO.println(cl.call());
+    } catch (Exception e) {
+    }
+    try {
+        if (true) throw new IOException("io");
+    } catch (IOException | IllegalStateException e) {
+        IO.println(e.getMessage());
+    }
+    try {
+        IO.println("n");
+    } catch (RuntimeException | Error e) {
+    }
+    Exception w = new My("w");
+    try {
+        throw w;
+    } catch (My e) {
+        IO.println("w");
+    }
+
+    try {
+        Map<Integer, String> m = Stream.of("a", "bb").collect(Collectors.toMap(String::length, x -> x));
+        IO.println(m);
+        m = Stream.of("a", "b").collect(Collectors.toMap(String::length, x -> x, (a, b) -> a + b));
+        IO.println(m);
+    } catch (IllegalStateException e) {
+        IO.println("no");
+    }
+
+    Stream<Integer> s = Stream.of(3, 1, 2);
+    s = s.filter(x -> x > 1);
+    s = s.map(x -> x * 2);
+    IO.println(s.toList());
+    IntStream is = IntStream.rangeClosed(1, 3);
+    is = is.map(x -> x + 1);
+    IO.println(is.sum());
+    for (int i = 0; i < 2; i++) {
+        Stream<String> q = Stream.of("z");
+        IO.println(q.count());
+    }
+    Supplier<Stream<String>> sp = () -> Stream.of("a", "b");
+    IO.println(sp.get().count() + sp.get().count());
+    Stream<Integer> inf = Stream.iterate(1, x -> x + 1);
+    IO.println(inf.limit(3).toList());
+    Stream<Integer> r2 = Stream.of(1, 2);
+    boolean any = r2.anyMatch(x -> x > 1);
+    try {
+        r2.anyMatch(x -> x > 5);
+    } catch (IllegalStateException e) {
+        IO.println("used" + any);
+    }
+    IO.println(Stream.of("a", null).filter(Objects::nonNull).toList());
+
+    TreeMap<String, Integer> tm = new TreeMap<>((a, b) -> a == null ? (b == null ? 0 : -1) : b == null ? 1 : a.compareTo(b));
+    tm.put(null, 1);
+    tm.put("a", 2);
+    IO.println(tm);
+    TreeSet<String> ts = new TreeSet<>((a, b) -> a == null ? (b == null ? 0 : 1) : b == null ? -1 : a.compareTo(b));
+    ts.add(null);
+    ts.add("b");
+    IO.println(ts);
+    try {
+        new TreeMap<String, Integer>().get(null);
+    } catch (NullPointerException e) {
+        IO.println("n1");
+    }
+    IO.println(new ArrayList<>(Arrays.asList("a", null)));
+    try {
+        Set.of("x", null);
+    } catch (NullPointerException e) {
+        IO.println("n2");
+    }
+    try {
+        Map.of("k", 1, "j", 2, "k", 3);
+    } catch (IllegalArgumentException e) {
+        IO.println(e.getMessage());
+    }
+    try {
+        Stream.of("x").collect(Collectors.toMap(x -> x, x -> (String) null));
+    } catch (NullPointerException e) {
+        IO.println("n3");
+    }
+
+}
+"#,
+        expected_output: "s\nb\nc\nct\ncd\nMl\nS\nS\nre\nre2\nq\n3\nio\nn\nw\n{1=a, 2=bb}\n{1=ab}\n[6, 4]\n9\n1\n1\n4\n[1, 2, 3]\nusedtrue\n[a]\n{null=1, a=2}\n[b, null]\nn1\n[a, null]\nn2\nduplicate key: k\nn3\n",
+    },
+    PositiveCase {
+        name: "issue87_to_map_and_stream_reuse",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+void main() {
+    try {
+        Stream.of("a", "b", "aa").collect(Collectors.toMap(String::length, s -> s));
+    } catch (IllegalStateException e) {
+        IO.println(e);
+    }
+    Stream<String> s = Stream.of("a", "b");
+    IO.println(s.count());
+    try {
+        s.forEach(x -> IO.println(x));
+    } catch (IllegalStateException e) {
+        IO.println(e);
+    }
+    IntStream q = IntStream.range(0, 3);
+    q.map(x -> x + 1);
+    try {
+        q.sum();
+    } catch (IllegalStateException e) {
+        IO.println(e.getMessage());
+    }
+    Stream<Integer> t = List.of(1, 2).stream();
+    Stream<Integer> u = t.filter(x -> x > 1);
+    IO.println(u.toList());
+    try {
+        u.toList();
+    } catch (IllegalStateException e) {
+        IO.println("closed");
+    }
+}
+"#,
+        expected_output: "java.lang.IllegalStateException: Duplicate key 1 (attempted merging values a and b)\n2\njava.lang.IllegalStateException: stream has already been operated upon or closed\nstream has already been operated upon or closed\n[2]\nclosed\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -6597,6 +7554,351 @@ import java.util.*;
 void main() {
     Optional<Integer> o = IntStream.of(1).max();
     IO.println(o);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_anonymous_run",
+        source: r#"
+void main() {
+    Runnable r = new Runnable() {
+        void run() {
+        }
+    };
+    r.run();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_byte_argument",
+        source: r#"
+static void f(byte x) {
+    IO.println(x);
+}
+void main() {
+    f(1);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_byte_array_literal",
+        source: r#"
+void main() {
+    byte[] a = {1, 200};
+    IO.println(a[1]);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_byte_array_store",
+        source: r#"
+void main() {
+    int x = 1;
+    byte[] a = new byte[2];
+    a[0] = x;
+    IO.println(a[0]);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_byte_field",
+        source: r#"
+class A {
+    byte b;
+}
+void main() {
+    A a = new A();
+    a.b = 300;
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_byte_out_of_range",
+        source: r#"
+void main() {
+    byte b = 200;
+    IO.println(b);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_byte_plus_one",
+        source: r#"
+void main() {
+    byte b = 1;
+    b = b + 1;
+    IO.println(b);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_char_to_short",
+        source: r#"
+void main() {
+    char c = 'a';
+    short s = c;
+    IO.println(s);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_default_ctor_without_super",
+        source: r#"
+class A {
+    A(int x) {}
+}
+class B extends A {
+}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_explicit_ctor_without_super",
+        source: r#"
+class A {
+    A(int x) {}
+}
+class B extends A {
+    B() {
+    }
+}
+void main() {
+    new B();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_extra_throws",
+        source: r#"
+class A {
+    void f() {}
+}
+class B extends A {
+    void f() throws Exception {}
+}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_final_field_default_ctor",
+        source: r#"
+class P {
+    final int x;
+}
+void main() {
+    new P();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_final_field_early_return",
+        source: r#"
+class P {
+    final int x;
+    P(int k) {
+        if (k > 0) return;
+        x = 1;
+    }
+}
+void main() {
+    new P(1);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_final_field_maybe_unassigned",
+        source: r#"
+class P {
+    final int x;
+    P(boolean b) {
+        if (b) x = 1;
+    }
+}
+void main() {
+    new P(true);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_final_field_twice",
+        source: r#"
+class P {
+    final int x;
+    P() {
+        x = 1;
+        x = 2;
+    }
+}
+void main() {
+    new P();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_final_field_unassigned",
+        source: r#"
+class P {
+    final int x;
+    P() {
+    }
+}
+void main() {
+    new P();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_int_array_to_byte",
+        source: r#"
+void main() {
+    int[] a = {1};
+    byte b = a[0];
+    IO.println(b);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_int_to_byte",
+        source: r#"
+void main() {
+    int x = 5;
+    byte b = x;
+    IO.println(b);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_never_thrown_io",
+        source: r#"
+import java.io.*;
+
+void main() {
+    try {
+        IO.println(1);
+    } catch (IOException e) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_never_thrown_user",
+        source: r#"
+class My extends Exception {}
+void main() {
+    try {
+        IO.println(1);
+    } catch (My e) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_package_compare_to",
+        source: r#"
+class A implements Comparable<A> {
+    int compareTo(A o) {
+        return 0;
+    }
+}
+void main() {
+    new A();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_package_to_string",
+        source: r#"
+class A {
+    String toString() {
+        return "a";
+    }
+}
+void main() {
+    IO.println(new A());
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_return_int_as_byte",
+        source: r#"
+static byte f(int x) {
+    return x;
+}
+void main() {
+    IO.println(f(1));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_return_type_mismatch",
+        source: r#"
+class A {
+    int f() {
+        return 1;
+    }
+}
+class B extends A {
+    String f() {
+        return "";
+    }
+}
+void main() {
+    new B().f();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_static_vs_instance",
+        source: r#"
+class A {
+    static void f() {}
+}
+class B extends A {
+    void f() {}
+}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_super_ctor_throws",
+        source: r#"
+class A {
+    A() throws Exception {
+    }
+}
+class B extends A {
+}
+void main() {
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_weaker_class_method",
+        source: r#"
+class A {
+    public void f() {}
+}
+class B extends A {
+    void f() {}
+}
+void main() {
+    new B().f();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue87_weaker_interface_method",
+        source: r#"
+interface I {
+    void f();
+}
+class C implements I {
+    void f() {}
+}
+void main() {
+    new C().f();
 }
 "#,
     },
