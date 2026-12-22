@@ -292,6 +292,33 @@ pub(crate) fn dispatch_util(
             let same = try_vm!(vm.filter_contained(items, std::slice::from_ref(target), true, line));
             Some(Ok(Value::Int(same.len() as i32)))
         }
+        "Collections::rotate" => {
+            if let Some(Value::List(list)) = args.first() {
+                let mut items = list.borrow_mut();
+                if !items.is_empty() {
+                    let distance = args.get(1).and_then(Value::as_int).unwrap_or(0).rem_euclid(items.len() as i32);
+                    items.rotate_right(distance as usize);
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "List::toArray" => {
+            let mut items = extract_collection(args.first());
+            if let Some(Value::Array(given)) = args.get(1) {
+                let len = given.borrow().len();
+                if items.len() <= len {
+                    let mut given = given.borrow_mut();
+                    if items.len() < len {
+                        items.push(Value::Null);
+                    }
+                    for (slot, item) in given.iter_mut().zip(items) {
+                        *slot = item;
+                    }
+                    return Some(Ok(args[1].clone()));
+                }
+            }
+            Some(Ok(Value::new_array(items)))
+        }
         "Collections::swap" => {
             if let Some(Value::List(rc)) = args.first() {
                 let i = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as usize;
@@ -513,6 +540,45 @@ pub(crate) fn dispatch_util(
                 rc.borrow_mut()[from as usize..to as usize].fill(val);
             }
             Some(Ok(Value::Null))
+        }
+        "Arrays::hashCode" => match args.first() {
+            Some(Value::Array(items)) => {
+                let items = items.borrow().clone();
+                Some(vm.combined_hash(1, &items, line).map(Value::Int))
+            }
+            _ => Some(Ok(Value::Int(0))),
+        },
+        "Arrays::compare" | "Arrays::mismatch" => {
+            let (Some(Value::Array(a)), Some(Value::Array(b))) = (args.first(), args.get(1)) else {
+                if name == "Arrays::compare" {
+                    let is_null = |i: usize| matches!(args.get(i), Some(Value::Null));
+                    return Some(Ok(Value::Int(i32::from(is_null(1)) - i32::from(is_null(0)))));
+                }
+                let message = "Arrays.mismatch に null は渡せません（NullPointerException）".to_string();
+                return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+            };
+            let (a, b) = (a.borrow().clone(), b.borrow().clone());
+            for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                if try_vm!(vm.values_equal_vm(x, y, line)) {
+                    continue;
+                }
+                return Some(Ok(Value::Int(if name == "Arrays::mismatch" {
+                    i as i32
+                } else {
+                    match (x, y) {
+                        (Value::Null, _) => -1,
+                        (_, Value::Null) => 1,
+                        (Value::Char(x), Value::Char(y)) => i32::from(*x) - i32::from(*y),
+                        (Value::Str(x), Value::Str(y)) => crate::vm::compare_strings(x, y),
+                        _ => try_vm!(vm.compare_values_natural(x, y, line)) as i32,
+                    }
+                })));
+            }
+            Some(Ok(Value::Int(match name {
+                "Arrays::compare" => a.len() as i32 - b.len() as i32,
+                _ if a.len() == b.len() => -1,
+                _ => a.len().min(b.len()) as i32,
+            })))
         }
         "Arrays::equals" => {
             let eq = match (args.first(), args.get(1)) {
@@ -1410,6 +1476,17 @@ pub(crate) fn dispatch_util(
             vm.mark_list_mutable(&list);
             vm.mark_list_mutability(&list, ListMutability::Stack);
             Some(Ok(Value::List(list)))
+        }
+        "Hashtable::new" => {
+            let map = Rc::new(RefCell::new(JavaHashMap::new_linked()));
+            map.borrow_mut().legacy = true;
+            if let Some(Value::Map(src)) = args.first() {
+                let entries = src.borrow().entries();
+                for (k, v) in entries {
+                    try_vm!(vm.map_put(&map, k, v, line));
+                }
+            }
+            Some(Ok(Value::Map(map)))
         }
         "LinkedHashMap::new" => {
             let map = Rc::new(RefCell::new(JavaHashMap::new_linked()));

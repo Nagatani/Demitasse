@@ -68,6 +68,28 @@ fn first_cap(initial_cap: usize) -> usize {
     if initial_cap == 0 { 16 } else { initial_cap }
 }
 
+/// `Hashtable` に、`entries` の順で入れたときの並び
+fn hashtable_order<'a>(entries: Vec<(&'a Value, &'a Value)>) -> Vec<(&'a Value, &'a Value)> {
+    let slot = |key: &Value, len: usize| (java_hash_code(key) & 0x7fff_ffff) as usize % len;
+    // 新しい要素は、同じ場所の先頭に入る。取り出すときは、大きい番号の場所から順に読む
+    let mut table: Vec<Vec<(&Value, &Value)>> = vec![Vec::new(); 11];
+    for (count, entry) in entries.into_iter().enumerate() {
+        if count >= table.len() * 3 / 4 {
+            let mut wider = vec![Vec::new(); table.len() * 2 + 1];
+            for chain in table.iter().rev() {
+                for &(k, v) in chain {
+                    let i = slot(k, wider.len());
+                    wider[i].insert(0, (k, v));
+                }
+            }
+            table = wider;
+        }
+        let i = slot(entry.0, table.len());
+        table[i].insert(0, entry);
+    }
+    table.into_iter().rev().flatten().collect()
+}
+
 /// `n` 個の要素をまとめて入れるときに、JDK が用意する表の大きさ
 pub fn capacity_for(n: usize) -> usize {
     (n as f32 / 0.75 + 1.0) as usize
@@ -124,6 +146,8 @@ pub struct JavaHashMap {
     initial_cap: usize,
     /// 使った順に並べる（`new LinkedHashMap<>(16, 0.75f, true)`）
     pub access_order: bool,
+    /// `Hashtable` の順に並べる
+    pub legacy: bool,
 }
 
 impl Default for JavaHashMap {
@@ -144,6 +168,7 @@ impl JavaHashMap {
             mod_count: 0,
             initial_cap: 0,
             access_order: false,
+            legacy: false,
         }
     }
 
@@ -158,6 +183,7 @@ impl JavaHashMap {
             mod_count: 0,
             initial_cap: 0,
             access_order: false,
+            legacy: false,
         }
     }
 
@@ -172,6 +198,7 @@ impl JavaHashMap {
             mod_count: 0,
             initial_cap: 0,
             access_order: false,
+            legacy: false,
         }
     }
 
@@ -510,6 +537,9 @@ impl JavaHashMap {
             }
             items.sort_by_key(|(seq, _, _)| *seq);
             let ordered: Vec<(&Value, &Value)> = items.into_iter().map(|(_, k, v)| (k, v)).collect();
+            if self.legacy {
+                return hashtable_order(ordered).into_iter();
+            }
             ordered.into_iter()
         } else {
             let mut ordered: Vec<(&Value, &Value)> = Vec::with_capacity(self.len);

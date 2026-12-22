@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process;
 
@@ -65,6 +65,14 @@ fn main() {
 
     let mut vm = Vm::new(program, VmConfig::default());
     let stdin = io::stdin();
+    // `System.in` を使うプログラムには、パイプやファイルからの入力を先に渡しておく
+    let uses_system_in = file_refs.iter().any(|(_, source)| source.contains("System.in"));
+    if uses_system_in && !stdin.is_terminal() {
+        let mut bytes = Vec::new();
+        if stdin.lock().read_to_end(&mut bytes).is_ok() {
+            vm.set_stdin(String::from_utf8_lossy(&bytes).into_owned());
+        }
+    }
     let mut stdout = io::stdout();
 
     loop {

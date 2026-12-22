@@ -7088,6 +7088,312 @@ class Main {
 "#,
         expected_output: "1p\n1p\np1\n4\n",
     },
+    PositiveCase {
+        name: "issue89_array_and_collection_utilities",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<Integer> l = new ArrayList<>(List.of(1, 2, 3, 4, 5));
+        Collections.rotate(l, 2);
+        System.out.println(l);
+        Collections.rotate(l, -7);
+        System.out.println(l);
+        Collections.rotate(new ArrayList<>(), 1);
+
+        int[] a = {1, 2, 3}, b = {1, 2};
+        System.out.println(Arrays.compare(a, b) + " " + Arrays.mismatch(a, b) + " " + Arrays.mismatch(a, a.clone()) + " " + Arrays.hashCode(a) + " " + (Arrays.hashCode(a) == List.of(1, 2, 3).hashCode()));
+
+        System.out.println(Arrays.compare(new String[]{"a", "x"}, new String[]{"a", "c"}) + " " + Arrays.compare(new char[]{'a'}, new char[]{'d'}) + " " + Arrays.compare(new boolean[]{true}, new boolean[]{false}) + " " + Arrays.compare(new double[]{1.5}, new double[]{2.5}));
+
+        System.out.println(Integer.reverse(6) + " " + Integer.highestOneBit(0) + Integer.highestOneBit(-1) + " " + Integer.lowestOneBit(24) + " " + Integer.rotateLeft(1, 33) + " " + Integer.reverseBytes(1) + " " + Long.highestOneBit(1000L) + " " + Long.rotateRight(1L, 1));
+
+        List<String> sy = Collections.synchronizedList(new ArrayList<>());
+        sy.add("q");
+        System.out.println(sy.get(0).length());
+
+        Map<String, Integer> sm = Collections.synchronizedMap(new TreeMap<>());
+        sm.put("k", 1);
+        System.out.println(sm.get("k") + 1);
+
+    }
+
+}
+"#,
+        expected_output: "[4, 5, 1, 2, 3]\n[1, 2, 3, 4, 5]\n1 2 -1 30817 true\n21 -3 1 -1\n1610612736 0-2147483648 8 2 16777216 512 -9223372036854775808\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue89_collectors",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<String> w = List.of("b", "aa", "cc", "a");
+
+        TreeSet<String> rs = w.stream().collect(Collectors.toCollection(() -> new TreeSet<String>(Comparator.reverseOrder())));
+        System.out.println(rs);
+
+        LinkedHashSet<String> lh = w.stream().collect(Collectors.toCollection(LinkedHashSet::new));
+        System.out.println(lh);
+
+        Deque<String> dq = w.stream().collect(Collectors.toCollection(ArrayDeque::new));
+        System.out.println(dq.peekLast());
+
+        Map<Integer, String> tm = w.stream().collect(Collectors.toMap(String::length, s -> s, (x, y) -> x + "|" + y, TreeMap::new));
+        System.out.println(tm);
+
+        Map<Integer, TreeSet<String>> gm = w.stream().collect(Collectors.groupingBy(String::length, TreeMap::new, Collectors.toCollection(TreeSet::new)));
+        System.out.println(gm + gm.get(1).first());
+
+        System.out.println(w.stream().collect(Collectors.partitioningBy(s -> s.length() > 1, Collectors.joining("+", "<", ">"))));
+
+        System.out.println(w.stream().collect(Collectors.groupingBy(String::length, Collectors.summingInt(String::length))));
+
+        Map<Integer, Optional<String>> mx = w.stream().collect(Collectors.groupingBy(String::length, Collectors.maxBy(Comparator.<String>naturalOrder())));
+        System.out.println(mx.get(2).get());
+
+        IntSummaryStatistics st = w.stream().collect(Collectors.summarizingInt(String::length));
+        System.out.println(st.getSum() + " " + st.getAverage() + " " + st.getCount());
+
+        DoubleSummaryStatistics ds = w.stream().collect(Collectors.summarizingDouble(s -> s.length() * 1.5));
+        System.out.println(ds.getMax() + " " + ds + DoubleStream.of(1, 2.5).summaryStatistics().getAverage());
+
+        int n = w.stream().collect(Collectors.collectingAndThen(Collectors.toSet(), Set::size));
+        System.out.println(n + 1);
+
+        String j = w.stream().collect(Collectors.collectingAndThen(Collectors.joining(), s -> s.toUpperCase()));
+        System.out.println(j);
+
+        System.out.println(w.stream().collect(Collectors.reducing(0, String::length, Integer::sum)));
+
+        System.out.println(w.stream().map(String::length).collect(Collectors.reducing(Integer::max)).get());
+
+        double avg = Stream.of(1, 2, 6).collect(Collectors.teeing(Collectors.summingInt(x -> x), Collectors.counting(), (s, c) -> (double) s / c));
+        System.out.println(avg);
+
+        long sl = w.stream().collect(Collectors.summingLong(String::length));
+        System.out.println(sl + " " + w.stream().collect(Collectors.averagingLong(String::length)));
+
+        List<String> un = w.stream().collect(Collectors.collectingAndThen(Collectors.toList(), Collections::unmodifiableList));
+
+        try {
+            un.add("z");
+        } catch (UnsupportedOperationException e) {
+            System.out.println("uoe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[cc, b, aa, a]\n[b, aa, cc, a]\na\n{1=b|a, 2=aa|cc}\n{1=[a, b], 2=[aa, cc]}a\n{false=<b+a>, true=<aa+cc>}\n{1=2, 2=4}\ncc\n6 1.5 4\n3.0 DoubleSummaryStatistics{count=4, sum=9.000000, min=1.500000, average=2.250000, max=3.000000}1.75\n5\nBAACCA\n6\n2\n3.0\n6 1.5\nuoe\n",
+    },
+    PositiveCase {
+        name: "issue89_short_and_byte",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(Short.MAX_VALUE + Short.MIN_VALUE + " " + Byte.MAX_VALUE + Byte.MIN_VALUE + " " + (int) Character.MIN_VALUE);
+
+        short s = Short.parseShort("-12");
+        byte b = Byte.parseByte("7");
+        System.out.println(s + b);
+
+        for (String t : new String[]{"300", "x", "", "-129"}) {
+            try {
+                System.out.println(Byte.parseByte(t));
+            } catch (NumberFormatException e) {
+                System.out.println(e.getMessage());
+            }
+        }
+
+        try {
+            Short.parseShort("40000");
+        } catch (NumberFormatException e) {
+            System.out.println(e.getMessage());
+        }
+
+        System.out.println(Short.compare((short) 5, (short) 2) + " " + Byte.compare((byte) 1, (byte) 3) + Byte.toString((byte) 4) + Byte.toUnsignedInt((byte) -1) + Short.valueOf("9"));
+
+        System.out.println(Character.forDigit(15, 16) + "" + Character.forDigit(9, 10) + Character.digit('7', 10) + Character.digit('G', 16) + Character.digit('F', 16));
+
+        byte lo = Byte.MIN_VALUE;
+        lo--;
+        System.out.println(lo);
+
+        System.out.println(Stream.of("1", "2").map(Short::parseShort).toList());
+
+    }
+
+}
+"#,
+        expected_output: "-1 127-128 0\n-5\nValue out of range. Value:\"300\" Radix:10\nFor input string: \"x\"\nFor input string: \"\"\nValue out of range. Value:\"-129\" Radix:10\nValue out of range. Value:\"40000\" Radix:10\n3 -242559\nf97-115\n127\n[1, 2]\n",
+    },
+    PositiveCase {
+        name: "issue89_stream_iterate_and_flat_map",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(IntStream.iterate(10, x -> x > 0, x -> x - 3).sum() + " " + IntStream.iterate(1, x -> x + 1).limit(3).boxed().toList());
+
+        System.out.println(LongStream.iterate(1L, x -> x * 10).limit(4).sum() + " " + DoubleStream.iterate(1, x -> x < 5, x -> x * 2).sum());
+
+        Stream.iterate("a", s -> s.length() < 4, s -> {
+            System.out.print("n");
+            return s + "b";
+        }).peek(s -> System.out.print("p")).forEach(System.out::println);
+
+        System.out.println(Stream.of("ab", "c").flatMapToInt(String::chars).mapToObj(c -> "" + (char) c).collect(Collectors.joining("-")));
+
+        System.out.println(Stream.of(1, 2).flatMapToInt(x -> IntStream.range(0, x)).max().getAsInt() + Stream.of(1).flatMapToDouble(x -> DoubleStream.of(x, 0.5)).sum());
+
+        System.out.println(IntStream.iterate(0, i -> i < 2000, i -> i + 1).count());
+
+    }
+
+}
+"#,
+        expected_output: "22 [1, 2, 3]\n1111 7.0\npa\nnpab\nnpabb\nna-b-c\n2.5\n2000\n",
+    },
+    PositiveCase {
+        name: "issue89_string_search",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = "banana";
+
+        System.out.println(s.indexOf("a", 2) + " " + s.indexOf('n', 3) + " " + s.indexOf("a", 10) + " " + s.indexOf("", 10) + " " + s.indexOf("b", -5) + " " + s.indexOf("z", 1));
+
+        System.out.println(s.startsWith("nan", 2) + " " + s.startsWith("b", 1) + " " + s.startsWith("", 6) + " " + s.startsWith("a", -1) + " " + s.startsWith("a", 9));
+
+        System.out.println(s.regionMatches(1, "xana", 1, 3) + " " + s.regionMatches(true, 0, "BAN", 0, 3) + " " + s.regionMatches(false, 0, "BAN", 0, 3) + " " + s.regionMatches(4, "na", 0, 5));
+
+        int count = 0;
+        for (int i = s.indexOf("an"); i >= 0; i = s.indexOf("an", i + 1)) count++;
+        System.out.println(count);
+
+        StringBuilder b = new StringBuilder();
+        System.out.println(b.isEmpty());
+        b.append("b");
+        System.out.println(b.isEmpty() + " " + b.compareTo(new StringBuilder("a")));
+
+    }
+
+}
+"#,
+        expected_output: "3 4 -1 6 0 -1\ntrue false true false false\ntrue true false false\n2\ntrue\nfalse 1\n",
+    },
+    PositiveCase {
+        name: "issue89_to_array",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+record P(int v) {}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<Integer> l = new ArrayList<>(List.of(3, 1, 2));
+
+        Integer[] a = l.toArray(new Integer[0]);
+        Arrays.sort(a, Collections.reverseOrder());
+        System.out.println(Arrays.toString(a) + l);
+
+        Object[] o = l.toArray();
+        System.out.println(o.length + " " + o[0]);
+
+        String[] filled = {"x", "y", "z", "w"};
+        String[] same = List.of("p", "q").toArray(filled);
+
+        System.out.println((same == filled) + Arrays.toString(filled));
+
+        String[] g = new TreeSet<>(Set.of("b", "a")).toArray(String[]::new);
+        System.out.println(g[0] + g.length);
+
+        int[][] ps = new ArrayList<>(List.of(new int[]{1, 2}, new int[]{3})).toArray(new int[0][]);
+        System.out.println(ps[1][0] + ps[0].length);
+
+        int[][] qs = Stream.of(new int[]{4}, new int[]{5, 6}).toArray(int[][]::new);
+        System.out.println(qs[1][1]);
+
+        Object[] os = Stream.of("k", "m").toArray();
+        System.out.println(os.length);
+
+        Collection<String> c = new LinkedList<>(List.of("n"));
+        System.out.println(c.toArray(new String[0])[0].length());
+
+        String[] mapped = Stream.of(1, 2).map(x -> "v" + x).toArray(n -> new String[n]);
+        System.out.println(mapped[1]);
+
+        Deque<Integer> d = new ArrayDeque<>(List.of(8, 9));
+        System.out.println(d.toArray(new Integer[0])[1] + new PriorityQueue<>(List.of(5)).toArray().length);
+
+        P[] ps2 = List.of(new P(1), new P(2)).toArray(new P[0]);
+        System.out.println(ps2[1].v());
+
+    }
+
+}
+"#,
+        expected_output: "[3, 2, 1][3, 1, 2]\n3 3\ntrue[p, q, null, w]\na2\n5\n6\n2\n1\nv2\n10\n2\n",
+    },
+    PositiveCase {
+        name: "issue89_vector_and_hashtable",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Vector<String> v = new Vector<>();
+        v.add("a");
+        v.addElement("b");
+        System.out.println(v.elementAt(1) + v.firstElement() + v.lastElement() + v.size());
+        for (String s : v) System.out.print(s);
+        System.out.println(v);
+
+        Hashtable<String, Integer> h = new Hashtable<>();
+        for (int i = 0; i < 30; i++) h.put("key" + i, i);
+        System.out.println(h);
+        h.remove("key3");
+        System.out.println(h.size() + " " + h.containsKey("key3") + h.keySet().iterator().next());
+
+        Hashtable<Integer, String> n = new Hashtable<>();
+        for (int i : new int[]{5, 16, 27, 1, -4}) n.put(i, "x" + i);
+        System.out.println(n);
+
+    }
+
+}
+"#,
+        expected_output: "bab2\nab[a, b]\n{key19=19, key18=18, key17=17, key16=16, key15=15, key14=14, key13=13, key12=12, key11=11, key10=10, key9=9, key29=29, key8=8, key28=28, key7=7, key27=27, key6=6, key26=26, key5=5, key25=25, key4=4, key24=24, key3=3, key23=23, key2=2, key22=22, key1=1, key21=21, key0=0, key20=20}\n29 falsekey19\n{-4=x-4, 27=x27, 16=x16, 5=x5, 1=x1}\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -9598,6 +9904,287 @@ class B {
 class Main {
 
     public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_array_hash_code_argument",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Arrays.hashCode(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_byte_from_short_max",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        byte b = Short.MAX_VALUE;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_character_digit_argument",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Character.digit("a", 10);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_collecting_and_then_result",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = Stream.of("a").collect(Collectors.collectingAndThen(Collectors.toList(), List::size));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_flat_map_to_int_result",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Stream.of("a").flatMapToInt(s -> s);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_hashtable_key_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Hashtable<String, Integer> h = new Hashtable<>();
+        h.put(1, 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_index_of_from_type",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        "a".indexOf("a", "b");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_int_stream_iterate_seed",
+        source: r#"
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        IntStream.iterate("a", x -> x);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_integer_reverse_argument",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Integer.reverse("a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_object_element_to_int",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Object[] o = List.of(1).toArray();
+        int x = o[0];
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_parse_short_argument",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Short.parseShort(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_region_matches_argument_count",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        "a".regionMatches(0, "a", 0);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_rotate_distance_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Collections.rotate(List.of(1), "x");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_starts_with_offset_type",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        "a".startsWith("a", "b");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_to_array_assignment_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Integer[] a = List.of("a").toArray(new Integer[0]).clone();
+        int[] b = List.of("x").toArray(new String[0]);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_to_array_element_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        String[] a = List.of(1).toArray(new Integer[0]);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_to_collection_result_type",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<String> l = Stream.of("a").collect(Collectors.toCollection(TreeSet::new));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue89_unhandled_io_exception",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        int c = System.in.read();
 
     }
 

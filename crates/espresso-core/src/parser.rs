@@ -497,6 +497,7 @@ impl Parser {
                         access_order: None,
                         linked: coll_super == "LinkedHashMap",
                         sorted: coll_super == "TreeMap",
+                        legacy: false,
                     },
                     span,
                 }),
@@ -3503,13 +3504,15 @@ impl Parser {
                     }
                 }
                 TokenKind::LBracket => {
-                    // Array constructor reference: `String[]::new`
-                    if self.peek_kind_at(1) == &TokenKind::RBracket
-                        && self.peek_kind_at(2) == &TokenKind::ColonColon
+                    // Array constructor reference: `String[]::new`, `int[][]::new`
+                    let mut dims = 0;
+                    while self.peek_kind_at(dims * 2) == &TokenKind::LBracket
+                        && self.peek_kind_at(dims * 2 + 1) == &TokenKind::RBracket
                     {
-                        self.advance(); // '['
-                        self.advance(); // ']'
-                        self.advance(); // '::'
+                        dims += 1;
+                    }
+                    if dims > 0 && self.peek_kind_at(dims * 2) == &TokenKind::ColonColon {
+                        self.pos += dims * 2 + 1;
                         let (method, method_span) = if self.peek_kind() == &TokenKind::KwNew {
                             let sp = self.current_span();
                             self.advance();
@@ -3520,7 +3523,7 @@ impl Parser {
                         let mut target_parts = Vec::new();
                         collect_method_ref_target(&expr, &mut target_parts);
                         if let Some(last) = target_parts.last_mut() {
-                            last.push_str("[]");
+                            last.push_str(&"[]".repeat(dims));
                         }
                         let span = expr.span.merge(method_span);
                         expr = Expr {
@@ -3742,6 +3745,23 @@ impl Parser {
 
     fn parse_primary(&mut self) -> Option<Expr> {
         let tok = self.advance().clone();
+        // `int[]::new`
+        if self.peek_kind() == &TokenKind::LBracket && self.peek_kind_at(1) == &TokenKind::RBracket {
+            let primitive = match tok.kind {
+                TokenKind::KwInt => "int",
+                TokenKind::KwLong => "long",
+                TokenKind::KwDouble => "double",
+                TokenKind::KwChar => "char",
+                TokenKind::KwBoolean => "boolean",
+                TokenKind::KwFloat => "float",
+                TokenKind::KwByte => "byte",
+                TokenKind::KwShort => "short",
+                _ => "",
+            };
+            if !primitive.is_empty() {
+                return Some(Expr { kind: ExprKind::Ident(primitive.to_string()), span: tok.span });
+            }
+        }
         match tok.kind {
             TokenKind::IntLit(v) => Some(Expr {
                 kind: ExprKind::IntLit(v),
@@ -3839,6 +3859,10 @@ impl Parser {
 
     fn parse_new_expr(&mut self, start: Span) -> Option<Expr> {
         let base = self.parse_type_ann()?;
+        let is_legacy = matches!(
+            self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
+            Some(TokenKind::Ident(s)) if s == "Hashtable"
+        );
         let is_linked = matches!(
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "LinkedHashMap" || s == "LinkedHashSet"
@@ -3977,7 +4001,7 @@ impl Parser {
             self.expect(&TokenKind::RParen, "')'");
             let end = self.prev_span();
             return Some(Expr {
-                kind: ExprKind::NewMap { key_ty, val_ty, init, access_order, linked: is_linked, sorted: is_sorted },
+                kind: ExprKind::NewMap { key_ty, val_ty, init, access_order, linked: is_linked, sorted: is_sorted, legacy: is_legacy },
                 span: start.merge(end),
             });
         }
@@ -4896,7 +4920,7 @@ impl Parser {
             TokenKind::Ident(ref s)
                 if matches!(
                     s.as_str(),
-                    "List" | "ArrayList" | "LinkedList" | "Queue" | "Deque" | "ArrayDeque" | "Stack" | "Iterable"
+                    "List" | "ArrayList" | "LinkedList" | "Queue" | "Deque" | "ArrayDeque" | "Stack" | "Vector" | "Iterable"
                 ) =>
             {
                 Some(TypeAnn::List)
@@ -4908,7 +4932,7 @@ impl Parser {
                 self.advance(); // 'Entry'
                 Some(TypeAnn::Named("Map.Entry".to_string()))
             }
-            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" || s == "SortedMap" || s == "NavigableMap" => Some(TypeAnn::Map),
+            TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "Hashtable" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" || s == "SortedMap" || s == "NavigableMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),
             TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" || s == "LongStream" || s == "DoubleStream" => Some(TypeAnn::Stream),
             TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
@@ -5191,6 +5215,8 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "PriorityQueue"
         | "StringTokenizer"
         | "Stack"
+        | "Vector"
+        | "Hashtable"
         | "Collection"
         | "Arrays"
         | "Collections"
