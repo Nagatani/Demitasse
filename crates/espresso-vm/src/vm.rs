@@ -29,7 +29,7 @@ impl Default for VmConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VmOutcome {
-    Finished { steps: u64 },
+    Finished { steps: u64, exit_code: i32 },
     WaitingForInput { prompt: Option<String> },
     RuntimeError(Diagnostic),
 }
@@ -60,6 +60,9 @@ pub struct Vm {
     next_handler_group: u32,
     steps: u64,
     output: String,
+    stderr: String,
+    stdin_buffer: Option<String>,
+    stdin_pos: usize,
     waiting_for_input: bool,
     finished: bool,
     rng_state: u64,
@@ -99,6 +102,9 @@ impl Vm {
             next_handler_group: 1,
             steps: 0,
             output: String::new(),
+            stderr: String::new(),
+            stdin_buffer: None,
+            stdin_pos: 0,
             waiting_for_input: false,
             finished: false,
             rng_state: seed,
@@ -114,15 +120,70 @@ impl Vm {
         std::mem::take(&mut self.output)
     }
 
+    /// 溜まった標準エラー出力を取り出す（内部バッファはクリアされる）
+    pub fn take_stderr(&mut self) -> String {
+        std::mem::take(&mut self.stderr)
+    }
+
     /// 出力バッファを参照する
     pub fn output(&self) -> &str {
         &self.output
     }
 
-    /// 入力待ち状態からユーザー入力を渡して再開する
-    pub fn provide_input(&mut self, line: String) {
+    /// 標準エラー出力バッファを参照する
+    pub fn stderr(&self) -> &str {
+        &self.stderr
+    }
+
+    /// 標準入力全体を一括設定する（採点・バッチ実行用）
+    pub fn set_stdin(&mut self, input: String) {
+        self.stdin_buffer = Some(input);
+        self.stdin_pos = 0;
+    }
+
+    /// まだ読まれていない標準入力の残りを返す
+    pub(crate) fn remaining_stdin(&self) -> String {
+        match &self.stdin_buffer {
+            Some(buf) if self.stdin_pos < buf.len() => buf[self.stdin_pos..].to_string(),
+            _ => String::new(),
+        }
+    }
+
+    fn read_line_from_stdin_buffer(&mut self) -> Option<Option<String>> {
+        let buf = self.stdin_buffer.as_ref()?;
+        if self.stdin_pos >= buf.len() {
+            return Some(None); // EOF
+        }
+        let rest = &buf[self.stdin_pos..];
+        if let Some(nl) = rest.find('\n') {
+            let line = rest[..nl].trim_end_matches('\r').to_string();
+            self.stdin_pos += nl + 1;
+            Some(Some(line))
+        } else {
+            let line = rest.trim_end_matches('\r').to_string();
+            self.stdin_pos = buf.len();
+            Some(Some(line))
+        }
+    }
+
+    /// 入力待ち状態からユーザー入力を渡して再開する（末尾の CR/LF は自動除去）
+    pub fn provide_input(&mut self, mut line: String) {
+        if line.ends_with('\n') {
+            line.pop();
+        }
+        if line.ends_with('\r') {
+            line.pop();
+        }
         if self.waiting_for_input {
             self.stack.push(Value::Str(line));
+            self.waiting_for_input = false;
+        }
+    }
+
+    /// 入力待ち状態に対して EOF（入力終了）を伝えて再開する（IO.readln() は null を返す）
+    pub fn provide_eof(&mut self) {
+        if self.waiting_for_input {
+            self.stack.push(Value::Null);
             self.waiting_for_input = false;
         }
     }
@@ -130,7 +191,10 @@ impl Vm {
     /// 終了・入力待ち・実行時エラーのいずれかになるまで実行する
     pub fn run(&mut self) -> VmOutcome {
         if self.finished {
-            return VmOutcome::Finished { steps: self.steps };
+            return VmOutcome::Finished {
+                steps: self.steps,
+                exit_code: 0,
+            };
         }
         if self.waiting_for_input {
             return VmOutcome::WaitingForInput { prompt: None };
@@ -139,7 +203,10 @@ impl Vm {
         loop {
             if self.frames.is_empty() {
                 self.finished = true;
-                return VmOutcome::Finished { steps: self.steps };
+                return VmOutcome::Finished {
+                    steps: self.steps,
+                    exit_code: 0,
+                };
             }
 
             if self.steps >= self.config.max_steps {
@@ -930,15 +997,32 @@ impl Vm {
                 None
             }
             BuiltinId::IoReadln => {
-                self.waiting_for_input = true;
-                Some(VmOutcome::WaitingForInput { prompt: None })
+                if let Some(maybe_line) = self.read_line_from_stdin_buffer() {
+                    match maybe_line {
+                        Some(s) => self.stack.push(Value::Str(s)),
+                        None => self.stack.push(Value::Null),
+                    }
+                    None
+                } else {
+                    self.waiting_for_input = true;
+                    Some(VmOutcome::WaitingForInput { prompt: None })
+                }
             }
             BuiltinId::IoReadlnPrompt => {
                 let prompt = self.stack.pop().unwrap_or(Value::Null).to_java_string();
-                self.waiting_for_input = true;
-                Some(VmOutcome::WaitingForInput {
-                    prompt: Some(prompt),
-                })
+                if let Some(maybe_line) = self.read_line_from_stdin_buffer() {
+                    self.output.push_str(&prompt);
+                    match maybe_line {
+                        Some(s) => self.stack.push(Value::Str(s)),
+                        None => self.stack.push(Value::Null),
+                    }
+                    None
+                } else {
+                    self.waiting_for_input = true;
+                    Some(VmOutcome::WaitingForInput {
+                        prompt: Some(prompt),
+                    })
+                }
             }
             BuiltinId::IntegerParseInt => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
@@ -1262,15 +1346,10 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let mut parts: Vec<Value> = if sep.is_empty() {
-                    s.chars().map(|c| Value::Str(c.to_string())).collect()
-                } else {
-                    s.split(&sep).map(|p| Value::Str(p.to_string())).collect()
-                };
-                // Java String.split(regex) drops trailing empty strings
-                while matches!(parts.last(), Some(Value::Str(last)) if last.is_empty()) {
-                    parts.pop();
-                }
+                let parts: Vec<Value> = crate::stdlib_regex::regex_split_limit(&sep, 0, &s, 0)
+                    .into_iter()
+                    .map(Value::Str)
+                    .collect();
                 self.stack.push(Value::new_array(parts));
                 None
             }
@@ -2431,6 +2510,38 @@ impl Vm {
     }
 
     fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if name == "System::in" {
+            return Ok(Value::Str(self.remaining_stdin()));
+        }
+        if name == "System::exit" {
+            let code = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            self.finished = true;
+            return Err(VmOutcome::Finished {
+                steps: self.steps,
+                exit_code: code,
+            });
+        }
+        if name == "System.err::printlnEmpty" {
+            self.stderr.push('\n');
+            return Ok(Value::Null);
+        }
+        if name == "System.err::println" {
+            let s = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            self.stderr.push_str(&s);
+            self.stderr.push('\n');
+            return Ok(Value::Null);
+        }
+        if name == "System.err::print" {
+            let s = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            self.stderr.push_str(&s);
+            return Ok(Value::Null);
+        }
+        if name == "System.err::printf" {
+            let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            let formatted = format_java_printf(&fmt, &args[1..], |v| self.format_value(v));
+            self.stderr.push_str(&formatted);
+            return Ok(Value::Null);
+        }
         if name == "Object::getClass" {
             let cname = match args.first() {
                 Some(Value::Object { class_id, .. }) => self
@@ -2724,7 +2835,9 @@ impl Vm {
             None
         } else {
             self.finished = true;
-            Some(VmOutcome::RuntimeError(Diagnostic::runtime(message, line)))
+            Some(VmOutcome::RuntimeError(
+                Diagnostic::runtime(message, line).with_exception(ex_type),
+            ))
         }
     }
 
@@ -3083,14 +3196,20 @@ where
             continue;
         }
 
-        // Parse optional flags: '-', '0', '+', ','
+        // Parse optional flags: '-', '0', '+', ' ', ','
         let mut left_align = false;
         let mut zero_pad = false;
+        let mut plus_sign = false;
+        let mut space_sign = false;
+        let mut comma_group = false;
         while i < chars.len() && matches!(chars[i], '-' | '0' | '+' | ' ' | ',') {
-            if chars[i] == '-' {
-                left_align = true;
-            } else if chars[i] == '0' {
-                zero_pad = true;
+            match chars[i] {
+                '-' => left_align = true,
+                '0' => zero_pad = true,
+                '+' => plus_sign = true,
+                ' ' => space_sign = true,
+                ',' => comma_group = true,
+                _ => {}
             }
             i += 1;
         }
@@ -3130,11 +3249,25 @@ where
         arg_idx += 1;
 
         let raw = match spec {
-            'd' => match val {
-                Value::Int(n) => n.to_string(),
-                Value::Double(d) => (*d as i64).to_string(),
-                other => format_val(other),
-            },
+            'd' => {
+                let mut s = match val {
+                    Value::Int(n) => n.to_string(),
+                    Value::Double(d) => (*d as i64).to_string(),
+                    other => format_val(other),
+                };
+                if !s.starts_with('-') {
+                    if plus_sign {
+                        s.insert(0, '+');
+                    } else if space_sign {
+                        s.insert(0, ' ');
+                    }
+                }
+                if comma_group {
+                    insert_thousands_commas(&s)
+                } else {
+                    s
+                }
+            }
             'f' => {
                 let d = match val {
                     Value::Double(d) => *d,
@@ -3142,8 +3275,41 @@ where
                     _ => 0.0,
                 };
                 let p = precision.unwrap_or(6);
-                format!("{:.*}", p, d)
+                let mut s = format_float_fixed_half_up(d, p);
+                if !s.starts_with('-') && d.is_finite() {
+                    if plus_sign {
+                        s.insert(0, '+');
+                    } else if space_sign {
+                        s.insert(0, ' ');
+                    }
+                }
+                if comma_group && d.is_finite() {
+                    insert_thousands_commas(&s)
+                } else {
+                    s
+                }
             }
+            'e' | 'E' => {
+                let d = match val {
+                    Value::Double(d) => *d,
+                    Value::Int(n) => *n as f64,
+                    _ => 0.0,
+                };
+                let p = precision.unwrap_or(6);
+                let mut s = format_float_sci_half_up(d, p, spec == 'E');
+                if !s.starts_with('-') && d.is_finite() {
+                    if plus_sign {
+                        s.insert(0, '+');
+                    } else if space_sign {
+                        s.insert(0, ' ');
+                    }
+                }
+                s
+            }
+            'o' => match val {
+                Value::Int(n) => format!("{:o}", n),
+                other => format_val(other),
+            },
             'x' => match val {
                 Value::Int(n) => format!("{:x}", n),
                 other => format_val(other),
@@ -3183,6 +3349,214 @@ where
         } else {
             out.push_str(&raw);
         }
+    }
+    out
+}
+
+fn insert_thousands_commas(s: &str) -> String {
+    let (sign, rest) = if let Some(r) = s.strip_prefix('-') {
+        ("-", r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        ("+", r)
+    } else if let Some(r) = s.strip_prefix(' ') {
+        (" ", r)
+    } else {
+        ("", s)
+    };
+    let (int_part, frac_part) = match rest.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (rest, None),
+    };
+    let mut grouped = String::with_capacity(s.len() + int_part.len() / 3);
+    grouped.push_str(sign);
+    let len = int_part.len();
+    for (idx, ch) in int_part.chars().enumerate() {
+        if idx > 0 && (len - idx) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    if let Some(f) = frac_part {
+        grouped.push('.');
+        grouped.push_str(f);
+    }
+    grouped
+}
+
+/// Round a non-empty slice of decimal digits (`0..=9`) to `keep` significant digits using HALF_UP.
+/// Returns `(rounded_digits, carry_out)` where `rounded_digits.len() == keep`.
+fn round_digits_half_up(digits: &[u8], keep: usize) -> (Vec<u8>, bool) {
+    let mut out = vec![0u8; keep];
+    for i in 0..keep {
+        if i < digits.len() {
+            out[i] = digits[i];
+        }
+    }
+    let round_up = digits.get(keep).copied().unwrap_or(0) >= 5;
+    if !round_up {
+        return (out, false);
+    }
+    let mut carry = true;
+    for i in (0..keep).rev() {
+        if carry {
+            if out[i] == 9 {
+                out[i] = 0;
+            } else {
+                out[i] += 1;
+                carry = false;
+                break;
+            }
+        }
+    }
+    (out, carry)
+}
+
+fn f64_to_decimal_sci(abs: f64) -> (Vec<u8>, i32) {
+    let sci = format!("{:e}", abs);
+    let (mantissa, exp_str) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exp: i32 = exp_str.parse().unwrap_or(0);
+    let digits: Vec<u8> = mantissa
+        .bytes()
+        .filter(|b| b.is_ascii_digit())
+        .map(|b| b - b'0')
+        .collect();
+    (digits, exp)
+}
+
+fn format_float_fixed_half_up(d: f64, prec: usize) -> String {
+    if d.is_nan() {
+        return "NaN".to_string();
+    }
+    if d.is_infinite() {
+        return if d.is_sign_positive() {
+            "Infinity".to_string()
+        } else {
+            "-Infinity".to_string()
+        };
+    }
+    let neg = d.is_sign_negative();
+    let abs = d.abs();
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if abs == 0.0 {
+        out.push('0');
+        if prec > 0 {
+            out.push('.');
+            for _ in 0..prec {
+                out.push('0');
+            }
+        }
+        return out;
+    }
+    let (digits, exp) = f64_to_decimal_sci(abs);
+    // Total decimal digits needed to represent up to 10^(-prec):
+    // Position of first digit is 10^exp. We need digits from 10^exp down to 10^(-prec),
+    // which is (exp + prec as i32 + 1) digits.
+    let needed = exp as isize + prec as isize + 1;
+    if needed <= 0 {
+        // Check if rounding at 10^(-prec) bumps from 0.00..0 to 0.00..1
+        let bump = needed == 0 && digits.first().copied().unwrap_or(0) >= 5;
+        if prec == 0 {
+            out.push(if bump { '1' } else { '0' });
+        } else {
+            out.push_str("0.");
+            for _ in 0..(prec - 1) {
+                out.push('0');
+            }
+            out.push(if bump { '1' } else { '0' });
+        }
+        return out;
+    }
+    let keep = needed as usize;
+    let (mut rounded, carry) = round_digits_half_up(&digits, keep);
+    let total_int = if carry {
+        rounded.insert(0, 1);
+        (exp + 2).max(1) as usize
+    } else if exp >= 0 {
+        (exp + 1) as usize
+    } else {
+        0
+    };
+    if total_int == 0 {
+        out.push('0');
+        if prec > 0 {
+            out.push('.');
+            let leading_zeros = (-exp - 1) as usize;
+            for _ in 0..leading_zeros {
+                out.push('0');
+            }
+            for &dg in &rounded {
+                out.push((b'0' + dg) as char);
+            }
+        }
+    } else {
+        for &dg in &rounded[..total_int] {
+            out.push((b'0' + dg) as char);
+        }
+        if prec > 0 {
+            out.push('.');
+            for &dg in &rounded[total_int..total_int + prec] {
+                out.push((b'0' + dg) as char);
+            }
+        }
+    }
+    out
+}
+
+fn format_float_sci_half_up(d: f64, prec: usize, upper: bool) -> String {
+    if d.is_nan() {
+        return "NaN".to_string();
+    }
+    if d.is_infinite() {
+        return if d.is_sign_positive() {
+            "Infinity".to_string()
+        } else {
+            "-Infinity".to_string()
+        };
+    }
+    let e_ch = if upper { 'E' } else { 'e' };
+    let neg = d.is_sign_negative();
+    let abs = d.abs();
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if abs == 0.0 {
+        out.push('0');
+        if prec > 0 {
+            out.push('.');
+            for _ in 0..prec {
+                out.push('0');
+            }
+        }
+        out.push(e_ch);
+        out.push_str("+00");
+        return out;
+    }
+    let (digits, mut exp) = f64_to_decimal_sci(abs);
+    let keep = 1 + prec;
+    let (mut rounded, carry) = round_digits_half_up(&digits, keep);
+    if carry {
+        rounded.insert(0, 1);
+        rounded.truncate(keep);
+        exp += 1;
+    }
+    out.push((b'0' + rounded[0]) as char);
+    if prec > 0 {
+        out.push('.');
+        for &dg in &rounded[1..keep] {
+            out.push((b'0' + dg) as char);
+        }
+    }
+    out.push(e_ch);
+    if exp >= 0 {
+        out.push('+');
+        out.push_str(&format!("{:02}", exp));
+    } else {
+        out.push('-');
+        out.push_str(&format!("{:02}", -exp));
     }
     out
 }
