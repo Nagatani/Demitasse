@@ -82,6 +82,7 @@ pub struct JavaHashMap {
     linked: bool,
     next_seq: u64,
     pub immutable: bool,
+    pub mod_count: u64,
 }
 
 impl Default for JavaHashMap {
@@ -98,6 +99,7 @@ impl JavaHashMap {
             linked: false,
             next_seq: 0,
             immutable: false,
+            mod_count: 0,
         }
     }
 
@@ -108,6 +110,7 @@ impl JavaHashMap {
             linked: true,
             next_seq: 0,
             immutable: false,
+            mod_count: 0,
         }
     }
 
@@ -130,6 +133,9 @@ impl JavaHashMap {
     }
 
     pub fn clear(&mut self) {
+        if self.len > 0 {
+            self.mod_count += 1;
+        }
         for b in &mut self.buckets {
             b.clear();
         }
@@ -181,6 +187,7 @@ impl JavaHashMap {
         self.next_seq += 1;
         self.buckets[idx].push((h, key, value, seq));
         self.len += 1;
+        self.mod_count += 1;
         self.ensure_cap();
         None
     }
@@ -231,6 +238,7 @@ impl JavaHashMap {
         if let Some(pos) = bucket.iter().position(|(eh, ek, _, _)| *eh == h && eq(ek, key)) {
             let (_, _, v, _) = bucket.remove(pos);
             self.len -= 1;
+            self.mod_count += 1;
             Some(v)
         } else {
             None
@@ -282,6 +290,7 @@ pub struct JavaHashSet {
     next_seq: u64,
     pub backing_map: Option<Rc<RefCell<JavaHashMap>>>,
     pub immutable: bool,
+    pub mod_count: u64,
 }
 
 impl Default for JavaHashSet {
@@ -299,6 +308,7 @@ impl JavaHashSet {
             next_seq: 0,
             backing_map: None,
             immutable: false,
+            mod_count: 0,
         }
     }
 
@@ -310,6 +320,15 @@ impl JavaHashSet {
             next_seq: 0,
             backing_map: None,
             immutable: false,
+            mod_count: 0,
+        }
+    }
+
+    pub fn current_mod_count(&self) -> u64 {
+        if let Some(ref map) = self.backing_map {
+            map.borrow().mod_count
+        } else {
+            self.mod_count
         }
     }
 
@@ -353,6 +372,9 @@ impl JavaHashSet {
     }
 
     pub fn clear(&mut self) {
+        if self.len > 0 {
+            self.mod_count += 1;
+        }
         for b in &mut self.buckets {
             b.clear();
         }
@@ -405,6 +427,7 @@ impl JavaHashSet {
         self.next_seq += 1;
         self.buckets[idx].push((h, val, seq));
         self.len += 1;
+        self.mod_count += 1;
         self.ensure_cap();
         true
     }
@@ -434,6 +457,7 @@ impl JavaHashSet {
         if let Some(pos) = bucket.iter().position(|(eh, ev, _)| *eh == h && eq(ev, val)) {
             let (_, removed, _) = bucket.remove(pos);
             self.len -= 1;
+            self.mod_count += 1;
             if let Some(ref map) = self.backing_map {
                 if let Value::Native(NativeValue::MapEntry(pair)) = removed {
                     map.borrow_mut().remove_with(&pair.0, |a, b| a.equals(b));
@@ -456,7 +480,12 @@ impl JavaHashSet {
             new_len += b.len();
         }
         self.len = new_len;
-        self.len != before
+        if self.len != before {
+            self.mod_count += 1;
+            true
+        } else {
+            false
+        }
     }
 
     pub fn iter(&self) -> std::vec::IntoIter<&Value> {

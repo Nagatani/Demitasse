@@ -82,6 +82,8 @@ pub struct Vm {
     interned_constants: Vec<Value>,
     list_mutability: HashMap<usize, ListMutability>,
     list_mod_count: HashMap<usize, u64>,
+    list_backing_map: HashMap<usize, Rc<RefCell<crate::hash_table::JavaHashMap>>>,
+    list_backing_set: HashMap<usize, Rc<RefCell<crate::hash_table::JavaHashSet>>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,6 +156,8 @@ impl Vm {
             interned_constants,
             list_mutability: HashMap::new(),
             list_mod_count: HashMap::new(),
+            list_backing_map: HashMap::new(),
+            list_backing_set: HashMap::new(),
         }
     }
 
@@ -161,6 +165,19 @@ impl Vm {
         let ptr = Rc::as_ptr(rc) as usize;
         self.list_mutability.remove(&ptr);
         self.list_mod_count.remove(&ptr);
+        self.list_backing_map.remove(&ptr);
+        self.list_backing_set.remove(&ptr);
+    }
+
+    fn current_list_mod_count(&self, rc: &Rc<RefCell<Vec<Value>>>) -> u64 {
+        let ptr = Rc::as_ptr(rc) as usize;
+        if let Some(map) = self.list_backing_map.get(&ptr) {
+            return map.borrow().mod_count;
+        }
+        if let Some(set) = self.list_backing_set.get(&ptr) {
+            return set.borrow().current_mod_count();
+        }
+        self.list_mod_count.get(&ptr).copied().unwrap_or(0)
     }
 
     pub(crate) fn mark_list_mutability(
@@ -2760,8 +2777,7 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
-                let ptr = Rc::as_ptr(&list) as usize;
-                let mc = self.list_mod_count.get(&ptr).copied().unwrap_or(0);
+                let mc = self.current_list_mod_count(&list);
                 self.stack.push(Value::Long(mc as i64));
                 None
             }
@@ -2771,13 +2787,12 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
-                let ptr = Rc::as_ptr(&list) as usize;
-                let actual = self.list_mod_count.get(&ptr).copied().unwrap_or(0);
+                let actual = self.current_list_mod_count(&list);
                 if actual != expected {
                     return self.raise_exception_jdk(
                         "ConcurrentModificationException",
                         None,
-                        "反復処理中にリストの構造が変更されました（ConcurrentModificationException）".to_string(),
+                        "反復処理中にコレクションの構造が変更されました（ConcurrentModificationException）".to_string(),
                         line,
                     );
                 }
@@ -2894,6 +2909,7 @@ impl Vm {
                 let list = Value::new_list(cloned);
                 if let Value::List(ref rc) = list {
                     self.mark_list_mutable(rc);
+                    self.list_backing_set.insert(Rc::as_ptr(rc) as usize, set);
                 }
                 self.stack.push(list);
                 None
@@ -3032,9 +3048,9 @@ impl Vm {
                     Err(e) => return e,
                 };
                 let keys: Vec<Value> = map.borrow().iter().map(|(k, _)| k.clone()).collect();
-                self.stack.push(Value::Set(std::rc::Rc::new(std::cell::RefCell::new(
-                    crate::hash_table::JavaHashSet::from_ordered_elems(keys),
-                ))));
+                let mut set = crate::hash_table::JavaHashSet::from_ordered_elems(keys);
+                set.backing_map = Some(map);
+                self.stack.push(Value::Set(std::rc::Rc::new(std::cell::RefCell::new(set))));
                 None
             }
             BuiltinId::MapValues => {
@@ -3043,7 +3059,12 @@ impl Vm {
                     Err(e) => return e,
                 };
                 let vals: Vec<Value> = map.borrow().iter().map(|(_, v)| v.clone()).collect();
-                self.stack.push(Value::new_list(vals));
+                let list = Value::new_list(vals);
+                if let Value::List(ref rc) = list {
+                    self.mark_list_mutable(rc);
+                    self.list_backing_map.insert(Rc::as_ptr(rc) as usize, map);
+                }
+                self.stack.push(list);
                 None
             }
             BuiltinId::SbNew => {
@@ -3674,13 +3695,29 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
-                let elems = list.borrow().clone();
+                let expected_mod = self.current_list_mod_count(&list);
+                let size = list.borrow().len();
                 if let Value::Closure(c) = cons {
-                    for v in elems {
+                    for i in 0..size {
+                        if self.current_list_mod_count(&list) != expected_mod {
+                            break;
+                        }
+                        let v = match list.borrow().get(i).cloned() {
+                            Some(v) => v,
+                            None => break,
+                        };
                         if let Err(e) = self.call_closure_sync(&c, vec![v], line) {
                             return Some(e);
                         }
                     }
+                }
+                if self.current_list_mod_count(&list) != expected_mod {
+                    return self.raise_exception_jdk(
+                        "ConcurrentModificationException",
+                        None,
+                        "forEach の実行中にリストの構造が変更されました（ConcurrentModificationException）".to_string(),
+                        line,
+                    );
                 }
                 None
             }
