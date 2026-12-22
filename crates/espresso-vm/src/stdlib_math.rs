@@ -280,7 +280,11 @@ pub(crate) fn dispatch_math(
                 Some(other) => vm.format_value(other),
                 None => "0".to_string(),
             };
-            match parse_big_int(&s) {
+            let parsed = match args.get(1).and_then(Value::as_int) {
+                Some(radix) if radix != 10 => parse_big_int_radix(&s, radix as u32),
+                _ => parse_big_int(&s),
+            };
+            match parsed {
                 Ok((digits, negative)) => Some(Ok(Value::Native(NativeValue::BigInteger {
                     digits,
                     negative,
@@ -589,6 +593,22 @@ fn parse_big_int(raw: &str) -> Result<(String, bool), String> {
     }
     let digits = trim_leading_zeros(rest);
     Ok((digits.clone(), neg && digits != "0"))
+}
+
+fn parse_big_int_radix(raw: &str, radix: u32) -> Result<(String, bool), String> {
+    let error = || format!("For input string: \"{raw}\" under radix {radix}");
+    let digits = raw.strip_prefix(['-', '+']).unwrap_or(raw);
+    if digits.is_empty() || !(2..=36).contains(&radix) {
+        return Err(error());
+    }
+    let base = radix.to_string();
+    let mut value = "0".to_string();
+    for c in digits.chars() {
+        let digit = c.to_digit(radix).ok_or_else(error)?;
+        value = uint_add(&uint_mul(&value, &base), &digit.to_string());
+    }
+    let is_negative = raw.starts_with('-') && value != "0";
+    Ok((value, is_negative))
 }
 
 fn trim_leading_zeros(s: &str) -> String {

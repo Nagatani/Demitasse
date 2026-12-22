@@ -603,7 +603,9 @@ pub fn qualified_name(simple: &str) -> String {
         }
         "Pattern" | "Matcher" => "java.util.regex",
         "Object" | "String" | "Integer" | "Long" | "Short" | "Byte" | "Float" | "Double" | "Boolean" | "Character"
-        | "Number" | "StringBuilder" | "Class" | "Runnable" | "Comparable" | "Iterable" => "java.lang",
+        | "Number" | "StringBuilder" | "Class" | "Runnable" | "Comparable" | "Iterable" | "CharSequence" => "java.lang",
+        "Function" | "BiFunction" | "Predicate" | "BiPredicate" | "Consumer" | "BiConsumer" | "Supplier"
+        | "UnaryOperator" | "BinaryOperator" => "java.util.function",
         "StringReader" | "StringWriter" | "PrintWriter" | "BufferedReader" => "java.io",
         _ => match crate::exceptions::index_of(simple) {
             Some(i) => crate::exceptions::BUILTIN_EXCEPTIONS[i].package,

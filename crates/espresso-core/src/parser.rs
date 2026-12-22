@@ -3956,6 +3956,7 @@ impl Parser {
             || (self.peek_kind() == &TokenKind::Dot && self.peek_kind_at(1) == &TokenKind::KwClass)
         {
             let primitive = match tok.kind {
+                TokenKind::KwVoid => "void",
                 TokenKind::KwInt => "int",
                 TokenKind::KwLong => "long",
                 TokenKind::KwDouble => "double",
