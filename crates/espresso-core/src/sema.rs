@@ -4788,7 +4788,7 @@ impl Analyzer {
                 let other = self.analyze_expr(&args[0]);
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
-                        name: "Objects::equals".to_string(),
+                        name: "Object::equals".to_string(),
                         args: vec![tt, other],
                     },
                     ty: Type::Boolean,
@@ -5043,7 +5043,7 @@ impl Analyzer {
             {
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
-                        name: "Objects::hashCode".to_string(),
+                        name: "Object::hashCode".to_string(),
                         args: vec![tt],
                     },
                     ty: Type::Int,
@@ -5066,7 +5066,7 @@ impl Analyzer {
             {
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
-                        name: "Objects::equals".to_string(),
+                        name: "Object::equals".to_string(),
                         args: vec![tt, typed_args.into_iter().next().unwrap()],
                     },
                     ty: Type::Boolean,
@@ -5087,7 +5087,10 @@ impl Analyzer {
                 && typed_args.is_empty()
             {
                 return TypedExpr {
-                    kind: TypedExprKind::ToString(Box::new(tt)),
+                    kind: TypedExprKind::CallNative {
+                        name: "Object::toString".to_string(),
+                        args: vec![tt],
+                    },
                     ty: Type::String,
                     line,
                 };
@@ -5136,7 +5139,7 @@ impl Analyzer {
                 let other = self.analyze_expr(&args[0]);
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
-                        name: "Objects::equals".to_string(),
+                        name: "Object::equals".to_string(),
                         args: vec![tt, other],
                     },
                     ty: Type::Boolean,

@@ -3669,6 +3669,37 @@ fn issue52_foreach_remove_second_to_last_matches_jdk() {
     assert_eq!(out, "cme-1\n[1, 3]\ncme-3\n");
 }
 
+#[test]
+fn issue53_null_object_and_wrapper_methods_throw_npe() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void main() {
+            Object o = null;
+            try { o.toString(); } catch (NullPointerException e) { IO.println("obj-tostring"); }
+            try { o.equals("x"); } catch (NullPointerException e) { IO.println("obj-equals"); }
+            try { o.hashCode(); } catch (NullPointerException e) { IO.println("obj-hashcode"); }
+
+            Integer i = null;
+            try { i.toString(); } catch (NullPointerException e) { IO.println("int-tostring"); }
+            try { i.equals(1); } catch (NullPointerException e) { IO.println("int-equals"); }
+            try { i.hashCode(); } catch (NullPointerException e) { IO.println("int-hashcode"); }
+
+            // Null-safe static helpers still work as in JDK
+            IO.println(String.valueOf(o));
+            IO.println("" + o);
+            IO.println(Objects.equals(o, "x"));
+            IO.println(Objects.hashCode(o));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "obj-tostring\nobj-equals\nobj-hashcode\nint-tostring\nint-equals\nint-hashcode\nnull\nnull\nfalse\n0\n"
+    );
+}
+
 
 
 
