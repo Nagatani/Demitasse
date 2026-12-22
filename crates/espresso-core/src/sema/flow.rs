@@ -228,6 +228,12 @@ impl Analyzer {
             }
             self.restore_initialized(&before);
             self.apply_intersection_initialized(&exits);
+            // `break ラベル` で抜けたときは、`while (!(o instanceof P p))` の p は決まっていない
+            if let StmtKind::While { cond, .. } | StmtKind::DoWhile { cond, .. } | StmtKind::For { cond: Some(cond), .. } =
+                &stmt.kind
+            {
+                self.hide_vars(&pattern_vars(cond, false));
+            }
         }
         // 自作の Iterable の拡張 for 文は `{ Iterator it = …; while (…) … }` になっているので、中のループに付ける
         if let (true, TypedStmtKind::Block(stmts)) = (is_loop, &mut typed.kind) {
@@ -499,7 +505,7 @@ impl Analyzer {
             .find_map(|c| self.classes[c as usize].static_methods.get(name).cloned())
     }
 
-    fn static_owners(&self, cid: u16) -> Vec<u16> {
+    pub(super) fn static_owners(&self, cid: u16) -> Vec<u16> {
         let mut order = vec![cid];
         let mut i = 0;
         while i < order.len() {
@@ -585,6 +591,17 @@ impl Analyzer {
         match self.scopes.last_mut() {
             Some(scope) => names.iter().filter_map(|n| scope.remove_entry(n)).collect(),
             None => Vec::new(),
+        }
+    }
+
+    /// `||` の左側で決まるパターン変数のように、もう使えなくなった変数を取り除く
+    pub(super) fn forget_patterns(&mut self, op: BinaryOp, operand: &Expr) {
+        // `a && b` では a が false のとき、`a || b` では a が true のときの変数が、どこからも使えない
+        if op != BinaryOp::Or {
+            self.hide_vars(&pattern_vars(operand, false));
+        }
+        if op != BinaryOp::And {
+            self.hide_vars(&pattern_vars(operand, true));
         }
     }
 

@@ -10,6 +10,8 @@ pub struct Program {
     pub is_compact_source: bool,
     /// メソッドの中で宣言された（interface などを除く）クラスの名前
     pub local_classes: Vec<String>,
+    /// `List<? extends Number>` のように、要素を追加できない型で宣言した変数の位置
+    pub read_only_vars: Vec<Span>,
     /// `Iterable` と `Iterator` の宣言（`prelude.java`）を加えた
     pub has_prelude: bool,
 }
@@ -97,6 +99,8 @@ pub struct Param {
     pub is_final: bool,
     /// 型引数に `?` を含む
     pub has_wildcard: bool,
+    /// 書かれているとおりの型の名前（`List` と `ArrayList` を区別するため）
+    pub type_name: String,
     pub span: Span,
 }
 
