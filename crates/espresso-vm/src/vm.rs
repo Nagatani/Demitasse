@@ -1026,8 +1026,9 @@ impl Vm {
                 let b = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 if b == 0 {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "ArithmeticException",
+                        Some("/ by zero".to_string()),
                         "0 で割ることはできません（ArithmeticException: / by zero）".to_string(),
                         line,
                     );
@@ -1038,8 +1039,9 @@ impl Vm {
                 let b = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 if b == 0 {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "ArithmeticException",
+                        Some("/ by zero".to_string()),
                         "0 で剰余（%）を求めることはできません".to_string(),
                         line,
                     );
@@ -1112,8 +1114,9 @@ impl Vm {
                 let b = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 let a = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 if b == 0 {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "ArithmeticException",
+                        Some("/ by zero".to_string()),
                         "0 で割ることはできません（ArithmeticException: / by zero）".to_string(),
                         line,
                     );
@@ -1124,8 +1127,9 @@ impl Vm {
                 let b = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 let a = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 if b == 0 {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "ArithmeticException",
+                        Some("/ by zero".to_string()),
                         "0 で剰余（%）を求めることはできません".to_string(),
                         line,
                     );
@@ -1453,8 +1457,22 @@ impl Vm {
                     _ => "Exception".to_string(),
                 };
                 let msg = self.stack.pop().unwrap_or(Value::Null);
-                let msg_str = self.format_value(&msg);
-                return self.raise_exception(&ex_type, msg_str, line);
+                match msg {
+                    Value::Exception {
+                        ex_type: inner_type,
+                        message,
+                    } => {
+                        let jp = message.clone().unwrap_or_else(|| inner_type.clone());
+                        return self.raise_exception_jdk(&inner_type, message, jp, line);
+                    }
+                    Value::Null => {
+                        return self.raise_exception_jdk(&ex_type, None, ex_type.clone(), line);
+                    }
+                    other => {
+                        let msg_str = self.format_value(&other);
+                        return self.raise_exception_jdk(&ex_type, Some(msg_str.clone()), msg_str, line);
+                    }
+                }
             }
             OpCode::InstanceOf(tag) => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
@@ -1762,8 +1780,9 @@ impl Vm {
                         if idx < 0 || (idx as usize) >= borrow.len() {
                             let len = borrow.len();
                             drop(borrow);
-                            return self.raise_exception(
+                            return self.raise_exception_jdk(
                                 "ArrayIndexOutOfBoundsException",
+                                Some(format!("Index {} out of bounds for length {}", idx, len)),
                                 format!(
                                     "配列のインデックス {} が範囲外です（配列の長さ: {}）",
                                     idx, len
@@ -1799,8 +1818,9 @@ impl Vm {
                         if idx < 0 || (idx as usize) >= borrow.len() {
                             let len = borrow.len();
                             drop(borrow);
-                            return self.raise_exception(
+                            return self.raise_exception_jdk(
                                 "ArrayIndexOutOfBoundsException",
+                                Some(format!("Index {} out of bounds for length {}", idx, len)),
                                 format!(
                                     "配列のインデックス {} が範囲外です（配列の長さ: {}）",
                                     idx, len
@@ -1942,8 +1962,9 @@ impl Vm {
                         if idx < 0 || (idx as usize) >= borrow.len() {
                             let len = borrow.len();
                             drop(borrow);
-                            return self.raise_exception(
+                            return self.raise_exception_jdk(
                                 "ArrayIndexOutOfBoundsException",
+                                Some(format!("Index {} out of bounds for length {}", idx, len)),
                                 format!("配列のインデックス {} が範囲外です（配列の長さ: {}）", idx, len),
                                 line,
                             );
@@ -1976,8 +1997,9 @@ impl Vm {
                         if idx < 0 || (idx as usize) >= borrow.len() {
                             let len = borrow.len();
                             drop(borrow);
-                            return self.raise_exception(
+                            return self.raise_exception_jdk(
                                 "ArrayIndexOutOfBoundsException",
+                                Some(format!("Index {} out of bounds for length {}", idx, len)),
                                 format!("配列のインデックス {} が範囲外です（配列の長さ: {}）", idx, len),
                                 line,
                             );
@@ -2073,8 +2095,9 @@ impl Vm {
                             self.stack.push(Value::Int(n));
                             None
                         }
-                        Err(_) => self.raise_exception(
+                        Err(_) => self.raise_exception_jdk(
                             "NumberFormatException",
+                            Some(format!("For input string: \"{}\"", s)),
                             format!(
                                 "文字列 '{}' を int 型の整数に変換できません（NumberFormatException）",
                                 s
@@ -2082,8 +2105,9 @@ impl Vm {
                             line,
                         ),
                     },
-                    _ => self.raise_exception(
+                    _ => self.raise_exception_jdk(
                         "NumberFormatException",
+                        Some("Cannot parse null string".to_string()),
                         "null を int 型の整数に変換できません（NumberFormatException）".to_string(),
                         line,
                     ),
@@ -2097,8 +2121,13 @@ impl Vm {
                             self.stack.push(Value::Double(d));
                             None
                         }
-                        Err(_) => self.raise_exception(
+                        Err(_) => self.raise_exception_jdk(
                             "NumberFormatException",
+                            Some(if s.is_empty() {
+                                "empty String".to_string()
+                            } else {
+                                format!("For input string: \"{}\"", s)
+                            }),
                             format!(
                                 "文字列 '{}' を double 型の小数に変換できません（NumberFormatException）",
                                 s
@@ -2106,8 +2135,9 @@ impl Vm {
                             line,
                         ),
                     },
-                    _ => self.raise_exception(
+                    _ => self.raise_exception_jdk(
                         "NullPointerException",
+                        None,
                         "null を double 型の小数に変換できません（NullPointerException）".to_string(),
                         line,
                     ),
@@ -2253,8 +2283,9 @@ impl Vm {
                 };
                 let ulen = utf16_len(&s);
                 if idx < 0 || (idx as usize) >= ulen {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "StringIndexOutOfBoundsException",
+                        Some(format!("Index {} out of bounds for length {}", idx, ulen)),
                         format!("charAt({}) が文字列の範囲外です（長さ: {}）", idx, ulen),
                         line,
                     );
@@ -2271,8 +2302,9 @@ impl Vm {
                 };
                 let ulen = utf16_len(&s);
                 if begin < 0 || (begin as usize) > ulen {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "StringIndexOutOfBoundsException",
+                        Some(format!("Range [{}, {}) out of bounds for length {}", begin, ulen, ulen)),
                         format!("substring({}) が文字列の範囲外です（長さ: {}）", begin, ulen),
                         line,
                     );
@@ -2290,8 +2322,9 @@ impl Vm {
                 };
                 let ulen = utf16_len(&s);
                 if begin < 0 || end < begin || (end as usize) > ulen {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "StringIndexOutOfBoundsException",
+                        Some(format!("Range [{}, {}) out of bounds for length {}", begin, end, ulen)),
                         format!(
                             "substring({}, {}) が文字列の範囲外です（長さ: {}）",
                             begin, end, ulen
@@ -2499,8 +2532,9 @@ impl Vm {
                 if idx < 0 || (idx as usize) > borrow.len() {
                     let len = borrow.len();
                     drop(borrow);
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "IndexOutOfBoundsException",
+                        Some(format!("Index: {}, Size: {}", idx, len)),
                         format!("List.add({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
                         line,
                     );
@@ -2518,8 +2552,9 @@ impl Vm {
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     let len = borrow.len();
                     drop(borrow);
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "IndexOutOfBoundsException",
+                        Some(format!("Index {} out of bounds for length {}", idx, len)),
                         format!("List.get({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
                         line,
                     );
@@ -2538,8 +2573,9 @@ impl Vm {
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     let len = borrow.len();
                     drop(borrow);
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "IndexOutOfBoundsException",
+                        Some(format!("Index {} out of bounds for length {}", idx, len)),
                         format!("List.set({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
                         line,
                     );
@@ -2558,8 +2594,9 @@ impl Vm {
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     let len = borrow.len();
                     drop(borrow);
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "IndexOutOfBoundsException",
+                        Some(format!("Index {} out of bounds for length {}", idx, len)),
                         format!("List.remove({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
                         line,
                     );
@@ -3590,6 +3627,27 @@ impl Vm {
             }
             return Ok(Value::Null);
         }
+        if name == "Exception::new" {
+            let ex_type = match args.first() {
+                Some(Value::Str(s)) => (**s).clone(),
+                _ => "Exception".to_string(),
+            };
+            let message = match args.get(1) {
+                Some(Value::Null) | None => None,
+                Some(v) => Some(self.format_value(v)),
+            };
+            return Ok(Value::Exception { ex_type, message });
+        }
+        if name == "Exception::getMessage" {
+            return match args.first() {
+                Some(Value::Exception { message, .. }) => match message {
+                    Some(m) => Ok(Value::str(m.clone())),
+                    None => Ok(Value::Null),
+                },
+                Some(Value::Str(s)) => Ok(Value::Str(s.clone())),
+                _ => Ok(Value::Null),
+            };
+        }
         if name == "Object::getClass" {
             let cname = match args.first() {
                 Some(Value::Object { class_id, .. }) => self
@@ -3598,6 +3656,7 @@ impl Vm {
                     .get(*class_id as usize)
                     .map(|c| c.name.clone())
                     .unwrap_or_else(|| "Object".to_string()),
+                Some(Value::Exception { ex_type, .. }) => ex_type.clone(),
                 Some(Value::Str(_)) => "String".to_string(),
                 Some(Value::Int(_)) => "Integer".to_string(),
                 Some(Value::Double(_)) => "Double".to_string(),
@@ -3900,15 +3959,22 @@ impl Vm {
         message: String,
         line: u32,
     ) -> Option<VmOutcome> {
+        self.raise_exception_jdk(ex_type, Some(message.clone()), message, line)
+    }
+
+    pub(crate) fn raise_exception_jdk(
+        &mut self,
+        ex_type: &str,
+        jdk_message: Option<String>,
+        jp_diag_message: String,
+        line: u32,
+    ) -> Option<VmOutcome> {
         let matched_idx = self
             .handlers
             .iter()
             .rposition(|h| exception_matches(&h.exception_type, ex_type));
         if let Some(idx) = matched_idx {
             let handler = self.handlers[idx].clone();
-            // Pop this handler and any sibling handlers pushed for the same try block
-            // (all handlers at same frame_depth with catch_ip >= this one are popped; truncating to idx
-            // leaves enclosing try blocks intact while dropping inner/matched ones)
             let target_frame_depth = handler.frame_depth;
             let mut drop_from = idx;
             while drop_from > 0
@@ -3923,14 +3989,74 @@ impl Vm {
             if let Some(frame) = self.frames.last_mut() {
                 frame.ip = handler.catch_ip;
             }
-            self.stack.push(Value::str(message));
+            self.stack.push(Value::Exception {
+                ex_type: ex_type.to_string(),
+                message: jdk_message,
+            });
             let _ = handler.group_id;
             None
         } else {
             self.finished = true;
             Some(VmOutcome::RuntimeError(
-                Diagnostic::runtime(message, line).with_exception(ex_type),
+                Diagnostic::runtime(jp_diag_message, line).with_exception(ex_type),
             ))
+        }
+    }
+
+    fn format_exception_fqn(&self, ex_type: &str) -> String {
+        if ex_type.contains('.') || ex_type.contains('$') {
+            return ex_type.to_string();
+        }
+        match ex_type {
+            "Throwable"
+            | "Error"
+            | "Exception"
+            | "RuntimeException"
+            | "ArithmeticException"
+            | "NullPointerException"
+            | "ArrayIndexOutOfBoundsException"
+            | "IndexOutOfBoundsException"
+            | "StringIndexOutOfBoundsException"
+            | "NumberFormatException"
+            | "IllegalArgumentException"
+            | "IllegalStateException"
+            | "ClassCastException"
+            | "UnsupportedOperationException"
+            | "NegativeArraySizeException"
+            | "SecurityException"
+            | "IllegalMonitorStateException"
+            | "InterruptedException"
+            | "CloneNotSupportedException"
+            | "AssertionError"
+            | "StackOverflowError"
+            | "OutOfMemoryError" => format!("java.lang.{}", ex_type),
+            "NoSuchElementException"
+            | "InputMismatchException"
+            | "ConcurrentModificationException"
+            | "EmptyStackException"
+            | "IllegalFormatException"
+            | "IllegalFormatConversionException"
+            | "MissingFormatArgumentException"
+            | "UnknownFormatConversionException" => format!("java.util.{}", ex_type),
+            "PatternSyntaxException" => "java.util.regex.PatternSyntaxException".to_string(),
+            "IOException" | "FileNotFoundException" | "EOFException" | "UncheckedIOException" => {
+                format!("java.io.{}", ex_type)
+            }
+            "DateTimeException" => "java.time.DateTimeException".to_string(),
+            "DateTimeParseException" => "java.time.format.DateTimeParseException".to_string(),
+            other => {
+                let is_compact = self
+                    .program
+                    .functions
+                    .get(self.program.entry_function as usize)
+                    .map(|f| f.name == "main")
+                    .unwrap_or(false);
+                if is_compact {
+                    format!("Main${}", other)
+                } else {
+                    other.to_string()
+                }
+            }
         }
     }
 
@@ -4138,6 +4264,13 @@ impl Vm {
 
     pub(crate) fn format_value(&self, val: &Value) -> String {
         match val {
+            Value::Exception { ex_type, message } => {
+                let fqn = self.format_exception_fqn(ex_type);
+                match message {
+                    Some(m) => format!("{}: {}", fqn, m),
+                    None => fqn,
+                }
+            }
             Value::Object { class_id, fields } => {
                 if let Some(meta) = self.program.classes.get(*class_id as usize) {
                     let borrow = fields.borrow();
