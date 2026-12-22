@@ -3897,19 +3897,12 @@ impl Vm {
             BuiltinId::StreamRange | BuiltinId::StreamRangeClosed => {
                 let end = self.pop_int();
                 let start = self.pop_int();
-                let limit_end = if builtin == BuiltinId::StreamRangeClosed {
-                    end.saturating_add(1)
-                } else {
-                    end
-                };
-                let mut elems = Vec::new();
-                if start < limit_end {
-                    let count = ((limit_end as i64) - (start as i64)).min(100_000) as usize;
-                    elems.reserve(count);
-                    for i in 0..count {
-                        elems.push(Value::Int(start.wrapping_add(i as i32)));
-                    }
+                let is_closed = i64::from(builtin == BuiltinId::StreamRangeClosed);
+                let count = (i64::from(end) - i64::from(start) + is_closed).max(0) as usize;
+                if let Err(outcome) = self.check_stream_length(count, line) {
+                    return Some(outcome);
                 }
+                let elems = (0..count).map(|i| Value::Int(start.wrapping_add(i as i32))).collect();
                 self.stack.push(Value::Stream(elems));
                 None
             }
@@ -5107,6 +5100,17 @@ impl Vm {
     }
 
     /// 例外を送出し、途中の処理をやめるための値を返す（同じメソッドの catch で捕まる場合も含む）
+    /// `IntStream.range` などで、一度に作る要素の数が多すぎないか調べる
+    pub(crate) fn check_stream_length(&mut self, count: usize, line: u32) -> Result<(), VmOutcome> {
+        let limit = self.config.max_array_length;
+        if count <= limit {
+            return Ok(());
+        }
+        self.finished = true;
+        let message = format!("Stream の要素数（{count}）が上限（{limit}）を超えています");
+        Err(VmOutcome::RuntimeError(Diagnostic::runtime(message, line).with_exception("OutOfMemoryError")))
+    }
+
     pub(crate) fn raise_and_stop(
         &mut self,
         ex_type: &str,

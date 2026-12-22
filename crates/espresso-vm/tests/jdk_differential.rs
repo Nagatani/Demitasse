@@ -12864,6 +12864,580 @@ class Main {
 "#,
         expected_output: "10 35 7 -1\n",
     },
+    PositiveCase {
+        name: "issue134_api_more",
+        source: r#"
+import java.io.*;
+
+import java.math.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        StringBuilder b=new StringBuilder("q");
+        System.out.println(b.repeat("ab",2).repeat('x',3).repeat("z",0));
+
+        try{
+            b.repeat("a",-1);
+        }catch(IllegalArgumentException e){
+            System.out.println(e.getMessage());
+        }
+        System.out.println(BigInteger.TWO.pow(100).bitLength()+" "+BigInteger.valueOf(-8).bitLength()+" "+BigInteger.ZERO.bitLength()+" "+BigInteger.valueOf(255).bitCount()+" "+BigInteger.valueOf(-1).bitLength()+" "+BigInteger.valueOf(-8).bitCount());
+
+        System.out.println(BigInteger.TWO.pow(40).longValue()+1);
+
+        System.out.println(Character.toChars(97)[0]+""+Character.toChars(0x1F600).length+new String(Character.toChars(66)));
+
+        System.out.println(new BigDecimal("12345678901.5").longValue());
+
+    }
+
+}
+"#,
+        expected_output: "qababxxx\ncount is negative: -1\n101 3 0 8 0 3\n1099511627777\na2B\n12345678901\n",
+    },
+    PositiveCase {
+        name: "issue134_assert",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    static boolean check(){
+        System.out.println("called");
+        return true;
+    }
+    static int f(int n){
+        assert n>10;
+        return n;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        int x=2;
+        assert x>1;
+        assert x>1:"msg";
+        assert(x>5);
+        assert x>5:"no "+x;
+        assert check():check();
+        if(x>1) assert false;
+        System.out.println("k");
+
+        System.out.println(f(3));
+
+    }
+
+}
+"#,
+        expected_output: "k\n3\n",
+    },
+    PositiveCase {
+        name: "issue134_clone_covariant",
+        source: r#"
+import java.io.*;
+
+class D implements Cloneable{
+    int[] v={1};
+    int k=1;
+    @Override public D clone(){
+        try{
+            return (D)super.clone();
+        }catch(CloneNotSupportedException e){
+            throw new AssertionError(e);
+        }
+    }
+}
+class E1 implements Cloneable{
+    int z;
+    @Override protected Object clone() throws CloneNotSupportedException{
+        return super.clone();
+    }
+    E1 copy(){
+        try{
+            return (E1)clone();
+        }catch(CloneNotSupportedException e){
+            return null;
+        }
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        D a=new D();
+        D b=a.clone();
+        b.v[0]=9;
+        b.k=2;
+        System.out.println(a.v[0]+""+a.k+b.k);
+
+        E1 e=new E1();
+        e.z=7;
+        E1 g=e.copy();
+        System.out.println(g.z+" "+(g!=e));
+
+    }
+
+}
+"#,
+        expected_output: "912\n7 true\n",
+    },
+    PositiveCase {
+        name: "issue134_collections_more",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<Integer> l=new ArrayList<>(List.of(1,2,3,8,9,8));
+        System.out.println(Collections.replaceAll(l,8,0)+""+l+Collections.replaceAll(l,77,0));
+
+        System.out.println(Collections.indexOfSubList(l,List.of(0,9))+" "+Collections.lastIndexOfSubList(l,List.of(0))+" "+Collections.indexOfSubList(l,List.of(9,1)));
+
+        Map<String,Integer> m=Collections.singletonMap("a",1);
+        System.out.println(m.get("a")+1+""+m);
+
+        try{
+            m.put("b",1);
+        }catch(UnsupportedOperationException e){
+            System.out.println("uoe");
+        }
+        Iterator<Integer> it=l.iterator();
+        it.next();
+        it.forEachRemaining(x->System.out.print(x*2+" "));
+        System.out.println(it.hasNext());
+
+        List.of("a","b").iterator().forEachRemaining(s->System.out.print(s.length()));
+        System.out.println("");
+
+    }
+
+}
+"#,
+        expected_output: "true[1, 2, 3, 0, 9, 0]false\n3 5 -1\n2{a=1}\nuoe\n4 6 0 18 0 false\n11\n",
+    },
+    PositiveCase {
+        name: "issue134_escape_s",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println("a\sb|");
+
+        System.out.println('\s'+"|");
+
+        System.out.println("\s\t|".length());
+
+    }
+
+}
+"#,
+        expected_output: "a b|\n |\n3\n",
+    },
+    PositiveCase {
+        name: "issue134_map_entry_ops",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Map<String,Integer> m=new HashMap<>(Map.of("a",1,"b",2));
+        System.out.println(m.remove("a",9)+" "+m.remove("a",1)+" "+m.remove("zz",1)+m);
+
+        System.out.println(m.replace("b",3,4)+" "+m.replace("b",2,5)+m);
+
+        m.put("n",null);
+        System.out.println(m.remove("n",null)+" "+m);
+
+        try{
+            Map.of("a",1).remove("a",1);
+        }catch(UnsupportedOperationException e){
+            System.out.println("uoe");
+        }
+        Map<Integer,Integer> t=new TreeMap<>(Map.of(1,1000));
+        int v=1000;
+        System.out.println(t.remove(1,v)+""+t);
+
+        boolean b=m.remove("b",5);
+        System.out.println(b);
+
+    }
+
+}
+"#,
+        expected_output: "false true false{b=2}\nfalse true{b=5}\ntrue {b=5}\nuoe\ntrue{}\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue134_regex_more",
+        source: r##"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+import java.util.regex.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(Pattern.compile(",").splitAsStream("a,b,c").map(String::toUpperCase).toList());
+
+        System.out.println(Pattern.compile("\\d+").matcher("a1b22c").replaceAll(r->"<"+Integer.parseInt(r.group())*2+">"));
+
+        System.out.println(Pattern.compile("(\\w)(\\d)").matcher("a1b2").replaceAll(r->"$2"+r.group(1).toUpperCase()));
+
+        System.out.println(Pattern.compile("\\d").matcher("a1b2").replaceFirst(r->"#"+r.start()));
+
+        System.out.println(Pattern.compile("[a-z]+").matcher("ab 12 cd").results().map(MatchResult::group).toList());
+
+        System.out.println(Pattern.compile("x*").matcher("axb").replaceAll(r->"-"));
+
+        for(MatchResult r:Pattern.compile("\\d").matcher("5 6").results().toList()) System.out.println(r.group()+"@"+r.start());
+
+    }
+
+}
+"##,
+        expected_output: "[A, B, C]\na<2>b<44>c\n1A2B\na#1b2\n[ab, cd]\n-a--b-\n5@0\n6@2\n",
+    },
+    PositiveCase {
+        name: "issue134_sb_out_of_range",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        StringBuilder b=new StringBuilder("abc");
+        try{
+            b.insert(50,"x");
+        }catch(StringIndexOutOfBoundsException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            b.deleteCharAt(9);
+        }catch(StringIndexOutOfBoundsException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            b.setCharAt(3,(char)65);
+        }catch(StringIndexOutOfBoundsException e){
+            System.out.println("set");
+        }
+        try{
+            b.replace(5,6,"z");
+        }catch(StringIndexOutOfBoundsException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            b.delete(4,5);
+        }catch(StringIndexOutOfBoundsException e){
+            System.out.println("del");
+        }
+        System.out.println(b);
+
+    }
+
+}
+"#,
+        expected_output: "Range [50, 3) out of bounds for length 3\nIndex 9 out of bounds for length 3\nset\nRange [5, 3) out of bounds for length 3\ndel\nabc\n",
+    },
+    PositiveCase {
+        name: "issue134_sequenced",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        SequencedCollection<Integer> s=new LinkedHashSet<>(List.of(1,2,3));
+        System.out.println(s.reversed()+" "+s.getFirst()+s.getLast()+s.removeFirst()+s+s.size());
+
+        SequencedCollection<String> l=new ArrayList<>(List.of("a","b"));
+        System.out.println(l.getLast()+l.reversed());
+
+        LinkedHashMap<String,Integer> m=new LinkedHashMap<>();
+        m.put("a",1);
+        m.put("b",2);
+        m.putFirst("z",0);
+        m.putFirst("b",5);
+        m.putLast("a",9);
+        System.out.println(m+" "+m.firstEntry()+m.lastEntry()+m.reversed());
+
+        System.out.println(new TreeMap<>(Map.of(1,"x",2,"y")).reversed());
+
+        LinkedHashSet<Integer> h=new LinkedHashSet<>(List.of(4,5));
+        System.out.println(h.reversed()+" "+h.getFirst()+h.removeLast()+h);
+
+        System.out.println(new TreeSet<>(Set.of(3,1)).reversed());
+
+        try{
+            new LinkedHashSet<Integer>().getFirst();
+        }catch(NoSuchElementException e){
+            System.out.println("nse");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[3, 2, 1] 131[2, 3]2\nb[b, a]\n{b=5, z=0, a=9} b=5a=9{a=9, z=0, b=5}\n{2=y, 1=x}\n[5, 4] 45[4]\n[3, 1]\nnse\n",
+    },
+    PositiveCase {
+        name: "issue134_stream_find_primitive",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(IntStream.of(3,1).filter(x->x>1).findFirst()+" "+IntStream.of(3).findAny()+LongStream.of(4).findFirst()+DoubleStream.of(1.5).findAny()+IntStream.empty().findFirst());
+
+        System.out.println(IntStream.of(3).findFirst().getAsInt()+IntStream.range(0,5).filter(x->x>9).findFirst().orElse(-1));
+
+        OptionalInt a=IntStream.of(8).findAny();
+        if(a.isPresent()) System.out.println(a.getAsInt());
+
+        IntStream.of(8).findFirst().ifPresent(x->System.out.println(x+1));
+        String s="hello";
+        int i=IntStream.range(0,s.length()).filter(k->s.charAt(k)=='l').findFirst().orElse(-1);
+        System.out.println(i);
+
+        Optional<Integer> b=IntStream.of(5).boxed().findFirst();
+        System.out.println(b.get()+""+b);
+
+    }
+
+}
+"#,
+        expected_output: "OptionalInt[3] OptionalInt[3]OptionalLong[4]OptionalDouble[1.5]OptionalInt.empty\n2\n8\n9\n2\n5Optional[5]\n",
+    },
+    PositiveCase {
+        name: "issue134_streams_more",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(LongStream.rangeClosed(1,20).reduce(1,(a,b)->a*b));
+
+        System.out.println(LongStream.range(0,3).sum()+" "+LongStream.range(5,1).count()+LongStream.empty().sum());
+
+        System.out.println(IntStream.range(0,3).asLongStream().max()+" "+IntStream.of(1,2).asDoubleStream().boxed().toList()+LongStream.of(4).asDoubleStream().sum());
+
+        System.out.println(Stream.ofNullable(null).count()+" "+Stream.ofNullable("a").toList());
+
+        String s=null;
+        System.out.println(Stream.ofNullable(s).map(String::length).toList());
+
+        System.out.println(IntStream.range(0,200000).count()+" "+IntStream.range(0,150000).count());
+
+        System.out.println(LongStream.rangeClosed(1,3).mapToObj(x->"n"+x).toList());
+
+        System.out.println(IntStream.rangeClosed(Integer.MAX_VALUE-1,Integer.MAX_VALUE).count());
+
+    }
+
+}
+"#,
+        expected_output: "2432902008176640000\n3 00\nOptionalLong[2] [1.0, 2.0]4.0\n0 [a]\n[]\n200000 150000\n[n1, n2, n3]\n2\n",
+    },
+    PositiveCase {
+        name: "issue134_super_object",
+        source: r#"
+import java.io.*;
+
+class F{
+    final int v;
+    int w=5;
+    F(int x){
+        int y=x*2;
+        if(y<0) throw new IllegalArgumentException();
+        super();
+        this.v=y+w;
+    }
+    F(){
+        super();
+        v=1;
+    }
+}
+class B{
+    int b;
+    B(int b){
+        this.b=b;
+        System.out.println("B"+b);
+    }
+}
+class G extends B{
+    int f=pr("field");
+    int r;
+    G(int n){
+        int a=n;
+        int c=a+1;
+        System.out.println("before");
+        super(a+c);
+        r=a*c+f;
+    }
+    static int pr(String s){
+        System.out.println(s);
+        int q=100;
+        return q;
+    }
+    public String toString(){
+        return b+" "+r;
+    }
+}
+class H extends B{
+    H(){
+        int k=1;
+        int m=2;
+        this(k+m,"x");
+        System.out.println("H");
+    }
+    H(int a,String s){
+        super(a);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(new F(3).v);
+        System.out.println(new G(4));
+        new H();
+
+    }
+
+}
+"#,
+        expected_output: "11\nbefore\nB9\nfield\n9 120\nB3\nH\n",
+    },
+    PositiveCase {
+        name: "issue134_wildcard_lambda",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.io.*;
+
+record Pair<A,B>(A a,B b){
+    static <X,Y> Pair<X,Y> of(X x,Y y){
+        return new Pair<>(x,y);
+    }
+    <C> Pair<A,C> map(Function<? super B,? extends C> f){
+        return new Pair<>(a,f.apply(b));
+    }
+}
+class Animal{
+    String name(){
+        return "n";
+    }
+}
+class Dog extends Animal{
+    String bark(){
+        return "wan";
+    }
+}
+
+class Main {
+
+    static <T,R> List<R> conv(List<? extends T> l,Function<? super T,? extends R> f){
+        List<R> r=new ArrayList<>();
+        for(T t:l) r.add(f.apply(t));
+        return r;
+    }
+    static <T> List<T> keep(List<T> l,Predicate<? super T> p){
+        List<T> r=new ArrayList<>();
+        for(T t:l) if(p.test(t)) r.add(t);
+        return r;
+    }
+    static <T> void each(List<T> l,Consumer<? super T> c){
+        for(T t:l) c.accept(t);
+    }
+    static <T> T best(List<T> l,Comparator<? super T> c){
+        T b=l.get(0);
+        for(T t:l) if(c.compare(t,b)>0) b=t;
+        return b;
+    }
+    static void plain(Consumer<? super String> c){
+        c.accept("four");
+    }
+    static <T,A> A fold(List<T> l,A z,BiFunction<? super A,? super T,? extends A> f){
+        A a=z;
+        for(T t:l) a=f.apply(a,t);
+        return a;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Pair<String,Integer> p=Pair.of("k",1);
+        System.out.println(p.map(v->v+0.5).b());
+
+        Pair<String,Integer> q=p.map(v->v*2);
+        System.out.println(q.b());
+
+        System.out.println(p.map(v->"s"+v).b().length());
+
+        System.out.println(conv(List.of(1,2,3),x->x*x));
+
+        System.out.println(keep(List.of("a","bbb"),s->s.length()>1));
+
+        each(List.of("p","q"),s->System.out.print(s.toUpperCase()));
+        System.out.println("");
+
+        System.out.println(best(List.of("aa","b"),(a,b)->a.length()-b.length()));
+
+        System.out.println(best(List.of(new Dog(),new Dog()),Comparator.comparing(Animal::name)).bark());
+
+        Predicate<Object> any=x->true;
+        System.out.println(keep(List.of("z"),any));
+
+        plain(s->System.out.println(s.length()));
+        System.out.println(conv(List.of("a"),String::length));
+
+        Comparator<Animal> ca=(a,b)->0;
+        Dog d=best(List.of(new Dog()),ca);
+        System.out.println(d.bark());
+
+        System.out.println(fold(List.of(1,2,3),0,(a,b)->a+b));
+
+    }
+
+}
+"#,
+        expected_output: "1.5\n2\n2\n[1, 4, 9]\n[bbb]\nPQ\naa\nwan\n[z]\n4\n[1]\nwan\n6\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -16906,6 +17480,159 @@ class A{
 class Main {
 
     public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue134_assert_does_not_initialize",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int x;
+        assert (x=1)>0;
+        System.out.println(x);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue134_assert_not_boolean",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        assert 1;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue134_assert_uninitialized",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int x;
+        assert x>1;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue134_assert_void_message",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    static void f(){}
+
+    public static void main(String[] args) throws Exception {
+
+        assert true:f();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue134_clone_with_args",
+        source: r#"
+import java.io.*;
+
+class A{
+    @Override public A clone(int x){
+        return this;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue134_map_remove_type",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Map<String,Integer> m=new HashMap<>();
+        m.replace("a",1,"b");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue134_record_super",
+        source: r#"
+import java.io.*;
+
+record R(int x){
+    R(int x){
+        super();
+        this.x=x;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue134_wildcard_lambda_type",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.io.*;
+
+class Main {
+
+    static <T,R> List<R> conv(List<T> l,Function<? super T,? extends R> f){
+        return null;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        conv(List.of("a"),x->x*2);
 
     }
 

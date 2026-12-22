@@ -12,7 +12,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **プリミティブ型・参照型**: `int`, `long`, `short`, `byte`, `double`, `float`, `char`, `boolean`, `String`, `Object`, `var`（ローカル型推論）, `final`
 - **リテラル**: 10進 / 16進（`0x`） / 2進（`0b`）、アンダースコア区切り、テキストブロック（`"""..."""`）、Unicode エスケープ（`\uXXXX`）
 - **演算子**: 算術、代入・複合代入、前後置 `++`/`--`（変数・フィールド・配列要素）、比較、短絡論理（`&&`/`||`/`!`）、ビット・シフト（`&`, `|`, `^`, `~`, `<<`, `>>`, `>>>`）、三項演算子、キャスト、`instanceof`
-- **制御構文**: `if / else if / else`, `for`, 拡張 `for`, `while`, `do-while`, `break`, `continue`, `return`, `switch` 文・`switch` 式（従来 `case:` / アロー `->` / `yield` / `-> throw`）
+- **制御構文**: `if / else if / else`, `for`, 拡張 `for`, `while`, `do-while`, `break`, `continue`, `return`, `assert`（JDK の既定と同じく、条件を調べない）, `switch` 文・`switch` 式（従来 `case:` / アロー `->` / `yield` / `-> throw`）
 
 ### オブジェクト指向・モダン Java 機能
 - **クラス・継承**: `class`, `abstract class`, `extends`, `super` / `this` コンストラクタチェーン、`super.フィールド`、`Outer.this`、`@Override`、ポリモーフィズム、メソッド/コンストラクタのオーバーロード、可変長引数（`...`）、`static` フィールド/メソッド
@@ -36,9 +36,9 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 | --- | --- |
 | `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`), `Thread.sleep`（実際には待たず、`currentTimeMillis` などの時計だけを進める）, `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
 | `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
-| `java.util.stream` | `Stream`, `IntStream`, `LongStream`（`of`・`iterate`）, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
+| `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ動作）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
-| `java.util.regex` | `Pattern`, `Matcher`, `String.matches` / `replaceAll` / `replaceFirst` |
+| `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
 | `java.math` | `BigDecimal`, `BigInteger`, `RoundingMode` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
 | `java.text` | `DecimalFormat`, `NumberFormat` |

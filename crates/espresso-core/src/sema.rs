@@ -1257,7 +1257,7 @@ impl Analyzer {
                         && generic_bridge_keys.is_empty()
                         && !has_backing
                         && !match mname.as_str() {
-                            "toString" | "hashCode" => minfo.params.is_empty(),
+                            "toString" | "hashCode" | "clone" => minfo.params.is_empty(),
                             "equals" => matches!(minfo.params[..], [Type::Object | Type::Any]),
                             _ => false,
                         }
@@ -1809,12 +1809,11 @@ impl Analyzer {
         }
 
         // `super(...)` を省略したときに補う、親クラスのコンストラクタの呼び出し
-        let calls_ctor = ctor_opt.is_some_and(|c| {
-            c.body.iter().take(2).any(|s| {
-                matches!(&s.kind, StmtKind::ExprStmt(e)
-                    if matches!(e.kind, ExprKind::ThisCtorCall { .. } | ExprKind::SuperCtorCall { .. }))
-            })
-        });
+        let is_ctor_call = |s: &Stmt| {
+            matches!(&s.kind, StmtKind::ExprStmt(e)
+                if matches!(e.kind, ExprKind::ThisCtorCall { .. } | ExprKind::SuperCtorCall { .. }))
+        };
+        let calls_ctor = ctor_opt.is_some_and(|c| c.body.iter().any(is_ctor_call));
         let parent = self.classes[cid as usize].parent.filter(|_| !calls_ctor);
         let implicit_super = parent.and_then(|pid| {
             let span = ctor_opt.map_or(cls.span, |c| c.span);
@@ -1875,16 +1874,18 @@ impl Analyzer {
             }) {
                 body.push(self.analyze_stmt(s));
             }
-            let first_is = |pred: fn(&ExprKind) -> bool, first: Option<&&Stmt>| {
-                first.is_some_and(|s| matches!(&s.kind, StmtKind::ExprStmt(e) if pred(&e.kind)))
-            };
-            let starts_with_this_ctor =
-                first_is(|k| matches!(k, ExprKind::ThisCtorCall { .. }), stmts_iter.peek());
-            let starts_with_super_ctor =
-                first_is(|k| matches!(k, ExprKind::SuperCtorCall { .. }), stmts_iter.peek());
-            if starts_with_this_ctor || starts_with_super_ctor {
-                let s = stmts_iter.next().unwrap();
-                body.push(self.analyze_stmt(s));
+            let mut starts_with_this_ctor = false;
+            if calls_ctor {
+                // `super(...)` の前の文が使う変数を、あとで実行するフィールドの初期化で壊さないようにする
+                self.next_slot = self.max_slot;
+                for s in stmts_iter.by_ref() {
+                    body.push(self.analyze_stmt(s));
+                    if is_ctor_call(s) {
+                        starts_with_this_ctor =
+                            matches!(&s.kind, StmtKind::ExprStmt(e) if matches!(e.kind, ExprKind::ThisCtorCall { .. }));
+                        break;
+                    }
+                }
             } else {
                 body.extend(implicit_super);
             }
@@ -2891,6 +2892,17 @@ impl Analyzer {
                     catches: typed_catches,
                     finally_body: typed_finally,
                 }
+            }
+            StmtKind::Assert { cond, message } => {
+                let pre_init = self.snapshot_initialized();
+                self.analyze_condition(cond, "assert の条件");
+                if let Some(message) = message {
+                    if self.analyze_expr(message).ty == Type::Void {
+                        self.error("assert のメッセージには、値を返す式を書いてください", message.span);
+                    }
+                }
+                self.restore_initialized(&pre_init);
+                TypedStmtKind::Empty
             }
             StmtKind::Throw(expr) => {
                 let value = self.analyze_expr(expr);
@@ -4439,7 +4451,8 @@ impl Analyzer {
                                 return self.reset_backing(cid, init, rest.get(1), expr.span);
                             }
                         }
-                        if backing.is_some() && args.is_empty() {
+                        // 親が `Object` なら、`super()` は何もしない
+                        if args.is_empty() && !self.classes[cid as usize].is_record {
                             return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line };
                         }
                         self.error("親クラスが存在しないため super(...) を呼び出せません", expr.span);
@@ -6173,14 +6186,38 @@ impl Analyzer {
                     line,
                 };
             }
-            if (q == "IntStream" || q == "DoubleStream") && name == "empty" && args.is_empty() {
-                let elem = if q == "IntStream" { ElemType::Int } else { ElemType::Double };
+            if let ("Stream", "ofNullable", [arg]) = (q.as_str(), name, args) {
+                let value = self.analyze_expr(arg);
+                let elem = type_to_elem_opt(value.ty).unwrap_or(ElemType::Object);
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "Stream::ofNullable".to_string(), args: vec![value] },
+                    ty: Type::Stream(elem),
+                    line,
+                };
+            }
+            if let ("LongStream", "range" | "rangeClosed", [start, end]) = (q.as_str(), name, args) {
+                let ends = [(start, "LongStream の開始値"), (end, "LongStream の終了値")].map(|(e, context)| {
+                    let value = self.analyze_expr(e);
+                    self.coerce_to_primitive(value, Type::Long, e.span, context)
+                });
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative { name: format!("LongStream::{name}"), args: ends.into() },
+                    ty: Type::Stream(ElemType::Long),
+                    line,
+                };
+            }
+            if matches!(q.as_str(), "IntStream" | "LongStream" | "DoubleStream") && name == "empty" && args.is_empty() {
+                let elem = match q.as_str() {
+                    "IntStream" => ElemType::Int,
+                    "LongStream" => ElemType::Long,
+                    _ => ElemType::Double,
+                };
                 return TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::StreamFromCollection,
                         args: vec![TypedExpr {
-                            kind: TypedExprKind::BuildList(Vec::new()),
-                            ty: Type::List(elem),
+                            kind: TypedExprKind::BuildArray(Vec::new()),
+                            ty: Type::Array(elem, 1),
                             line,
                         }],
                     },
@@ -6232,11 +6269,14 @@ impl Analyzer {
                     "LongStream" => ElemType::Long,
                     _ => ElemType::Double,
                 };
-                let list_expr = self.analyze_list_of(args, Some(Type::List(elem)), span);
+                let mut items = self.analyze_list_of(args, Some(Type::List(elem)), span);
+                if let TypedExprKind::BuildList(values) = items.kind {
+                    items = TypedExpr { kind: TypedExprKind::BuildArray(values), ty: Type::Array(elem, 1), line };
+                }
                 return TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::StreamFromCollection,
-                        args: vec![list_expr],
+                        args: vec![items],
                     },
                     ty: Type::Stream(elem),
                     line,
@@ -7314,6 +7354,25 @@ impl Analyzer {
                 }
             }
             if let Type::Map(k, v) = tt.ty {
+                // キーと値の組が一致するときだけ変更する `remove(key, value)`・`replace(key, old, new)`
+                if matches!((name, args.len()), ("remove", 2) | ("replace", 3)) {
+                    let native = if name == "remove" { "Map::removeEntry" } else { "Map::replaceEntry" };
+                    let mut call_args = vec![tt];
+                    for (i, a) in args.iter().enumerate() {
+                        let ty = if i == 0 { k.to_type() } else { v.to_type() };
+                        let value = self.analyze_expr_with_expected(a, Some(ty));
+                        call_args.push(if name == "replace" && i == 2 {
+                            self.coerce_element(value, ty, a.span, "Map.replace の値")
+                        } else {
+                            self.coerce_lookup_arg(value, ty, a.span, &format!("Map.{name} の引数"))
+                        });
+                    }
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative { name: native.to_string(), args: call_args },
+                        ty: Type::Boolean,
+                        line,
+                    };
+                }
                 let takes_value = match name {
                     "put" | "putIfAbsent" | "getOrDefault" | "replace" => args.len() == 2,
                     _ => false,
@@ -7425,9 +7484,14 @@ impl Analyzer {
                         .iter()
                         .enumerate()
                         .map(|(i, a)| {
-                            let param_exp = candidates
-                                .iter()
-                                .find(|c| c.params.len() == args.len())
+                            let candidate = candidates.iter().find(|c| c.params.len() == args.len());
+                            if closures::is_lambda_like(a) {
+                                let generic = candidate.and_then(|c| c.generic.clone());
+                                if let Some(ty) = generic.and_then(|g| self.lower_bound_param(&g, i, a.span)) {
+                                    return self.analyze_expr_with_expected(a, Some(ty));
+                                }
+                            }
+                            let param_exp = candidate
                                 .and_then(|c| c.params.get(i).copied())
                                 .map(|pt| match (pt, recv_generic_arg0) {
                                     (Type::Function(ElemType::Object, r), Some(g0)) => {
@@ -8122,6 +8186,16 @@ impl Analyzer {
                 ty: Type::Builtin(BuiltinClass::Iterator),
                 line,
             },
+            "reversed" => TypedExpr {
+                kind: TypedExprKind::CallNative { name: "Set::reversed".to_string(), args: vec![receiver] },
+                ty: Type::Set(elem),
+                line,
+            },
+            "getFirst" | "getLast" | "removeFirst" | "removeLast" => TypedExpr {
+                kind: TypedExprKind::CallNative { name: format!("List::{name}"), args: vec![receiver] },
+                ty: elem.to_type(),
+                line,
+            },
             "first" | "last" | "pollFirst" | "pollLast" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: format!("Set::{}", name),
@@ -8418,6 +8492,22 @@ impl Analyzer {
                     args: vec![receiver],
                 },
                 ty: Type::MapEntry(k.to_simple(), v.to_simple()),
+                line,
+            },
+            "putFirst" | "putLast" if typed_args.len() == 2 => {
+                let mut call_args = vec![receiver];
+                for (value, (raw, ty)) in typed_args.into_iter().zip(raw_args.iter().zip([k_ty, v_ty])) {
+                    call_args.push(self.coerce_element(value, ty, raw.span, &format!("Map.{name} の引数")));
+                }
+                TypedExpr {
+                    kind: TypedExprKind::CallNative { name: format!("Map::{name}"), args: call_args },
+                    ty: v_ty,
+                    line,
+                }
+            }
+            "reversed" => TypedExpr {
+                kind: TypedExprKind::CallNative { name: "Map::reversed".to_string(), args: vec![receiver] },
+                ty: Type::Map(k, v),
                 line,
             },
             "navigableKeySet" => TypedExpr {
@@ -8974,6 +9064,20 @@ impl Analyzer {
                     line,
                 }
             }
+            "asLongStream" | "asDoubleStream" if raw_args.is_empty() => {
+                let value = "__value".to_string();
+                let identity = Expr {
+                    kind: ExprKind::Lambda {
+                        is_class: false,
+                        params: vec![value.clone()],
+                        param_types: vec![None],
+                        body: LambdaBody::Expr(Box::new(Expr { kind: ExprKind::Ident(value), span })),
+                    },
+                    span,
+                };
+                let map = if name == "asLongStream" { "mapToLong" } else { "mapToDouble" };
+                self.analyze_stream_method(receiver, elem, map, &[identity], span)
+            }
             "mapToLong" if raw_args.len() == 1 => {
                 let mapper =
                     self.analyze_expr_with_expected(&raw_args[0], Some(Type::Function(elem, ElemType::Long)));
@@ -9469,6 +9573,11 @@ impl Analyzer {
                     TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line }
                 }
             },
+            "findFirst" if is_primitive_stream(&receiver) => to_primitive_optional(TypedExpr {
+                kind: TypedExprKind::CallBuiltin { builtin: BuiltinId::StreamFindFirst, args: vec![receiver] },
+                ty: Type::Optional(elem),
+                line,
+            }),
             "findFirst" => TypedExpr {
                 kind: TypedExprKind::CallBuiltin {
                     builtin: BuiltinId::StreamFindFirst,
@@ -9560,6 +9669,11 @@ impl Analyzer {
                 ty: Type::Stream(elem),
                 line,
             },
+            "findAny" if is_primitive_stream(&receiver) => to_primitive_optional(TypedExpr {
+                kind: TypedExprKind::CallBuiltin { builtin: BuiltinId::StreamFindFirst, args: vec![receiver] },
+                ty: Type::Optional(elem),
+                line,
+            }),
             "findAny" => TypedExpr {
                 kind: TypedExprKind::CallBuiltin {
                     builtin: BuiltinId::StreamFindFirst,
@@ -10015,7 +10129,7 @@ impl Analyzer {
                     line,
                 }
             }
-            "insert" | "delete" | "deleteCharAt" | "replace" => {
+            "insert" | "delete" | "deleteCharAt" | "replace" | "repeat" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
                 TypedExpr {
@@ -12220,7 +12334,7 @@ impl Analyzer {
             TypeAnn::Collection => ElemType::from_type(Type::Collection(ElemType::Object)),
             TypeAnn::Set => Some(ElemType::Set(SimpleElemType::Object)),
             TypeAnn::Map => Some(ElemType::Map(SimpleElemType::Object, SimpleElemType::Object)),
-            TypeAnn::Object | TypeAnn::Stream => Some(ElemType::Object),
+            TypeAnn::Object | TypeAnn::Stream | TypeAnn::SuperOf(_) => Some(ElemType::Object),
             TypeAnn::Named(name) if self.is_object_like(name) => Some(ElemType::Object),
             TypeAnn::Named(name) if matches!(name.as_str(), "Locale" | "CharSequence") => Some(ElemType::String),
             TypeAnn::Named(name) => {
@@ -12446,7 +12560,7 @@ impl Analyzer {
             TypeAnn::Boolean | TypeAnn::BoxedBoolean => Type::Boolean,
             TypeAnn::String => Type::String,
             TypeAnn::StringBuilder => Type::StringBuilder,
-            TypeAnn::Object => Type::Object,
+            TypeAnn::Object | TypeAnn::SuperOf(_) => Type::Object,
             TypeAnn::Named(name) if self.is_object_like(name) => Type::Object,
             TypeAnn::Named(name) if matches!(name.as_str(), "Locale" | "CharSequence") => Type::String,
             TypeAnn::Named(name) => {
@@ -13619,8 +13733,8 @@ impl Analyzer {
                 Some(Type::List(e) | Type::Collection(e) | Type::Set(e)) => e.to_type(),
                 _ => Type::Object,
             },
-            ("Collections", "frequency" | "binarySearch") => Type::Int,
-            ("Collections", "disjoint" | "addAll") => Type::Boolean,
+            ("Collections", "frequency" | "binarySearch" | "indexOfSubList" | "lastIndexOfSubList") => Type::Int,
+            ("Collections", "disjoint" | "addAll" | "replaceAll") => Type::Boolean,
             ("Collections", "emptyList") => match expected {
                 Some(Type::List(e)) => Type::List(e),
                 _ => Type::List(ElemType::Object),
@@ -13633,6 +13747,10 @@ impl Analyzer {
                 Some(Type::Map(k, v)) => Type::Map(k, v),
                 _ => Type::Map(ElemType::Object, ElemType::Object),
             },
+            ("Collections", "singletonMap") => {
+                let elem = |i: usize| typed_args.get(i).and_then(|a| type_to_elem_opt(a.ty)).unwrap_or(ElemType::Object);
+                Type::Map(elem(0), elem(1))
+            }
             ("Collections", "singletonList") => {
                 let e = typed_args
                     .first()
@@ -13754,6 +13872,7 @@ impl Analyzer {
             ("Character", "toUpperCase" | "toLowerCase") => Type::Char,
             ("Character", "getNumericValue" | "hashCode" | "compare") => Type::Int,
             ("Character", "toString") => Type::String,
+            ("Character", "toChars") => Type::Array(ElemType::Char, 1),
             ("Character", "valueOf") => Type::Char,
             ("Boolean", "valueOf" | "parseBoolean" | "logicalAnd" | "logicalOr" | "logicalXor") => Type::Boolean,
             ("Boolean", "toString") => Type::String,
@@ -13881,9 +14000,26 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
+        let lambda_target = match (bc, method) {
+            (BuiltinClass::Iterator, "forEachRemaining") => {
+                let elem = match &receiver.kind {
+                    TypedExprKind::LocalGet(slot) => self.lookup_local_generic_arg0(*slot).and_then(ElemType::from_type),
+                    TypedExprKind::CallNative { args, .. } => match args.first().map(|a| a.ty) {
+                        Some(Type::List(elem) | Type::Set(elem)) => Some(elem),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                Some(Type::Consumer(elem.unwrap_or(ElemType::Object)))
+            }
+            (BuiltinClass::Matcher, "replaceAll" | "replaceFirst") => {
+                Some(Type::Function(ElemType::Builtin(BuiltinClass::Matcher), ElemType::String))
+            }
+            _ => None,
+        };
         let mut call_args = vec![receiver];
         for a in args {
-            call_args.push(self.analyze_expr(a));
+            call_args.push(self.analyze_expr_with_expected(a, lambda_target.filter(|_| closures::is_lambda_like(a))));
         }
         if method == "toString" && args.is_empty() {
             return TypedExpr {
@@ -13929,9 +14065,8 @@ impl Analyzer {
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "pow" | "abs"
                 | "negate" | "min" | "max" | "setScale" | "stripTrailingZeros",
             ) => Type::Builtin(BuiltinClass::BigDecimal),
-            (BuiltinClass::BigDecimal, "compareTo" | "scale" | "signum" | "intValue" | "longValue") => {
-                Type::Int
-            }
+            (BuiltinClass::BigDecimal, "compareTo" | "scale" | "signum" | "intValue") => Type::Int,
+            (BuiltinClass::BigDecimal, "longValue") => Type::Long,
             (BuiltinClass::BigDecimal, "doubleValue") => Type::Double,
             (BuiltinClass::BigDecimal, "toPlainString") => Type::String,
             (
@@ -13939,9 +14074,8 @@ impl Analyzer {
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "mod" | "pow" | "gcd"
                 | "abs" | "negate" | "min" | "max",
             ) => Type::Builtin(BuiltinClass::BigInteger),
-            (BuiltinClass::BigInteger, "compareTo" | "signum" | "intValue" | "longValue") => {
-                Type::Int
-            }
+            (BuiltinClass::BigInteger, "compareTo" | "signum" | "intValue" | "bitLength" | "bitCount") => Type::Int,
+            (BuiltinClass::BigInteger, "longValue") => Type::Long,
             (BuiltinClass::BigInteger, "doubleValue") => Type::Double,
 
             // java.time instance methods
@@ -14031,6 +14165,8 @@ impl Analyzer {
             (BuiltinClass::Pattern, "pattern") => Type::String,
             (BuiltinClass::Pattern, "flags") => Type::Int,
             (BuiltinClass::Pattern, "split") => Type::Array(ElemType::String, 1),
+            (BuiltinClass::Pattern, "splitAsStream") => Type::Stream(ElemType::String),
+            (BuiltinClass::Matcher, "results") => Type::Stream(ElemType::Builtin(BuiltinClass::Matcher)),
             (BuiltinClass::Matcher, "matches" | "lookingAt" | "find") => Type::Boolean,
             (BuiltinClass::Matcher, "group" | "replaceAll" | "replaceFirst") => Type::String,
             (BuiltinClass::Matcher, "groupCount" | "start" | "end") => Type::Int,
@@ -14143,7 +14279,7 @@ impl Analyzer {
                 _ => Type::Any,
             },
             (BuiltinClass::Iterator, "nextIndex" | "previousIndex") => Type::Int,
-            (BuiltinClass::Iterator, "remove" | "set" | "add") => Type::Void,
+            (BuiltinClass::Iterator, "remove" | "set" | "add" | "forEachRemaining") => Type::Void,
             (BuiltinClass::PriorityQueue, "add" | "offer" | "addAll" | "contains" | "isEmpty") => Type::Boolean,
             (BuiltinClass::PriorityQueue, "remove") if !args.is_empty() => Type::Boolean,
             (BuiltinClass::PriorityQueue, "poll" | "peek" | "remove" | "element") => {
@@ -14175,14 +14311,9 @@ impl Analyzer {
         ) {
             self.check_thrown_exception("IOException", span);
         }
-        let native_method = if matches!(bc, BuiltinClass::BigDecimal | BuiltinClass::BigInteger) && method == "longValue" {
-            "intValue"
-        } else {
-            method
-        };
         TypedExpr {
             kind: TypedExprKind::CallNative {
-                name: format!("{}::{}", bc.display_name(), native_method),
+                name: format!("{}::{}", bc.display_name(), method),
                 args: call_args,
             },
             ty: ret_ty,
@@ -14610,6 +14741,7 @@ fn is_primitive_stream(expr: &TypedExpr) -> bool {
     match &expr.kind {
         TypedExprKind::CallNative { name, args } => match name.as_str() {
             "String::chars" | "Stream::mapToInt" | "Stream::mapToLong" | "Stream::mapToDouble" => true,
+            "LongStream::range" | "LongStream::rangeClosed" => true,
             "Stream::takeWhile" | "Stream::dropWhile" => args.first().is_some_and(is_primitive_stream),
             _ => false,
         },

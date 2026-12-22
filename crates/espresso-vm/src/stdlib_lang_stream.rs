@@ -714,6 +714,46 @@ pub(crate) fn dispatch_lang_stream(
             let codes: Vec<Value> = s.chars().map(|c| Value::Int(c as i32)).collect();
             Some(Ok(Value::Stream(codes)))
         }
+        "Stream::ofNullable" => {
+            let value = args.first().cloned().unwrap_or(Value::Null);
+            Some(Ok(Value::Stream(if matches!(value, Value::Null) { Vec::new() } else { vec![value] })))
+        }
+        "LongStream::range" | "LongStream::rangeClosed" => {
+            let bound = |i: usize| args.get(i).and_then(Value::as_long).unwrap_or(0);
+            let (start, end) = (bound(0), bound(1));
+            let count = i128::from(end) - i128::from(start) + i128::from(name == "LongStream::rangeClosed");
+            let count = usize::try_from(count.max(0)).unwrap_or(usize::MAX);
+            try_vm!(vm.check_stream_length(count, line));
+            Some(Ok(Value::Stream((0..count).map(|i| Value::Long(start + i as i64)).collect())))
+        }
+        "Character::toChars" => {
+            let code = arg_i32(args.first());
+            let Some(c) = u32::try_from(code).ok().and_then(char::from_u32) else {
+                let message = format!("Not a valid Unicode code point: 0x{code:X}");
+                let shown = format!("文字コード {code} に当たる文字はありません（IllegalArgumentException）");
+                return Some(Err(vm.raise_and_stop("IllegalArgumentException", Some(message), shown, line)));
+            };
+            let units = c.encode_utf16(&mut [0; 2]).iter().map(|&u| Value::Char(u)).collect();
+            Some(Ok(Value::new_array(units)))
+        }
+        "StringBuilder::repeat" => {
+            let count = arg_i32(args.get(2));
+            if count < 0 {
+                let shown = format!("StringBuilder.repeat に負の回数（{count}）は指定できません（IllegalArgumentException）");
+                let message = format!("count is negative: {count}");
+                return Some(Err(vm.raise_and_stop("IllegalArgumentException", Some(message), shown, line)));
+            }
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                let part = match args.get(1) {
+                    // 1つ目の引数が数値なら、文字コードとして扱う
+                    Some(Value::Int(code)) => u32::try_from(*code).ok().and_then(char::from_u32).map(String::from).unwrap_or_default(),
+                    other => other.map(|v| vm.format_value(v)).unwrap_or_default(),
+                };
+                try_vm!(vm.check_stream_length(part.len().saturating_mul(count as usize), line));
+                rc.borrow_mut().push_str(&part.repeat(count as usize));
+            }
+            Some(Ok(args[0].clone()))
+        }
         "StringBuilder::setLength" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
                 let requested = arg_i32(args.get(1));
@@ -1311,13 +1351,12 @@ fn check_sb_index(
     if (0..len).contains(&index) {
         return Ok(());
     }
-    let outcome = vm.raise_exception_jdk(
+    Err(vm.raise_and_stop(
         "StringIndexOutOfBoundsException",
         Some(format!("Index {index} out of bounds for length {len}")),
         format!("StringBuilder.{method}({index}) が範囲外です（長さ: {len}）"),
         line,
-    );
-    outcome.map_or(Ok(()), Err)
+    ))
 }
 
 /// `to` を省略したら、末尾までの範囲とみなす
@@ -1334,13 +1373,12 @@ fn check_sb_range(
     if 0 <= from && from <= to && to <= len {
         return Ok(());
     }
-    let outcome = vm.raise_exception_jdk(
+    Err(vm.raise_and_stop(
         "StringIndexOutOfBoundsException",
         Some(format!("Range [{from}, {to}) out of bounds for length {len}")),
         format!("StringBuilder.{method} の範囲 {from}〜{to} が範囲外です（長さ: {len}）"),
         line,
-    );
-    outcome.map_or(Ok(()), Err)
+    ))
 }
 
 /// `groupingBy` などの1つの組を、下流のコレクター（なければ List）で集める
