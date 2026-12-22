@@ -362,6 +362,8 @@ const consoleOutput = document.getElementById("console-output");
 const stdinForm = document.getElementById("stdin-form");
 const stdinPrompt = document.getElementById("stdin-prompt");
 const stdinInput = document.getElementById("stdin-input");
+const stdinEofBtn = document.getElementById("stdin-eof");
+let stdinEcho = "";
 const fileTabsEl = document.getElementById("file-tabs");
 const addFileBtn = document.getElementById("add-file-btn");
 
@@ -526,7 +528,9 @@ function handleResult(jsonStr) {
     execMeta.textContent = "実行時エラーで停止";
     activeSession = null;
   } else if (res.status === "waiting_input") {
+    // `Scanner` などには、プロンプトがない（`System.out.print` で先に表示されている）
     stdinPrompt.textContent = res.prompt ?? ">";
+    stdinEcho = res.prompt ?? "";
     stdinForm.classList.remove("hidden");
     stdinInput.value = "";
     stdinInput.focus();
@@ -566,10 +570,23 @@ stdinForm.addEventListener("submit", (e) => {
   e.preventDefault();
   if (!activeSession) return;
   const line = stdinInput.value;
-  const promptText = stdinPrompt.textContent;
-  appendText(promptText + line + "\n", "console-line-input");
+  appendText(stdinEcho + line + "\n", "console-line-input");
   stdinForm.classList.add("hidden");
   handleResult(activeSession.provide_input(line));
+});
+
+// 入力の終わり（`while (sc.hasNext())` などを終わらせる）。端末と同じ Ctrl+D でもよい
+function endInput() {
+  if (!activeSession) return;
+  stdinForm.classList.add("hidden");
+  handleResult(activeSession.provide_eof());
+}
+stdinEofBtn.addEventListener("click", endInput);
+stdinInput.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.key === "d") {
+    e.preventDefault();
+    endInput();
+  }
 });
 
 async function boot() {

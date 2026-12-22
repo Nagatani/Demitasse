@@ -38,7 +38,7 @@ flowchart LR
 3. **Bytecode Compiler (`espresso-core`)**: 型付き AST をコンパクトなスタックマシン命令列（`BytecodeProgram`）へコンパイルします。標準ライブラリ呼び出しは `OpCode::CallBuiltin` または文字列キーの `OpCode::CallNative` として発行されます。
 4. **Stack Machine VM (`espresso-vm`)**:
    - **安全装置**: `max_steps`（デフォルト 1,000,000 命令）と `max_call_depth`（再帰深さ上限）を常に監視し、無限ループや無限再帰を安全に停止します。
-   - **Yield / Resume I/O**: `IO.readln()` 到達時に VM 状態を保持したまま `VmOutcome::WaitingForInput` を返し、ホストから入力が渡されるとそのまま継続実行します。
+   - **Yield / Resume I/O**: `IO.readln()` や `Scanner` などで入力が足りなくなると、 VM 状態を保持したまま `VmOutcome::WaitingForInput` を返し、ホストから入力が渡されるとそのまま継続実行します。
 
 ---
 

@@ -63,6 +63,8 @@ impl StringJoinerState {
 pub struct StringReaderState {
     pub chars: Vec<char>,
     pub pos: usize,
+    /// 対話中の `System.in` から読むか。足りなくなったら、入力を待つ
+    pub live: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -76,6 +78,8 @@ pub struct ScannerState {
     pub text: String,
     pub pos: usize,
     pub delimiter: Option<String>,
+    /// 対話中の `System.in` から読むか。足りなくなったら、入力を待つ
+    pub live: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -275,6 +279,8 @@ pub enum NativeValue {
         flags: i32,
     },
     Matcher(Rc<RefCell<MatcherState>>),
+    /// 対話中の `System.in`
+    StdIn,
     Scanner(Rc<RefCell<ScannerState>>),
     Base64Encoder {
         url_safe: bool,
@@ -352,7 +358,7 @@ impl NativeValue {
             NativeValue::OptionalInt(_) => BuiltinClass::OptionalInt,
             NativeValue::OptionalLong(_) => BuiltinClass::OptionalLong,
             NativeValue::OptionalDouble(_) => BuiltinClass::OptionalDouble,
-            NativeValue::StringReader(_) => BuiltinClass::StringReader,
+            NativeValue::StringReader(_) | NativeValue::StdIn => BuiltinClass::StringReader,
             NativeValue::BufferedReader(_) => BuiltinClass::BufferedReader,
             NativeValue::StringWriter(_) => BuiltinClass::StringWriter,
             NativeValue::PrintWriter(_) => BuiltinClass::PrintWriter,
@@ -461,6 +467,7 @@ impl NativeValue {
                 None => "OptionalDouble.empty".to_string(),
             },
             NativeValue::StringReader(_) => "java.io.StringReader".to_string(),
+            NativeValue::StdIn => "java.io.BufferedInputStream".to_string(),
             NativeValue::BufferedReader(_) => "java.io.BufferedReader".to_string(),
             NativeValue::StringWriter(rc) => rc.borrow().clone(),
             NativeValue::PrintWriter(rc) => rc.borrow().clone(),

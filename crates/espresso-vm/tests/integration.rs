@@ -4496,3 +4496,75 @@ void main() {
 
 
 
+
+/// Issue #114: 対話中の `System.in` で入力を待つ。`None` は入力の終わり
+fn run_interactively(body: &str, inputs: &[Option<&str>]) -> (String, VmOutcome) {
+    let source = format!(
+        "import java.io.*; import java.util.*; import java.util.stream.*;
+        class Main {{
+            static int ask() {{ return new Scanner(System.in).nextInt(); }}
+            public static void main(String[] args) throws IOException {{ {body} }}
+        }}"
+    );
+    let mut vm = Vm::new(compile(&source).expect("コンパイルできる"), VmConfig::default());
+    let mut inputs = inputs.iter();
+    loop {
+        match vm.run() {
+            VmOutcome::WaitingForInput { .. } => match inputs.next().expect("入力が足りない") {
+                Some(line) => vm.provide_input(line.to_string()),
+                None => vm.provide_eof(),
+            },
+            outcome => {
+                assert!(inputs.next().is_none(), "読まれていない入力がある: {}", vm.output());
+                return (vm.output().to_string(), outcome);
+            }
+        }
+    }
+}
+
+#[test]
+fn test_issue114_interactive_system_in() {
+    let cases: &[(&str, &[Option<&str>], &str)] = &[
+        (
+            "Scanner sc = new Scanner(System.in); int n = sc.nextInt(); int s = 0;
+             for (int i = 0; i < n; i++) s += sc.nextInt();
+             sc.nextLine(); System.out.println(s + sc.nextLine());",
+            &[Some("2"), Some(""), Some("3 4"), Some("x y")],
+            "7x y\n",
+        ),
+        (
+            "Scanner sc = new Scanner(System.in); int s = 0; while (sc.hasNextInt()) s += sc.nextInt(); System.out.println(s);",
+            &[Some("1 2"), Some("3"), None],
+            "6\n",
+        ),
+        ("System.out.println(ask() + ask());", &[Some("5"), Some("6")], "11\n"),
+        (
+            "BufferedReader br = new BufferedReader(new InputStreamReader(System.in)); String s;
+             while ((s = br.readLine()) != null) System.out.print(\"<\" + s + \">\");",
+            &[Some("ab"), Some(""), None],
+            "<ab><>",
+        ),
+        (
+            "Scanner sc = new Scanner(new BufferedReader(new InputStreamReader(System.in))); System.out.println(sc.next());",
+            &[Some("a b")],
+            "a\n",
+        ),
+        (
+            "System.out.print(System.in.read()); System.out.print(System.in.read()); System.out.print(System.in.read()); System.out.print(System.in.read());",
+            &[Some("a"), None],
+            "9710-1-1",
+        ),
+    ];
+    for (body, inputs, expected) in cases {
+        let (output, outcome) = run_interactively(body, inputs);
+        assert!(matches!(outcome, VmOutcome::Finished { .. }), "{body}: {outcome:?}");
+        assert_eq!(&output, expected, "{body}");
+    }
+
+    // ライブラリの中から呼ばれたラムダ式では待てない
+    let (_, outcome) = run_interactively(
+        "Scanner sc = new Scanner(System.in); System.out.println(IntStream.range(0, 2).map(i -> sc.nextInt()).sum());",
+        &[],
+    );
+    assert!(matches!(outcome, VmOutcome::RuntimeError(d) if d.message.contains("対話入力を待てません")));
+}
