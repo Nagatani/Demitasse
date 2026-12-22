@@ -89,14 +89,15 @@ pub(crate) fn dispatch_time(
         "LocalDate::of" => {
             let y = args.first().and_then(|v| v.as_int()).unwrap_or(1970);
             let m = match args.get(1) {
-                Some(Value::Native(NativeValue::Month(mo))) => *mo,
-                Some(v) => v.as_int().unwrap_or(1) as u8,
+                Some(Value::Native(NativeValue::Month(mo))) => i32::from(*mo),
+                Some(v) => v.as_int().unwrap_or(1),
                 None => 1,
             };
-            let d = args.get(2).and_then(|v| v.as_int()).unwrap_or(1) as u8;
-            if !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
-                if let Some(o) = vm.raise_exception(
+            let d = args.get(2).and_then(|v| v.as_int()).unwrap_or(1);
+            if !(1..=12).contains(&m) || d < 1 || d > i32::from(days_in_month(y, m as u8)) {
+                if let Some(o) = vm.raise_exception_jdk(
                     "DateTimeException",
+                    Some(date_error(y, m, d)),
                     format!("不正な日付です: {}-{:02}-{:02}", y, m, d),
                     line,
                 ) {
@@ -104,7 +105,7 @@ pub(crate) fn dispatch_time(
                 }
                 return Some(Ok(Value::Null));
             }
-            Some(Ok(Value::Native(NativeValue::LocalDate { year: y, month: m, day: d })))
+            Some(Ok(Value::Native(NativeValue::LocalDate { year: y, month: m as u8, day: d as u8 })))
         }
         "LocalDate::ofEpochDay" => {
             let ed = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
@@ -706,6 +707,24 @@ pub(crate) fn dispatch_time(
 
 fn is_leap_year(y: i32) -> bool {
     (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+}
+
+/// 存在しない日付を作ろうとしたときの、JDK の例外メッセージ
+fn date_error(year: i32, month: i32, day: i32) -> String {
+    const NAMES: [&str; 12] = [
+        "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER",
+        "NOVEMBER", "DECEMBER",
+    ];
+    if !(1..=12).contains(&month) {
+        return format!("Invalid value for MonthOfYear (valid values 1 - 12): {month}");
+    }
+    if !(1..=31).contains(&day) {
+        return format!("Invalid value for DayOfMonth (valid values 1 - 28/31): {day}");
+    }
+    if (month, day) == (2, 29) {
+        return format!("Invalid date 'February 29' as '{year}' is not a leap year");
+    }
+    format!("Invalid date '{} {day}'", NAMES[month as usize - 1])
 }
 
 fn days_in_month(y: i32, m: u8) -> u8 {

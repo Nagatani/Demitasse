@@ -65,8 +65,9 @@ pub(crate) fn dispatch_math(
         "BigDecimal::divide" => {
             let (a, b) = extract_two_bd(args)?;
             if b.0 == "0" {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "ArithmeticException",
+                    Some(if args.len() == 2 { "Division by zero" } else { "/ by zero" }.to_string()),
                     "BigDecimal のゼロ除算です".to_string(),
                     line,
                 ) {
@@ -85,7 +86,12 @@ pub(crate) fn dispatch_math(
             match bd_divide(&a, &b, target_scale, mode) {
                 Ok(v) => Some(Ok(v)),
                 Err(msg) => {
-                    if let Some(o) = vm.raise_exception("ArithmeticException", msg, line) {
+                    if let Some(o) = vm.raise_exception_jdk(
+                        "ArithmeticException",
+                        Some(msg),
+                        "割り切れない除算です（RoundingMode を指定してください）".to_string(),
+                        line,
+                    ) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Null))
@@ -95,8 +101,9 @@ pub(crate) fn dispatch_math(
         "BigDecimal::remainder" => {
             let (a, b) = extract_two_bd(args)?;
             if b.0 == "0" {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "ArithmeticException",
+                    Some("/ by zero".to_string()),
                     "BigDecimal のゼロ除算です".to_string(),
                     line,
                 ) {
@@ -119,8 +126,9 @@ pub(crate) fn dispatch_math(
             let a = extract_bd(args.first()?)?;
             let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
             if n < 0 {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "ArithmeticException",
+                    Some("Invalid operation".to_string()),
                     "BigDecimal.pow に負の指数は指定できません".to_string(),
                     line,
                 ) {
@@ -290,8 +298,9 @@ pub(crate) fn dispatch_math(
         "BigInteger::divide" => {
             let (a, b) = extract_two_bi(args)?;
             if b.0 == "0" {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "ArithmeticException",
+                    Some("BigInteger divide by zero".to_string()),
                     "BigInteger のゼロ除算です".to_string(),
                     line,
                 ) {
@@ -306,8 +315,9 @@ pub(crate) fn dispatch_math(
         "BigInteger::remainder" => {
             let (a, b) = extract_two_bi(args)?;
             if b.0 == "0" {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "ArithmeticException",
+                    Some("BigInteger divide by zero".to_string()),
                     "BigInteger のゼロ除算です".to_string(),
                     line,
                 ) {
@@ -322,8 +332,9 @@ pub(crate) fn dispatch_math(
         "BigInteger::mod" => {
             let (a, b) = extract_two_bi(args)?;
             if b.0 == "0" || b.1 {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "ArithmeticException",
+                    Some("BigInteger: modulus not positive".to_string()),
                     "BigInteger.mod の法は正である必要があります".to_string(),
                     line,
                 ) {
@@ -343,8 +354,9 @@ pub(crate) fn dispatch_math(
             let a = extract_bi(args.first()?)?;
             let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
             if n < 0 {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "ArithmeticException",
+                    Some("Negative exponent".to_string()),
                     "BigInteger.pow に負の指数は指定できません".to_string(),
                     line,
                 ) {
@@ -473,10 +485,20 @@ fn extract_two_bi(args: &[Value]) -> Option<((String, bool), (String, bool))> {
     Some((extract_bi(args.first()?)?, extract_bi(args.get(1)?)?))
 }
 
+/// 数として読めない文字列に対する、JDK の例外メッセージ
+fn big_decimal_error(raw: &str) -> String {
+    match raw.chars().find(|c| !matches!(c, '0'..='9' | '.' | 'e' | 'E' | '+' | '-')) {
+        Some(c) => format!(
+            "Character {c} is neither a decimal digit number, decimal point, nor \"e\" notation exponential mark."
+        ),
+        None => "Character array is missing \"exponent\" mark 'e' or 'E'.".to_string(),
+    }
+}
+
 fn parse_big_decimal(raw: &str) -> Result<(String, i32, bool), String> {
     let s = raw.trim();
     if s.is_empty() {
-        return Err("BigDecimal に空文字列は指定できません".to_string());
+        return Err("Index 0 out of bounds for length 0".to_string());
     }
     let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
         (true, r)
@@ -488,7 +510,7 @@ fn parse_big_decimal(raw: &str) -> Result<(String, i32, bool), String> {
     let (mantissa, exp): (&str, i32) = if let Some(idx) = rest.find(|c| c == 'e' || c == 'E') {
         let e = rest[idx + 1..]
             .parse::<i32>()
-            .map_err(|_| format!("不正な BigDecimal 形式です: '{}'", raw))?;
+            .map_err(|_| big_decimal_error(raw))?;
         (&rest[..idx], e)
     } else {
         (rest, 0)
@@ -499,10 +521,10 @@ fn parse_big_decimal(raw: &str) -> Result<(String, i32, bool), String> {
         (mantissa, "")
     };
     if int_part.is_empty() && frac_part.is_empty() {
-        return Err(format!("不正な BigDecimal 形式です: '{}'", raw));
+        return Err(big_decimal_error(raw));
     }
     if !int_part.bytes().all(|b| b.is_ascii_digit()) || !frac_part.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("不正な BigDecimal 形式です: '{}'", raw));
+        return Err(big_decimal_error(raw));
     }
     let combined = format!("{}{}", int_part, frac_part);
     let digits = trim_leading_zeros(&combined);
@@ -521,7 +543,11 @@ fn parse_big_int(raw: &str) -> Result<(String, bool), String> {
         (false, s)
     };
     if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("不正な BigInteger 形式です: '{}'", raw));
+        return Err(if rest.is_empty() {
+            "Zero length BigInteger".to_string()
+        } else {
+            format!("For input string: \"{raw}\"")
+        });
     }
     let digits = trim_leading_zeros(rest);
     Ok((digits.clone(), neg && digits != "0"))
@@ -805,7 +831,7 @@ fn bd_divide(
             }
             if extra >= 34 {
                 return Err(
-                    "割り切れない除算です（RoundingMode を指定してください）".to_string()
+                    "Non-terminating decimal expansion; no exact representable decimal result.".to_string()
                 );
             }
             num.push('0');

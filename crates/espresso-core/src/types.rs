@@ -68,7 +68,9 @@ pub enum BuiltinClass {
     IntSummaryStatistics,
     DoubleSummaryStatistics,
     OptionalInt,
+    OptionalLong,
     OptionalDouble,
+    Class,
     StringReader,
     StringWriter,
     PrintWriter,
@@ -118,6 +120,8 @@ impl BuiltinClass {
             "IntSummaryStatistics" => Some(Self::IntSummaryStatistics),
             "DoubleSummaryStatistics" => Some(Self::DoubleSummaryStatistics),
             "OptionalInt" => Some(Self::OptionalInt),
+            "OptionalLong" => Some(Self::OptionalLong),
+            "Class" => Some(Self::Class),
             "OptionalDouble" => Some(Self::OptionalDouble),
             "StringReader" | "InputStreamReader" => Some(Self::StringReader),
             "StringWriter" => Some(Self::StringWriter),
@@ -169,6 +173,8 @@ impl BuiltinClass {
             Self::IntSummaryStatistics => "IntSummaryStatistics",
             Self::DoubleSummaryStatistics => "DoubleSummaryStatistics",
             Self::OptionalInt => "OptionalInt",
+            Self::OptionalLong => "OptionalLong",
+            Self::Class => "Class",
             Self::OptionalDouble => "OptionalDouble",
             Self::StringReader => "StringReader",
             Self::StringWriter => "StringWriter",
@@ -576,4 +582,23 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.display_name())
     }
+}
+
+/// 標準ライブラリの型の、パッケージ名を付けた名前
+pub fn qualified_name(simple: &str) -> String {
+    let package = match simple {
+        "BigDecimal" | "BigInteger" | "RoundingMode" => "java.math",
+        "LocalDate" | "LocalTime" | "LocalDateTime" | "Instant" | "Duration" | "Period" | "DayOfWeek" | "Month" => {
+            "java.time"
+        }
+        "Pattern" | "Matcher" => "java.util.regex",
+        "Object" | "String" | "Integer" | "Long" | "Short" | "Byte" | "Float" | "Double" | "Boolean" | "Character"
+        | "Number" | "StringBuilder" | "Class" | "Runnable" | "Comparable" | "Iterable" => "java.lang",
+        "StringReader" | "StringWriter" | "PrintWriter" | "BufferedReader" => "java.io",
+        _ => match crate::exceptions::index_of(simple) {
+            Some(i) => crate::exceptions::BUILTIN_EXCEPTIONS[i].package,
+            None => "java.util",
+        },
+    };
+    format!("{package}.{simple}")
 }

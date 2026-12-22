@@ -7,7 +7,7 @@ use crate::diagnostic::Diagnostic;
 use crate::exceptions;
 use crate::functional;
 use crate::span::Span;
-use crate::types::{push_class_name, reset_tables, BuiltinClass, ElemType, SimpleElemType, Type};
+use crate::types::{push_class_name, qualified_name, reset_tables, BuiltinClass, ElemType, SimpleElemType, Type};
 
 mod closures;
 mod flow;
@@ -455,6 +455,8 @@ struct LocalVar {
     is_primitive: bool,
     /// try の途中までで代入されたかもしれない
     maybe_assigned: bool,
+    /// 定数式で初期化した final 変数なら、`constants` での番号
+    constant: Option<u32>,
 }
 
 struct CaptureFrame {
@@ -524,6 +526,9 @@ pub struct Analyzer {
     loop_depth: u32,
     switch_depth: u32,
     next_boxed_group: u32,
+    /// 定数式で初期化した final 変数の、文字列表現
+    constants: Vec<String>,
+    static_constants: HashMap<u16, String>,
     is_compact_source: bool,
     in_static_method: bool,
     comparator_lambda_param: Option<Type>,
@@ -586,6 +591,8 @@ impl Analyzer {
             loop_depth: 0,
             switch_depth: 0,
             next_boxed_group: 1,
+            constants: Vec::new(),
+            static_constants: HashMap::new(),
             is_compact_source: false,
             in_static_method: false,
             comparator_lambda_param: None,
@@ -965,6 +972,12 @@ impl Analyzer {
                             narrow_bits: narrow_bits_of(&f.ty),
                         },
                     );
+                    let is_constant_type = f.ty.dims == 0 && (f.ty.base.is_primitive() || fty == Type::String);
+                    if f.is_final && is_constant_type {
+                        if let Some(text) = f.init.as_ref().and_then(Self::literal_text) {
+                            self.static_constants.insert(slot, text);
+                        }
+                    }
                     if f.is_final && f.init.is_none() {
                         self.blank_statics.insert(slot, (i as u16, false));
                     }
@@ -2081,6 +2094,14 @@ impl Analyzer {
                     }
                 }
                 self.mark_primitive(name, ty);
+                let is_constant_type = ty.dims == 0 && (ty.base.is_primitive() || resolved_ty == Type::String);
+                if *is_final && is_constant_type {
+                    let text = typed_init.as_ref().and_then(|e| self.constant_text(e));
+                    if let (Some(text), Some(var)) = (text, self.scopes.last_mut().and_then(|s| s.get_mut(name))) {
+                        var.constant = Some(self.constants.len() as u32);
+                        self.constants.push(text);
+                    }
+                }
                 let bits = narrow_bits_of(ty);
                 if bits != 0 {
                     if let Some(scope) = self.scopes.last_mut() {
@@ -2407,6 +2428,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                                             maybe_assigned: false,
+                                            constant: None,
                                         },
                                     );
                                 }
@@ -2753,6 +2775,13 @@ impl Analyzer {
                 ty: Type::String,
                 line,
             },
+            ExprKind::ClassLit(name) => {
+                let class = match self.class_name_to_id.get(name) {
+                    Some(&cid) => self.classes[cid as usize].jvm_name.clone(),
+                    None => qualified_name(name),
+                };
+                self.class_object(class, line)
+            }
             ExprKind::NullLit => TypedExpr {
                 kind: TypedExprKind::NullLit,
                 ty: Type::Null,
@@ -3071,6 +3100,7 @@ impl Analyzer {
                                     generic_arg0: None,
                                     is_primitive: false,
                                     maybe_assigned: false,
+                                    constant: None,
                                 },
                             );
                         }
@@ -4477,6 +4507,17 @@ impl Analyzer {
             ExprKind::NewStringBuilder { init } => {
                 if let Some(expr) = init {
                     let te = self.analyze_expr(expr);
+                    if te.ty == Type::Int {
+                        // 容量の指定
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "StringBuilder::withCapacity".to_string(),
+                                args: vec![te],
+                            },
+                            ty: Type::StringBuilder,
+                            line,
+                        };
+                    }
                     let te = to_string_if_needed(te);
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
@@ -4588,6 +4629,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                                             maybe_assigned: false,
+                                            constant: None,
                                         },
                                     );
                                 }
@@ -5072,9 +5114,7 @@ impl Analyzer {
                             line,
                         };
                     }
-                    if let (TypedExprKind::StringLit(a), TypedExprKind::StringLit(b)) =
-                        (&tl.kind, &tr.kind)
-                    {
+                    if let (Some(a), Some(b)) = (self.constant_text(&tl), self.constant_text(&tr)) {
                         return TypedExpr {
                             kind: TypedExprKind::StringLit(format!("{}{}", a, b)),
                             ty: Type::String,
@@ -5588,7 +5628,7 @@ impl Analyzer {
                     }
                 }
                 if name == "allOf" && args.len() == 1 {
-                    if let ExprKind::StringLit(ref enum_name) = args[0].kind {
+                    if let ExprKind::ClassLit(ref enum_name) = args[0].kind {
                         if let Some(&cid) = self.class_name_to_id.get(enum_name) {
                             if let Some(candidates) = self.classes[cid as usize].static_methods.get("values").cloned() {
                                 if let Some(minfo) = candidates.first() {
@@ -6451,9 +6491,17 @@ impl Analyzer {
                 let elem = self.priority_queue_elem(&tt);
                 tt.ty = Type::List(elem);
             }
-            if let Type::Builtin(bc @ (BuiltinClass::OptionalInt | BuiltinClass::OptionalDouble)) = tt.ty {
-                if !matches!(name, "isPresent" | "isEmpty" | "getAsInt" | "getAsDouble" | "orElse") {
-                    let elem = if bc == BuiltinClass::OptionalInt { ElemType::Int } else { ElemType::Double };
+            if let Type::Builtin(
+                bc @ (BuiltinClass::OptionalInt | BuiltinClass::OptionalLong | BuiltinClass::OptionalDouble),
+            ) = tt.ty
+            {
+                let kept = matches!(name, "isPresent" | "isEmpty" | "getAsInt" | "getAsDouble" | "orElse");
+                if !matches!(name, "toString" | "equals" | "hashCode") && (bc == BuiltinClass::OptionalLong || !kept) {
+                    let elem = match bc {
+                        BuiltinClass::OptionalInt => ElemType::Int,
+                        BuiltinClass::OptionalLong => ElemType::Long,
+                        _ => ElemType::Double,
+                    };
                     tt = TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: "OptionalInt::toOptional".to_string(),
@@ -6463,6 +6511,25 @@ impl Analyzer {
                         line,
                     };
                 }
+            }
+            if name == "getClass"
+                && args.is_empty()
+                && matches!(
+                    tt.ty,
+                    Type::String
+                        | Type::StringBuilder
+                        | Type::List(_)
+                        | Type::Set(_)
+                        | Type::Map(_, _)
+                        | Type::Optional(_)
+                        | Type::Builtin(_)
+                )
+            {
+                return TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "Object::getClass".to_string(), args: vec![tt] },
+                    ty: Type::Builtin(BuiltinClass::Class),
+                    line,
+                };
             }
             if matches!(tt.ty, Type::Optional(_) | Type::Array(_, _) | Type::Exception)
                 && matches!((name, args.len()), ("equals", 1) | ("hashCode", 0))
@@ -6483,11 +6550,7 @@ impl Analyzer {
             }
             if let Type::Array(elem, dims) = tt.ty {
                 if name == "getClass" && args.is_empty() {
-                    return TypedExpr {
-                        kind: TypedExprKind::StringLit(self.format_array_simple_name(elem, dims)),
-                        ty: Type::String,
-                        line,
-                    };
+                    return self.class_object(self.format_array_jvm_prefix(elem, dims), line);
                 }
             }
             if let Type::Array(elem, dims) = tt.ty {
@@ -6556,7 +6619,7 @@ impl Analyzer {
                         name: "Object::getClass".to_string(),
                         args: vec![tt],
                     },
-                    ty: Type::String,
+                    ty: Type::Builtin(BuiltinClass::Class),
                     line,
                 };
             }
@@ -6918,11 +6981,7 @@ impl Analyzer {
             }
             if let Type::Array(elem, dims) = tt.ty {
                 if name == "getClass" && args.is_empty() {
-                    return TypedExpr {
-                        kind: TypedExprKind::StringLit(self.format_array_simple_name(elem, dims)),
-                        ty: Type::String,
-                        line,
-                    };
+                    return self.class_object(self.format_array_jvm_prefix(elem, dims), line);
                 }
             }
             if let Type::Array(elem, dims) = tt.ty {
@@ -7029,7 +7088,7 @@ impl Analyzer {
                             line,
                         }],
                     },
-                    ty: Type::String,
+                    ty: Type::Builtin(BuiltinClass::Class),
                     line,
                 };
             }
@@ -7133,6 +7192,16 @@ impl Analyzer {
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
             let minfo = match self.resolve_class_method_overload(&candidates, &arg_types) {
                 Some(m) => m,
+                // `equals(P)` だけを宣言したクラスにも、Object の `equals(Object)` がある
+                None if name == "equals" && typed_args.len() == 1 => {
+                    let mut args = vec![receiver];
+                    args.extend(typed_args);
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative { name: "Object::equals".to_string(), args },
+                        ty: Type::Boolean,
+                        line,
+                    };
+                }
                 None => {
                     self.error(
                         format!(
@@ -7228,7 +7297,7 @@ impl Analyzer {
                     name: "Object::getClass".to_string(),
                     args: vec![receiver],
                 },
-                ty: Type::String,
+                ty: Type::Builtin(BuiltinClass::Class),
                 line,
             };
         }
@@ -8756,25 +8825,28 @@ impl Analyzer {
                 ty: Type::Int,
                 line,
             },
-            "average" => TypedExpr {
-                kind: TypedExprKind::CallBuiltin {
-                    builtin: BuiltinId::StreamAverage,
-                    args: vec![receiver],
-                },
-                ty: Type::Optional(ElemType::Double),
-                line,
-            },
+            "average" => {
+                let average = TypedExpr {
+                    kind: TypedExprKind::CallBuiltin {
+                        builtin: BuiltinId::StreamAverage,
+                        args: vec![receiver],
+                    },
+                    ty: Type::Optional(ElemType::Double),
+                    line,
+                };
+                to_primitive_optional(average)
+            }
             "min" | "max" => {
                 if raw_args.is_empty() {
                     let builtin = if name == "min" { BuiltinId::StreamMin } else { BuiltinId::StreamMax };
-                    TypedExpr {
+                    to_primitive_optional(TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin,
                             args: vec![receiver],
                         },
                         ty: Type::Optional(elem),
                         line,
-                    }
+                    })
                 } else {
                     let comp = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Comparator(elem)));
                     let builtin = if name == "min" { BuiltinId::StreamMinBy } else { BuiltinId::StreamMaxBy };
@@ -9689,15 +9761,6 @@ impl Analyzer {
                 } else {
                     Type::Stream(ElemType::String)
                 },
-                line,
-            },
-            "getName" if typed_args.is_empty() => receiver,
-            "getSimpleName" if typed_args.is_empty() => TypedExpr {
-                kind: TypedExprKind::CallNative {
-                    name: "Class::getSimpleName".to_string(),
-                    args: vec![receiver],
-                },
-                ty: Type::String,
                 line,
             },
             "indent" => {
@@ -10760,19 +10823,10 @@ impl Analyzer {
         {
             return expr;
         }
-        if let (Type::Optional(ElemType::Int | ElemType::Double), Type::Builtin(to)) = (expr.ty, target) {
-            if (expr.ty, to) == (Type::Optional(ElemType::Int), BuiltinClass::OptionalInt)
-                || (expr.ty, to) == (Type::Optional(ElemType::Double), BuiltinClass::OptionalDouble)
-            {
-                let line = expr.line;
-                return TypedExpr {
-                    kind: TypedExprKind::CallNative {
-                        name: format!("{}::from", to.display_name()),
-                        args: vec![expr],
-                    },
-                    ty: target,
-                    line,
-                };
+        if let (Type::Optional(_), Type::Builtin(_)) = (expr.ty, target) {
+            let converted = to_primitive_optional(expr.clone());
+            if converted.ty == target {
+                return converted;
             }
         }
         let expr = match self.to_functional(expr, target) {
@@ -10874,7 +10928,7 @@ impl Analyzer {
             }
             "getMessage" | "getLocalizedMessage" => native("Exception::getMessage", vec![recv], Type::String),
             "getCause" => native("Exception::getCause", vec![recv], Type::Exception),
-            "getClass" => native("Object::getClass", vec![recv], Type::String),
+            "getClass" => native("Object::getClass", vec![recv], Type::Builtin(BuiltinClass::Class)),
             "toString" if is_super => native("Exception::superToString", vec![recv], Type::String),
             "toString" => TypedExpr {
                 kind: TypedExprKind::ToString(Box::new(recv)),
@@ -11007,6 +11061,46 @@ impl Analyzer {
         }
     }
 
+    fn class_object(&self, name: String, line: u32) -> TypedExpr {
+        let name = TypedExpr { kind: TypedExprKind::StringLit(name), ty: Type::String, line };
+        TypedExpr {
+            kind: TypedExprKind::CallNative { name: "Class::of".to_string(), args: vec![name] },
+            ty: Type::Builtin(BuiltinClass::Class),
+            line,
+        }
+    }
+
+    /// 文字列の連結に使える定数式なら、その文字列表現
+    fn constant_text(&self, expr: &TypedExpr) -> Option<String> {
+        match &expr.kind {
+            TypedExprKind::StringLit(s) => Some(s.clone()),
+            TypedExprKind::IntLit(n) => Some(n.to_string()),
+            TypedExprKind::LongLit(n) => Some(n.to_string()),
+            TypedExprKind::BoolLit(b) => Some(b.to_string()),
+            TypedExprKind::ConvertNum { expr, to: Type::Long, .. } if matches!(expr.kind, TypedExprKind::IntLit(_)) => {
+                self.constant_text(expr)
+            }
+            TypedExprKind::CharLit(c) => char::from_u32(u32::from(*c)).map(String::from),
+            TypedExprKind::LocalGet(slot) => {
+                let mut vars = self.scopes.iter().rev().flat_map(|s| s.values());
+                let id = vars.find(|v| v.slot == *slot)?.constant?;
+                self.constants.get(id as usize).cloned()
+            }
+            TypedExprKind::GlobalGet(slot) => self.static_constants.get(slot).cloned(),
+            _ => None,
+        }
+    }
+
+    /// `static final` の初期値が定数なら、その文字列表現
+    fn literal_text(init: &Expr) -> Option<String> {
+        match &init.kind {
+            ExprKind::StringLit(s) => Some(s.clone()),
+            ExprKind::IntLit(n) => Some(n.to_string()),
+            ExprKind::BoolLit(b) => Some(b.to_string()),
+            _ => None,
+        }
+    }
+
     /// `valueOf` の例外メッセージのクラス名を、JDK と同じ `Main.Color` の形にする
     fn enum_constant_message(&self, text: &str) -> Option<String> {
         let name = text.strip_prefix("No enum constant ")?.strip_suffix('.')?;
@@ -11092,30 +11186,6 @@ impl Analyzer {
                 s.push(';');
             }
             _ => s.push_str("Ljava.lang.Object;"),
-        }
-        s
-    }
-
-    fn format_array_simple_name(&self, elem: ElemType, dims: u8) -> String {
-        let mut s = match elem {
-            ElemType::Int => "int".to_string(),
-            ElemType::Long => "long".to_string(),
-            ElemType::Float => "float".to_string(),
-            ElemType::Double => "double".to_string(),
-            ElemType::Char => "char".to_string(),
-            ElemType::Boolean => "boolean".to_string(),
-            ElemType::String => "String".to_string(),
-            ElemType::Object => "Object".to_string(),
-            ElemType::Class(cid) => self
-                .classes
-                .get(cid as usize)
-                .map(|c| c.name.clone())
-                .unwrap_or_else(|| "Object".to_string()),
-            ElemType::Builtin(bc) => bc.display_name().to_string(),
-            other => other.display_name(),
-        };
-        for _ in 0..dims {
-            s.push_str("[]");
         }
         s
     }
@@ -11509,6 +11579,7 @@ impl Analyzer {
                     generic_arg0: None,
                     is_primitive: false,
                     maybe_assigned: false,
+                    constant: None,
                 },
             );
         }
@@ -12394,6 +12465,11 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
+        let mut compare_ty = None;
+        if class_name == "Objects" && method == "compare" && args.len() == 3 {
+            let first = self.analyze_expr(&args[0]);
+            compare_ty = type_to_elem_opt(first.ty).map(Type::Comparator);
+        }
         if class_name == "Collections" && method == "sort" && args.len() == 2 {
             let list = self.analyze_expr(&args[0]);
             let elem = match list.ty {
@@ -12410,7 +12486,11 @@ impl Analyzer {
                 line,
             };
         }
-        let mut typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+        let mut typed_args: Vec<TypedExpr> = args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| self.analyze_expr_with_expected(a, compare_ty.filter(|_| i == 2)))
+            .collect();
         if let ("Collections", "sort" | "min" | "max", [list]) = (class_name, method, &typed_args[..]) {
             if let Type::List(ElemType::Class(c)) | Type::Set(ElemType::Class(c)) = list.ty {
                 if !self.classes[c as usize].is_comparable {
@@ -12428,7 +12508,7 @@ impl Analyzer {
                 typed_args.first().map(|a| a.ty).unwrap_or(Type::Object)
             }
             ("Objects", "toString") => Type::String,
-            ("Objects", "hash" | "hashCode") => Type::Int,
+            ("Objects", "hash" | "hashCode" | "compare") => Type::Int,
 
             ("Collections", "reverseOrder") => Type::Comparator(ElemType::Object),
             ("Collections", "sort" | "reverse" | "shuffle" | "swap" | "fill" | "copy") => Type::Void,
@@ -12723,6 +12803,7 @@ impl Analyzer {
                 Type::Builtin(BuiltinClass::StringJoiner)
             }
             (BuiltinClass::StringJoiner, "length") => Type::Int,
+            (BuiltinClass::Class, "getName" | "getSimpleName") if args.is_empty() => Type::String,
             (
                 BuiltinClass::BigDecimal,
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "pow" | "abs"
@@ -12931,7 +13012,7 @@ impl Analyzer {
             (BuiltinClass::Iterator, "remove" | "set" | "add") => Type::Void,
             (BuiltinClass::PriorityQueue, "add" | "offer" | "addAll" | "contains" | "isEmpty") => Type::Boolean,
             (BuiltinClass::PriorityQueue, "remove") if !args.is_empty() => Type::Boolean,
-            (BuiltinClass::PriorityQueue, "poll" | "peek" | "remove") => {
+            (BuiltinClass::PriorityQueue, "poll" | "peek" | "remove" | "element") => {
                 match self.priority_queue_elem(&call_args[0]) {
                     ElemType::Object => Type::Any,
                     e => e.to_type(),
@@ -13018,6 +13099,7 @@ impl Analyzer {
                                 generic_arg0: None,
                                 is_primitive: false,
                                 maybe_assigned: false,
+                                constant: None,
                             },
                         );
                     }
@@ -13422,6 +13504,22 @@ fn is_close_typo(actual: &str, candidate: &str) -> bool {
         }
     }
     dp[m][n] <= 2
+}
+
+/// `IntStream.max()` などの結果を、`OptionalInt`・`OptionalLong`・`OptionalDouble` にする
+fn to_primitive_optional(expr: TypedExpr) -> TypedExpr {
+    let class = match expr.ty {
+        Type::Optional(ElemType::Int) => BuiltinClass::OptionalInt,
+        Type::Optional(ElemType::Long) => BuiltinClass::OptionalLong,
+        Type::Optional(ElemType::Double) => BuiltinClass::OptionalDouble,
+        _ => return expr,
+    };
+    let line = expr.line;
+    TypedExpr {
+        kind: TypedExprKind::CallNative { name: format!("{}::from", class.display_name()), args: vec![expr] },
+        ty: Type::Builtin(class),
+        line,
+    }
 }
 
 /// `Random` のメソッドの、引数の型と戻り値の型

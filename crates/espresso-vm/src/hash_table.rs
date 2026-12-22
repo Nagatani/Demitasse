@@ -178,6 +178,10 @@ impl JavaHashMap {
         m
     }
 
+    pub fn is_linked(&self) -> bool {
+        self.linked
+    }
+
     pub fn is_sorted(&self) -> bool {
         self.tree.is_some()
     }
@@ -601,6 +605,10 @@ impl JavaHashSet {
         }
         s.backing_map = Some(map);
         s
+    }
+
+    pub fn is_linked(&self) -> bool {
+        self.linked
     }
 
     pub fn is_sorted(&self) -> bool {

@@ -248,6 +248,8 @@ pub enum NativeValue {
     },
     DateTimeFormatter(String),
     DayOfWeek(u8),
+    /// `Class` オブジェクト（`getName()` の値）
+    Class(String),
     Month(u8),
     ChronoUnit(String),
     Pattern {
@@ -267,6 +269,7 @@ pub enum NativeValue {
     BitSet(Rc<RefCell<BitSetState>>),
     IntSummaryStatistics(Rc<RefCell<IntStatsState>>),
     DoubleSummaryStatistics(Rc<RefCell<DoubleStatsState>>),
+    OptionalLong(Option<i64>),
     OptionalInt(Option<i32>),
     OptionalDouble(Option<f64>),
     StringReader(Rc<RefCell<StringReaderState>>),
@@ -315,6 +318,7 @@ impl NativeValue {
             NativeValue::Period { .. } => BuiltinClass::Period,
             NativeValue::DateTimeFormatter(_) => BuiltinClass::DateTimeFormatter,
             NativeValue::DayOfWeek(_) => BuiltinClass::DayOfWeek,
+            NativeValue::Class(_) => BuiltinClass::Class,
             NativeValue::Month(_) => BuiltinClass::Month,
             NativeValue::ChronoUnit(_) => BuiltinClass::ChronoUnit,
             NativeValue::Pattern { .. } => BuiltinClass::Pattern,
@@ -327,6 +331,7 @@ impl NativeValue {
             NativeValue::IntSummaryStatistics(_) => BuiltinClass::IntSummaryStatistics,
             NativeValue::DoubleSummaryStatistics(_) => BuiltinClass::DoubleSummaryStatistics,
             NativeValue::OptionalInt(_) => BuiltinClass::OptionalInt,
+            NativeValue::OptionalLong(_) => BuiltinClass::OptionalLong,
             NativeValue::OptionalDouble(_) => BuiltinClass::OptionalDouble,
             NativeValue::StringReader(_) => BuiltinClass::StringReader,
             NativeValue::BufferedReader(_) => BuiltinClass::BufferedReader,
@@ -387,6 +392,7 @@ impl NativeValue {
             NativeValue::Period { years, months, days } => format_period(*years, *months, *days),
             NativeValue::DateTimeFormatter(pat) => format!("DateTimeFormatter({})", pat),
             NativeValue::DayOfWeek(d) => day_of_week_name(*d).to_string(),
+            NativeValue::Class(name) => format!("class {name}"),
             NativeValue::Month(m) => month_name(*m).to_string(),
             NativeValue::ChronoUnit(u) => u.clone(),
             NativeValue::Pattern { pattern, .. } => pattern.clone(),
@@ -422,6 +428,10 @@ impl NativeValue {
                     st.count, st.sum, st.min, avg, st.max
                 )
             }
+            NativeValue::OptionalLong(opt) => match opt {
+                Some(n) => format!("OptionalLong[{}]", n),
+                None => "OptionalLong.empty".to_string(),
+            },
             NativeValue::OptionalInt(opt) => match opt {
                 Some(n) => format!("OptionalInt[{}]", n),
                 None => "OptionalInt.empty".to_string(),
@@ -506,6 +516,7 @@ impl NativeValue {
             ) => y1 == y2 && m1 == m2 && d1 == d2,
             (NativeValue::DateTimeFormatter(a), NativeValue::DateTimeFormatter(b)) => a == b,
             (NativeValue::DayOfWeek(a), NativeValue::DayOfWeek(b)) => a == b,
+            (NativeValue::Class(a), NativeValue::Class(b)) => a == b,
             (NativeValue::Month(a), NativeValue::Month(b)) => a == b,
             (NativeValue::ChronoUnit(a), NativeValue::ChronoUnit(b)) => a == b,
             (
@@ -519,6 +530,7 @@ impl NativeValue {
             }
             (NativeValue::BitSet(a), NativeValue::BitSet(b)) => a.borrow().bits == b.borrow().bits,
             (NativeValue::OptionalInt(a), NativeValue::OptionalInt(b)) => a == b,
+            (NativeValue::OptionalLong(a), NativeValue::OptionalLong(b)) => a == b,
             (NativeValue::OptionalDouble(a), NativeValue::OptionalDouble(b)) => a == b,
             (NativeValue::Charset(a), NativeValue::Charset(b)) => a == b,
             (NativeValue::Year(a), NativeValue::Year(b)) => a == b,

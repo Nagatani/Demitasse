@@ -158,8 +158,9 @@ pub(crate) fn dispatch_regex(
                     }
                     return Some(Ok(Value::Null));
                 }
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "IllegalStateException",
+                    Some("No match found".to_string()),
                     "マッチが成立していない状態で group() が呼ばれました".to_string(),
                     line,
                 ) {

@@ -3454,7 +3454,7 @@ impl Parser {
                             _ => "Object".to_string(),
                         };
                         expr = Expr {
-                            kind: ExprKind::StringLit(name),
+                            kind: ExprKind::ClassLit(name),
                             span: expr.span.merge(end_span),
                         };
                         continue;
@@ -4960,6 +4960,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "LocalDateTime"
         | "Period"
         | "Duration"
+        | "OptionalLong"
         | "DayOfWeek"
         | "Month"
         | "DateTimeException" => Some("java.time"),
