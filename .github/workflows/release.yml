@@ -38,10 +38,19 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - name: Install JDK 25 (for differential tests)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Run cargo test
+      - name: Run cargo test (warnings as errors + JDK 25 differential tests)
+        env:
+          RUSTFLAGS: "-D warnings"
+          ESPRESSO_REQUIRE_JDK: "1"
         run: cargo test
 
       - name: Install wasm-pack

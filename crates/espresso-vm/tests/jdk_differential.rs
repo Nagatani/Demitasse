@@ -1,0 +1,519 @@
+//! JDK 25 Differential Testing & Static-Check Positive/Negative Pair Suite.
+//!
+//! 目的:
+//! 1. 「JDK 25 では通る正しいコード」を Espresso が誤ってコンパイルエラーにする後退（False Positive）を防ぐ。
+//! 2. 「JDK 25 でコンパイルエラーになる不正なコード」を Espresso が通してしまう漏れ（False Negative）を防ぐ。
+//! 3. 実行結果の標準出力が本物の JDK 25 と 1 文字も違わず一致することを自動検証する。
+//!
+//! ローカルまたは CI に `javac` / `java` が存在すれば実機 JDK 25 と突き合わせます。
+//! CI では `ESPRESSO_REQUIRE_JDK=1` を設定し、JDK が無い場合は失敗扱いにします。
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use espresso_core::compile;
+use espresso_vm::{Vm, VmConfig, VmOutcome};
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn has_jdk() -> bool {
+    Command::new("javac")
+        .arg("-version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn require_jdk_or_check() -> bool {
+    let available = has_jdk();
+    if std::env::var("ESPRESSO_REQUIRE_JDK").ok().as_deref() == Some("1") {
+        assert!(
+            available,
+            "ESPRESSO_REQUIRE_JDK=1 が設定されていますが javac が見つかりません"
+        );
+    }
+    available
+}
+
+struct TempJdkDir(PathBuf);
+
+impl TempJdkDir {
+    fn new(prefix: &str) -> Self {
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "espresso_jdk_diff_{}_{}_{}",
+            prefix,
+            std::process::id(),
+            id
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("一時ディレクトリの作成に失敗しました");
+        Self(dir)
+    }
+}
+
+impl Drop for TempJdkDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn jdk_compile_and_run(source: &str) -> Result<String, String> {
+    let tmp = TempJdkDir::new("run");
+    let java_path = tmp.0.join("Main.java");
+    fs::write(&java_path, source).expect("Main.java の書き込みに失敗しました");
+
+    let comp = Command::new("javac")
+        .arg("-encoding")
+        .arg("UTF-8")
+        .arg(&java_path)
+        .current_dir(&tmp.0)
+        .output()
+        .expect("javac の起動に失敗しました");
+
+    if !comp.status.success() {
+        return Err(String::from_utf8_lossy(&comp.stderr).to_string());
+    }
+
+    let run = Command::new("java")
+        .arg("-cp")
+        .arg(&tmp.0)
+        .arg("Main")
+        .current_dir(&tmp.0)
+        .output()
+        .expect("java の起動に失敗しました");
+
+    if !run.status.success() {
+        return Err(format!(
+            "java 実行エラー (exit={:?}): {}",
+            run.status.code(),
+            String::from_utf8_lossy(&run.stderr)
+        ));
+    }
+
+    Ok(String::from_utf8_lossy(&run.stdout).to_string())
+}
+
+fn espresso_compile_and_run(source: &str) -> Result<String, String> {
+    let program = compile(source).map_err(|diags| {
+        diags
+            .iter()
+            .map(|d| d.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    let mut vm = Vm::new(program, VmConfig::default());
+    match vm.run() {
+        VmOutcome::Finished { .. } => Ok(vm.output().to_string()),
+        other => Err(format!("Espresso 実行失敗: {:?}", other)),
+    }
+}
+
+struct PositiveCase {
+    name: &'static str,
+    source: &'static str,
+    expected_output: &'static str,
+}
+
+struct NegativeCase {
+    name: &'static str,
+    source: &'static str,
+}
+
+/// 正常系コーパス:
+/// すべて JDK 25 でも Espresso でもコンパイル・実行に成功し、標準出力が完全一致しなければならない。
+const POSITIVE_CASES: &[PositiveCase] = &[
+    PositiveCase {
+        name: "private_access_same_top_level_class_and_nestmates",
+        source: r#"
+public class Main {
+    private static int k = 7;
+    private int x = 3;
+    private int secret() { return x * 2; }
+    static class In {
+        private int z = 5;
+        private int g(Main m) { return k + m.x + m.secret(); }
+    }
+    public static void main(String[] args) {
+        Main m = new Main();
+        In in = new In();
+        System.out.println(m.x + "," + in.z + "," + in.g(m));
+    }
+}
+"#,
+        expected_output: "3,5,16\n",
+    },
+    PositiveCase {
+        name: "definite_assignment_infinite_loops_and_switch",
+        source: r#"
+void main() {
+    int a;
+    while (true) { a = 3; break; }
+
+    int b;
+    int i = 0;
+    while (true) {
+        i++;
+        if (i > 2) { b = i * 10; break; }
+    }
+
+    int c;
+    for (;;) { c = 7; break; }
+
+    int d;
+    do { d = 9; } while (false);
+
+    int e;
+    int k = 1;
+    while (true) {
+        switch (k) {
+            case 1: break;
+        }
+        e = 42;
+        break;
+    }
+
+    int f;
+    if (k == 1) { f = 100; } else { f = 200; }
+
+    IO.println(a + "," + b + "," + c + "," + d + "," + e + "," + f);
+}
+"#,
+        expected_output: "3,30,7,9,42,100\n",
+    },
+    PositiveCase {
+        name: "for_loop_comma_init_and_update",
+        source: r#"
+void main() {
+    int s = 0;
+    for (int i = 0, j = 5; i < j; i++, j--) {
+        s += i * 10 + j;
+    }
+    int a, b;
+    int p = 0;
+    for (a = 1, b = 4; a < b; a++, b--) {
+        p += a * b;
+    }
+    IO.println(s + "," + p);
+}
+"#,
+        expected_output: "42,10\n",
+    },
+    PositiveCase {
+        name: "natural_sort_compareto_and_collection_tostring",
+        source: r#"
+import java.util.*;
+class P implements Comparable<P> {
+    int v;
+    P(int v) { this.v = v; }
+    public int compareTo(P o) { return v - o.v; }
+    public String toString() { return "P(" + v + ")"; }
+}
+enum E { A, B, C }
+void main() {
+    List<P> l = new ArrayList<>(List.of(new P(3), new P(1), new P(2)));
+    Collections.sort(l);
+    IO.println(l);
+    IO.println(Collections.max(l).v + "," + Collections.min(l).v);
+
+    List<String> s = new ArrayList<>(List.of("b", "c", "a"));
+    s.sort(null);
+    IO.println(s);
+
+    Map<E, Integer> tm = new TreeMap<>();
+    tm.put(E.C, 3); tm.put(E.A, 1); tm.put(E.B, 2);
+    IO.println(tm);
+    IO.println(List.of(E.values()));
+}
+"#,
+        expected_output: "[P(1), P(2), P(3)]\n3,1\n[a, b, c]\n{A=1, B=2, C=3}\n[A, B, C]\n",
+    },
+    PositiveCase {
+        name: "priority_queue_and_treemap_treeset_navigation",
+        source: r#"
+import java.util.*;
+record Item(String n) {}
+void main() {
+    PriorityQueue<String> pq = new PriorityQueue<>();
+    pq.add("b"); pq.add("a");
+    IO.println(pq.poll() + pq.poll());
+
+    PriorityQueue<Item> q = new PriorityQueue<>(Comparator.comparing(Item::n));
+    q.add(new Item("z")); q.add(new Item("m"));
+    IO.println(q.poll().n());
+
+    PriorityQueue<int[]> p = new PriorityQueue<>(Comparator.comparingInt(a -> a[0]));
+    p.add(new int[]{8, 1}); p.add(new int[]{3, 7});
+    IO.println(p.poll()[0]);
+
+    TreeMap<Integer, String> m = new TreeMap<>();
+    m.put(1, "a"); m.put(3, "c"); m.put(2, "b");
+    IO.println(m.descendingMap());
+    var e = m.pollFirstEntry();
+    IO.println(e.getKey() + "=" + e.getValue() + "," + m.lastEntry().getKey());
+
+    TreeSet<Integer> ts = new TreeSet<>(List.of(3, 1, 2));
+    IO.println(ts.descendingSet() + "," + ts.pollLast());
+}
+"#,
+        expected_output: "ab\nm\n3\n{3=c, 2=b, 1=a}\n1=a,3\n[3, 2, 1],3\n",
+    },
+    PositiveCase {
+        name: "functional_collections_and_diamond_inference",
+        source: r#"
+import java.util.*;
+import java.util.function.*;
+class Box<T> {
+    T v;
+    Box(T v) { this.v = v; }
+    <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v)); }
+}
+void main() {
+    List<Runnable> rs = new ArrayList<>();
+    rs.add(() -> IO.println("run"));
+    for (Runnable r : rs) r.run();
+
+    List<Supplier<String>> sups = new ArrayList<>();
+    sups.add(() -> "ok");
+    IO.println(sups.get(0).get());
+
+    List<Function<Integer, Integer>> fs = List.of(x -> x + 1);
+    IO.println(fs.get(0).apply(41));
+
+    IO.println(new Box<>(5).map(x -> x * 2).v);
+}
+"#,
+        expected_output: "run\nok\n42\n10\n",
+    },
+    PositiveCase {
+        name: "multi_catch_and_switch_exhaustiveness",
+        source: r#"
+enum Color { RED, GREEN, BLUE }
+void main() {
+    try { Integer.parseInt("x"); }
+    catch (ArithmeticException | NumberFormatException e) { IO.println("mc1"); }
+
+    try { int[] a = new int[1]; int x = a[5]; }
+    catch (ArithmeticException | NullPointerException | ArrayIndexOutOfBoundsException e) { IO.println("mc2"); }
+
+    Color c = Color.GREEN;
+    int code = switch (c) {
+        case RED -> 1;
+        case GREEN -> 2;
+        case BLUE -> 3;
+    };
+    IO.println(code);
+}
+"#,
+        expected_output: "mc1\nmc2\n2\n",
+    },
+    PositiveCase {
+        name: "streams_radix_tokenizer_and_class_names",
+        source: r#"
+import java.util.*;
+import java.util.stream.*;
+class P {}
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(IntStream.empty().count());
+        System.out.println(Stream.iterate(1, i -> i * 2).limit(4).toList());
+        System.out.println(Integer.parseInt("ff", 16) + "," + Integer.toString(255, 16));
+        StringTokenizer st = new StringTokenizer("a,b;c", ",;");
+        System.out.println(st.nextToken() + "|" + st.nextToken() + "|" + st.nextToken());
+        P p = new P();
+        System.out.println(p.getClass().getName() + "," + p.toString().startsWith("P@"));
+        int[] a = {1, 2};
+        System.out.println(a.toString().startsWith("[I@"));
+    }
+}
+"#,
+        expected_output: "0\n[1, 2, 4, 8]\n255,ff\na|b|c\nP,true\ntrue\n",
+    },
+];
+
+/// 異常系コーパス:
+/// すべて JDK 25 でも Espresso でもコンパイルエラーにならなければならない（False Negative 防止）。
+const NEGATIVE_CASES: &[NegativeCase] = &[
+    NegativeCase {
+        name: "private_access_other_top_level_class",
+        source: r#"
+class Secret { private int x = 1; }
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(new Secret().x);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "uninitialized_local_simple",
+        source: r#"
+void main() {
+    int x;
+    IO.println(x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "uninitialized_local_if_without_else",
+        source: r#"
+void main() {
+    int x;
+    boolean cond = true;
+    if (cond) { x = 1; }
+    IO.println(x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "uninitialized_local_while_true_partial_break",
+        source: r#"
+void main() {
+    int x;
+    int i = 0;
+    while (true) {
+        if (i == 0) { break; }
+        x = 1;
+        break;
+    }
+    IO.println(x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "uninitialized_local_non_const_while",
+        source: r#"
+void main() {
+    int x;
+    boolean cond = true;
+    while (cond) { x = 1; break; }
+    IO.println(x);
+}
+"#,
+    },
+    NegativeCase {
+        name: "catch_parent_before_child",
+        source: r#"
+void main() {
+    try { int x = 1 / 0; }
+    catch (Exception e) {}
+    catch (ArithmeticException e) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "duplicate_switch_case",
+        source: r#"
+void main() {
+    int x = 1;
+    switch (x) {
+        case 1: break;
+        case 1: break;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "non_exhaustive_switch_expr_enum",
+        source: r#"
+enum Color { RED, GREEN }
+void main() {
+    Color c = Color.RED;
+    int v = switch (c) {
+        case RED -> 1;
+    };
+    IO.println(v);
+}
+"#,
+    },
+    NegativeCase {
+        name: "unimplemented_abstract_method",
+        source: r#"
+abstract class Base { abstract void f(); }
+class Sub extends Base {}
+void main() { IO.println(new Sub()); }
+"#,
+    },
+    NegativeCase {
+        name: "lambda_mutates_outer_local",
+        source: r#"
+void main() {
+    int x = 0;
+    Runnable r = () -> { x = 1; };
+    r.run();
+}
+"#,
+    },
+    NegativeCase {
+        name: "primitive_type_argument",
+        source: r#"
+import java.util.*;
+void main() {
+    List<int> list = new ArrayList<>();
+    IO.println(list);
+}
+"#,
+    },
+    NegativeCase {
+        name: "non_static_field_from_static_main",
+        source: r#"
+public class Main {
+    int count = 0;
+    public static void main(String[] args) {
+        System.out.println(count);
+    }
+}
+"#,
+    },
+];
+
+#[test]
+fn jdk_diff_positive_programs() {
+    let use_jdk = require_jdk_or_check();
+    for case in POSITIVE_CASES {
+        let esp_out = espresso_compile_and_run(case.source).unwrap_or_else(|e| {
+            panic!("[POSITIVE FAIL: {}] Espresso failed:\n{}", case.name, e);
+        });
+        assert_eq!(
+            esp_out, case.expected_output,
+            "[POSITIVE OUTPUT MISMATCH: {}] Espresso output != expected",
+            case.name
+        );
+
+        if use_jdk {
+            let jdk_out = jdk_compile_and_run(case.source).unwrap_or_else(|e| {
+                panic!("[POSITIVE JDK FAIL: {}] JDK 25 failed:\n{}", case.name, e);
+            });
+            assert_eq!(
+                esp_out, jdk_out,
+                "[JDK DIFF MISMATCH: {}] Espresso output != JDK 25 output",
+                case.name
+            );
+        }
+    }
+}
+
+#[test]
+fn jdk_diff_negative_compile_errors() {
+    let use_jdk = require_jdk_or_check();
+    for case in NEGATIVE_CASES {
+        let esp_res = compile(case.source);
+        assert!(
+            esp_res.is_err(),
+            "[NEGATIVE FAIL: {}] Espresso unexpectedly compiled invalid Java code!",
+            case.name
+        );
+
+        if use_jdk {
+            let jdk_res = jdk_compile_and_run(case.source);
+            assert!(
+                jdk_res.is_err(),
+                "[NEGATIVE JDK SANITY FAIL: {}] JDK 25 actually compiled this case (so it should NOT be in NEGATIVE_CASES)! Output: {:?}",
+                case.name,
+                jdk_res
+            );
+        }
+    }
+}
