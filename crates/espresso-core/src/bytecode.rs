@@ -311,6 +311,23 @@ pub enum OpCode {
     ArrayLen,
     Return,
     ReturnVoid,
+
+    // ===== ループ高速化用スーパー命令 =====
+    IncLocalInt(u16, i32),
+    IncLocalLong(u16, i32),
+    AddAssignLocalInt(u16),
+    AddAssignLocalLong(u16),
+    AddAssignLocalDouble(u16),
+    JumpIfGeLocalInt(u16, u16, i32),
+    JumpIfGtLocalInt(u16, u16, i32),
+    JumpIfGeLocalIntConst(u16, i32, i32),
+    JumpIfGtLocalIntConst(u16, i32, i32),
+    JumpIfGeLocalLong(u16, u16, i32),
+    JumpIfGtLocalLong(u16, u16, i32),
+    LoadLocalModIntConst(u16, i32),
+    LoadLocalModLongConst(u16, i32),
+    ArrayGetLocal(u16, u16),
+    ArraySetLocalPop(u16, u16),
 }
 
 /// 1つの関数に対応するバイトコードチャンク

@@ -103,18 +103,14 @@ impl Compiler {
                 self.emit(OpCode::StoreLocal(*slot), line);
             }
             TypedStmtKind::ExprStmt(expr) => {
-                self.compile_expr(expr);
-                if expr.ty != Type::Void {
-                    self.emit(OpCode::Pop, line);
-                }
+                self.compile_expr_stmt(expr);
             }
             TypedStmtKind::If {
                 cond,
                 then_branch,
                 else_branch,
             } => {
-                self.compile_expr(cond);
-                let jump_to_else = self.emit_jump(OpCode::JumpIfFalse(0), cond.line);
+                let jump_to_else = self.compile_jump_if_false(cond);
                 self.compile_stmt(then_branch);
                 if let Some(else_b) = else_branch {
                     let jump_to_end = self.emit_jump(OpCode::Jump(0), line);
@@ -127,8 +123,7 @@ impl Compiler {
             }
             TypedStmtKind::While { cond, body } => {
                 let loop_start = self.code.len();
-                self.compile_expr(cond);
-                let exit_jump = self.emit_jump(OpCode::JumpIfFalse(0), cond.line);
+                let exit_jump = self.compile_jump_if_false(cond);
 
                 self.loops.push(LoopContext {
                     label: self.pending_label.take(),
@@ -183,10 +178,7 @@ impl Compiler {
                 }
 
                 let cond_start = self.code.len();
-                let exit_jump = cond.as_ref().map(|c| {
-                    self.compile_expr(c);
-                    self.emit_jump(OpCode::JumpIfFalse(0), c.line)
-                });
+                let exit_jump = cond.as_ref().map(|c| self.compile_jump_if_false(c));
 
                 self.loops.push(LoopContext {
                     label: self.pending_label.take(),
@@ -204,10 +196,7 @@ impl Compiler {
                 }
 
                 if let Some(upd) = update {
-                    self.compile_expr(upd);
-                    if upd.ty != Type::Void {
-                        self.emit(OpCode::Pop, upd.line);
-                    }
+                    self.compile_expr_stmt(upd);
                 }
 
                 self.emit_loop(cond_start, line);
@@ -786,6 +775,22 @@ impl Compiler {
                     self.patch_jump(skip_right);
                 }
                 _ => {
+                    if *op == BinaryOp::Mod {
+                        if let (TypedExprKind::LocalGet(slot), TypedExprKind::IntLit(k)) = (&left.kind, &right.kind) {
+                            if left.ty == Type::Int && *k != 0 {
+                                self.emit(OpCode::LoadLocalModIntConst(*slot, *k), line);
+                                return;
+                            }
+                        }
+                        if let (TypedExprKind::LocalGet(slot), TypedExprKind::LongLit(k)) = (&left.kind, &right.kind) {
+                            if left.ty == Type::Long && *k != 0 {
+                                if let Ok(k32) = i32::try_from(*k) {
+                                    self.emit(OpCode::LoadLocalModLongConst(*slot, k32), line);
+                                    return;
+                                }
+                            }
+                        }
+                    }
                     self.compile_expr(left);
                     self.compile_expr(right);
                     let is_double = left.ty == Type::Double || right.ty == Type::Double;
@@ -917,9 +922,15 @@ impl Compiler {
                 self.emit(OpCode::BuildMap((kv_pairs.len() / 2) as u16), line);
             }
             TypedExprKind::ArrayGet { target, index } => {
-                self.compile_expr(target);
-                self.compile_expr(index);
-                self.emit(OpCode::ArrayGet, line);
+                if let (TypedExprKind::LocalGet(arr_slot), TypedExprKind::LocalGet(idx_slot)) =
+                    (&target.kind, &index.kind)
+                {
+                    self.emit(OpCode::ArrayGetLocal(*arr_slot, *idx_slot), line);
+                } else {
+                    self.compile_expr(target);
+                    self.compile_expr(index);
+                    self.emit(OpCode::ArrayGet, line);
+                }
             }
             TypedExprKind::ArraySet {
                 target,
@@ -1257,6 +1268,122 @@ impl Compiler {
         idx
     }
 
+    fn compile_expr_stmt(&mut self, expr: &TypedExpr) {
+        let line = expr.line;
+        match &expr.kind {
+            TypedExprKind::Update { slot, op, .. } if expr.ty == Type::Int => {
+                let delta = match op {
+                    UpdateOp::Inc => 1,
+                    UpdateOp::Dec => -1,
+                };
+                self.emit(OpCode::IncLocalInt(*slot, delta), line);
+                return;
+            }
+            TypedExprKind::Update { slot, op, .. } if expr.ty == Type::Long => {
+                let delta = match op {
+                    UpdateOp::Inc => 1,
+                    UpdateOp::Dec => -1,
+                };
+                self.emit(OpCode::IncLocalLong(*slot, delta), line);
+                return;
+            }
+            TypedExprKind::Assign { slot, op, value } => match (op, expr.ty) {
+                (AssignOp::Assign, _) => {
+                    self.compile_expr(value);
+                    self.emit(OpCode::StoreLocal(*slot), line);
+                    return;
+                }
+                (AssignOp::AddAssign, Type::Int) => {
+                    if let TypedExprKind::IntLit(k) = value.kind {
+                        self.emit(OpCode::IncLocalInt(*slot, k), line);
+                    } else {
+                        self.compile_expr(value);
+                        self.emit(OpCode::AddAssignLocalInt(*slot), line);
+                    }
+                    return;
+                }
+                (AssignOp::SubAssign, Type::Int) => {
+                    if let TypedExprKind::IntLit(k) = value.kind {
+                        if k != i32::MIN {
+                            self.emit(OpCode::IncLocalInt(*slot, -k), line);
+                            return;
+                        }
+                    }
+                }
+                (AssignOp::AddAssign, Type::Long) => {
+                    if let TypedExprKind::LongLit(k) = value.kind {
+                        if let Ok(k32) = i32::try_from(k) {
+                            self.emit(OpCode::IncLocalLong(*slot, k32), line);
+                            return;
+                        }
+                    }
+                    self.compile_expr(value);
+                    self.emit(OpCode::AddAssignLocalLong(*slot), line);
+                    return;
+                }
+                (AssignOp::AddAssign, Type::Double) => {
+                    self.compile_expr(value);
+                    self.emit(OpCode::AddAssignLocalDouble(*slot), line);
+                    return;
+                }
+                _ => {}
+            },
+            TypedExprKind::ArraySet {
+                target,
+                index,
+                op: AssignOp::Assign,
+                value,
+            } => {
+                if let (TypedExprKind::LocalGet(arr_slot), TypedExprKind::LocalGet(idx_slot)) =
+                    (&target.kind, &index.kind)
+                {
+                    self.compile_expr(value);
+                    self.emit(OpCode::ArraySetLocalPop(*arr_slot, *idx_slot), line);
+                    return;
+                }
+            }
+            _ => {}
+        }
+        self.compile_expr(expr);
+        if expr.ty != Type::Void {
+            self.emit(OpCode::Pop, line);
+        }
+    }
+
+    fn compile_jump_if_false(&mut self, cond: &TypedExpr) -> usize {
+        if let TypedExprKind::Binary { op, left, right } = &cond.kind {
+            if left.ty == Type::Int && right.ty == Type::Int {
+                match (op, &left.kind, &right.kind) {
+                    (BinaryOp::Lt, TypedExprKind::LocalGet(a), TypedExprKind::LocalGet(b)) => {
+                        return self.emit_jump(OpCode::JumpIfGeLocalInt(*a, *b, 0), cond.line);
+                    }
+                    (BinaryOp::Le, TypedExprKind::LocalGet(a), TypedExprKind::LocalGet(b)) => {
+                        return self.emit_jump(OpCode::JumpIfGtLocalInt(*a, *b, 0), cond.line);
+                    }
+                    (BinaryOp::Lt, TypedExprKind::LocalGet(a), TypedExprKind::IntLit(k)) => {
+                        return self.emit_jump(OpCode::JumpIfGeLocalIntConst(*a, *k, 0), cond.line);
+                    }
+                    (BinaryOp::Le, TypedExprKind::LocalGet(a), TypedExprKind::IntLit(k)) => {
+                        return self.emit_jump(OpCode::JumpIfGtLocalIntConst(*a, *k, 0), cond.line);
+                    }
+                    _ => {}
+                }
+            } else if left.ty == Type::Long && right.ty == Type::Long {
+                match (op, &left.kind, &right.kind) {
+                    (BinaryOp::Lt, TypedExprKind::LocalGet(a), TypedExprKind::LocalGet(b)) => {
+                        return self.emit_jump(OpCode::JumpIfGeLocalLong(*a, *b, 0), cond.line);
+                    }
+                    (BinaryOp::Le, TypedExprKind::LocalGet(a), TypedExprKind::LocalGet(b)) => {
+                        return self.emit_jump(OpCode::JumpIfGtLocalLong(*a, *b, 0), cond.line);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.compile_expr(cond);
+        self.emit_jump(OpCode::JumpIfFalse(0), cond.line)
+    }
+
     fn patch_jump(&mut self, jump_idx: usize) {
         let target = self.code.len();
         let offset = (target as isize) - ((jump_idx + 1) as isize);
@@ -1265,7 +1392,13 @@ impl Compiler {
             OpCode::Jump(o)
             | OpCode::JumpIfFalse(o)
             | OpCode::JumpIfTrue(o)
-            | OpCode::EnterTry(_, o) => *o = offset,
+            | OpCode::EnterTry(_, o)
+            | OpCode::JumpIfGeLocalInt(_, _, o)
+            | OpCode::JumpIfGtLocalInt(_, _, o)
+            | OpCode::JumpIfGeLocalIntConst(_, _, o)
+            | OpCode::JumpIfGtLocalIntConst(_, _, o)
+            | OpCode::JumpIfGeLocalLong(_, _, o)
+            | OpCode::JumpIfGtLocalLong(_, _, o) => *o = offset,
             _ => unreachable!("attempted to patch non-jump instruction"),
         }
     }

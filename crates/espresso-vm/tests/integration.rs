@@ -2918,6 +2918,74 @@ fn checked_exceptions_compile_time_check() {
     assert_eq!(out, "hi\ncaught:ok-checked\ncaught-rt:ok-unchecked\n");
 }
 
+#[test]
+fn superinstructions_loop_correctness_step_reduction_and_determinism() {
+    let prog = compile(
+        r#"
+        int add1(int x) { return x + 1; }
+
+        void main() {
+            int s = 0;
+            for (int i = 0; i < 100000; i++) {
+                s += i % 7;
+            }
+            IO.println("int=" + s);
+
+            long ls = 0L;
+            long lim = 100000L;
+            for (long i = 0L; i < lim; i++) {
+                ls += i % 7L;
+            }
+            IO.println("long=" + ls);
+
+            double ds = 0.0;
+            for (int i = 0; i < 10000; i++) {
+                ds += 0.5;
+            }
+            IO.println("double=" + ds);
+
+            int[] arr = new int[1000];
+            for (int i = 0; i < 1000; i++) {
+                arr[i] = i;
+            }
+            int asum = 0;
+            for (int i = 0; i < 1000; i++) {
+                asum += arr[i];
+            }
+            IO.println("arr=" + asum);
+
+            int m = 0;
+            for (int i = 0; i < 10000; i++) {
+                m = add1(m);
+            }
+            IO.println("calls=" + m);
+        }
+        "#,
+    )
+    .expect("compile ok");
+
+    let mut cfg = VmConfig::default();
+    cfg.max_steps = 5_000_000;
+    let mut vm1 = Vm::new(prog.clone(), cfg.clone());
+    let steps1 = match vm1.run() {
+        VmOutcome::Finished { steps, .. } => steps,
+        other => panic!("expected Finished, got {:?}", other),
+    };
+    let out1 = vm1.take_output();
+    assert_eq!(out1, "int=299995\nlong=299995\ndouble=5000.0\narr=499500\ncalls=10000\n");
+
+    // Verify step count was dramatically reduced by superinstructions (< 1.5M vs ~4M+ before)
+    assert!(steps1 < 1_500_000, "expected < 1.5M steps, got {}", steps1);
+
+    // Verify determinism: exact same step count on repeat run
+    let mut vm2 = Vm::new(prog, cfg);
+    let steps2 = match vm2.run() {
+        VmOutcome::Finished { steps, .. } => steps,
+        other => panic!("expected Finished, got {:?}", other),
+    };
+    assert_eq!(steps1, steps2);
+}
+
 
 
 
