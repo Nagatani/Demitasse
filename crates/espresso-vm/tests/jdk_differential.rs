@@ -549,6 +549,94 @@ void main() {
 "#,
         expected_output: "{a=1}\n[1, 4]\n{a=2, b=1}\n{1=[A, B], 2=[AB]}\nstart\nstatic A\n1\ntrue\ntrue\ntrue\ntrue\ntrue\n",
     },
+    PositiveCase {
+        name: "issue81_generics_functional_map_compute_deque_and_stdlib",
+        source: r#"
+import java.util.*;
+import java.util.function.*;
+
+class P { int v = 42; }
+P instP = new P();
+static class MyEx extends RuntimeException { MyEx(String m) { super(m); } }
+static void throwStatic() { throw new MyEx("ok"); }
+
+static <T extends Comparable<T>> T mx(T a, T b) { return a.compareTo(b) >= 0 ? a : b; }
+interface Stack<T> { void push(T t); T pop(); }
+class AS<T> implements Stack<T> {
+    List<T> data = new ArrayList<>();
+    public void push(T t) { data.add(t); }
+    public T pop() { return data.remove(data.size() - 1); }
+}
+interface Tr<T> {
+    T ap(T x);
+    default Tr<T> twice() { return x -> ap(ap(x)); }
+}
+static double sum(List<? extends Number> xs) {
+    double s = 0;
+    for (Number n : xs) s += n.doubleValue();
+    return s;
+}
+record S(String name, int age) {}
+record Pair<A, B>(A a, B b) {
+    static <A, B> Pair<A, B> of(A a, B b) { return new Pair<>(a, b); }
+}
+
+void main() {
+    IO.println(instP.v);
+    try { throwStatic(); } catch (MyEx e) { IO.println(e.getMessage()); }
+
+    IO.println((mx(3, 7) + 1) + "," + (mx(3, 7) + mx(2, 5)));
+
+    Stack<Integer> st = new AS<>();
+    st.push(10); st.push(20);
+    int total = st.pop() + st.pop();
+    IO.println(total);
+
+    Tr<Integer> inc = x -> x + 1;
+    IO.println(inc.twice().ap(5));
+
+    Function<Integer, Integer> f = x -> x * 2;
+    IO.println(f.andThen(x -> x + 1).compose((Integer x) -> x - 1).apply(5));
+
+    Map<Integer, Integer> c = new HashMap<>();
+    c.compute(5, (k, v) -> v == null ? 1 : v + 1);
+    c.compute(5, (k, v) -> v == null ? 1 : v + 1);
+    Map<String, Integer> m = new HashMap<>(Map.of("a", 1));
+    m.computeIfPresent("a", (k, v) -> v + 10);
+    m.computeIfPresent("b", (k, v) -> v + 10);
+    IO.println(c.get(5) + "," + m);
+
+    IO.println(sum(List.of(1, 2.5)));
+
+    Deque<String> dq = new ArrayDeque<>();
+    dq.offerFirst("b");
+    dq.offerFirst("a");
+    dq.offerLast("c");
+    StringBuilder rev = new StringBuilder();
+    Iterator<String> dit = dq.descendingIterator();
+    while (dit.hasNext()) rev.append(dit.next());
+    IO.println(rev.toString());
+
+    List<S> ss = new ArrayList<>(List.of(new S("a", 20), new S("b", 30), new S("c", 10)));
+    ss.sort(Comparator.comparing(S::age, Comparator.reverseOrder()));
+    IO.println(ss.get(0).name() + "," + ss.get(2).name());
+
+    IO.println("a1b2c".chars().filter(Character::isLetter).count() + "," + Character.isAlphabetic('a'));
+
+    IO.println(Math.abs(-5L) + "," + Math.addExact(3, 4) + "," + Math.multiplyExact(3L, 4L));
+    try { Math.addExact(Integer.MAX_VALUE, 1); } catch (ArithmeticException e) { IO.println("add_ovf"); }
+    try { Math.multiplyExact(100000, 100000); } catch (ArithmeticException e) { IO.println("mul_ovf"); }
+    IO.println(Integer.toUnsignedString(-1) + "," + Long.toUnsignedString(-1L));
+
+    IO.println("a\nb".indent(2).replace("\n", "\\n"));
+    IO.println("  a\n b".indent(-1).replace("\n", "\\n"));
+
+    var pair = Pair.of("x", 9);
+    IO.println(pair.a() + ":" + pair.b());
+}
+"#,
+        expected_output: "42\nok\n8,12\n30\n7\n9\n2,{a=11}\n3.5\ncba\nb,c\n3,true\n5,7,12\nadd_ovf\nmul_ovf\n4294967295,18446744073709551615\n  a\\n  b\\n\n a\\nb\\n\nx:9\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -691,6 +779,22 @@ public class Main {
 class P { int v = 1; }
 static P make() { return new P(); }
 void main() { IO.println(make().v); }
+"#,
+    },
+    NegativeCase {
+        name: "issue81_compact_static_throw_new_non_static_ex",
+        source: r#"
+class MyEx extends RuntimeException { MyEx(String m) { super(m); } }
+static void f() { throw new MyEx("x"); }
+void main() { f(); }
+"#,
+    },
+    NegativeCase {
+        name: "issue81_compact_static_field_new_non_static_class",
+        source: r#"
+class P { int v = 1; }
+static P p = new P();
+void main() { IO.println(p.v); }
 "#,
     },
 ];

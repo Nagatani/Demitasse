@@ -674,6 +674,7 @@ pub enum ClosureValue {
     AndThen(Rc<ClosureValue>, Rc<ClosureValue>),
     Compose(Rc<ClosureValue>, Rc<ClosureValue>),
     Comparing(Rc<ClosureValue>),
+    ComparingWith(Rc<ClosureValue>, Rc<ClosureValue>),
     Reversed(Rc<ClosureValue>),
     ReverseNatural,
     Natural,

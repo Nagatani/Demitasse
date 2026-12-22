@@ -196,7 +196,7 @@ impl Parser {
                             };
                             self.expect(&TokenKind::Semicolon, "';'");
                             globals.push(FieldDecl {
-                                is_static: true,
+                                is_static,
                                 is_final,
                                 ty,
                                 name,
@@ -634,12 +634,17 @@ impl Parser {
                 } else {
                     self.synchronize_top_level();
                 }
-            } else if self.is_type_start() {
+            } else if self.peek_kind() == &TokenKind::Lt || self.is_type_start() {
                 let mstart = self.current_span();
+                let m_type_params = if self.peek_kind() == &TokenKind::Lt {
+                    self.parse_type_param_list()
+                } else {
+                    Vec::new()
+                };
                 if let Some(mut ty) = self.parse_type_ref() {
                     if let Some((mname, mspan)) = self.expect_ident("メンバー名") {
                         if self.peek_kind() == &TokenKind::LParen {
-                            if let Some(m) = self.parse_method_rest(
+                            if let Some(mut m) = self.parse_method_rest(
                                 ty,
                                 mname,
                                 mstart.merge(mspan),
@@ -647,6 +652,7 @@ impl Parser {
                                 is_override,
                                 is_abstract,
                             ) {
+                                m.type_params = m_type_params;
                                 methods.push(m);
                             } else {
                                 self.synchronize_top_level();
@@ -3706,10 +3712,12 @@ impl Parser {
                 let (_fields, methods) = self.parse_anon_body()?;
                 let end = self.prev_span();
                 if let Some(m) = methods.into_iter().next() {
+                    let param_types: Vec<Option<TypeRef>> = m.params.iter().map(|p| Some(p.ty.clone())).collect();
                     let params: Vec<String> = m.params.into_iter().map(|p| p.name).collect();
                     return Some(Expr {
                         kind: ExprKind::Lambda {
                             params,
+                            param_types,
                             body: LambdaBody::Block(m.body),
                         },
                         span: start.merge(end),
@@ -3718,6 +3726,7 @@ impl Parser {
                 return Some(Expr {
                     kind: ExprKind::Lambda {
                         params: vec![],
+                        param_types: vec![],
                         body: LambdaBody::Block(vec![]),
                     },
                     span: start.merge(end),
@@ -3913,21 +3922,26 @@ impl Parser {
     fn parse_lambda(&mut self) -> Option<Expr> {
         let start = self.current_span();
         let mut params = Vec::new();
+        let mut param_types: Vec<Option<TypeRef>> = Vec::new();
         if matches!(self.peek_kind(), TokenKind::Ident(_)) {
             let (name, _) = self.expect_ident("ラムダ引数名")?;
             params.push(name);
+            param_types.push(None);
         } else {
             self.expect(&TokenKind::LParen, "'('");
             if self.peek_kind() != &TokenKind::RParen {
                 loop {
                     // Support both `(a, b)` and `(int a, String b)`
-                    if self.is_type_start()
+                    let explicit_ty = if self.is_type_start()
                         && matches!(self.peek_kind_at(1), TokenKind::Ident(_))
                     {
-                        let _ = self.parse_type_ref()?;
-                    }
+                        Some(self.parse_type_ref()?)
+                    } else {
+                        None
+                    };
                     let (name, _) = self.expect_ident("ラムダ引数名")?;
                     params.push(name);
+                    param_types.push(explicit_ty);
                     if self.peek_kind() == &TokenKind::Comma {
                         self.advance();
                     } else {
@@ -3947,7 +3961,7 @@ impl Parser {
         };
         let end = self.prev_span();
         Some(Expr {
-            kind: ExprKind::Lambda { params, body },
+            kind: ExprKind::Lambda { params, param_types, body },
             span: start.merge(end),
         })
     }

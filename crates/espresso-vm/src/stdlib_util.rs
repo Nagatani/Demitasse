@@ -423,6 +423,33 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
+        "List::offerFirst" => {
+            if let Some(Value::List(rc)) = args.first() {
+                rc.borrow_mut().insert(0, args.get(1).cloned().unwrap_or(Value::Null));
+            }
+            Some(Ok(Value::Bool(true)))
+        }
+        "List::offerLast" => {
+            if let Some(Value::List(rc)) = args.first() {
+                rc.borrow_mut().push(args.get(1).cloned().unwrap_or(Value::Null));
+            }
+            Some(Ok(Value::Bool(true)))
+        }
+        "List::descendingIterator" => {
+            if let Some(Value::List(rc)) = args.first() {
+                let mut rev = rc.borrow().clone();
+                rev.reverse();
+                let snap = Rc::new(RefCell::new(rev));
+                return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(
+                    RefCell::new(crate::value::IteratorState {
+                        backing: snap,
+                        index: 0,
+                        can_remove: false,
+                    }),
+                )))));
+            }
+            Some(Ok(Value::Null))
+        }
         "List::poll" | "List::pollFirst" => {
             if let Some(Value::List(rc)) = args.first() {
                 let mut v = rc.borrow_mut();
@@ -1144,6 +1171,55 @@ pub(crate) fn dispatch_util(
                 if m.contains_key_with(&key, |a, b| vm.values_equal(a, b)) {
                     let old = m.put_with(key, val, |a, b| vm.values_equal(a, b)).unwrap_or(Value::Null);
                     return Some(Ok(old));
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::compute" => {
+            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
+                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
+            {
+                let old_val = rc
+                    .borrow()
+                    .get_with(&key, |a, b| vm.values_equal(a, b))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                match vm.call_closure_sync(&func, vec![key.clone(), old_val], line) {
+                    Ok(Value::Null) => {
+                        rc.borrow_mut().remove_with(&key, |a, b| vm.values_equal(a, b));
+                        return Some(Ok(Value::Null));
+                    }
+                    Ok(computed) => {
+                        rc.borrow_mut().put_with(key, computed.clone(), |a, b| vm.values_equal(a, b));
+                        return Some(Ok(computed));
+                    }
+                    Err(outcome) => return Some(Err(outcome)),
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::computeIfPresent" => {
+            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
+                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
+            {
+                let existing = rc
+                    .borrow()
+                    .get_with(&key, |a, b| vm.values_equal(a, b))
+                    .cloned();
+                if let Some(old_val) = existing {
+                    if !matches!(old_val, Value::Null) {
+                        match vm.call_closure_sync(&func, vec![key.clone(), old_val], line) {
+                            Ok(Value::Null) => {
+                                rc.borrow_mut().remove_with(&key, |a, b| vm.values_equal(a, b));
+                                return Some(Ok(Value::Null));
+                            }
+                            Ok(computed) => {
+                                rc.borrow_mut().put_with(key, computed.clone(), |a, b| vm.values_equal(a, b));
+                                return Some(Ok(computed));
+                            }
+                            Err(outcome) => return Some(Err(outcome)),
+                        }
+                    }
                 }
             }
             Some(Ok(Value::Null))

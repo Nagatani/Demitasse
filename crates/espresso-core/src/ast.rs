@@ -393,6 +393,7 @@ pub enum ExprKind {
     },
     Lambda {
         params: Vec<String>,
+        param_types: Vec<Option<TypeRef>>,
         body: LambdaBody,
     },
     MethodRef {
