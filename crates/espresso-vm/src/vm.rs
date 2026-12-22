@@ -3880,6 +3880,138 @@ impl Vm {
                 fields: Rc::new(RefCell::new(Vec::new())),
             });
         }
+        if name == "Comparator::reverseOrder" {
+            return Ok(Value::Closure(Rc::new(ClosureValue::ReverseNatural)));
+        }
+        if name == "Comparator::naturalOrder" {
+            return Ok(Value::Closure(Rc::new(ClosureValue::Natural)));
+        }
+        if name == "String::CASE_INSENSITIVE_ORDER" {
+            return Ok(Value::Closure(Rc::new(ClosureValue::CaseInsensitiveOrder)));
+        }
+        if name == "List::ofArray" {
+            let elems = match args.first() {
+                Some(Value::Array(rc)) => rc.borrow().clone(),
+                _ => Vec::new(),
+            };
+            let list = Value::new_list(elems);
+            if let Value::List(ref rc) = list {
+                self.mark_list_mutability(rc, ListMutability::Immutable);
+            }
+            return Ok(list);
+        }
+        if name == "Integer::parseIntRadix" {
+            let s = match args.first() {
+                Some(Value::Str(s)) => (**s).clone(),
+                _ => {
+                    if let Some(o) = self.raise_exception_jdk(
+                        "NumberFormatException",
+                        Some("Cannot parse null string".to_string()),
+                        "null を int 型の整数に変換できません（NumberFormatException）".to_string(),
+                        line,
+                    ) {
+                        return Err(o);
+                    }
+                    return Ok(Value::Int(0));
+                }
+            };
+            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10) as u32;
+            if !(2..=36).contains(&radix) {
+                if let Some(o) = self.raise_exception_jdk(
+                    "NumberFormatException",
+                    Some(format!("radix {} out of range", radix)),
+                    format!("基数 {} が範囲外です（2〜36 を指定してください）", radix),
+                    line,
+                ) {
+                    return Err(o);
+                }
+                return Ok(Value::Int(0));
+            }
+            return match i32::from_str_radix(&s, radix) {
+                Ok(n) => Ok(Value::Int(n)),
+                Err(_) => {
+                    if let Some(o) = self.raise_exception_jdk(
+                        "NumberFormatException",
+                        Some(format!("For input string: \"{}\"", s)),
+                        format!("文字列 '{}' を {} 進数の int に変換できません", s, radix),
+                        line,
+                    ) {
+                        return Err(o);
+                    }
+                    Ok(Value::Int(0))
+                }
+            };
+        }
+        if name == "Integer::toStringRadix" {
+            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10).clamp(2, 36) as u32;
+            return Ok(Value::str(format_i64_radix(n as i64, radix)));
+        }
+        if name == "Long::parseLongRadix" {
+            let s = match args.first() {
+                Some(Value::Str(s)) => (**s).clone(),
+                _ => String::new(),
+            };
+            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10).clamp(2, 36) as u32;
+            return match i64::from_str_radix(&s, radix) {
+                Ok(n) => Ok(Value::Long(n)),
+                Err(_) => {
+                    if let Some(o) = self.raise_exception_jdk(
+                        "NumberFormatException",
+                        Some(format!("For input string: \"{}\"", s)),
+                        format!("文字列 '{}' を {} 進数の long に変換できません", s, radix),
+                        line,
+                    ) {
+                        return Err(o);
+                    }
+                    Ok(Value::Long(0))
+                }
+            };
+        }
+        if name == "Long::toStringRadix" {
+            let n = args.first().and_then(|v| v.as_long()).unwrap_or(0);
+            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10).clamp(2, 36) as u32;
+            return Ok(Value::str(format_i64_radix(n, radix)));
+        }
+        if name == "Stream::of" {
+            if args.len() == 1 {
+                if let Value::Array(rc) = &args[0] {
+                    return Ok(Value::Stream(rc.borrow().clone()));
+                }
+            }
+            return Ok(Value::Stream(args.to_vec()));
+        }
+        if name == "Stream::iterateLimit" {
+            let mut cur = args.first().cloned().unwrap_or(Value::Null);
+            let limit = args.get(2).and_then(|v| v.as_long()).unwrap_or(0).max(0) as usize;
+            let mut out = Vec::with_capacity(limit.min(1024));
+            if let Some(Value::Closure(step)) = args.get(1).cloned() {
+                for _ in 0..limit {
+                    out.push(cur.clone());
+                    cur = self.call_closure_sync(&step, vec![cur], line)?;
+                }
+            }
+            return Ok(Value::Stream(out));
+        }
+        if name == "Stream::iterateBounded" {
+            let mut cur = args.first().cloned().unwrap_or(Value::Null);
+            let mut out = Vec::new();
+            if let (Some(Value::Closure(pred)), Some(Value::Closure(step))) =
+                (args.get(1).cloned(), args.get(2).cloned())
+            {
+                let mut count = 0usize;
+                while count < self.config.max_array_length {
+                    let keep = self.call_closure_sync(&pred, vec![cur.clone()], line)?;
+                    if !keep.as_bool().unwrap_or(false) {
+                        break;
+                    }
+                    out.push(cur.clone());
+                    cur = self.call_closure_sync(&step, vec![cur], line)?;
+                    count += 1;
+                }
+            }
+            return Ok(Value::Stream(out));
+        }
         if name == "Object::toString" {
             return match args.first() {
                 None | Some(Value::Null) => {
@@ -4105,7 +4237,7 @@ impl Vm {
         }
     }
 
-    fn sort_values_with_comparator_value(
+    pub(crate) fn sort_values_with_comparator_value(
         &mut self,
         items: &mut [Value],
         comp: &Value,
@@ -4482,6 +4614,25 @@ impl Vm {
                 let b = args.get(1).unwrap_or(&Value::Null);
                 let ord = compare_sortable_values(b, a);
                 Ok(Value::Int(match ord {
+                    std::cmp::Ordering::Less => -1,
+                    std::cmp::Ordering::Equal => 0,
+                    std::cmp::Ordering::Greater => 1,
+                }))
+            }
+            ClosureValue::Natural => {
+                let a = args.first().unwrap_or(&Value::Null);
+                let b = args.get(1).unwrap_or(&Value::Null);
+                let ord = compare_sortable_values(a, b);
+                Ok(Value::Int(match ord {
+                    std::cmp::Ordering::Less => -1,
+                    std::cmp::Ordering::Equal => 0,
+                    std::cmp::Ordering::Greater => 1,
+                }))
+            }
+            ClosureValue::CaseInsensitiveOrder => {
+                let a = args.first().map(|v| v.to_java_string().to_lowercase()).unwrap_or_default();
+                let b = args.get(1).map(|v| v.to_java_string().to_lowercase()).unwrap_or_default();
+                Ok(Value::Int(match a.cmp(&b) {
                     std::cmp::Ordering::Less => -1,
                     std::cmp::Ordering::Equal => 0,
                     std::cmp::Ordering::Greater => 1,
@@ -5451,4 +5602,22 @@ pub(crate) fn utf16_last_index_of(haystack: &str, needle: &str, from: Option<i32
         }
     }
     -1
+}
+
+fn format_i64_radix(n: i64, radix: u32) -> String {
+    if n == 0 {
+        return "0".to_string();
+    }
+    let neg = n < 0;
+    let mut u = n.unsigned_abs();
+    let mut digits = Vec::new();
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    while u > 0 {
+        digits.push(DIGITS[(u % radix as u64) as usize] as char);
+        u /= radix as u64;
+    }
+    if neg {
+        digits.push('-');
+    }
+    digits.into_iter().rev().collect()
 }

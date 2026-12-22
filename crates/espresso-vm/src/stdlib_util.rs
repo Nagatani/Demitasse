@@ -631,6 +631,131 @@ pub(crate) fn dispatch_util(
         }
 
         // ===== Set extras =====
+        "Set::first" => {
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(compare_sortable_values);
+                if let Some(first) = items.into_iter().next() {
+                    return Some(Ok(first));
+                }
+            }
+            if let Some(o) = vm.raise_exception_jdk(
+                "NoSuchElementException",
+                None,
+                "空の Set に対して first() を呼び出しました（NoSuchElementException）".to_string(),
+                line,
+            ) {
+                return Some(Err(o));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Set::last" => {
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(compare_sortable_values);
+                if let Some(last) = items.into_iter().last() {
+                    return Some(Ok(last));
+                }
+            }
+            if let Some(o) = vm.raise_exception_jdk(
+                "NoSuchElementException",
+                None,
+                "空の Set に対して last() を呼び出しました（NoSuchElementException）".to_string(),
+                line,
+            ) {
+                return Some(Err(o));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Set::ceiling" | "Set::floor" | "Set::higher" | "Set::lower" => {
+            let target = args.get(1).unwrap_or(&Value::Null);
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(compare_sortable_values);
+                let res = match name {
+                    "Set::ceiling" => items.into_iter().find(|x| compare_sortable_values(x, target) != std::cmp::Ordering::Less),
+                    "Set::higher" => items.into_iter().find(|x| compare_sortable_values(x, target) == std::cmp::Ordering::Greater),
+                    "Set::floor" => items.into_iter().rev().find(|x| compare_sortable_values(x, target) != std::cmp::Ordering::Greater),
+                    "Set::lower" => items.into_iter().rev().find(|x| compare_sortable_values(x, target) == std::cmp::Ordering::Less),
+                    _ => None,
+                };
+                return Some(Ok(res.unwrap_or(Value::Null)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Set::headSet" => {
+            let to = args.get(1).unwrap_or(&Value::Null);
+            let inclusive = args.get(2).and_then(|v| v.as_bool()).unwrap_or(false);
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(compare_sortable_values);
+                let filtered: Vec<Value> = items
+                    .into_iter()
+                    .filter(|x| {
+                        let o = compare_sortable_values(x, to);
+                        o == std::cmp::Ordering::Less || (inclusive && o == std::cmp::Ordering::Equal)
+                    })
+                    .collect();
+                return Some(Ok(Value::Set(Rc::new(RefCell::new(
+                    crate::hash_table::JavaHashSet::from_ordered_elems(filtered),
+                )))));
+            }
+            Some(Ok(Value::new_set(Vec::new())))
+        }
+        "Set::tailSet" => {
+            let from = args.get(1).unwrap_or(&Value::Null);
+            let inclusive = args.get(2).and_then(|v| v.as_bool()).unwrap_or(true);
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(compare_sortable_values);
+                let filtered: Vec<Value> = items
+                    .into_iter()
+                    .filter(|x| {
+                        let o = compare_sortable_values(x, from);
+                        o == std::cmp::Ordering::Greater || (inclusive && o == std::cmp::Ordering::Equal)
+                    })
+                    .collect();
+                return Some(Ok(Value::Set(Rc::new(RefCell::new(
+                    crate::hash_table::JavaHashSet::from_ordered_elems(filtered),
+                )))));
+            }
+            Some(Ok(Value::new_set(Vec::new())))
+        }
+        "Set::subSet" => {
+            let from = args.get(1).unwrap_or(&Value::Null);
+            let to = args.get(2).unwrap_or(&Value::Null);
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(compare_sortable_values);
+                let filtered: Vec<Value> = items
+                    .into_iter()
+                    .filter(|x| {
+                        compare_sortable_values(x, from) != std::cmp::Ordering::Less
+                            && compare_sortable_values(x, to) == std::cmp::Ordering::Less
+                    })
+                    .collect();
+                return Some(Ok(Value::Set(Rc::new(RefCell::new(
+                    crate::hash_table::JavaHashSet::from_ordered_elems(filtered),
+                )))));
+            }
+            Some(Ok(Value::new_set(Vec::new())))
+        }
+        "Set::pollFirst" | "Set::pollLast" => {
+            if let Some(Value::Set(rc)) = args.first() {
+                let mut items = rc.borrow().to_vec();
+                items.sort_by(compare_sortable_values);
+                let chosen = if name == "Set::pollFirst" {
+                    items.into_iter().next()
+                } else {
+                    items.into_iter().last()
+                };
+                if let Some(val) = chosen {
+                    rc.borrow_mut().remove_with(&val, |a, b| vm.values_equal(a, b));
+                    return Some(Ok(val));
+                }
+            }
+            Some(Ok(Value::Null))
+        }
         "Set::addAll" => {
             let items = extract_collection(args.get(1));
             let mut changed = false;
@@ -688,6 +813,199 @@ pub(crate) fn dispatch_util(
         }
 
         // ===== Map extras =====
+        "Map::floorKey" | "Map::ceilingKey" | "Map::higherKey" | "Map::lowerKey" => {
+            let target = args.get(1).unwrap_or(&Value::Null);
+            if let Some(Value::Map(rc)) = args.first() {
+                let mut entries = rc.borrow().entries();
+                entries.sort_by(|a, b| compare_sortable_values(&a.0, &b.0));
+                let res = match name {
+                    "Map::ceilingKey" => entries.into_iter().find(|(k, _)| compare_sortable_values(k, target) != std::cmp::Ordering::Less).map(|(k, _)| k),
+                    "Map::higherKey" => entries.into_iter().find(|(k, _)| compare_sortable_values(k, target) == std::cmp::Ordering::Greater).map(|(k, _)| k),
+                    "Map::floorKey" => entries.into_iter().rev().find(|(k, _)| compare_sortable_values(k, target) != std::cmp::Ordering::Greater).map(|(k, _)| k),
+                    "Map::lowerKey" => entries.into_iter().rev().find(|(k, _)| compare_sortable_values(k, target) == std::cmp::Ordering::Less).map(|(k, _)| k),
+                    _ => None,
+                };
+                return Some(Ok(res.unwrap_or(Value::Null)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::firstEntry" | "Map::lastEntry" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let mut entries = rc.borrow().entries();
+                entries.sort_by(|a, b| compare_sortable_values(&a.0, &b.0));
+                let chosen = if name == "Map::firstEntry" {
+                    entries.into_iter().next()
+                } else {
+                    entries.into_iter().last()
+                };
+                if let Some((k, v)) = chosen {
+                    return Some(Ok(Value::Native(NativeValue::MapEntry(Box::new((k, v))))));
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::headMap" | "Map::tailMap" | "Map::subMap" => {
+            if let Some(Value::Map(rc)) = args.first() {
+                let mut entries = rc.borrow().entries();
+                entries.sort_by(|a, b| compare_sortable_values(&a.0, &b.0));
+                let mut m = crate::hash_table::JavaHashMap::new_linked();
+                match name {
+                    "Map::headMap" => {
+                        let to = args.get(1).unwrap_or(&Value::Null);
+                        let inc = args.get(2).and_then(|v| v.as_bool()).unwrap_or(false);
+                        for (k, v) in entries {
+                            let o = compare_sortable_values(&k, to);
+                            if o == std::cmp::Ordering::Less || (inc && o == std::cmp::Ordering::Equal) {
+                                m.put_with(k, v, |a, b| vm.values_equal(a, b));
+                            }
+                        }
+                    }
+                    "Map::tailMap" => {
+                        let from = args.get(1).unwrap_or(&Value::Null);
+                        let inc = args.get(2).and_then(|v| v.as_bool()).unwrap_or(true);
+                        for (k, v) in entries {
+                            let o = compare_sortable_values(&k, from);
+                            if o == std::cmp::Ordering::Greater || (inc && o == std::cmp::Ordering::Equal) {
+                                m.put_with(k, v, |a, b| vm.values_equal(a, b));
+                            }
+                        }
+                    }
+                    _ => {
+                        let from = args.get(1).unwrap_or(&Value::Null);
+                        let to = args.get(2).unwrap_or(&Value::Null);
+                        for (k, v) in entries {
+                            if compare_sortable_values(&k, from) != std::cmp::Ordering::Less
+                                && compare_sortable_values(&k, to) == std::cmp::Ordering::Less
+                            {
+                                m.put_with(k, v, |a, b| vm.values_equal(a, b));
+                            }
+                        }
+                    }
+                }
+                return Some(Ok(Value::Map(Rc::new(RefCell::new(m)))));
+            }
+            Some(Ok(Value::new_map(Vec::new())))
+        }
+        "PriorityQueue::new" => {
+            let mut items = Vec::new();
+            let mut comparator = None;
+            for arg in args {
+                match arg {
+                    Value::Closure(c) => comparator = Some(c.clone()),
+                    Value::List(rc) => items.extend(rc.borrow().iter().cloned()),
+                    Value::Set(rc) => items.extend(rc.borrow().to_vec()),
+                    Value::Native(NativeValue::PriorityQueue(rc)) => {
+                        items.extend(rc.borrow().items.iter().cloned());
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(ref c) = comparator {
+                let comp_val = Value::Closure(c.clone());
+                if let Err(e) = vm.sort_values_with_comparator_value(&mut items, &comp_val, line) {
+                    return Some(Err(e));
+                }
+            } else {
+                items.sort_by(compare_sortable_values);
+            }
+            Some(Ok(Value::Native(NativeValue::PriorityQueue(Rc::new(RefCell::new(
+                crate::value::PriorityQueueState { items, comparator },
+            ))))))
+        }
+        "PriorityQueue::add" | "PriorityQueue::offer" => {
+            if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
+                let val = args.get(1).cloned().unwrap_or(Value::Null);
+                let comp = rc.borrow().comparator.clone();
+                let mut items = rc.borrow().items.clone();
+                items.push(val);
+                if let Some(c) = comp {
+                    let comp_val = Value::Closure(c);
+                    if let Err(e) = vm.sort_values_with_comparator_value(&mut items, &comp_val, line) {
+                        return Some(Err(e));
+                    }
+                } else {
+                    items.sort_by(compare_sortable_values);
+                }
+                rc.borrow_mut().items = items;
+                return Some(Ok(Value::Bool(true)));
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "PriorityQueue::poll" => {
+            if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if st.items.is_empty() {
+                    return Some(Ok(Value::Null));
+                }
+                return Some(Ok(st.items.remove(0)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "PriorityQueue::peek" => {
+            if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
+                return Some(Ok(rc.borrow().items.first().cloned().unwrap_or(Value::Null)));
+            }
+            Some(Ok(Value::Null))
+        }
+        "PriorityQueue::remove" => {
+            if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
+                if args.len() == 1 {
+                    let mut st = rc.borrow_mut();
+                    if st.items.is_empty() {
+                        drop(st);
+                        if let Some(o) = vm.raise_exception_jdk(
+                            "NoSuchElementException",
+                            None,
+                            "空の PriorityQueue に対して remove() を呼び出しました（NoSuchElementException）".to_string(),
+                            line,
+                        ) {
+                            return Some(Err(o));
+                        }
+                        return Some(Ok(Value::Null));
+                    }
+                    return Some(Ok(st.items.remove(0)));
+                } else {
+                    let target = args.get(1).unwrap_or(&Value::Null);
+                    let mut st = rc.borrow_mut();
+                    if let Some(pos) = st.items.iter().position(|x| vm.values_equal(x, target)) {
+                        st.items.remove(pos);
+                        return Some(Ok(Value::Bool(true)));
+                    }
+                    return Some(Ok(Value::Bool(false)));
+                }
+            }
+            Some(Ok(Value::Bool(false)))
+        }
+        "PriorityQueue::size" => {
+            let len = match args.first() {
+                Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.len() as i32,
+                _ => 0,
+            };
+            Some(Ok(Value::Int(len)))
+        }
+        "PriorityQueue::isEmpty" => {
+            let empty = match args.first() {
+                Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.is_empty(),
+                _ => true,
+            };
+            Some(Ok(Value::Bool(empty)))
+        }
+        "PriorityQueue::clear" => {
+            if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
+                rc.borrow_mut().items.clear();
+            }
+            Some(Ok(Value::Null))
+        }
+        "PriorityQueue::contains" => {
+            let target = args.get(1).unwrap_or(&Value::Null);
+            let found = match args.first() {
+                Some(Value::Native(NativeValue::PriorityQueue(rc))) => {
+                    rc.borrow().items.iter().any(|x| vm.values_equal(x, target))
+                }
+                _ => false,
+            };
+            Some(Ok(Value::Bool(found)))
+        }
         "Map::copyOf" => {
             if let Some(Value::Map(rc)) = args.first() {
                 let mut cloned = rc.borrow().clone();

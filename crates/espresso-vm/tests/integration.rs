@@ -3946,6 +3946,147 @@ fn issue64_javac_static_checks() {
     assert!(err.iter().any(|d| d.message.contains("static でないフィールド 'count'")), "got: {:?}", err);
 }
 
+#[test]
+fn issue65_stdlib_and_generic_lambda_inference() {
+    // 1. PriorityQueue (min-heap, reverseOrder, custom Comparator on int[])
+    let out = run_ok(r#"
+import java.util.*;
+void main() {
+    PriorityQueue<Integer> pq = new PriorityQueue<>();
+    pq.offer(3); pq.offer(1); pq.offer(2);
+    IO.println(pq.peek() + "," + pq.poll() + "," + pq.poll() + "," + pq.poll() + "," + pq.isEmpty());
+
+    PriorityQueue<Integer> maxPq = new PriorityQueue<>(Comparator.reverseOrder());
+    maxPq.add(3); maxPq.add(1); maxPq.add(5);
+    IO.println(maxPq.poll() + "," + maxPq.poll() + "," + maxPq.poll());
+
+    PriorityQueue<int[]> arrPq = new PriorityQueue<>((a, b) -> a[0] - b[0]);
+    arrPq.offer(new int[]{30, 1});
+    arrPq.offer(new int[]{10, 2});
+    arrPq.offer(new int[]{20, 3});
+    int[] top = arrPq.poll();
+    IO.println(top[0] + ":" + top[1]);
+}
+    "#);
+    assert_eq!(out, "1,1,2,3,true\n5,3,1\n10:2\n");
+
+    // 2. Comparator.reverseOrder() / naturalOrder() with List.sort & thenComparing
+    let out = run_ok(r#"
+import java.util.*;
+void main() {
+    List<String> l = new ArrayList<>(List.of("bb", "a", "cc", "aa"));
+    l.sort(Comparator.comparing(String::length).thenComparing(Comparator.reverseOrder()));
+    IO.println(l);
+    l.sort(Comparator.naturalOrder());
+    IO.println(l);
+}
+    "#);
+    assert_eq!(out, "[a, cc, bb, aa]\n[a, aa, bb, cc]\n");
+
+    // 3. TreeSet & TreeMap navigation methods + generic cast ((TreeSet<String>) ts).first()
+    let out = run_ok(r#"
+import java.util.*;
+void main() {
+    Set<String> ts = new TreeSet<>(List.of("cherry", "apple", "banana", "date"));
+    IO.println(((TreeSet<String>) ts).first() + "," + ((TreeSet<String>) ts).last());
+    TreeSet<String> t = (TreeSet<String>) ts;
+    IO.println(t.ceiling("b") + "," + t.floor("c") + "," + t.higher("banana") + "," + t.lower("banana"));
+    IO.println(t.headSet("cherry").size() + "," + t.tailSet("banana").size() + "," + t.subSet("banana", "date").size());
+    IO.println(t.pollFirst() + "," + t.pollLast() + "," + t.size());
+
+    TreeMap<Integer, String> tm = new TreeMap<>();
+    tm.put(3, "c"); tm.put(1, "a"); tm.put(2, "b"); tm.put(4, "d");
+    IO.println(tm.firstKey() + "," + tm.lastKey() + "," + tm.floorKey(2) + "," + tm.ceilingKey(3));
+    IO.println(tm.higherKey(2) + "," + tm.lowerKey(2));
+    IO.println(tm.firstEntry().getKey() + "=" + tm.firstEntry().getValue());
+    IO.println(tm.lastEntry().getKey() + "=" + tm.lastEntry().getValue());
+    IO.println(tm.headMap(3).size() + "," + tm.tailMap(2).size() + "," + tm.subMap(2, 4).size());
+}
+    "#);
+    assert_eq!(
+        out,
+        "apple,date\nbanana,banana,cherry,apple\n2,3,2\napple,date,2\n1,4,2,3\n3,1\n1=a\n4=d\n2,3,2\n"
+    );
+
+    // 4. List.of(array), Arrays.asList(array), Integer[] with null
+    let out = run_ok(r#"
+import java.util.*;
+void main() {
+    String[] arr = {"x", "y", "z"};
+    List<String> l1 = List.of(arr);
+    List<String> l2 = Arrays.asList(arr);
+    IO.println(l1 + " / " + l2);
+    Integer[] is = {1, null, 3};
+    IO.println(Arrays.toString(is));
+}
+    "#);
+    assert_eq!(out, "[x, y, z] / [x, y, z]\n[1, null, 3]\n");
+
+    // 5. Stream.of, Stream.iterate + limit, Integer::intValue, OptionalInt/Double getAsInt/getAsDouble, String::valueOf
+    let out = run_ok(r#"
+import java.util.*;
+import java.util.stream.*;
+void main() {
+    IO.println(Stream.of(3, 1, 2).sorted().toList());
+    IO.println(Stream.iterate(1, i -> i * 2).limit(5).toList());
+    IO.println(Stream.iterate(1, i -> i < 10, i -> i + 3).toList());
+    List<Integer> nums = List.of(10, 20, 30);
+    IO.println(nums.stream().mapToInt(Integer::intValue).sum());
+    int[] a = {4, 1, 9, 2};
+    IO.println(Arrays.stream(a).max().getAsInt() + "," + Arrays.stream(a).min().getAsInt());
+    IO.println(Arrays.stream(a).average().getAsDouble());
+    IO.println(nums.stream().map(String::valueOf).collect(Collectors.joining("-")));
+}
+    "#);
+    assert_eq!(out, "[1, 2, 3]\n[1, 2, 4, 8, 16]\n[1, 4, 7]\n60\n9,1\n4.0\n10-20-30\n");
+
+    // 6. Integer.parseInt(s, radix), Integer.toString(n, radix), Long radix, String.CASE_INSENSITIVE_ORDER, StringTokenizer
+    let out = run_ok(r#"
+import java.util.*;
+void main() {
+    IO.println(Integer.parseInt("ff", 16) + "," + Integer.parseInt("101", 2) + "," + Integer.toString(255, 16));
+    IO.println(Long.parseLong("ff", 16) + "," + Long.toString(255L, 16));
+    String[] names = {"banana", "Apple", "cherry"};
+    Arrays.sort(names, String.CASE_INSENSITIVE_ORDER);
+    IO.println(Arrays.toString(names));
+
+    StringTokenizer st = new StringTokenizer("hello   world\tjava");
+    IO.println(st.countTokens());
+    List<String> toks = new ArrayList<>();
+    while (st.hasMoreTokens()) {
+        toks.add(st.nextToken());
+    }
+    IO.println(toks);
+
+    StringTokenizer st2 = new StringTokenizer("a,b;c", ",;");
+    IO.println(st2.nextToken() + "|" + st2.nextToken() + "|" + st2.nextToken() + "|" + st2.hasMoreTokens());
+}
+    "#);
+    assert_eq!(
+        out,
+        "255,5,ff\n255,ff\n[Apple, banana, cherry]\n3\n[hello, world, java]\na|b|c|false\n"
+    );
+
+    // 7. Generic class generic method lambda type inference: Box<Integer>.map(x -> x * 2)
+    let out = run_ok(r#"
+import java.util.function.Function;
+class Box<T> {
+    private final T value;
+    Box(T value) { this.value = value; }
+    T get() { return value; }
+    <R> Box<R> map(Function<T, R> f) {
+        return new Box<>(f.apply(value));
+    }
+}
+void main() {
+    Box<Integer> b = new Box<>(5);
+    Box<Integer> d = b.map(x -> x * 2);
+    IO.println(d.get());
+}
+    "#);
+    assert_eq!(out, "10\n");
+}
+
 
 
 

@@ -124,6 +124,7 @@ pub enum TypeAnn {
     Comparator,
     Runnable,
     Named(String),
+    Array(Box<TypeAnn>, u8),
     Void,
     Var,
 }
