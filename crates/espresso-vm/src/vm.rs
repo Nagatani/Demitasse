@@ -29,7 +29,7 @@ impl Default for VmConfig {
         Self {
             max_steps: 1_000_000,
             max_call_depth: 8_192,
-            max_stack_size: 16_384,
+            max_stack_size: 1_048_576,
             max_array_length: 10_000_000,
             max_output_bytes: 16 * 1024 * 1024,
             rng_seed: 0x9E37_79B9_7F4A_7C15,
@@ -84,6 +84,8 @@ pub struct Vm {
     list_mod_count: HashMap<usize, u64>,
     list_backing_map: HashMap<usize, Rc<RefCell<crate::hash_table::JavaHashMap>>>,
     list_backing_set: HashMap<usize, Rc<RefCell<crate::hash_table::JavaHashSet>>>,
+    list_sublist_views: HashMap<usize, (Rc<RefCell<Vec<Value>>>, usize, usize)>,
+    initialized_classes: Vec<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +136,7 @@ impl Vm {
                 }
             })
             .collect();
+        let class_count = program.classes.len();
         Self {
             program,
             config,
@@ -158,7 +161,42 @@ impl Vm {
             list_mod_count: HashMap::new(),
             list_backing_map: HashMap::new(),
             list_backing_set: HashMap::new(),
+            list_sublist_views: HashMap::new(),
+            initialized_classes: vec![false; class_count],
         }
+    }
+
+    pub(crate) fn register_sublist_view(
+        &mut self,
+        sub: &Rc<RefCell<Vec<Value>>>,
+        parent: Rc<RefCell<Vec<Value>>>,
+        from: usize,
+        to: usize,
+    ) {
+        let parent_mut = self.list_mutability.get(&(Rc::as_ptr(&parent) as usize)).copied();
+        self.mark_list_mutable(sub);
+        if let Some(m) = parent_mut {
+            self.list_mutability.insert(Rc::as_ptr(sub) as usize, m);
+        }
+        self.list_sublist_views
+            .insert(Rc::as_ptr(sub) as usize, (parent, from, to));
+    }
+
+    fn ensure_class_initialized(&mut self, cid: u16, line: u32) -> Option<VmOutcome> {
+        let idx = cid as usize;
+        if idx < self.initialized_classes.len() && !self.initialized_classes[idx] {
+            self.initialized_classes[idx] = true;
+            if let Some(fid) = self.program.classes[idx].clinit_func_id {
+                let closure = ClosureValue::Function {
+                    func_id: fid,
+                    captures: Vec::new(),
+                };
+                if let Err(e) = self.call_closure_sync(&closure, Vec::new(), line) {
+                    return Some(e);
+                }
+            }
+        }
+        None
     }
 
     pub(crate) fn mark_list_mutable(&mut self, rc: &Rc<RefCell<Vec<Value>>>) {
@@ -252,6 +290,7 @@ impl Vm {
         }
         if let Some(d) = max_call_depth {
             self.config.max_call_depth = d;
+            self.config.max_stack_size = self.config.max_stack_size.max(d.saturating_mul(4));
         }
         if let Some(a) = max_array_length {
             self.config.max_array_length = a;
@@ -1080,10 +1119,20 @@ impl Vm {
                 self.frames[frame_idx].locals[slot as usize] = val;
             }
             OpCode::LoadGlobal(slot) => {
+                if let Some(Some(cid)) = self.program.global_owner_class.get(slot as usize).copied() {
+                    if let Some(err) = self.ensure_class_initialized(cid, line) {
+                        return Some(err);
+                    }
+                }
                 let val = self.globals[slot as usize].clone();
                 self.stack.push(val);
             }
             OpCode::StoreGlobal(slot) => {
+                if let Some(Some(cid)) = self.program.global_owner_class.get(slot as usize).copied() {
+                    if let Some(err) = self.ensure_class_initialized(cid, line) {
+                        return Some(err);
+                    }
+                }
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 self.globals[slot as usize] = val;
             }
@@ -1697,6 +1746,9 @@ impl Vm {
                 }
             }
             OpCode::NewObject(class_id) => {
+                if let Some(err) = self.ensure_class_initialized(class_id, line) {
+                    return Some(err);
+                }
                 let defaults = self.program.classes[class_id as usize]
                     .field_defaults
                     .iter()
@@ -2832,6 +2884,14 @@ impl Vm {
                     return e;
                 }
                 list.borrow_mut().clear();
+                let key = Rc::as_ptr(&list) as usize;
+                if let Some((parent, from, to)) = self.list_sublist_views.get_mut(&key) {
+                    let mut pb = parent.borrow_mut();
+                    let end = (*to).min(pb.len());
+                    let start = (*from).min(end);
+                    pb.drain(start..end);
+                    *to = start;
+                }
                 None
             }
             BuiltinId::ListModCount => {
@@ -3885,9 +3945,9 @@ impl Vm {
                 let elems = list.borrow().clone();
                 let mut kept = Vec::new();
                 let mut removed_any = false;
-                if let Value::Closure(c) = pred {
+                if let Value::Closure(ref c) = pred {
                     for v in elems {
-                        match self.call_closure_sync(&c, vec![v.clone()], line) {
+                        match self.call_closure_sync(c, vec![v.clone()], line) {
                             Ok(Value::Bool(true)) => removed_any = true,
                             Ok(_) => kept.push(v),
                             Err(e) => return Some(e),
@@ -3895,6 +3955,24 @@ impl Vm {
                     }
                 }
                 *list.borrow_mut() = kept;
+                if removed_any {
+                    if let Some(map) = self.list_backing_map.get(&(Rc::as_ptr(&list) as usize)).cloned() {
+                        if let Value::Closure(ref c) = pred {
+                            let entries = map.borrow().entries();
+                            let mut keys_to_remove = Vec::new();
+                            for (k, v) in entries {
+                                match self.call_closure_sync(c, vec![v], line) {
+                                    Ok(Value::Bool(true)) => keys_to_remove.push(k),
+                                    Ok(_) => {}
+                                    Err(e) => return Some(e),
+                                }
+                            }
+                            for k in keys_to_remove {
+                                map.borrow_mut().remove_with(&k, |a, b| self.values_equal(a, b));
+                            }
+                        }
+                    }
+                }
                 self.stack.push(Value::Bool(removed_any));
                 None
             }

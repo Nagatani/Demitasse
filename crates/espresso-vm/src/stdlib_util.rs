@@ -554,10 +554,17 @@ pub(crate) fn dispatch_util(
             let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
             let to = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
             if let Some(Value::List(rc)) = args.first() {
-                let v = rc.borrow();
-                let to = to.min(v.len());
-                let from = from.min(to);
-                return Some(Ok(Value::new_list(v[from..to].to_vec())));
+                let slice = {
+                    let v = rc.borrow();
+                    let to = to.min(v.len());
+                    let from = from.min(to);
+                    (from, to, v[from..to].to_vec())
+                };
+                let sub = Value::new_list(slice.2);
+                if let Value::List(ref sub_rc) = sub {
+                    vm.register_sublist_view(sub_rc, rc.clone(), slice.0, slice.1);
+                }
+                return Some(Ok(sub));
             }
             Some(Ok(Value::new_list(Vec::new())))
         }
@@ -1259,8 +1266,16 @@ pub(crate) fn dispatch_util(
                     }
                 }
                 let removed_any = !to_remove.is_empty();
+                let backing_map = rc.borrow().backing_map.clone();
                 for item in to_remove {
                     rc.borrow_mut().remove_with(&item, |a, b| vm.values_equal(a, b));
+                    if let Some(ref map) = backing_map {
+                        let key_to_remove = match &item {
+                            Value::Native(NativeValue::MapEntry(pair)) => &pair.0,
+                            other => other,
+                        };
+                        map.borrow_mut().remove_with(key_to_remove, |a, b| vm.values_equal(a, b));
+                    }
                 }
                 return Some(Ok(Value::Bool(removed_any)));
             }

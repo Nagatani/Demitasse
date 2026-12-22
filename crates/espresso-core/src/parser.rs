@@ -724,6 +724,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            static_inits: Vec::new(),
             instance_inits: Vec::new(),
             enclosing_class: None,
             span: start.merge(name_span),
@@ -883,6 +884,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            static_inits: Vec::new(),
             instance_inits: Vec::new(),
             enclosing_class: None,
             span: start.merge(name_span),
@@ -1153,7 +1155,8 @@ impl Parser {
                         span: *cspan,
                     }],
                     methods: cmethods.clone(),
-                    instance_inits: Vec::new(),
+                    static_inits: Vec::new(),
+            instance_inits: Vec::new(),
                     private_fields: Vec::new(),
                     private_methods: Vec::new(),
             enclosing_class: None,
@@ -1387,7 +1390,17 @@ impl Parser {
                         kind: ExprKind::NewObject {
                             class_name: "IllegalArgumentException".to_string(),
                             args: vec![Expr {
-                                kind: ExprKind::Ident("__n".to_string()),
+                                kind: ExprKind::Binary {
+                                    op: BinaryOp::Add,
+                                    left: Box::new(Expr {
+                                        kind: ExprKind::StringLit(format!("No enum constant {}.", enum_name)),
+                                        span: start,
+                                    }),
+                                    right: Box::new(Expr {
+                                        kind: ExprKind::Ident("__n".to_string()),
+                                        span: start,
+                                    }),
+                                },
                                 span: start,
                             }],
                         },
@@ -1428,6 +1441,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            static_inits: Vec::new(),
             instance_inits: Vec::new(),
             enclosing_class: None,
             span: start.merge(name_span),
@@ -1530,6 +1544,7 @@ impl Parser {
         let mut fields = Vec::new();
         let mut constructors = Vec::new();
         let mut class_methods = Vec::new();
+        let mut class_static_inits = Vec::new();
         let mut instance_inits = Vec::new();
         let mut private_fields = Vec::new();
         let mut private_methods = Vec::new();
@@ -1548,7 +1563,7 @@ impl Parser {
             if self.peek_kind() == &TokenKind::LBrace {
                 if let Some(stmts) = self.parse_block_stmts() {
                     if is_static {
-                        self.static_inits.push(stmts);
+                        class_static_inits.push(stmts);
                     } else {
                         instance_inits.push(stmts);
                     }
@@ -1811,12 +1826,15 @@ impl Parser {
                 fields,
                 constructors,
                 methods: class_methods,
+                static_inits: class_static_inits,
                 instance_inits,
                 private_fields,
                 private_methods,
                 enclosing_class: None,
                 span: start.merge(name_span),
             });
+        } else {
+            self.static_inits.extend(class_static_inits);
         }
     }
 
@@ -3735,7 +3753,8 @@ impl Parser {
                         fields,
                         constructors: Vec::new(),
                         methods,
-                        instance_inits: Vec::new(),
+                        static_inits: Vec::new(),
+            instance_inits: Vec::new(),
                         private_fields: Vec::new(),
                         private_methods: Vec::new(),
             enclosing_class: None,

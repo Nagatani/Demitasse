@@ -28,6 +28,7 @@ pub struct ClassDecl {
     pub fields: Vec<FieldDecl>,
     pub constructors: Vec<ConstructorDecl>,
     pub methods: Vec<MethodDecl>,
+    pub static_inits: Vec<Vec<Stmt>>,
     pub instance_inits: Vec<Vec<Stmt>>,
     pub private_fields: Vec<String>,
     pub private_methods: Vec<String>,

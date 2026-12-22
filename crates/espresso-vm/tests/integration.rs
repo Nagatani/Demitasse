@@ -4439,6 +4439,25 @@ public class Main {
     assert_eq!(out, "P\ntrue\n");
 }
 
+#[test]
+fn issue80_deep_recursion_with_high_call_depth() {
+    let source = r#"
+int depth(int n) {
+    if (n <= 0) return 0;
+    return 1 + depth(n - 1);
+}
+void main() {
+    IO.println(depth(20000));
+}
+"#;
+    let prog = compile(source).expect("compile failed");
+    let mut vm = Vm::new(prog, VmConfig::default());
+    vm.set_limits(Some(5_000_000), Some(500_000), None, None);
+    let outcome = vm.run();
+    assert!(matches!(outcome, VmOutcome::Finished { .. }), "unexpected outcome: {:?}", outcome);
+    assert_eq!(vm.output(), "20000\n");
+}
+
 
 
 
