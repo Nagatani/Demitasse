@@ -138,7 +138,13 @@ impl Parser {
                     Vec::new()
                 };
                 if let Some(mut ty) = self.parse_type_ref() {
-                    if let Some((name, name_span)) = self.expect_ident("メソッド名または変数名") {
+                    if self.peek_kind() == &TokenKind::LParen && ty.dims == 0 && ty.type_args.is_empty() {
+                        self.error(
+                            "メソッドの戻り値の型（void / int など）が必要です",
+                            decl_start,
+                        );
+                        self.synchronize_top_level();
+                    } else if let Some((name, name_span)) = self.expect_ident("メソッド名または変数名") {
                         if !is_final && self.peek_kind() == &TokenKind::LParen {
                             if let Some(mut m) = self.parse_method_rest(
                                 ty,
@@ -1574,7 +1580,13 @@ impl Parser {
                     Vec::new()
                 };
                 if let Some(mut ty) = self.parse_type_ref() {
-                    if let Some((member_name, member_name_span)) = self.expect_ident("メンバー名") {
+                    if self.peek_kind() == &TokenKind::LParen && ty.dims == 0 && ty.type_args.is_empty() {
+                        self.error(
+                            "メソッドの戻り値の型（void / int など）が必要です",
+                            member_start,
+                        );
+                        self.synchronize_top_level();
+                    } else if let Some((member_name, member_name_span)) = self.expect_ident("メンバー名") {
                         if !is_final && self.peek_kind() == &TokenKind::LParen {
                             // Method declaration
                             if let Some(mut m) = self.parse_method_rest(
@@ -1953,6 +1965,14 @@ impl Parser {
                     kind: StmtKind::Empty,
                     span: start,
                 })
+            }
+            TokenKind::KwElse => {
+                self.advance();
+                self.error(
+                    "'else' に対応する 'if' がありません（if の後に複数の文を書くときは { } で囲んでください）",
+                    start,
+                );
+                None
             }
             TokenKind::LBrace => {
                 let stmts = self.parse_block_stmts()?;
@@ -4308,7 +4328,13 @@ impl Parser {
             self.advance();
             true
         } else {
-            let span = self.current_span();
+            let span = if *expected == TokenKind::Semicolon
+                || (*expected == TokenKind::RBrace && self.is_eof())
+            {
+                self.prev_span()
+            } else {
+                self.current_span()
+            };
             self.error(format!("{} が必要です", label), span);
             false
         }
