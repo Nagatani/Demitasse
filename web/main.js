@@ -214,7 +214,9 @@ void main() {
     files: [
       {
         name: "Main.java",
-        code: `public class Main {
+        code: `import java.util.List;
+
+public class Main {
     public static void main(String[] args) {
         var list = List.of(
             new Student("田中", 88),
