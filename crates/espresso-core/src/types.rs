@@ -192,6 +192,18 @@ impl ElemType {
             ElemType::Object => "Object".to_string(),
         }
     }
+
+    pub fn boxed_display_name(self) -> String {
+        match self {
+            ElemType::Int => "Integer".to_string(),
+            ElemType::Long => "Long".to_string(),
+            ElemType::Float => "Float".to_string(),
+            ElemType::Double => "Double".to_string(),
+            ElemType::Char => "Character".to_string(),
+            ElemType::Boolean => "Boolean".to_string(),
+            other => other.display_name(),
+        }
+    }
 }
 
 /// Espresso で扱う型
@@ -361,11 +373,11 @@ impl Type {
                 }
                 s
             }
-            Type::List(elem) => format!("List<{}>", elem.display_name()),
-            Type::Set(elem) => format!("Set<{}>", elem.display_name()),
-            Type::Map(k, v) => format!("Map<{}, {}>", k.display_name(), v.display_name()),
-            Type::Optional(t) => format!("Optional<{}>", t.display_name()),
-            Type::Stream(t) => format!("Stream<{}>", t.display_name()),
+            Type::List(elem) => format!("List<{}>", elem.boxed_display_name()),
+            Type::Set(elem) => format!("Set<{}>", elem.boxed_display_name()),
+            Type::Map(k, v) => format!("Map<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
+            Type::Optional(t) => format!("Optional<{}>", t.boxed_display_name()),
+            Type::Stream(t) => format!("Stream<{}>", t.boxed_display_name()),
             Type::StringBuilder => "StringBuilder".to_string(),
             Type::Predicate(t) => format!("Predicate<{}>", t.display_name()),
             Type::Function(a, r) => format!("Function<{}, {}>", a.display_name(), r.display_name()),

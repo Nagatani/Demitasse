@@ -2863,10 +2863,23 @@ impl Analyzer {
                     }
                 }
                 if tt.ty != Type::Error {
-                    self.error(
-                        format!("{} 型にフィールド '.{}' は存在しません", self.format_type(tt.ty), name),
-                        expr.span,
-                    );
+                    let msg = if tt.ty == Type::String && name == "length" {
+                        "String 型にフィールド '.length' は存在しません（文字列の長さは length ではなく length() メソッドで取得します）".to_string()
+                    } else if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+                        && name == "length"
+                    {
+                        format!(
+                            "{} 型にフィールド '.length' は存在しません（要素数は length ではなく size() メソッドで取得します）",
+                            self.format_type(tt.ty)
+                        )
+                    } else {
+                        format!(
+                            "{} 型にフィールド '.{}' は存在しません",
+                            self.format_type(tt.ty),
+                            name
+                        )
+                    };
+                    self.error(msg, expr.span);
                 }
                 TypedExpr {
                     kind: TypedExprKind::NullLit,
@@ -2934,10 +2947,23 @@ impl Analyzer {
                     }
                 }
                 if tt.ty != Type::Error {
-                    self.error(
-                        format!("{} 型にフィールド '.{}' は存在しません", self.format_type(tt.ty), name),
-                        expr.span,
-                    );
+                    let msg = if tt.ty == Type::String && name == "length" {
+                        "String 型にフィールド '.length' は存在しません（文字列の長さは length ではなく length() メソッドで取得します）".to_string()
+                    } else if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+                        && name == "length"
+                    {
+                        format!(
+                            "{} 型にフィールド '.length' は存在しません（要素数は length ではなく size() メソッドで取得します）",
+                            self.format_type(tt.ty)
+                        )
+                    } else {
+                        format!(
+                            "{} 型にフィールド '.{}' は存在しません",
+                            self.format_type(tt.ty),
+                            name
+                        )
+                    };
+                    self.error(msg, expr.span);
                 }
                 TypedExpr {
                     kind: TypedExprKind::NullLit,
@@ -5146,10 +5172,15 @@ impl Analyzer {
                 return self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
             }
             if tt.ty != Type::Error {
-                self.error(
-                    format!("{} 型にメソッド '.{}' は存在しません", self.format_type(tt.ty), name),
-                    span,
-                );
+                let msg = if tt.ty.is_array() && name == "length" {
+                    format!(
+                        "{} 型にメソッド '.length()' は存在しません（配列の長さは length() ではなく length（括弧なし）で取得します）",
+                        self.format_type(tt.ty)
+                    )
+                } else {
+                    format!("{} 型にメソッド '.{}' は存在しません", self.format_type(tt.ty), name)
+                };
+                self.error(msg, span);
             }
             return TypedExpr {
                 kind: TypedExprKind::NullLit,
@@ -7653,10 +7684,24 @@ impl Analyzer {
                 }
             }
             _ => {
-                self.error(
-                    format!("未対応のメソッド呼び出し '{}.{}' です", prefix, name),
-                    span,
-                );
+                let candidates: &[&str] = if prefix == "IO" {
+                    &["println", "print", "printf", "readln"]
+                } else {
+                    &["println", "print", "printf"]
+                };
+                let suggestion = candidates
+                    .iter()
+                    .copied()
+                    .find(|&c| is_close_typo(name, c));
+                let msg = if let Some(sug) = suggestion {
+                    format!(
+                        "メソッド '{}.{}' は存在しません（もしかして '{}' ですか？）",
+                        prefix, name, sug
+                    )
+                } else {
+                    format!("メソッド '{}.{}' は存在しません", prefix, name)
+                };
+                self.error(msg, span);
                 TypedExpr {
                     kind: TypedExprKind::NullLit,
                     ty: Type::Error,
@@ -7993,7 +8038,21 @@ impl Analyzer {
         let candidates = match self.functions.get(name).cloned() {
             Some(c) => c,
             None => {
-                self.error(format!("未定義のメソッド '{}' です", name), span);
+                let has_instance_method = self
+                    .classes
+                    .iter()
+                    .any(|c| c.methods.contains_key(name));
+                if has_instance_method {
+                    self.error(
+                        format!(
+                            "static でないメソッド '{}' は static メソッドから直接呼び出せません（メソッドに static を付けるか、インスタンス経由で呼び出してください）",
+                            name
+                        ),
+                        span,
+                    );
+                } else {
+                    self.error(format!("未定義のメソッド '{}' です", name), span);
+                }
                 return TypedExpr {
                     kind: TypedExprKind::NullLit,
                     ty: Type::Error,
@@ -10389,4 +10448,30 @@ fn stmt_contains_break(stmt: &TypedStmt) -> bool {
         | TypedStmtKind::Switch { .. } => false,
         _ => false,
     }
+}
+
+fn is_close_typo(actual: &str, candidate: &str) -> bool {
+    let a: Vec<char> = actual.chars().collect();
+    let b: Vec<char> = candidate.chars().collect();
+    let m = a.len();
+    let n = b.len();
+    if m.abs_diff(n) > 2 {
+        return false;
+    }
+    let mut dp = vec![vec![0usize; n + 1]; m + 1];
+    for (i, row) in dp.iter_mut().enumerate().take(m + 1) {
+        row[0] = i;
+    }
+    for (j, cell) in dp[0].iter_mut().enumerate().take(n + 1) {
+        *cell = j;
+    }
+    for i in 1..=m {
+        for j in 1..=n {
+            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            dp[i][j] = (dp[i - 1][j] + 1)
+                .min(dp[i][j - 1] + 1)
+                .min(dp[i - 1][j - 1] + cost);
+        }
+    }
+    dp[m][n] <= 2
 }

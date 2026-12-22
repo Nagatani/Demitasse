@@ -3518,6 +3518,89 @@ fn issue35_javac_strict_checks_fullwidth_public_class_imports_and_primitive_gene
     assert!(compile("void main() { List<int[]> a = new ArrayList<>(); IO.println(a.size()); }").is_ok());
 }
 
+#[test]
+fn issue42_error_line_numbers_and_beginner_friendly_messages() {
+    // 1. Missing semicolon reports the line where ';' is missing, not the next line
+    let src_semi = "void main() {\n    int x = 1\n    IO.println(x);\n}\n";
+    let err = compile(src_semi).unwrap_err();
+    assert_eq!(err[0].span.line, 2, "expected missing ';' on line 2, got: {:?}", err);
+
+    let src_last_semi = "void main() {\n    IO.println(1)\n}\n";
+    let err = compile(src_last_semi).unwrap_err();
+    assert_eq!(err[0].span.line, 2, "expected missing ';' on line 2, got: {:?}", err);
+
+    // 2. Missing '}' at EOF reports the last token's line, not EOF+1
+    let src_brace = "void main() {\n    if (true) {\n        IO.println(1);\n    }\n";
+    let err = compile(src_brace).unwrap_err();
+    assert_eq!(err[0].span.line, 4, "expected missing '}}' on line 4, got: {:?}", err);
+
+    // 3. Calling non-static method from static main gives clear message
+    let src_static = r#"
+        public class Main {
+            int add(int a, int b) { return a + b; }
+            public static void main(String[] args) {
+                IO.println(add(1, 2));
+            }
+        }
+    "#;
+    let err = compile(src_static).unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("static でないメソッド 'add'")),
+        "expected non-static method error, got: {:?}",
+        err
+    );
+
+    // 4. System.out.printin typo suggests println
+    let err = compile(r#"void main() { System.out.printin("a"); }"#).unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("存在しません") && d.message.contains("println")),
+        "expected typo suggestion for println, got: {:?}",
+        err
+    );
+
+    // 5. Stray else gives clear message
+    let err = compile("void main() { if (true) IO.println(1); IO.println(2); else IO.println(3); }").unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("'else' に対応する 'if' がありません")),
+        "expected stray else error, got: {:?}",
+        err
+    );
+
+    // 6. Missing return type in top-level method and class method
+    let err = compile("add(int a, int b) { return a + b; }\nvoid main() {}\n").unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("戻り値の型")),
+        "expected missing return type error, got: {:?}",
+        err
+    );
+    let err = compile("public class Main { public static main(String[] args) {} }").unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("戻り値の型")),
+        "expected missing return type error in class, got: {:?}",
+        err
+    );
+
+    // 7. List<Integer>.length displays List<Integer> and hints size(); String.length hints length(); array.length() hints length
+    let err = compile("void main() { List<Integer> l = new ArrayList<>(); IO.println(l.length); }").unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("List<Integer>") && d.message.contains("size()")),
+        "expected List<Integer> size() hint, got: {:?}",
+        err
+    );
+    let err = compile(r#"void main() { String s = "a"; IO.println(s.length); }"#).unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("length()")),
+        "expected String length() hint, got: {:?}",
+        err
+    );
+    let err = compile("void main() { int[] a = {1}; IO.println(a.length()); }").unwrap_err();
+    assert!(
+        err.iter().any(|d| d.message.contains("括弧なし")),
+        "expected array length hint, got: {:?}",
+        err
+    );
+}
+
 
 
 
