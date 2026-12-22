@@ -322,6 +322,8 @@ pub enum ExprKind {
     CharLit(u16),
     BoolLit(bool),
     StringLit(String),
+    /// `Foo.class`
+    ClassLit(String),
     NullLit,
     This,
     Super,

@@ -155,7 +155,7 @@ pub(crate) fn dispatch_util_extra(
                 if let Some(tok) = next_token(&mut st) {
                     return Some(Ok(Value::str(tok)));
                 }
-                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
                     return Some(Err(o));
                 }
             }
@@ -172,7 +172,7 @@ pub(crate) fn dispatch_util_extra(
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
                 if st.pos >= st.text.len() {
-                    if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次の行がありません".to_string(), line) {
+                    if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", Some("No line found".to_string()), "Scanner に次の行がありません".to_string(), line) {
                         return Some(Err(o));
                     }
                     return Some(Ok(Value::str(String::new())));
@@ -208,13 +208,16 @@ pub(crate) fn dispatch_util_extra(
                     }
                     st.pos = old_pos;
                     drop(st);
-                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("整数として読み込めません: '{}'", tok), line) {
+                    // 整数だが範囲外なら、JDK のメッセージには入力が入る
+                    let is_integer = tok.trim_start_matches(['+', '-']).bytes().all(|b| b.is_ascii_digit());
+                    let jdk = is_integer.then(|| format!("For input string: \"{tok}\""));
+                    if let Some(o) = vm.raise_exception_jdk("InputMismatchException", jdk, format!("整数として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
                     }
                     return Some(Ok(Value::Int(0)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
                     return Some(Err(o));
                 }
             }
@@ -238,13 +241,13 @@ pub(crate) fn dispatch_util_extra(
                     }
                     st.pos = old_pos;
                     drop(st);
-                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("long 整数として読み込めません: '{}'", tok), line) {
+                    if let Some(o) = vm.raise_exception_jdk("InputMismatchException", None, format!("long 整数として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
                     }
                     return Some(Ok(Value::Long(0)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
                     return Some(Err(o));
                 }
             }
@@ -268,13 +271,13 @@ pub(crate) fn dispatch_util_extra(
                     }
                     st.pos = old_pos;
                     drop(st);
-                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("float として読み込めません: '{}'", tok), line) {
+                    if let Some(o) = vm.raise_exception_jdk("InputMismatchException", None, format!("float として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
                     }
                     return Some(Ok(Value::Float(0.0)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
                     return Some(Err(o));
                 }
             }
@@ -298,13 +301,13 @@ pub(crate) fn dispatch_util_extra(
                     }
                     st.pos = old_pos;
                     drop(st);
-                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("実数として読み込めません: '{}'", tok), line) {
+                    if let Some(o) = vm.raise_exception_jdk("InputMismatchException", None, format!("実数として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
                     }
                     return Some(Ok(Value::Double(0.0)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
                     return Some(Err(o));
                 }
             }
@@ -332,13 +335,13 @@ pub(crate) fn dispatch_util_extra(
                     }
                     st.pos = old_pos;
                     drop(st);
-                    if let Some(o) = vm.raise_exception("InputMismatchException", format!("真偽値として読み込めません: '{}'", tok), line) {
+                    if let Some(o) = vm.raise_exception_jdk("InputMismatchException", None, format!("真偽値として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
                     }
                     return Some(Ok(Value::Bool(false)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception("NoSuchElementException", "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
                     return Some(Err(o));
                 }
             }
@@ -689,6 +692,12 @@ pub(crate) fn dispatch_util_extra(
             }
             other => other.cloned().unwrap_or(Value::Null),
         })),
+        "OptionalLong::from" => Some(Ok(match args.first() {
+            Some(Value::Optional(v)) => {
+                Value::Native(NativeValue::OptionalLong(v.as_ref().and_then(|v| v.as_long())))
+            }
+            other => other.cloned().unwrap_or(Value::Null),
+        })),
         "OptionalDouble::from" => Some(Ok(match args.first() {
             Some(Value::Optional(v)) => Value::Native(NativeValue::OptionalDouble(match v.as_deref() {
                 Some(Value::Double(d)) => Some(*d),
@@ -699,13 +708,15 @@ pub(crate) fn dispatch_util_extra(
         })),
         "OptionalInt::toOptional" => Some(Ok(match args.first() {
             Some(Value::Native(NativeValue::OptionalInt(n))) => Value::Optional(n.map(|n| Value::Int(n).into())),
+            Some(Value::Native(NativeValue::OptionalLong(n))) => Value::Optional(n.map(|n| Value::Long(n).into())),
             Some(Value::Native(NativeValue::OptionalDouble(d))) => Value::Optional(d.map(|d| Value::Double(d).into())),
             other => other.cloned().unwrap_or(Value::Null),
         })),
         "Boxed::compareTo" => match (args.first(), args.get(1)) {
             (Some(Value::Null) | None, _) | (_, Some(Value::Null) | None) => {
-                match vm.raise_exception(
+                match vm.raise_exception_jdk(
                     "NullPointerException",
+                    None,
                     "null に対して compareTo を呼び出しました（NullPointerException）".to_string(),
                     line,
                 ) {
@@ -717,7 +728,7 @@ pub(crate) fn dispatch_util_extra(
                 Some(Ok(Value::Int(i32::from(*a) - i32::from(*b))))
             }
             (Some(a), Some(b)) => {
-                Some(vm.compare_values_natural(a, b, line).map(|o| Value::Int(o as i32)))
+                Some(vm.natural_compare_result(a, b, line).map(Value::Int))
             }
         },
         "OptionalInt::empty" => Some(Ok(Value::Native(NativeValue::OptionalInt(None)))),
@@ -732,7 +743,7 @@ pub(crate) fn dispatch_util_extra(
         "OptionalInt::getAsInt" => match args.first() {
             Some(Value::Native(NativeValue::OptionalInt(Some(n)))) => Some(Ok(Value::Int(*n))),
             _ => {
-                if let Some(o) = vm.raise_exception("NoSuchElementException", "空の OptionalInt です".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", Some("No value present".to_string()), "空の OptionalInt です".to_string(), line) {
                     return Some(Err(o));
                 }
                 Some(Ok(Value::Int(0)))
@@ -762,7 +773,7 @@ pub(crate) fn dispatch_util_extra(
         "OptionalDouble::getAsDouble" => match args.first() {
             Some(Value::Native(NativeValue::OptionalDouble(Some(d)))) => Some(Ok(Value::Double(*d))),
             _ => {
-                if let Some(o) = vm.raise_exception("NoSuchElementException", "空の OptionalDouble です".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", Some("No value present".to_string()), "空の OptionalDouble です".to_string(), line) {
                     return Some(Err(o));
                 }
                 Some(Ok(Value::Double(0.0)))

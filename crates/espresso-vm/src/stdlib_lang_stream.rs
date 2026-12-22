@@ -1,5 +1,6 @@
 use crate::value::{ClosureValue, Value};
 use crate::vm::{Vm, VmOutcome};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 pub(crate) fn dispatch_lang_stream(
@@ -274,7 +275,7 @@ pub(crate) fn dispatch_lang_stream(
             Some(Value::Str(s)) => match s.trim().parse::<i32>() {
                 Ok(n) => Some(Ok(Value::Int(n))),
                 Err(_) => {
-                    if let Some(o) = vm.raise_exception("NumberFormatException", format!("整数に変換できません: '{}'", s), line) {
+                    if let Some(o) = vm.raise_exception_jdk("NumberFormatException", Some(format!("For input string: \"{}\"", s)), format!("整数に変換できません: '{}'", s), line) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Int(0)))
@@ -499,7 +500,7 @@ pub(crate) fn dispatch_lang_stream(
             Some(Value::Str(s)) => match s.trim().parse::<f64>() {
                 Ok(d) => Some(Ok(Value::Double(d))),
                 Err(_) => {
-                    if let Some(o) = vm.raise_exception("NumberFormatException", format!("実数に変換できません: '{}'", s), line) {
+                    if let Some(o) = vm.raise_exception_jdk("NumberFormatException", Some(format!("For input string: \"{}\"", s)), format!("実数に変換できません: '{}'", s), line) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Double(0.0)))
@@ -588,8 +589,9 @@ pub(crate) fn dispatch_lang_stream(
             let end = arg_i32(args.get(2));
             let units: Vec<u16> = s.encode_utf16().collect();
             if begin < 0 || end < begin || (end as usize) > units.len() {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "IndexOutOfBoundsException",
+                    Some(format!("Range [{}, {}) out of bounds for length {}", begin, end, units.len())),
                     format!("codePointCount({}, {}) が文字列の範囲外です（長さ: {}）", begin, end, units.len()),
                     line,
                 ) {
@@ -605,8 +607,9 @@ pub(crate) fn dispatch_lang_stream(
             let idx = arg_i32(args.get(1));
             let units: Vec<u16> = s.encode_utf16().collect();
             if idx < 0 || (idx as usize) >= units.len() {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "StringIndexOutOfBoundsException",
+                    Some(format!("Index {} out of bounds for length {}", idx, units.len())),
                     format!("codePointAt({}) が文字列の範囲外です（長さ: {}）", idx, units.len()),
                     line,
                 ) {
@@ -637,12 +640,12 @@ pub(crate) fn dispatch_lang_stream(
         "String::compareTo" => {
             let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Int(a.cmp(&b) as i32)))
+            Some(Ok(Value::Int(crate::vm::compare_strings(&a, &b))))
         }
         "String::compareToIgnoreCase" => {
-            let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default().to_lowercase();
-            let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default().to_lowercase();
-            Some(Ok(Value::Int(a.cmp(&b) as i32)))
+            let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Int(crate::vm::compare_strings_ignore_case(&a, &b))))
         }
         "String::concat" => {
             let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
@@ -656,6 +659,16 @@ pub(crate) fn dispatch_lang_stream(
         }
         "StringBuilder::setLength" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
+                let requested = arg_i32(args.get(1));
+                if requested < 0 {
+                    let outcome = vm.raise_exception_jdk(
+                        "StringIndexOutOfBoundsException",
+                        Some(format!("String index out of range: {requested}")),
+                        format!("StringBuilder.setLength に負の長さ（{requested}）は指定できません"),
+                        line,
+                    );
+                    return Some(outcome.map_or(Ok(Value::Null), Err));
+                }
                 let new_len = arg_i32(args.get(1)).max(0) as usize;
                 let mut s = rc.borrow_mut();
                 let cur_chars: Vec<char> = s.chars().collect();
@@ -669,8 +682,17 @@ pub(crate) fn dispatch_lang_stream(
             }
             Some(Ok(Value::Null))
         }
+        "StringBuilder::withCapacity" => {
+            let capacity = arg_i32(args.first());
+            if capacity < 0 {
+                let outcome = vm.raise_exception("NegativeArraySizeException", capacity.to_string(), line);
+                return Some(outcome.map_or(Ok(Value::Null), Err));
+            }
+            Some(Ok(Value::StringBuilder(Rc::new(RefCell::new(String::new())))))
+        }
         "StringBuilder::insert" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
+                try_vm!(check_sb_range(vm, rc, arg_i32(args.get(1)), None, "insert", line));
                 let offset = arg_i32(args.get(1)).max(0) as usize;
                 let ins = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
                 let mut s = rc.borrow_mut();
@@ -685,6 +707,9 @@ pub(crate) fn dispatch_lang_stream(
         }
         "StringBuilder::delete" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
+                let len = crate::vm::utf16_len(&rc.borrow()) as i32;
+                let to = arg_i32(args.get(2)).min(len);
+                try_vm!(check_sb_range(vm, rc, arg_i32(args.get(1)), Some(to), "delete", line));
                 let start = arg_i32(args.get(1)).max(0) as usize;
                 let end = arg_i32(args.get(2)).max(0) as usize;
                 let mut s = rc.borrow_mut();
@@ -699,6 +724,7 @@ pub(crate) fn dispatch_lang_stream(
         }
         "StringBuilder::deleteCharAt" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
+                try_vm!(check_sb_index(vm, rc, arg_i32(args.get(1)), "deleteCharAt", line));
                 let idx = arg_i32(args.get(1)).max(0) as usize;
                 let mut s = rc.borrow_mut();
                 let mut chars: Vec<char> = s.chars().collect();
@@ -712,6 +738,7 @@ pub(crate) fn dispatch_lang_stream(
         }
         "StringBuilder::setCharAt" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
+                try_vm!(check_sb_index(vm, rc, arg_i32(args.get(1)), "setCharAt", line));
                 let idx = arg_i32(args.get(1)).max(0) as usize;
                 let ch = match args.get(2) {
                     Some(Value::Char(c)) => char::from_u32(*c as u32).unwrap_or('\0'),
@@ -728,6 +755,9 @@ pub(crate) fn dispatch_lang_stream(
         }
         "StringBuilder::replace" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
+                let len = crate::vm::utf16_len(&rc.borrow()) as i32;
+                let to = arg_i32(args.get(2)).min(len);
+                try_vm!(check_sb_range(vm, rc, arg_i32(args.get(1)), Some(to), "replace", line));
                 let start = arg_i32(args.get(1)).max(0) as usize;
                 let end = arg_i32(args.get(2)).max(0) as usize;
                 let rep = args.get(3).map(|v| v.to_java_string()).unwrap_or_default();
@@ -749,6 +779,7 @@ pub(crate) fn dispatch_lang_stream(
         }
         "StringBuilder::charAt" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
+                try_vm!(check_sb_index(vm, rc, arg_i32(args.get(1)), "charAt", line));
                 let idx = arg_i32(args.get(1));
                 let s = rc.borrow();
                 if idx >= 0 {
@@ -761,6 +792,8 @@ pub(crate) fn dispatch_lang_stream(
         }
         "StringBuilder::substring" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
+                let to = args.get(2).map(|v| arg_i32(Some(v)));
+                try_vm!(check_sb_range(vm, rc, arg_i32(args.get(1)), to, "substring", line));
                 let s = rc.borrow();
                 let ulen = crate::vm::utf16_len(&s);
                 let start = (arg_i32(args.get(1)).max(0) as usize).min(ulen);
@@ -893,8 +926,9 @@ pub(crate) fn dispatch_lang_stream(
             let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10) as u32;
             match i64::from_str_radix(s.trim(), radix) {
                 Ok(n) => Some(Ok(Value::Long(n))),
-                Err(_) => Some(match vm.raise_exception(
+                Err(_) => Some(match vm.raise_exception_jdk(
                     "NumberFormatException",
+                    Some(format!("For input string: \"{}\"", s)),
                     format!("文字列 '{}' を long 型に変換できません（NumberFormatException）", s),
                     line,
                 ) {
@@ -920,8 +954,9 @@ pub(crate) fn dispatch_lang_stream(
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             match s.trim().parse::<f32>() {
                 Ok(f) => Some(Ok(Value::Float(f))),
-                Err(_) => Some(match vm.raise_exception(
+                Err(_) => Some(match vm.raise_exception_jdk(
                     "NumberFormatException",
+                    Some(format!("For input string: \"{}\"", s)),
                     format!("文字列 '{}' を float 型に変換できません（NumberFormatException）", s),
                     line,
                 ) {
@@ -1003,11 +1038,15 @@ pub(crate) fn dispatch_lang_stream(
         "Math::maxFloat" | "Math::minFloat" => {
             let a = args.first().and_then(|v| v.as_float()).unwrap_or(0.0);
             let b = args.get(1).and_then(|v| v.as_float()).unwrap_or(0.0);
-            Some(Ok(Value::Float(if name == "Math::maxFloat" { a.max(b) } else { a.min(b) })))
+            Some(Ok(Value::Float(if name == "Math::maxFloat" {
+                crate::vm::java_max(a.into(), b.into()) as f32
+            } else {
+                -crate::vm::java_max((-a).into(), (-b).into()) as f32
+            })))
         }
         "Math::roundFloat" => {
             let a = args.first().and_then(|v| v.as_float()).unwrap_or(0.0) as f64;
-            Some(Ok(Value::Int((a + 0.5).floor() as i32)))
+            Some(Ok(Value::Int(crate::vm::java_round(a) as i32)))
         }
 
         _ => None,
@@ -1048,6 +1087,49 @@ fn arg_f64(v: Option<&Value>) -> f64 {
         Some(Value::Int(n)) => *n as f64,
         _ => 0.0,
     }
+}
+
+fn check_sb_index(
+    vm: &mut Vm,
+    sb: &Rc<RefCell<String>>,
+    index: i32,
+    method: &str,
+    line: u32,
+) -> Result<(), VmOutcome> {
+    let len = crate::vm::utf16_len(&sb.borrow()) as i32;
+    if (0..len).contains(&index) {
+        return Ok(());
+    }
+    let outcome = vm.raise_exception_jdk(
+        "StringIndexOutOfBoundsException",
+        Some(format!("Index {index} out of bounds for length {len}")),
+        format!("StringBuilder.{method}({index}) が範囲外です（長さ: {len}）"),
+        line,
+    );
+    outcome.map_or(Ok(()), Err)
+}
+
+/// `to` を省略したら、末尾までの範囲とみなす
+fn check_sb_range(
+    vm: &mut Vm,
+    sb: &Rc<RefCell<String>>,
+    from: i32,
+    to: Option<i32>,
+    method: &str,
+    line: u32,
+) -> Result<(), VmOutcome> {
+    let len = crate::vm::utf16_len(&sb.borrow()) as i32;
+    let to = to.unwrap_or(len);
+    if 0 <= from && from <= to && to <= len {
+        return Ok(());
+    }
+    let outcome = vm.raise_exception_jdk(
+        "StringIndexOutOfBoundsException",
+        Some(format!("Range [{from}, {to}) out of bounds for length {len}")),
+        format!("StringBuilder.{method} の範囲 {from}〜{to} が範囲外です（長さ: {len}）"),
+        line,
+    );
+    outcome.map_or(Ok(()), Err)
 }
 
 /// `groupingBy` などの1つの組を、下流のコレクター（なければ List）で集める

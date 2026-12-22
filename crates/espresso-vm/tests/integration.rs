@@ -2115,7 +2115,7 @@ fn enum_bodies_inner_classes_comparators_and_covariant_arrays() {
     );
     assert_eq!(
         out,
-        "8.0 12.0\nhello-outer 2\nOuter\nBob:1,Alice:2,Amy:1\n[Charlie, Bob, Alice]\n6.0\nAmy,Bob,Alice\nempty\nin-try\nclosed\n"
+        "8.0 12.0\nhello-outer 2\nclass Outer\nBob:1,Alice:2,Amy:1\n[Charlie, Bob, Alice]\n6.0\nAmy,Bob,Alice\nempty\nin-try\nclosed\n"
     );
 }
 
@@ -2528,7 +2528,7 @@ fn javac_compat_labeled_loops_narrowing_fqn_unreachable_and_apis() {
     );
     assert_eq!(
         out,
-        "3\n4\nA\n1\n1.0\n0-0,1-0,\n[3, 1, 2]\n9\nint[]\n[3, 2, 1]\n198\nheXY\n42 true\n"
+        "3\n4\nA\n1\n1.0\n0-0,1-0,\n[3, 1, 2]\n9\nclass [I\n[3, 2, 1]\n198\nheXY\n42 true\n"
     );
 
     // Unreachable statement should fail to compile

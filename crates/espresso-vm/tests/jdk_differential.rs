@@ -4514,6 +4514,587 @@ void main() {
 "#,
         expected_output: "{was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{was=7, best=1, epoch=2, It=1, it=6, wisdom=1, the=7, times=2, incredulity=1, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{was=[1, 7, 13, 19, 25, 31, 37], epoch=[27, 33], best=[3], it=[6, 12, 18, 24, 30, 36], It=[0], wisdom=[17], the=[2, 8, 14, 20, 26, 32, 38], incredulity=[35], times=[5, 11], foolishness=[23], light=[41], of=[4, 10, 16, 22, 28, 34, 40], season=[39], worst=[9], belief=[29], age=[15, 21]}\n{was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{was=2, best=4, epoch=28, It=1, it=7, wisdom=18, the=3, times=6, incredulity=36, foolishness=24, light=42, of=5, season=40, worst=10, belief=30, age=16}\n{was=7, best=1, epoch=2, It=1, it=6, wisdom=1, the=7, times=2, incredulity=1, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{zz=1, was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{incredulity=1, foolishness=1, season=1, it=6, light=1, worst=1, epoch=2, best=1, It=1, wisdom=1, times=2, of=7, belief=1, was=7, the=7, age=2}\n[best, epoch, It, wisdom, times, incredulity, foolishness, of, season, belief, was, it, the, light, worst, age]\n[was, best, epoch, It, it, wisdom, the, times, incredulity, foolishness, light, of, season, worst, belief, age]\n[was, best, epoch, It, it, wisdom, the, times, incredulity, foolishness, light, of, season, worst, belief, age]\n{was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\n{was=3, best=4, epoch=5, It=2, it=2, wisdom=6, the=3, times=5, incredulity=11, foolishness=11, light=5, of=2, season=6, worst=5, belief=6, age=3}\n{was=7, epoch=2, best=1, it=6, It=1, wisdom=1, the=7, incredulity=1, times=2, foolishness=1, light=1, of=7, season=1, worst=1, belief=1, age=2}\nfalse\n10\n{x=1}\ntrue\n",
     },
+    PositiveCase {
+        name: "issue86_capacity_constructors",
+        source: r#"
+import java.util.*;
+
+void main() {
+    List<Integer> l = new ArrayList<>(100);
+    l.add(1);
+    IO.println(l);
+    Map<String, Integer> m = new HashMap<>(50);
+    m.put("a", 1);
+    IO.println(m);
+    Set<Integer> s = new HashSet<>(10);
+    s.add(2);
+    IO.println(s);
+    StringBuilder sb = new StringBuilder(20);
+    sb.append("q");
+    IO.println(sb + "" + sb.length());
+    Deque<Integer> d = new ArrayDeque<>(8);
+    d.push(1);
+    IO.println(d);
+    PriorityQueue<Integer> p = new PriorityQueue<>(11);
+    p.add(3);
+    IO.println(p);
+    int n = 5;
+    List<String> q = new ArrayList<>(n);
+    q.add("z");
+    IO.println(q.size());
+    PriorityQueue<Integer> pc = new PriorityQueue<>(5, (a, b) -> b - a);
+    pc.add(1);
+    pc.add(9);
+    IO.println(pc.peek());
+    try {
+        new ArrayList<Integer>(-1);
+    } catch (IllegalArgumentException e) {
+        IO.println(e.getMessage());
+    }
+}
+"#,
+        expected_output: "[1]\n{a=1}\n[2]\nq1\n[1]\n[3]\n1\n9\nIllegal Capacity: -1\n",
+    },
+    PositiveCase {
+        name: "issue86_class_names",
+        source: r#"
+import java.util.*;
+
+class A {}
+void main() {
+    IO.println(new int[0].getClass().getSimpleName());
+    IO.println(new String[0][0].getClass().getSimpleName());
+    IO.println("s".getClass().getName() + new ArrayList<Integer>().getClass().getSimpleName() + new A().getClass().getSimpleName());
+    IO.println(new int[0].getClass().getName());
+    Object o = 1;
+    IO.println(o.getClass().getName());
+    Object a = new double[1];
+    IO.println(a.getClass().getSimpleName());
+}
+"#,
+        expected_output: "int[]\nString[][]\njava.lang.StringArrayListA\n[I\njava.lang.Integer\ndouble[]\n",
+    },
+    PositiveCase {
+        name: "issue86_constant_strings",
+        source: r#"
+class K {
+    static final String C = "ab";
+}
+void main() {
+    String a = "abc";
+    final String e = "ab";
+    IO.println(a == (e + "c"));
+    String c = "ab";
+    IO.println(a == (c + "c"));
+    IO.println(a == "ab" + "c");
+    IO.println(a == (K.C + "c"));
+    final int n = 1;
+    IO.println("x1" == ("x" + n));
+    final String z = c;
+    IO.println(a == (z + "c"));
+    IO.println(a == (c + "c").intern());
+}
+"#,
+        expected_output: "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue86_constants_and_optionals",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class K {
+    static final String A = "a";
+    static final int N = 3;
+    static final boolean T = true;
+    static String V = "a";
+}
+
+void main() {
+
+    final String x = "p";
+    final int n = 7;
+    final char c = 'q';
+    final boolean b = false;
+    final long g = 5;
+    IO.println("p7" == x + n);
+    IO.println("pq" == x + c);
+    IO.println("pfalse" == (x + b));
+    IO.println("p5" == x + g);
+    IO.println("a3" == K.A + K.N);
+    IO.println("atrue" == K.A + K.T);
+    IO.println("ap" == K.V + "p");
+    final String y = x + "z";
+    IO.println("pz" == y);
+    IO.println("pzz" == y + "z");
+    final String w;
+    w = "p";
+    IO.println("pp" == w + "p");
+    String s = "p";
+    IO.println("pp" == s + "p");
+    for (int i = 0; i < 2; i++) {
+        final String q = "i" + i;
+        IO.println(q == "i" + i);
+    }
+    {
+        final String z1 = "k";
+        IO.println(z1 + 1);
+    }
+    {
+        String z2 = "m";
+        IO.println(z2 + 1);
+    }
+    final String u = args("t");
+    IO.println(u + "v" == "tv");
+
+    for (String k : List.of("e", "f")) {
+        IO.println(k + "!");
+    }
+    Runnable r = () -> IO.println(x + n);
+    r.run();
+
+    OptionalInt m = IntStream.of(1, 2).max();
+    IO.println(m.getAsInt() + "" + m);
+    m.ifPresent(v -> IO.println(v));
+    IO.println(IntStream.of(1, 2).min().orElse(0));
+    IO.println(IntStream.empty().max().orElseGet(() -> 9));
+    double avg = IntStream.of(1, 2).average().orElse(0);
+    IO.println(avg);
+    OptionalDouble od = Stream.of(1.5, 2.5).mapToDouble(v -> v).max();
+    IO.println(od.isPresent() + "" + od.getAsDouble());
+    IO.println(Stream.of(1, 2).mapToInt(v -> v).max().orElseThrow());
+    IO.println(Stream.of(5L).mapToLong(v -> v).max().getAsLong());
+    OptionalLong ol = Stream.of(5L, 6L).mapToLong(v -> v).min();
+    IO.println(ol + "" + ol.orElse(1L) + ol.isEmpty());
+    IO.println(IntStream.of(2).max().equals(IntStream.of(2).max()));
+    IntStream.of(3).average().ifPresentOrElse(v -> IO.println(v), () -> IO.println("none"));
+
+    IO.println("b".compareTo("a") > 0 ? "gt" : "le");
+    IO.println(Stream.of("b", "B", "a", "あ", "A").sorted().toList());
+    IO.println(Stream.of("b", "B", "a").sorted(String.CASE_INSENSITIVE_ORDER).toList());
+    IO.println("abc".compareToIgnoreCase("ABD") + "" + "".compareTo("abc"));
+    Character h = 'a';
+    IO.println(h.compareTo('c'));
+    Integer in = 5;
+    IO.println(in.compareTo(9));
+    IO.println(Comparator.comparing((String v) -> v).compare("a", "e"));
+
+    IO.println(String.format("|%.0s|%5.3s|%-6.2s|%S|", "abc", "abcdef", "xyz", "up"));
+    IO.println(String.format("%g|%.2g|%.0g|%12.4g|%g", 100000.0, 123.0, 5.5, 3.14159, 999999.9));
+    IO.println(Math.round(-0.5) + " " + Math.round(1.4999999999999998) + " " + Math.round(2.5f) + " " + Math.round(0.49999997f) + " " + Math.max(1.0f, Float.NaN) + " " + Math.min(-0.0, 0.0) + " " + Math.max(3, 2.5));
+    StringBuilder sb = new StringBuilder("hello");
+    sb.insert(5, "!").deleteCharAt(0).replace(0, 2, "XY").delete(2, 100);
+    IO.println(sb);
+    IO.println(sb.substring(2) + "|" + sb.substring(0, 1));
+    sb.setLength(1);
+    IO.println(sb);
+
+}
+
+static String args(String s) {
+    return s;
+}
+"#,
+        expected_output: "true\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\nk1\nm1\nfalse\ne!\nf!\np7\n2OptionalInt[2]\n2\n1\n9\n1.5\ntrue2.5\n2\n5\nOptionalLong[5]5false\ntrue\n3.0\ngt\n[A, B, a, b, あ]\n[a, b, B]\n-1-3\n-2\n-1\n-4\n||  abc|xy    |UP|\n100000|1.2e+02|6|       3.142|1.00000e+06\n0 1 3 0 NaN -0.0 3.0\nXY\n|X\nX\n",
+    },
+    PositiveCase {
+        name: "issue86_equals_overload",
+        source: r#"
+import java.util.*;
+
+class P {
+    int x;
+    P(int x) {
+        this.x = x;
+    }
+    public boolean equals(P o) {
+        return o.x == x;
+    }
+}
+void main() {
+    List<P> l = new ArrayList<>();
+    l.add(new P(1));
+    IO.println(l.contains(new P(1)));
+    IO.println(l.indexOf(new P(1)));
+    IO.println(new P(1).equals(new P(1)));
+    Object o = new P(1);
+    IO.println(new P(1).equals(o));
+    IO.println(Objects.equals(new P(2), new P(2)));
+    IO.println(l.equals(List.of(new P(1))));
+    Set<P> s = new HashSet<>(l);
+    IO.println(s.contains(new P(1)));
+}
+"#,
+        expected_output: "false\n-1\ntrue\nfalse\nfalse\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue86_exception_messages",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class U {}
+class W extends U {}
+record R(int a) {}
+enum E {
+    A }
+class MyEx extends RuntimeException {
+    MyEx(String m) {
+        super(m);
+    }
+}
+
+interface X {
+    void r() throws Exception;
+}
+
+void t(X r) {
+    try {
+        r.r();
+        IO.println("OK");
+    } catch (Exception e) {
+        IO.println(e);
+    }
+}
+
+void main() {
+
+    t(() -> {
+        Object o = "a";
+        Integer i = (Integer) o;
+    });
+    t(() -> {
+        U u = new U();
+        W w = (W) u;
+    });
+    t(() -> {
+        Object u = new U();
+        String w = (String) u;
+    });
+    t(() -> {
+        Object u = 5;
+        U w = (U) u;
+    });
+    t(() -> {
+        throw new MyEx("q");
+    });
+    t(() -> {
+        throw new MyEx(null);
+    });
+
+    t(() -> BigDecimal.ONE.divide(new BigDecimal(3)));
+    t(() -> BigInteger.ONE.divide(BigInteger.ZERO));
+    t(() -> LocalDate.of(2025, 2, 29));
+    t(() -> LocalDate.of(2025, 13, 1));
+    t(() -> "a".repeat(-2));
+    t(() -> {
+        int[] a = new int[-2];
+    });
+    t(() -> new ArrayList<>(List.of(1)).subList(0, 3));
+    t(() -> new ArrayList<>(List.of(1)).iterator().remove());
+    t(() -> Objects.requireNonNull(null));
+    t(() -> Objects.requireNonNull(null, "msg"));
+    t(() -> List.of(1, 2, 3).get(5));
+    t(() -> Stream.of(1).toList().get(3));
+    t(() -> Integer.valueOf("z"));
+    t(() -> Double.valueOf("z"));
+    t(() -> Long.parseLong("z"));
+
+    IO.println(new U().getClass().getName() + " " + new R(1).getClass() + E.A.getClass().getSimpleName() + new MyEx("a").getClass().getName());
+    Class<?> c = "a".getClass();
+    IO.println(c.getSimpleName() + (c == String.class) + (c == Integer.class) + String.class + U.class.getSimpleName());
+    IO.println(new U().getClass() == new W().getClass());
+    Object o = new W();
+    IO.println(o.getClass().equals(W.class));
+    IO.println(new int[0][0].getClass().getSimpleName() + new String[0].getClass().getName() + new U[0].getClass().getSimpleName());
+    IO.println(new HashMap<String, Integer>().getClass().getSimpleName() + new TreeSet<Integer>().getClass().getSimpleName() + new LinkedHashMap<Integer, Integer>().getClass().getName());
+    IO.println(BigDecimal.ONE.getClass().getName() + new StringBuilder().getClass().getSimpleName() + new RuntimeException().getClass().getSimpleName());
+
+}
+"#,
+        expected_output: "java.lang.ClassCastException: class java.lang.String cannot be cast to class java.lang.Integer (java.lang.String and java.lang.Integer are in module java.base of loader 'bootstrap')\njava.lang.ClassCastException: class Main$U cannot be cast to class Main$W (Main$U and Main$W are in unnamed module of loader 'app')\njava.lang.ClassCastException: class Main$U cannot be cast to class java.lang.String (Main$U is in unnamed module of loader 'app'; java.lang.String is in module java.base of loader 'bootstrap')\njava.lang.ClassCastException: class java.lang.Integer cannot be cast to class Main$U (java.lang.Integer is in module java.base of loader 'bootstrap'; Main$U is in unnamed module of loader 'app')\nMain$MyEx: q\nMain$MyEx\njava.lang.ArithmeticException: Non-terminating decimal expansion; no exact representable decimal result.\njava.lang.ArithmeticException: BigInteger divide by zero\njava.time.DateTimeException: Invalid date 'February 29' as '2025' is not a leap year\njava.time.DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13\njava.lang.IllegalArgumentException: count is negative: -2\njava.lang.NegativeArraySizeException: -2\njava.lang.IndexOutOfBoundsException: toIndex = 3\njava.lang.IllegalStateException\njava.lang.NullPointerException\njava.lang.NullPointerException: msg\njava.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 3\njava.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 1\njava.lang.NumberFormatException: For input string: \"z\"\njava.lang.NumberFormatException: For input string: \"z\"\njava.lang.NumberFormatException: For input string: \"z\"\nMain$U class Main$REMain$MyEx\nStringtruefalseclass java.lang.StringU\nfalse\ntrue\nint[][][Ljava.lang.String;U[]\nHashMapTreeSetjava.util.LinkedHashMap\njava.math.BigDecimalStringBuilderRuntimeException\n",
+    },
+    PositiveCase {
+        name: "issue86_exception_text",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+void t(Runnable r) {
+    try {
+        r.run();
+    } catch (Exception e) {
+        IO.println(e + "|" + e.getMessage() + "|" + e.getClass().getName() + "|" + e.getClass().getSimpleName());
+    }
+}
+void main() {
+    t(() -> new ArrayList<Integer>().iterator().next());
+    t(() -> new Scanner("").nextInt());
+    t(() -> new LinkedList<Integer>().getFirst());
+    t(() -> new ArrayDeque<Integer>().pop());
+    t(() -> new TreeSet<Integer>().first());
+    t(() -> List.of(1).get(3));
+    t(() -> new ArrayDeque<Integer>().getLast());
+    t(() -> new TreeMap<String, Integer>().firstKey());
+    t(() -> new LinkedList<Integer>().removeLast());
+    t(() -> new ArrayList<Integer>().getFirst());
+    t(() -> new ArrayList<Integer>().get(0));
+    t(() -> new int[1][0].toString());
+    t(() -> List.of().iterator().next());
+    t(() -> new Scanner("x").nextInt());
+    t(() -> new Scanner("").nextLine());
+    t(() -> new PriorityQueue<Integer>().remove());
+    t(() -> new PriorityQueue<Integer>().element());
+    t(() -> List.of(1).add(2));
+    t(() -> new Stack<Integer>().pop());
+    t(() -> Optional.empty().get());
+    t(() -> new HashSet<Integer>().iterator().next());
+    t(() -> new HashMap<String, Integer>().entrySet().iterator().next());
+    t(() -> Integer.parseInt("x"));
+    t(() -> List.of(1, 2, 3).get(5));
+    t(() -> new ArrayList<>(List.of(1, 2)).remove(4));
+    t(() -> new ArrayDeque<Integer>().removeFirst());
+    t(() -> {
+        Object o = "a";
+        Integer i = (Integer) o;
+    });
+    t(() -> {
+        int[] a = new int[-1];
+    });
+    t(() -> "abc".substring(5));
+    t(() -> "abc".charAt(9));
+    t(() -> IntStream.empty().max().getAsInt());
+}
+"#,
+        expected_output: "java.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.lang.IndexOutOfBoundsException: Index: 3 Size: 1|Index: 3 Size: 1|java.lang.IndexOutOfBoundsException|IndexOutOfBoundsException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.lang.IndexOutOfBoundsException: Index 0 out of bounds for length 0|Index 0 out of bounds for length 0|java.lang.IndexOutOfBoundsException|IndexOutOfBoundsException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.InputMismatchException|null|java.util.InputMismatchException|InputMismatchException\njava.util.NoSuchElementException: No line found|No line found|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.lang.UnsupportedOperationException|null|java.lang.UnsupportedOperationException|UnsupportedOperationException\njava.util.EmptyStackException|null|java.util.EmptyStackException|EmptyStackException\njava.util.NoSuchElementException: No value present|No value present|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.lang.NumberFormatException: For input string: \"x\"|For input string: \"x\"|java.lang.NumberFormatException|NumberFormatException\njava.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 3|Index 5 out of bounds for length 3|java.lang.ArrayIndexOutOfBoundsException|ArrayIndexOutOfBoundsException\njava.lang.IndexOutOfBoundsException: Index 4 out of bounds for length 2|Index 4 out of bounds for length 2|java.lang.IndexOutOfBoundsException|IndexOutOfBoundsException\njava.util.NoSuchElementException|null|java.util.NoSuchElementException|NoSuchElementException\njava.lang.ClassCastException: class java.lang.String cannot be cast to class java.lang.Integer (java.lang.String and java.lang.Integer are in module java.base of loader 'bootstrap')|class java.lang.String cannot be cast to class java.lang.Integer (java.lang.String and java.lang.Integer are in module java.base of loader 'bootstrap')|java.lang.ClassCastException|ClassCastException\njava.lang.NegativeArraySizeException: -1|-1|java.lang.NegativeArraySizeException|NegativeArraySizeException\njava.lang.StringIndexOutOfBoundsException: Range [5, 3) out of bounds for length 3|Range [5, 3) out of bounds for length 3|java.lang.StringIndexOutOfBoundsException|StringIndexOutOfBoundsException\njava.lang.StringIndexOutOfBoundsException: Index 9 out of bounds for length 3|Index 9 out of bounds for length 3|java.lang.StringIndexOutOfBoundsException|StringIndexOutOfBoundsException\njava.util.NoSuchElementException: No value present|No value present|java.util.NoSuchElementException|NoSuchElementException\n",
+    },
+    PositiveCase {
+        name: "issue86_format_precision",
+        source: r#"
+void main() {
+    IO.println(String.format("[%.2s]", "abcdef"));
+    IO.println(String.format("%g", 0.0001234));
+    IO.println(String.format("[%5.1s][%-5.2s]", "abc", "xyz"));
+    IO.println(String.format("%g %g %.3g %g %G", 123456.789, 1e10, 12.3456, 0.0, 0.00001234));
+    IO.println("%.3s|%s".formatted("hello", null));
+}
+"#,
+        expected_output: "[ab]\n0.000123400\n[    a][xy   ]\n123457 1.00000e+10 12.3 0.00000 1.23400E-05\nhel|null\n",
+    },
+    PositiveCase {
+        name: "issue86_math_rounding",
+        source: r#"
+void main() {
+    IO.println(Math.round(0.49999999999999994));
+    IO.println(Math.max(Double.NaN, 1) + " " + Math.min(1, Double.NaN) + " " + Math.round(-2.5) + Math.round(2.5) + " " + Math.max(-0.0, 0.0) + Math.min(0.0, -0.0) + " " + Math.round(Double.NaN) + " " + Math.round(1e30));
+}
+"#,
+        expected_output: "0\nNaN NaN -23 0.0-0.0 0 9223372036854775807\n",
+    },
+    PositiveCase {
+        name: "issue86_npe_class_name",
+        source: r#"
+void main() {
+    try {
+        String s = null;
+        s.length();
+    } catch (NullPointerException e) {
+        IO.println(e.getClass().getName() + e.getClass().getSimpleName());
+    }
+    try {
+        Object o = null;
+        o.toString();
+    } catch (Exception e) {
+        IO.println(e.getClass().getName());
+        IO.println(e.getClass());
+    }
+}
+"#,
+        expected_output: "java.lang.NullPointerExceptionNullPointerException\njava.lang.NullPointerException\nclass java.lang.NullPointerException\n",
+    },
+    PositiveCase {
+        name: "issue86_primitive_optionals",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+void main() {
+    IO.println(new PriorityQueue<>(List.of(5, 1, 4, 2, 3)));
+    IO.println(IntStream.of(1, 5).average());
+    IO.println(IntStream.empty().average());
+    IO.println(IntStream.of(1, 5).max() + " " + IntStream.empty().min());
+    IO.println(DoubleStream.of(1.5).max());
+    IO.println(Stream.of(1).max(Comparator.naturalOrder()));
+    var o = IntStream.of(3).average();
+    IO.println(o);
+    IO.println(Stream.of(1, 2).mapToInt(x -> x).average());
+    IO.println(Stream.of(1L).mapToLong(x -> x).max());
+}
+"#,
+        expected_output: "[1, 2, 4, 5, 3]\nOptionalDouble[3.0]\nOptionalDouble.empty\nOptionalInt[5] OptionalInt.empty\nOptionalDouble[1.5]\nOptional[1]\nOptionalDouble[3.0]\nOptionalDouble[1.5]\nOptionalLong[1]\n",
+    },
+    PositiveCase {
+        name: "issue86_string_builder_range",
+        source: r#"
+void main() {
+    try {
+        new StringBuilder("ab").charAt(5);
+    } catch (StringIndexOutOfBoundsException e) {
+        IO.println(e);
+    }
+    try {
+        char c = new StringBuilder("ab").charAt(-1);
+        IO.println(c);
+    } catch (IndexOutOfBoundsException e) {
+        IO.println(e.getMessage());
+    }
+    try {
+        new StringBuilder("ab").deleteCharAt(3);
+    } catch (StringIndexOutOfBoundsException e) {
+        IO.println(e.getMessage());
+    }
+    try {
+        new StringBuilder("ab").insert(4, "x");
+    } catch (StringIndexOutOfBoundsException e) {
+        IO.println(e.getMessage());
+    }
+    try {
+        new StringBuilder("ab").setCharAt(2, 'c');
+    } catch (StringIndexOutOfBoundsException e) {
+        IO.println(e.getMessage());
+    }
+}
+"#,
+        expected_output: "java.lang.StringIndexOutOfBoundsException: Index 5 out of bounds for length 2\nIndex -1 out of bounds for length 2\nIndex 3 out of bounds for length 2\nRange [4, 2) out of bounds for length 2\nIndex 2 out of bounds for length 2\n",
+    },
+    PositiveCase {
+        name: "issue86_string_compare",
+        source: r#"
+import java.util.*;
+
+void main() {
+    IO.println("A".compareTo("a") + " " + "10".compareTo("9") + " " + "apple".compareTo("banana") + " " + "abc".compareTo("a") + " " + "a".compareTo("a") + " " + "A".compareToIgnoreCase("c"));
+    String a = "x";
+    Comparator<String> c = String::compareTo;
+    IO.println(c.compare("a", "f"));
+    IO.println(Comparator.<String>naturalOrder().compare("a", "d"));
+    IO.println(Objects.compare("a", "e", Comparator.naturalOrder()));
+}
+"#,
+        expected_output: "-32 -8 -1 2 0 -2\n-5\n-3\n-4\n",
+    },
+    PositiveCase {
+        name: "issue86_text_block_continuation",
+        source: r#"
+void main() {
+    String t = """
+    c \
+    d
+    """;
+    IO.print(t);
+    String u = """
+      a\tb \
+        q \
+      z""" ;
+    IO.println(u);
+    String v = """
+    x\s\s
+    y"z"
+  """;
+    IO.print(v.replace(" ", "."));
+}
+"#,
+        expected_output: "c d\na\tb   q z\n..x..\n..y\"z\"\n",
+    },
+    PositiveCase {
+        name: "issue86_user_equals",
+        source: r#"
+import java.util.*;
+
+class P {
+    int x;
+    P(int x) {
+        this.x = x;
+    }
+    public boolean equals(P o) {
+        return o.x == x;
+    }
+}
+class Q {
+    int x;
+    Q(int x) {
+        this.x = x;
+    }
+    @Override public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        Q q = (Q) o;
+        return x == q.x;
+    }
+    public boolean equals(Q q) {
+        return true;
+    }
+    @Override public int hashCode() {
+        return Integer.hashCode(x);
+    }
+}
+class S extends Q {
+    S(int x) {
+        super(x);
+    }
+}
+
+class G<T> {
+    T v;
+    G(T v) {
+        this.v = v;
+    }
+    @Override public boolean equals(Object o) {
+        return o instanceof G<?> g && Objects.equals(v, g.v);
+    }
+    @Override public int hashCode() {
+        return 1;
+    }
+}
+
+void main() {
+
+    List<P> l = new ArrayList<>(List.of(new P(1)));
+    IO.println(l.contains(new P(1)));
+    IO.println(l.contains(l.get(0)));
+    IO.println(new P(1).equals("x"));
+    IO.println(l.remove(new P(1)));
+    List<Q> q = new ArrayList<>(List.of(new Q(1)));
+    IO.println(q.contains(new Q(1)));
+    IO.println(q.contains(new Q(2)));
+    IO.println(q.indexOf(new Q(1)));
+    IO.println(new Q(1).equals(new Q(2)));
+    Object o = new Q(2);
+    IO.println(new Q(1).equals(o));
+    IO.println(o.equals(new Q(2)));
+    IO.println(q.equals(List.of(new Q(1))));
+    IO.println(new Q(1).equals((Object) new S(1)));
+    Map<Q, String> m = new HashMap<>();
+    m.put(new Q(3), "z");
+    IO.println(m.get(new Q(3)));
+    IO.println(new G<>(1).equals(new G<>(1)));
+    IO.println(Objects.equals(new Q(1), new Q(1)));
+    IO.println(Optional.of(new Q(1)).equals(Optional.of(new Q(1))));
+    IO.println(Arrays.asList(new Q(4)).equals(Arrays.asList(new Q(4))));
+    IO.println(Arrays.equals(new Q[]{new Q(1)}, new Q[]{new Q(1)}));
+
+}
+"#,
+        expected_output: "false\ntrue\nfalse\nfalse\ntrue\nfalse\n0\ntrue\nfalse\ntrue\ntrue\nfalse\nz\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -5983,6 +6564,39 @@ import java.util.*;
 
 void main() {
     IO.println(new Random(1).nextInt(1, 2, 3));
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue86_average_to_int",
+        source: r#"
+import java.util.stream.*;
+
+void main() {
+    int o = IntStream.of(1).average();
+    IO.println(o);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue86_class_to_string",
+        source: r#"
+void main() {
+    String s = "a".getClass();
+    IO.println(s);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue86_optional_int_to_optional",
+        source: r#"
+import java.util.stream.*;
+
+import java.util.*;
+
+void main() {
+    Optional<Integer> o = IntStream.of(1).max();
+    IO.println(o);
 }
 "#,
     },

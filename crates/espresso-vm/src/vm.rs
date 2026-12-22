@@ -7,7 +7,7 @@ use espresso_core::bytecode::{
 };
 use espresso_core::diagnostic::Diagnostic;
 use espresso_core::exceptions;
-use espresso_core::types::ElemType;
+use espresso_core::types::{qualified_name, ElemType};
 
 use crate::stdlib_stream::{LazyStream, StreamNumber, StreamOp, StreamSource};
 use crate::value::{ClosureValue, Value};
@@ -99,9 +99,20 @@ pub struct Vm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ListMutability {
     FixedSize,
+    /// `Collections.unmodifiableList` など
     Immutable,
+    /// `List.of`
+    ListOf,
+    /// `Stream.toList` など、配列をもとにした変更できないリスト
+    Snapshot,
     /// `java.util.Stack`（末尾が先頭要素になる）
     Stack,
+}
+
+impl ListMutability {
+    fn is_immutable(self) -> bool {
+        matches!(self, Self::Immutable | Self::ListOf | Self::Snapshot)
+    }
 }
 
 impl Vm {
@@ -255,8 +266,10 @@ impl Vm {
         line: u32,
     ) -> Result<(), Option<VmOutcome>> {
         let ptr = Rc::as_ptr(rc) as usize;
-        if let Some(ListMutability::Immutable | ListMutability::FixedSize) =
-            self.list_mutability.get(&ptr).copied()
+        if self
+            .list_mutability
+            .get(&ptr)
+            .is_some_and(|m| m.is_immutable() || *m == ListMutability::FixedSize)
         {
             return Err(self.raise_exception_jdk(
                 "UnsupportedOperationException",
@@ -275,7 +288,7 @@ impl Vm {
         line: u32,
     ) -> Result<(), Option<VmOutcome>> {
         let ptr = Rc::as_ptr(rc) as usize;
-        if let Some(ListMutability::Immutable) = self.list_mutability.get(&ptr).copied() {
+        if self.list_mutability.get(&ptr).is_some_and(|m| m.is_immutable()) {
             return Err(self.raise_exception_jdk(
                 "UnsupportedOperationException",
                 None,
@@ -1614,8 +1627,9 @@ impl Vm {
             }
             OpCode::Throw => match self.stack.pop().unwrap_or(Value::Null) {
                 Value::Null => {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "NullPointerException",
+                        Some("Cannot throw exception".to_string()),
                         "null を throw することはできません（NullPointerException）".to_string(),
                         line,
                     );
@@ -1631,8 +1645,10 @@ impl Vm {
                 let val = self.stack.last().cloned().unwrap_or(Value::Null);
                 if !self.value_matches_tag(&val, tag, true) {
                     self.stack.pop();
-                    return self.raise_exception(
+                    let cast_message = self.class_cast_message(&val, tag);
+                    return self.raise_exception_jdk(
                         "ClassCastException",
+                        Some(cast_message),
                         "不正な型キャストです（ClassCastException）".to_string(),
                         line,
                     );
@@ -1646,8 +1662,9 @@ impl Vm {
             OpCode::SwitchNullCheck => {
                 if matches!(self.stack.last(), Some(Value::Null)) {
                     self.stack.pop();
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "NullPointerException",
+                        None,
                         "null を switch の対象にすることはできません（NullPointerException）".to_string(),
                         line,
                     );
@@ -1656,8 +1673,9 @@ impl Vm {
             OpCode::UnboxCheck => {
                 if matches!(self.stack.last(), Some(Value::Null)) {
                     self.stack.pop();
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "NullPointerException",
+                        Some(NULL_UNBOX.to_string()),
                         "null を基本型にアンボクシングできません（NullPointerException）".to_string(),
                         line,
                     );
@@ -1691,8 +1709,9 @@ impl Vm {
                         }
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            None,
                             "null の関数オブジェクトを呼び出しました".to_string(),
                             line,
                         );
@@ -1748,8 +1767,9 @@ impl Vm {
                         }
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            Some(format!("Cannot invoke \"{}\"", method_name)),
                             format!(
                                 "null に対してメソッド '{}' を呼び出しました（NullPointerException）",
                                 method_name
@@ -1789,8 +1809,9 @@ impl Vm {
                         self.stack.push(val);
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            Some("Cannot read field".to_string()),
                             "null のオブジェクトのフィールドを参照しました（NullPointerException）".to_string(),
                             line,
                         );
@@ -1816,8 +1837,9 @@ impl Vm {
                         self.stack.push(val);
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            Some("Cannot assign field".to_string()),
                             "null のオブジェクトのフィールドに代入しました（NullPointerException）".to_string(),
                             line,
                         );
@@ -1857,8 +1879,9 @@ impl Vm {
             OpCode::NewArray(elem) => {
                 let len = self.pop_int();
                 if len < 0 {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "NegativeArraySizeException",
+                        Some(len.to_string()),
                         format!("配列のサイズに負の数（{}）は指定できません（NegativeArraySizeException）", len),
                         line,
                     );
@@ -1880,8 +1903,9 @@ impl Vm {
                 let cols = self.pop_int();
                 let rows = self.pop_int();
                 if rows < 0 || cols < 0 {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "NegativeArraySizeException",
+                        Some(if rows < 0 { rows } else { cols }.to_string()),
                         "2次元配列のサイズに負の数は指定できません（NegativeArraySizeException）".to_string(),
                         line,
                     );
@@ -1915,7 +1939,7 @@ impl Vm {
                 let elems: Vec<Value> = self.stack.drain(start..).collect();
                 let list = Value::new_list(elems);
                 if let Value::List(ref rc) = list {
-                    self.mark_list_mutability(rc, ListMutability::Immutable);
+                    self.mark_list_mutability(rc, ListMutability::ListOf);
                 }
                 self.stack.push(list);
             }
@@ -1968,8 +1992,9 @@ impl Vm {
                         self.stack.push(borrow[idx as usize].clone());
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            Some("Cannot load from array".to_string()),
                             "null の配列にアクセスしようとしました（NullPointerException）".to_string(),
                             line,
                         );
@@ -2007,8 +2032,9 @@ impl Vm {
                         self.stack.push(val);
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            Some("Cannot store to array".to_string()),
                             "null の配列に代入しようとしました（NullPointerException）".to_string(),
                             line,
                         );
@@ -2029,8 +2055,9 @@ impl Vm {
                         self.stack.push(Value::Int(rc.borrow().len() as i32));
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            Some("Cannot read the array length".to_string()),
                             "null の配列の length を参照しました（NullPointerException）".to_string(),
                             line,
                         );
@@ -2147,8 +2174,9 @@ impl Vm {
                         self.stack.push(borrow[idx as usize].clone());
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            Some("Cannot load from array".to_string()),
                             "null の配列を参照しました（NullPointerException）".to_string(),
                             line,
                         );
@@ -2182,8 +2210,9 @@ impl Vm {
                         borrow[idx as usize] = val;
                     }
                     Value::Null => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            Some("Cannot store to array".to_string()),
                             "null の配列に代入しようとしました（NullPointerException）".to_string(),
                             line,
                         );
@@ -2371,7 +2400,7 @@ impl Vm {
             BuiltinId::MathMaxDouble => {
                 let b = self.pop_double();
                 let a = self.pop_double();
-                self.stack.push(Value::Double(a.max(b)));
+                self.stack.push(Value::Double(java_max(a, b)));
                 None
             }
             BuiltinId::MathMinInt => {
@@ -2383,7 +2412,7 @@ impl Vm {
             BuiltinId::MathMinDouble => {
                 let b = self.pop_double();
                 let a = self.pop_double();
-                self.stack.push(Value::Double(a.min(b)));
+                self.stack.push(Value::Double(-java_max(-a, -b)));
                 None
             }
             BuiltinId::MathSqrt => {
@@ -2409,7 +2438,7 @@ impl Vm {
             }
             BuiltinId::MathRound => {
                 let a = self.pop_double();
-                let rounded = (a + 0.5).floor() as i64;
+                let rounded = java_round(a) as i64;
                 self.stack.push(Value::Long(rounded));
                 None
             }
@@ -2449,8 +2478,9 @@ impl Vm {
                         *rc.borrow_mut() = elems;
                         None
                     }
-                    Value::Null => self.raise_exception(
+                    Value::Null => self.raise_exception_jdk(
                         "NullPointerException",
+                        None,
                         "null に対して Arrays.sort を呼び出しました（NullPointerException）".to_string(),
                         line,
                     ),
@@ -2715,8 +2745,9 @@ impl Vm {
                     Err(e) => return e,
                 };
                 if count < 0 {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "IllegalArgumentException",
+                        Some(format!("count is negative: {}", count)),
                         format!("String.repeat に負の回数（{}）は指定できません", count),
                         line,
                     );
@@ -2742,8 +2773,9 @@ impl Vm {
                     Value::Set(rc) => rc.borrow().to_vec(),
                     Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.clone(),
                     _ => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            None,
                             "null を ArrayList コンストラクタに渡しました（NullPointerException）".to_string(),
                             line,
                         );
@@ -2803,9 +2835,21 @@ impl Vm {
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     let len = borrow.len();
                     drop(borrow);
+                    let (ex_type, message) = match self.list_mutability.get(&(Rc::as_ptr(&list) as usize)) {
+                        Some(ListMutability::ListOf) if (1..=2).contains(&len) => {
+                            ("IndexOutOfBoundsException", format!("Index: {idx} Size: {len}"))
+                        }
+                        Some(ListMutability::Stack) => {
+                            ("ArrayIndexOutOfBoundsException", format!("Array index out of range: {idx}"))
+                        }
+                        Some(ListMutability::ListOf | ListMutability::Snapshot | ListMutability::FixedSize) => {
+                            ("ArrayIndexOutOfBoundsException", format!("Index {idx} out of bounds for length {len}"))
+                        }
+                        _ => ("IndexOutOfBoundsException", format!("Index {idx} out of bounds for length {len}")),
+                    };
                     return self.raise_exception_jdk(
-                        "IndexOutOfBoundsException",
-                        Some(format!("Index {} out of bounds for length {}", idx, len)),
+                        ex_type,
+                        Some(message),
                         format!("List.get({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
                         line,
                     );
@@ -2991,8 +3035,9 @@ impl Vm {
                     Value::Set(rc) => rc.borrow().to_vec(),
                     Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.clone(),
                     _ => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            None,
                             "null を HashSet コンストラクタに渡しました".to_string(),
                             line,
                         );
@@ -3344,8 +3389,9 @@ impl Vm {
                     self.stack.push(Value::StringBuilder(rc));
                     None
                 } else {
-                    self.raise_exception(
+                    self.raise_exception_jdk(
                         "NullPointerException",
+                        Some("Cannot invoke \"java.lang.StringBuilder.append(String)\"".to_string()),
                         "null の StringBuilder に append を呼び出しました".to_string(),
                         line,
                     )
@@ -3358,8 +3404,9 @@ impl Vm {
                     self.stack.push(Value::str(s));
                     None
                 } else {
-                    self.raise_exception(
+                    self.raise_exception_jdk(
                         "NullPointerException",
+                        Some("Cannot invoke \"java.lang.StringBuilder.toString()\"".to_string()),
                         "null の StringBuilder に toString を呼び出しました".to_string(),
                         line,
                     )
@@ -3372,8 +3419,9 @@ impl Vm {
                     self.stack.push(Value::Int(len));
                     None
                 } else {
-                    self.raise_exception(
+                    self.raise_exception_jdk(
                         "NullPointerException",
+                        Some("Cannot invoke \"java.lang.StringBuilder.length()\"".to_string()),
                         "null の StringBuilder に length を呼び出しました".to_string(),
                         line,
                     )
@@ -3387,8 +3435,9 @@ impl Vm {
                     self.stack.push(Value::StringBuilder(rc));
                     None
                 } else {
-                    self.raise_exception(
+                    self.raise_exception_jdk(
                         "NullPointerException",
+                        Some("Cannot invoke \"java.lang.StringBuilder.reverse()\"".to_string()),
                         "null の StringBuilder に reverse を呼び出しました".to_string(),
                         line,
                     )
@@ -3400,7 +3449,7 @@ impl Vm {
                     self.stack.push(Value::Closure(std::rc::Rc::new(ClosureValue::Negate(c))));
                     None
                 } else {
-                    self.raise_exception("NullPointerException", "null に対して negate を呼び出しました".to_string(), line)
+                    self.raise_exception_jdk("NullPointerException", None, "null に対して negate を呼び出しました".to_string(), line)
                 }
             }
             BuiltinId::FuncAnd | BuiltinId::FuncOr | BuiltinId::FuncAndThen | BuiltinId::FuncCompose => {
@@ -3418,7 +3467,7 @@ impl Vm {
                         self.stack.push(Value::Closure(std::rc::Rc::new(combined)));
                         None
                     }
-                    _ => self.raise_exception("NullPointerException", "null に対して関数合成を呼び出しました".to_string(), line),
+                    _ => self.raise_exception_jdk("NullPointerException", None, "null に対して関数合成を呼び出しました".to_string(), line),
                 }
             }
             BuiltinId::OptEmpty => {
@@ -3428,8 +3477,9 @@ impl Vm {
             BuiltinId::OptOf => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 if matches!(val, Value::Null) {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "NullPointerException",
+                        None,
                         "Optional.of に null は渡せません（Optional.ofNullable を使用してください）".to_string(),
                         line,
                     );
@@ -3465,12 +3515,13 @@ impl Vm {
                         self.stack.push(*v);
                         None
                     }
-                    Value::Optional(None) => self.raise_exception(
+                    Value::Optional(None) => self.raise_exception_jdk(
                         "NoSuchElementException",
+                        Some("No value present".to_string()),
                         "空の Optional に対して get() が呼び出されました".to_string(),
                         line,
                     ),
-                    _ => self.raise_exception("NullPointerException", "null の Optional に get() を呼び出しました".to_string(), line),
+                    _ => self.raise_exception_jdk("NullPointerException", None, "null の Optional に get() を呼び出しました".to_string(), line),
                 }
             }
             BuiltinId::OptOrElse => {
@@ -3500,10 +3551,10 @@ impl Vm {
                                 Err(e) => Some(e),
                             }
                         } else {
-                            self.raise_exception("NullPointerException", "orElseGet に null の Supplier が渡されました".to_string(), line)
+                            self.raise_exception_jdk("NullPointerException", None, "orElseGet に null の Supplier が渡されました".to_string(), line)
                         }
                     }
-                    _ => self.raise_exception("NullPointerException", "null の Optional に orElseGet を呼び出しました".to_string(), line),
+                    _ => self.raise_exception_jdk("NullPointerException", None, "null の Optional に orElseGet を呼び出しました".to_string(), line),
                 }
             }
             BuiltinId::OptIfPresent => {
@@ -3619,8 +3670,9 @@ impl Vm {
                         return None;
                     }
                     _ => {
-                        return self.raise_exception(
+                        return self.raise_exception_jdk(
                             "NullPointerException",
+                            None,
                             "null に対して stream() を呼び出しました".to_string(),
                             line,
                         );
@@ -3652,8 +3704,9 @@ impl Vm {
                 let func = self.stack.pop().unwrap_or(Value::Null);
                 let st = self.stack.pop().unwrap_or(Value::Null);
                 let Value::Closure(func) = func else {
-                    return self.raise_exception(
+                    return self.raise_exception_jdk(
                         "NullPointerException",
+                        None,
                         "Stream の操作に null が渡されました（NullPointerException）".to_string(),
                         line,
                     );
@@ -3728,7 +3781,7 @@ impl Vm {
                 };
                 let list = Value::new_list(st);
                 if let Value::List(ref rc) = list {
-                    self.mark_list_mutability(rc, ListMutability::Immutable);
+                    self.mark_list_mutability(rc, ListMutability::Snapshot);
                 }
                 self.stack.push(list);
                 None
@@ -4020,7 +4073,7 @@ impl Vm {
                     self.stack.push(Value::Closure(std::rc::Rc::new(ClosureValue::Comparing(c))));
                     None
                 } else {
-                    self.raise_exception("NullPointerException", "Comparator.comparing に null が渡されました".to_string(), line)
+                    self.raise_exception_jdk("NullPointerException", None, "Comparator.comparing に null が渡されました".to_string(), line)
                 }
             }
             BuiltinId::CompReversed => {
@@ -4029,7 +4082,7 @@ impl Vm {
                     self.stack.push(Value::Closure(std::rc::Rc::new(ClosureValue::Reversed(c))));
                     None
                 } else {
-                    self.raise_exception("NullPointerException", "Comparator.reversed に null が渡されました".to_string(), line)
+                    self.raise_exception_jdk("NullPointerException", None, "Comparator.reversed に null が渡されました".to_string(), line)
                 }
             }
             BuiltinId::CompThenComparing => {
@@ -4042,7 +4095,7 @@ impl Vm {
                         )));
                         None
                     }
-                    _ => self.raise_exception("NullPointerException", "thenComparing に null が渡されました".to_string(), line),
+                    _ => self.raise_exception_jdk("NullPointerException", None, "thenComparing に null が渡されました".to_string(), line),
                 }
             }
         }
@@ -4484,39 +4537,28 @@ impl Vm {
             };
         }
         if name == "Object::getClass" {
-            let cname = match args.first() {
-                Some(Value::Object { class_id, .. }) => self
-                    .program
-                    .classes
-                    .get(*class_id as usize)
-                    .map(|c| c.jvm_name.clone())
-                    .unwrap_or_else(|| "Object".to_string()),
-                Some(Value::Exception { ex_type, .. }) => ex_type.clone(),
-                Some(Value::Str(_)) => "String".to_string(),
-                Some(Value::Int(_)) => "Integer".to_string(),
-                Some(Value::Double(_)) => "Double".to_string(),
-                Some(Value::Bool(_)) => "Boolean".to_string(),
-                Some(Value::Char(_)) => "Character".to_string(),
-                Some(Value::List(_)) => "ArrayList".to_string(),
-                Some(Value::Set(_)) => "HashSet".to_string(),
-                Some(Value::Map(_)) => "HashMap".to_string(),
-                Some(Value::Array(_)) => "Array".to_string(),
-                _ => "Object".to_string(),
+            return match args.first() {
+                None | Some(Value::Null) => {
+                    let outcome = self.raise_exception_jdk(
+                        "NullPointerException",
+                        Some("Cannot invoke \"Object.getClass()\"".to_string()),
+                        "null に対して getClass() を呼び出しました（NullPointerException）".to_string(),
+                        line,
+                    );
+                    outcome.map_or(Ok(Value::Null), Err)
+                }
+                Some(v) => Ok(Value::Native(crate::value::NativeValue::Class(self.class_name_of(v)))),
             };
-            // 同じクラスの Class オブジェクトは同一なので、`==` で比較できるようにする
-            return Ok(Value::Str(self.intern_string(&cname)));
         }
-        if name == "Class::getSimpleName" {
-            let s = args.first().map(|v| v.to_java_string()).unwrap_or_default();
-            let simple = s
-                .rsplit('$')
-                .next()
-                .unwrap_or(&s)
-                .rsplit('.')
-                .next()
-                .unwrap_or(&s)
-                .to_string();
-            return Ok(Value::str(simple));
+        if let Some(Value::Str(s)) = args.first().filter(|_| name == "Class::of") {
+            return Ok(Value::Native(crate::value::NativeValue::Class(s.to_string())));
+        }
+        if let Some(Value::Native(crate::value::NativeValue::Class(class))) = args.first() {
+            match name {
+                "Class::getName" => return Ok(Value::str(class.clone())),
+                "Class::getSimpleName" => return Ok(Value::str(simple_class_name(class))),
+                _ => {}
+            }
         }
         if name == "Array::clone" {
             return match args.first() {
@@ -4574,8 +4616,9 @@ impl Vm {
 
     fn pop_int_unbox(&mut self, line: u32) -> Result<i32, Option<VmOutcome>> {
         match self.stack.pop() {
-            Some(Value::Null) => Err(self.raise_exception(
+            Some(Value::Null) => Err(self.raise_exception_jdk(
                 "NullPointerException",
+                Some("Cannot invoke \"java.lang.Integer.intValue()\"".to_string()),
                 "null を int にアンボクシングできません（NullPointerException）".to_string(),
                 line,
             )),
@@ -4593,8 +4636,9 @@ impl Vm {
 
     fn pop_long_unbox(&mut self, line: u32) -> Result<i64, Option<VmOutcome>> {
         match self.stack.pop() {
-            Some(Value::Null) => Err(self.raise_exception(
+            Some(Value::Null) => Err(self.raise_exception_jdk(
                 "NullPointerException",
+                Some("Cannot invoke \"java.lang.Long.longValue()\"".to_string()),
                 "null を long にアンボクシングできません（NullPointerException）".to_string(),
                 line,
             )),
@@ -4619,8 +4663,9 @@ impl Vm {
 
     fn pop_double_unbox(&mut self, line: u32) -> Result<f64, Option<VmOutcome>> {
         match self.stack.pop() {
-            Some(Value::Null) => Err(self.raise_exception(
+            Some(Value::Null) => Err(self.raise_exception_jdk(
                 "NullPointerException",
+                Some("Cannot invoke \"java.lang.Double.doubleValue()\"".to_string()),
                 "null を double にアンボクシングできません（NullPointerException）".to_string(),
                 line,
             )),
@@ -4926,6 +4971,14 @@ impl Vm {
         Ok(compare_sortable_values(a, b))
     }
 
+    /// `compareTo` の戻り値
+    pub(crate) fn natural_compare_result(&mut self, a: &Value, b: &Value, line: u32) -> Result<i32, VmOutcome> {
+        if let (Value::Str(a), Value::Str(b)) = (a, b) {
+            return Ok(compare_strings(a, b));
+        }
+        Ok(self.compare_values_natural(a, b, line)? as i32)
+    }
+
     pub(crate) fn sort_values_natural(
         &mut self,
         items: &mut [Value],
@@ -5001,8 +5054,9 @@ impl Vm {
     ) -> Result<std::rc::Rc<std::cell::RefCell<crate::hash_table::JavaHashSet>>, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Set(rc) => Ok(rc),
-            _ => Err(self.raise_exception(
+            _ => Err(self.raise_exception_jdk(
                 "NullPointerException",
+                Some(format!("Cannot invoke \"java.util.Set.{}()\"", ctx)),
                 format!("null に対して Set.{} を呼び出しました（NullPointerException）", ctx),
                 line,
             )),
@@ -5016,8 +5070,9 @@ impl Vm {
     ) -> Result<std::rc::Rc<std::cell::RefCell<crate::hash_table::JavaHashMap>>, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Map(rc) => Ok(rc),
-            _ => Err(self.raise_exception(
+            _ => Err(self.raise_exception_jdk(
                 "NullPointerException",
+                Some(format!("Cannot invoke \"java.util.Map.{}()\"", ctx)),
                 format!("null に対して Map.{} を呼び出しました（NullPointerException）", ctx),
                 line,
             )),
@@ -5031,8 +5086,9 @@ impl Vm {
     ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<Value>>>, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::List(rc) => Ok(rc),
-            _ => Err(self.raise_exception(
+            _ => Err(self.raise_exception_jdk(
                 "NullPointerException",
+                Some(format!("Cannot invoke \"java.util.List.{}()\"", ctx)),
                 format!("null に対して List.{} を呼び出しました（NullPointerException）", ctx),
                 line,
             )),
@@ -5042,8 +5098,9 @@ impl Vm {
     fn pop_non_null_string(&mut self, line: u32, ctx: &str) -> Result<String, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Str(s) => Ok((*s).clone()),
-            _ => Err(self.raise_exception(
+            _ => Err(self.raise_exception_jdk(
                 "NullPointerException",
+                Some(format!("Cannot invoke \"String.{}()\"", ctx)),
                 format!("null に対して {} を呼び出しました（NullPointerException）", ctx),
                 line,
             )),
@@ -5096,6 +5153,88 @@ impl Vm {
             TypeTag::Exception(idx) => self.is_throwable_of(val, exceptions::BUILTIN_EXCEPTIONS[idx as usize].name),
             TypeTag::Builtin(bc) => matches!(val, Value::Native(n) if n.builtin_class() == bc),
         }
+    }
+
+    /// `getClass().getName()` の値
+    pub(crate) fn class_name_of(&self, val: &Value) -> String {
+        let lib = |name: &str| qualified_name(name);
+        match val {
+            Value::Object { class_id, .. } => self
+                .program
+                .classes
+                .get(*class_id as usize)
+                .map(|c| c.jvm_name.clone())
+                .unwrap_or_else(|| lib("Object")),
+            Value::Exception { ex_type, .. } => self.format_exception_fqn(ex_type),
+            Value::Str(_) => lib("String"),
+            Value::Int(_) => lib("Integer"),
+            Value::Long(_) => lib("Long"),
+            Value::Float(_) => lib("Float"),
+            Value::Double(_) => lib("Double"),
+            Value::Bool(_) => lib("Boolean"),
+            Value::Char(_) => lib("Character"),
+            Value::StringBuilder(_) => lib("StringBuilder"),
+            Value::Optional(_) => lib("Optional"),
+            Value::List(rc) => match self.list_mutability.get(&(Rc::as_ptr(rc) as usize)) {
+                Some(ListMutability::Stack) => lib("Stack"),
+                Some(ListMutability::ListOf) if rc.borrow().len() <= 2 && !rc.borrow().is_empty() => {
+                    "java.util.ImmutableCollections$List12".to_string()
+                }
+                Some(ListMutability::ListOf | ListMutability::Snapshot) => {
+                    "java.util.ImmutableCollections$ListN".to_string()
+                }
+                Some(ListMutability::FixedSize) => "java.util.Arrays$ArrayList".to_string(),
+                _ => lib("ArrayList"),
+            },
+            Value::Set(rc) => lib(match rc.borrow() {
+                s if s.is_sorted() => "TreeSet",
+                s if s.is_linked() => "LinkedHashSet",
+                _ => "HashSet",
+            }),
+            Value::Map(rc) => lib(match rc.borrow() {
+                m if m.is_sorted() => "TreeMap",
+                m if m.is_linked() => "LinkedHashMap",
+                _ => "HashMap",
+            }),
+            Value::Array(_) => {
+                let shown = val.to_java_string();
+                shown.split('@').next().unwrap_or("[Ljava.lang.Object;").to_string()
+            }
+            Value::Native(n) => lib(n.builtin_class().display_name()),
+            _ => lib("Object"),
+        }
+    }
+
+    /// JDK と同じ形の ClassCastException のメッセージ
+    fn class_cast_message(&self, val: &Value, tag: TypeTag) -> String {
+        let from = self.class_name_of(val);
+        let to = match tag {
+            TypeTag::Class(cid) => self.program.classes[cid as usize].jvm_name.clone(),
+            TypeTag::Exception(i) => self.format_exception_fqn(exceptions::BUILTIN_EXCEPTIONS[i as usize].name),
+            TypeTag::Builtin(bc) => qualified_name(bc.display_name()),
+            TypeTag::Array => return format!("class {from} cannot be cast to an array class"),
+            TypeTag::String => qualified_name("String"),
+            TypeTag::Int => qualified_name("Integer"),
+            TypeTag::Long => qualified_name("Long"),
+            TypeTag::Float => qualified_name("Float"),
+            TypeTag::Double => qualified_name("Double"),
+            TypeTag::Char => qualified_name("Character"),
+            TypeTag::Boolean => qualified_name("Boolean"),
+            TypeTag::List => qualified_name("List"),
+            TypeTag::Set => qualified_name("Set"),
+            TypeTag::Map => qualified_name("Map"),
+            TypeTag::Optional => qualified_name("Optional"),
+            TypeTag::Object => qualified_name("Object"),
+        };
+        const BASE: &str = "in module java.base of loader 'bootstrap'";
+        const APP: &str = "in unnamed module of loader 'app'";
+        let place = |name: &str| if name.starts_with("java.") || name.starts_with('[') { BASE } else { APP };
+        let detail = if place(&from) == place(&to) {
+            format!("{from} and {to} are {}", place(&to))
+        } else {
+            format!("{from} is {}; {to} is {}", place(&from), place(&to))
+        };
+        format!("class {from} cannot be cast to class {to} ({detail})")
     }
 
     pub(crate) fn raise_exception(
@@ -5379,12 +5518,7 @@ impl Vm {
                 let b = args.get(1).cloned().unwrap_or(Value::Null);
                 let ka = self.call_closure_sync(key_fn, vec![a], line)?;
                 let kb = self.call_closure_sync(key_fn, vec![b], line)?;
-                let ord = match self.compare_values_natural(&ka, &kb, line)? {
-                    std::cmp::Ordering::Less => -1,
-                    std::cmp::Ordering::Equal => 0,
-                    std::cmp::Ordering::Greater => 1,
-                };
-                Ok(Value::Int(ord))
+                self.natural_compare_result(&ka, &kb, line).map(Value::Int)
             }
             ClosureValue::ComparingWith(key_fn, key_comp) => {
                 let a = args.first().cloned().unwrap_or(Value::Null);
@@ -5400,31 +5534,17 @@ impl Vm {
             ClosureValue::ReverseNatural => {
                 let a = args.first().cloned().unwrap_or(Value::Null);
                 let b = args.get(1).cloned().unwrap_or(Value::Null);
-                let ord = self.compare_values_natural(&b, &a, line)?;
-                Ok(Value::Int(match ord {
-                    std::cmp::Ordering::Less => -1,
-                    std::cmp::Ordering::Equal => 0,
-                    std::cmp::Ordering::Greater => 1,
-                }))
+                self.natural_compare_result(&b, &a, line).map(Value::Int)
             }
             ClosureValue::Natural => {
                 let a = args.first().cloned().unwrap_or(Value::Null);
                 let b = args.get(1).cloned().unwrap_or(Value::Null);
-                let ord = self.compare_values_natural(&a, &b, line)?;
-                Ok(Value::Int(match ord {
-                    std::cmp::Ordering::Less => -1,
-                    std::cmp::Ordering::Equal => 0,
-                    std::cmp::Ordering::Greater => 1,
-                }))
+                self.natural_compare_result(&a, &b, line).map(Value::Int)
             }
             ClosureValue::CaseInsensitiveOrder => {
-                let a = args.first().map(|v| v.to_java_string().to_lowercase()).unwrap_or_default();
-                let b = args.get(1).map(|v| v.to_java_string().to_lowercase()).unwrap_or_default();
-                Ok(Value::Int(match a.cmp(&b) {
-                    std::cmp::Ordering::Less => -1,
-                    std::cmp::Ordering::Equal => 0,
-                    std::cmp::Ordering::Greater => 1,
-                }))
+                let a = args.first().map(|v| v.to_java_string()).unwrap_or_default();
+                let b = args.get(1).map(|v| v.to_java_string()).unwrap_or_default();
+                Ok(Value::Int(compare_strings_ignore_case(&a, &b)))
             }
             ClosureValue::ThenComparing(first, second) => {
                 let r1 = self.call_closure_sync(first, args.clone(), line)?;
@@ -5490,8 +5610,9 @@ impl Vm {
 
     fn invoke_function(&mut self, target_id: u16, argc: u8, line: u32) -> Option<VmOutcome> {
         if self.frames.len() >= self.config.max_call_depth {
-            return self.raise_exception(
+            return self.raise_exception_jdk(
                 "StackOverflowError",
+                None,
                 format!(
                     "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
                     self.config.max_call_depth
@@ -5741,11 +5862,7 @@ impl Vm {
             let func_id = self.program.classes.get(cid).and_then(|c| {
                 c.vtable
                     .iter()
-                    .find(|(k, _)| {
-                        k == "equals"
-                            || k.starts_with("equals(")
-                            || k.starts_with("equals#")
-                    })
+                    .find(|(k, _)| k == "equals(Object)")
                     .map(|(_, fid)| *fid)
             });
             if let Some(fid) = func_id {
@@ -5757,7 +5874,89 @@ impl Vm {
                 return Ok(res.as_bool().unwrap_or(false));
             }
         }
-        Ok(self.values_equal(a, b))
+        match (a, b) {
+            (Value::List(x), Value::List(y)) => {
+                let (x, y) = (x.borrow().clone(), y.borrow().clone());
+                self.slices_equal(&x, &y, line)
+            }
+            (Value::Set(x), Value::Set(y)) => {
+                let (x, y) = (x.borrow().to_vec(), y.borrow().to_vec());
+                Ok(x.len() == y.len() && self.contains_all(&y, &x, line)?)
+            }
+            (Value::Map(x), Value::Map(y)) => {
+                if x.borrow().len() != y.borrow().len() {
+                    return Ok(false);
+                }
+                let entries = x.borrow().entries();
+                for (k, v) in &entries {
+                    match self.map_get(y, k, line)? {
+                        Some(other) if self.values_equal_vm(v, &other, line)? => {}
+                        _ => return Ok(false),
+                    }
+                }
+                Ok(true)
+            }
+            (Value::Object { class_id: ca, fields: fa }, Value::Object { class_id: cb, fields: fb })
+                if ca == cb && self.program.classes.get(*ca as usize).is_some_and(|m| m.is_record) =>
+            {
+                let (x, y) = (fa.borrow().clone(), fb.borrow().clone());
+                self.slices_equal(&x, &y, line)
+            }
+            (Value::Optional(Some(x)), Value::Optional(Some(y))) => self.values_equal_vm(x, y, line),
+            (
+                Value::Native(crate::value::NativeValue::MapEntry(x)),
+                Value::Native(crate::value::NativeValue::MapEntry(y)),
+            ) => Ok(self.values_equal_vm(&x.0, &y.0, line)? && self.values_equal_vm(&x.1, &y.1, line)?),
+            _ => Ok(a.equals(b)),
+        }
+    }
+
+    pub(crate) fn slices_equal(&mut self, a: &[Value], b: &[Value], line: u32) -> Result<bool, VmOutcome> {
+        if a.len() != b.len() {
+            return Ok(false);
+        }
+        for (x, y) in a.iter().zip(b) {
+            if !self.values_equal_vm(x, y, line)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `target` と等しい、最初の要素の位置
+    pub(crate) fn position_of(&mut self, items: &[Value], target: &Value, line: u32) -> Result<Option<usize>, VmOutcome> {
+        for (i, item) in items.iter().enumerate() {
+            if self.values_equal_vm(target, item, line)? {
+                return Ok(Some(i));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn contains_all(&mut self, items: &[Value], targets: &[Value], line: u32) -> Result<bool, VmOutcome> {
+        for target in targets {
+            if self.position_of(items, target, line)?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `others` に含まれるかどうかが `keep` と同じ要素だけを残す
+    pub(crate) fn filter_contained(
+        &mut self,
+        items: Vec<Value>,
+        others: &[Value],
+        keep: bool,
+        line: u32,
+    ) -> Result<Vec<Value>, VmOutcome> {
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            if self.position_of(others, &item, line)?.is_some() == keep {
+                out.push(item);
+            }
+        }
+        Ok(out)
     }
 
     pub(crate) fn value_spread_hash_vm(&mut self, v: &Value, line: u32) -> Result<u32, VmOutcome> {
@@ -5828,69 +6027,34 @@ impl Vm {
         Ok(h)
     }
 
-    pub(crate) fn values_equal(&self, a: &Value, b: &Value) -> bool {
-        match (a, b) {
-            (Value::List(la), Value::List(lb)) => {
-                let ba = la.borrow();
-                let bb = lb.borrow();
-                ba.len() == bb.len()
-                    && ba.iter().zip(bb.iter()).all(|(x, y)| self.values_equal(x, y))
-            }
-            (Value::Set(sa), Value::Set(sb)) => {
-                let ba = sa.borrow();
-                let bb = sb.borrow();
-                ba.len() == bb.len()
-                    && ba.iter().all(|x| bb.iter().any(|y| self.values_equal(x, y)))
-            }
-            (Value::Map(ma), Value::Map(mb)) => {
-                let ba = ma.borrow();
-                let bb = mb.borrow();
-                ba.len() == bb.len()
-                    && ba.iter().all(|(ka, va)| {
-                        bb.iter()
-                            .any(|(kb, vb)| self.values_equal(ka, kb) && self.values_equal(va, vb))
-                    })
-            }
-            (
-                Value::Object {
-                    class_id: ca,
-                    fields: fa,
-                },
-                Value::Object {
-                    class_id: cb,
-                    fields: fb,
-                },
-            ) => {
-                if ca != cb {
-                    return false;
-                }
-                if self
-                    .program
-                    .classes
-                    .get(*ca as usize)
-                    .is_some_and(|m| m.is_record)
-                {
-                    let ba = fa.borrow();
-                    let bb = fb.borrow();
-                    ba.len() == bb.len()
-                        && ba
-                            .iter()
-                            .zip(bb.iter())
-                            .all(|(x, y)| self.values_equal(x, y))
-                } else {
-                    std::rc::Rc::ptr_eq(fa, fb)
-                }
-            }
-            _ => a.equals(b),
-        }
-    }
-
     fn pop_bool(&mut self) -> bool {
         self.stack
             .pop()
             .and_then(|v| v.as_bool())
             .unwrap_or(false)
     }
+}
+
+const NULL_UNBOX: &str = "Cannot unbox null";
+
+/// `Class.getName()` の値から `getSimpleName()` の値を作る
+fn simple_class_name(name: &str) -> String {
+    let elem = name.trim_start_matches('[');
+    let dims = name.len() - elem.len();
+    let base = match elem {
+        _ if dims == 0 => elem,
+        "I" => "int",
+        "J" => "long",
+        "F" => "float",
+        "D" => "double",
+        "C" => "char",
+        "Z" => "boolean",
+        "B" => "byte",
+        "S" => "short",
+        other => other.trim_start_matches('L').trim_end_matches(';'),
+    };
+    let simple = base.rsplit(['$', '.']).next().unwrap_or(base);
+    format!("{simple}{}", "[]".repeat(dims))
 }
 
 fn java_boxed_type_name(val: &Value) -> &'static str {
@@ -6133,7 +6297,14 @@ where
                 Value::Double(d) => {
                     let d = *d;
                     let p = precision.unwrap_or(6);
-                    let mut s = format_float_sci_half_up(d, p, matches!(spec, 'E' | 'G'));
+                    let mut s = if matches!(spec, 'g' | 'G') {
+                        format_float_general(d, p)
+                    } else {
+                        format_float_sci_half_up(d, p, spec == 'E')
+                    };
+                    if spec == 'G' {
+                        s = s.to_uppercase();
+                    }
                     if !s.starts_with('-') && d.is_finite() {
                         if plus_sign {
                             s.insert(0, '+');
@@ -6146,7 +6317,14 @@ where
                 Value::Float(f) => {
                     let d = *f as f64;
                     let p = precision.unwrap_or(6);
-                    let mut s = format_float_sci_half_up(d, p, matches!(spec, 'E' | 'G'));
+                    let mut s = if matches!(spec, 'g' | 'G') {
+                        format_float_general(d, p)
+                    } else {
+                        format_float_sci_half_up(d, p, spec == 'E')
+                    };
+                    if spec == 'G' {
+                        s = s.to_uppercase();
+                    }
                     if !s.starts_with('-') && d.is_finite() {
                         if plus_sign {
                             s.insert(0, '+');
@@ -6189,7 +6367,10 @@ where
                 }
             },
             's' | 'S' => {
-                let s = format_val(val);
+                let mut s = format_val(val);
+                if let Some(p) = precision {
+                    s = utf16_substring(&s, 0, p.min(utf16_len(&s))).unwrap_or(s);
+                }
                 if spec == 'S' { s.to_uppercase() } else { s }
             }
             'c' | 'C' => match val {
@@ -6405,6 +6586,24 @@ fn format_float_fixed_half_up(d: f64, prec: usize) -> String {
     out
 }
 
+/// `%g`。丸めた値が 10^-4 以上 10^精度 未満なら小数、それ以外は指数で表す
+fn format_float_general(d: f64, prec: usize) -> String {
+    let prec = prec.max(1);
+    if !d.is_finite() {
+        return format_float_fixed_half_up(d, 0);
+    }
+    if d == 0.0 {
+        return format_float_fixed_half_up(d, prec - 1);
+    }
+    let sci = format_float_sci_half_up(d, prec - 1, false);
+    let exp: i32 = sci.rsplit('e').next().and_then(|e| e.parse().ok()).unwrap_or(0);
+    if (-4..prec as i32).contains(&exp) {
+        format_float_fixed_half_up(d, (prec as i32 - 1 - exp) as usize)
+    } else {
+        sci
+    }
+}
+
 fn format_float_sci_half_up(d: f64, prec: usize, upper: bool) -> String {
     if d.is_nan() {
         return "NaN".to_string();
@@ -6459,6 +6658,38 @@ fn format_float_sci_half_up(d: f64, prec: usize, upper: bool) -> String {
         out.push_str(&format!("{:02}", -exp));
     }
     out
+}
+
+/// `Math.max(double, double)`。どちらかが NaN なら NaN、`-0.0` より `0.0` を大きいとみなす
+pub(crate) fn java_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a == b {
+        if a.is_sign_negative() { b } else { a }
+    } else {
+        a.max(b)
+    }
+}
+
+/// `Math.round`。`a + 0.5` を計算すると丸め誤差が出るので、整数部分との差で決める
+pub(crate) fn java_round(a: f64) -> f64 {
+    let floor = a.floor();
+    if a - floor >= 0.5 { floor + 1.0 } else { floor }
+}
+
+/// `String.compareTo`。最初に違う文字のコードの差か、長さの差を返す
+pub(crate) fn compare_strings(a: &str, b: &str) -> i32 {
+    for (x, y) in a.encode_utf16().zip(b.encode_utf16()) {
+        if x != y {
+            return i32::from(x) - i32::from(y);
+        }
+    }
+    utf16_len(a) as i32 - utf16_len(b) as i32
+}
+
+/// `String.compareToIgnoreCase`
+pub(crate) fn compare_strings_ignore_case(a: &str, b: &str) -> i32 {
+    compare_strings(&a.to_uppercase().to_lowercase(), &b.to_uppercase().to_lowercase())
 }
 
 fn default_value_for(elem: ElemType) -> Value {

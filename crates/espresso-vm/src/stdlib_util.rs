@@ -120,7 +120,7 @@ pub(crate) fn dispatch_util(
         "Objects::deepEquals" => {
             let a = args.first().unwrap_or(&Value::Null);
             let b = args.get(1).unwrap_or(&Value::Null);
-            Some(Ok(Value::Bool(deep_equals(vm, a, b))))
+            Some(deep_equals(vm, a, b, line).map(Value::Bool))
         }
         "Objects::isNull" => {
             let a = args.first().unwrap_or(&Value::Null);
@@ -133,11 +133,9 @@ pub(crate) fn dispatch_util(
         "Objects::requireNonNull" => {
             let a = args.first().unwrap_or(&Value::Null);
             if matches!(a, Value::Null) {
-                let msg = args
-                    .get(1)
-                    .map(|v| vm.format_value(v))
-                    .unwrap_or_else(|| "Objects.requireNonNull に null が渡されました".to_string());
-                if let Some(outcome) = vm.raise_exception("NullPointerException", msg, line) {
+                let jdk = args.get(1).map(|v| vm.format_value(v));
+                let msg = jdk.clone().unwrap_or_else(|| "Objects.requireNonNull に null が渡されました".to_string());
+                if let Some(outcome) = vm.raise_exception_jdk("NullPointerException", jdk, msg, line) {
                     return Some(Err(outcome));
                 }
                 return Some(Ok(Value::Null));
@@ -152,8 +150,9 @@ pub(crate) fn dispatch_util(
             } else if !matches!(def, Value::Null) {
                 Some(Ok(def.clone()))
             } else {
-                if let Some(outcome) = vm.raise_exception(
+                if let Some(outcome) = vm.raise_exception_jdk(
                     "NullPointerException",
+                    Some("defaultObj".to_string()),
                     "Objects.requireNonNullElse のデフォルト値が null です".to_string(),
                     line,
                 ) {
@@ -188,6 +187,16 @@ pub(crate) fn dispatch_util(
         "Objects::hashCode" => {
             let a = args.first().unwrap_or(&Value::Null);
             Some(vm.value_hash(a, line).map(Value::Int))
+        }
+        "Objects::compare" => {
+            let (a, b) = (args.first().cloned()?, args.get(1).cloned()?);
+            if a.ref_equals(&b) {
+                return Some(Ok(Value::Int(0)));
+            }
+            let Some(Value::Closure(comparator)) = args.get(2).cloned() else {
+                return Some(vm.natural_compare_result(&a, &b, line).map(Value::Int));
+            };
+            Some(vm.call_closure_sync(&comparator, vec![a, b], line))
         }
         "Objects::hash" => {
             Some(vm.combined_hash(1, args, line).map(Value::Int))
@@ -234,8 +243,9 @@ pub(crate) fn dispatch_util(
         "Collections::min" => {
             let items = extract_collection(args.first());
             if items.is_empty() {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "空のコレクションから min を取得できません".to_string(),
                     line,
                 ) {
@@ -256,8 +266,9 @@ pub(crate) fn dispatch_util(
         "Collections::max" => {
             let items = extract_collection(args.first());
             if items.is_empty() {
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "空のコレクションから max を取得できません".to_string(),
                     line,
                 ) {
@@ -278,8 +289,8 @@ pub(crate) fn dispatch_util(
         "Collections::frequency" => {
             let items = extract_collection(args.first());
             let target = args.get(1).unwrap_or(&Value::Null);
-            let count = items.iter().filter(|x| vm.values_equal(x, target)).count() as i32;
-            Some(Ok(Value::Int(count)))
+            let same = try_vm!(vm.filter_contained(items, std::slice::from_ref(target), true, line));
+            Some(Ok(Value::Int(same.len() as i32)))
         }
         "Collections::swap" => {
             if let Some(Value::List(rc)) = args.first() {
@@ -401,8 +412,8 @@ pub(crate) fn dispatch_util(
         "Collections::disjoint" => {
             let a = extract_collection(args.first());
             let b = extract_collection(args.get(1));
-            let any_common = a.iter().any(|x| b.iter().any(|y| vm.values_equal(x, y)));
-            Some(Ok(Value::Bool(!any_common)))
+            let common = try_vm!(vm.filter_contained(a, &b, true, line));
+            Some(Ok(Value::Bool(common.is_empty())))
         }
         "Collections::addAll" => {
             let mut changed = false;
@@ -507,10 +518,8 @@ pub(crate) fn dispatch_util(
             let eq = match (args.first(), args.get(1)) {
                 (Some(Value::Null), Some(Value::Null)) => true,
                 (Some(Value::Array(a)), Some(Value::Array(b))) => {
-                    let av = a.borrow();
-                    let bv = b.borrow();
-                    av.len() == bv.len()
-                        && av.iter().zip(bv.iter()).all(|(x, y)| vm.values_equal(x, y))
+                    let (av, bv) = (a.borrow().clone(), b.borrow().clone());
+                    try_vm!(vm.slices_equal(&av, &bv, line))
                 }
                 _ => false,
             };
@@ -658,8 +667,9 @@ pub(crate) fn dispatch_util(
             if let Some(Value::List(rc)) = args.first() {
                 let mut v = rc.borrow_mut();
                 if v.is_empty() {
-                    if let Some(o) = vm.raise_exception(
+                    if let Some(o) = vm.raise_exception_jdk(
                         "NoSuchElementException",
+                        None,
                         "空のコレクションから要素を取り出せません".to_string(),
                         line,
                     ) {
@@ -677,8 +687,9 @@ pub(crate) fn dispatch_util(
                 if let Some(val) = v.pop() {
                     return Some(Ok(val));
                 }
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "空のコレクションから末尾要素を取り出せません".to_string(),
                     line,
                 ) {
@@ -692,8 +703,9 @@ pub(crate) fn dispatch_util(
                 if let Some(val) = rc.borrow().first().cloned() {
                     return Some(Ok(val));
                 }
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "空のリストから先頭要素を取得できません".to_string(),
                     line,
                 ) {
@@ -707,8 +719,9 @@ pub(crate) fn dispatch_util(
                 if let Some(val) = rc.borrow().last().cloned() {
                     return Some(Ok(val));
                 }
-                if let Some(o) = vm.raise_exception(
+                if let Some(o) = vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "空のリストから末尾要素を取得できません".to_string(),
                     line,
                 ) {
@@ -770,13 +783,27 @@ pub(crate) fn dispatch_util(
             Some(Ok(Value::Int(-1)))
         }
         "List::subList" => {
-            let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
-            let to = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+            let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let to = args.get(2).and_then(|v| v.as_int()).unwrap_or(0);
             if let Some(Value::List(rc)) = args.first() {
+                let len = rc.borrow().len() as i32;
+                let bad = if from < 0 {
+                    Some(("IndexOutOfBoundsException", format!("fromIndex = {from}")))
+                } else if to > len {
+                    Some(("IndexOutOfBoundsException", format!("toIndex = {to}")))
+                } else if from > to {
+                    Some(("IllegalArgumentException", format!("fromIndex({from}) > toIndex({to})")))
+                } else {
+                    None
+                };
+                if let Some((ex_type, message)) = bad {
+                    let diag = format!("List.subList({from}, {to}) の範囲が正しくありません（サイズ: {len}）");
+                    let outcome = vm.raise_exception_jdk(ex_type, Some(message), diag, line);
+                    return Some(outcome.map_or(Ok(Value::Null), Err));
+                }
+                let (from, to) = (from as usize, to as usize);
                 let slice = {
                     let v = rc.borrow();
-                    let to = to.min(v.len());
-                    let from = from.min(to);
                     (from, to, v[from..to].to_vec())
                 };
                 let sub = Value::new_list(slice.2);
@@ -799,7 +826,7 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.first());
             let list = Value::new_list(items);
             if let Value::List(ref rc) = list {
-                vm.mark_list_mutability(rc, ListMutability::Immutable);
+                vm.mark_list_mutability(rc, ListMutability::Snapshot);
             }
             Some(Ok(list))
         }
@@ -940,8 +967,10 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.get(1));
             let mut changed = false;
             if let Some(Value::Set(rc)) = args.first() {
-                let mut s = rc.borrow_mut();
-                changed = s.retain(|x| items.iter().any(|y| vm.values_equal(x, y)));
+                let current = rc.borrow().to_vec();
+                for item in try_vm!(vm.filter_contained(current, &items, false, line)) {
+                    changed |= try_vm!(vm.set_remove(rc, &item, line));
+                }
             }
             Some(Ok(Value::Bool(changed)))
         }
@@ -1099,6 +1128,21 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
+        "PriorityQueue::element" => {
+            let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() else {
+                return Some(Ok(Value::Null));
+            };
+            if let Some(v) = rc.borrow().items.first() {
+                return Some(Ok(v.clone()));
+            }
+            let outcome = vm.raise_exception_jdk(
+                "NoSuchElementException",
+                None,
+                "空の PriorityQueue に対して element() を呼び出しました（NoSuchElementException）".to_string(),
+                line,
+            );
+            Some(outcome.map_or(Ok(Value::Null), Err))
+        }
         "PriorityQueue::remove" => {
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
                 if args.len() == 1 {
@@ -1116,7 +1160,8 @@ pub(crate) fn dispatch_util(
                     return Some(heap_remove(vm, rc, 0, line));
                 } else {
                     let target = args.get(1).unwrap_or(&Value::Null);
-                    let pos = rc.borrow().items.iter().position(|x| vm.values_equal(x, target));
+                    let items = rc.borrow().items.clone();
+                    let pos = try_vm!(vm.position_of(&items, target, line));
                     if let Some(pos) = pos {
                         try_vm!(heap_remove(vm, rc, pos, line));
                         return Some(Ok(Value::Bool(true)));
@@ -1150,7 +1195,8 @@ pub(crate) fn dispatch_util(
             let target = args.get(1).unwrap_or(&Value::Null);
             let found = match args.first() {
                 Some(Value::Native(NativeValue::PriorityQueue(rc))) => {
-                    rc.borrow().items.iter().any(|x| vm.values_equal(x, target))
+                    let items = rc.borrow().items.clone();
+                    try_vm!(vm.position_of(&items, target, line)).is_some()
                 }
                 _ => false,
             };
@@ -1469,8 +1515,9 @@ pub(crate) fn dispatch_util(
                         return Some(Ok(v));
                     }
                 }
-                return Some(match vm.raise_exception(
+                return Some(match vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "イテレータに前の要素がありません".to_string(),
                     line,
                 ) {
@@ -1484,7 +1531,17 @@ pub(crate) fn dispatch_util(
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
                 let val = args.get(1).cloned().unwrap_or(Value::Null);
                 let st = it.borrow();
-                if st.can_remove && st.index > 0 {
+                if !st.can_remove {
+                    drop(st);
+                    let outcome = vm.raise_exception_jdk(
+                        "IllegalStateException",
+                        None,
+                        "Iterator.remove() は、next() を呼んだ後に1回だけ呼び出せます（IllegalStateException）".to_string(),
+                        line,
+                    );
+                    return Some(outcome.map_or(Ok(Value::Null), Err));
+                }
+                if st.index > 0 {
                     let idx = st.index - 1;
                     let mut b = st.backing.borrow_mut();
                     if idx < b.len() {
@@ -1514,8 +1571,9 @@ pub(crate) fn dispatch_util(
                     st.can_remove = true;
                     return Some(Ok(v));
                 }
-                return Some(match vm.raise_exception(
+                return Some(match vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "イテレータに次の要素がありません".to_string(),
                     line,
                 ) {
@@ -1528,7 +1586,17 @@ pub(crate) fn dispatch_util(
         "Iterator::remove" => {
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
                 let mut st = it.borrow_mut();
-                if st.can_remove && st.index > 0 {
+                if !st.can_remove {
+                    drop(st);
+                    let outcome = vm.raise_exception_jdk(
+                        "IllegalStateException",
+                        None,
+                        "Iterator.remove() は、next() を呼んだ後に1回だけ呼び出せます（IllegalStateException）".to_string(),
+                        line,
+                    );
+                    return Some(outcome.map_or(Ok(Value::Null), Err));
+                }
+                if st.index > 0 {
                     st.index -= 1;
                     st.can_remove = false;
                     let idx = st.index;
@@ -1549,10 +1617,11 @@ pub(crate) fn dispatch_util(
             let mut changed = false;
             if let (Some(Value::List(rc)), Some(other)) = (args.first(), args.get(1)) {
                 let to_remove = extract_collection(Some(other));
-                let mut list = rc.borrow_mut();
-                let before = list.len();
-                list.retain(|x| !to_remove.iter().any(|y| vm.values_equal(x, y)));
-                changed = list.len() != before;
+                let items = rc.borrow().clone();
+                let before = items.len();
+                let kept = try_vm!(vm.filter_contained(items, &to_remove, false, line));
+                changed = kept.len() != before;
+                *rc.borrow_mut() = kept;
             }
             Some(Ok(Value::Bool(changed)))
         }
@@ -1560,10 +1629,11 @@ pub(crate) fn dispatch_util(
             let mut changed = false;
             if let (Some(Value::List(rc)), Some(other)) = (args.first(), args.get(1)) {
                 let to_keep = extract_collection(Some(other));
-                let mut list = rc.borrow_mut();
-                let before = list.len();
-                list.retain(|x| to_keep.iter().any(|y| vm.values_equal(x, y)));
-                changed = list.len() != before;
+                let items = rc.borrow().clone();
+                let before = items.len();
+                let kept = try_vm!(vm.filter_contained(items, &to_keep, true, line));
+                changed = kept.len() != before;
+                *rc.borrow_mut() = kept;
             }
             Some(Ok(Value::Bool(changed)))
         }
@@ -1571,8 +1641,7 @@ pub(crate) fn dispatch_util(
             if let (Some(coll), Some(other)) = (args.first(), args.get(1)) {
                 let items = extract_collection(Some(coll));
                 let req = extract_collection(Some(other));
-                let ok = req.iter().all(|r| items.iter().any(|x| vm.values_equal(x, r)));
-                return Some(Ok(Value::Bool(ok)));
+                return Some(vm.contains_all(&items, &req, line).map(Value::Bool));
             }
             Some(Ok(Value::Bool(false)))
         }
@@ -1582,8 +1651,9 @@ pub(crate) fn dispatch_util(
                 if let Some((k, _)) = entries.iter().next() {
                     return Some(Ok(k.clone()));
                 }
-                return Some(match vm.raise_exception(
+                return Some(match vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "空の Map に対して firstKey() を呼び出しました".to_string(),
                     line,
                 ) {
@@ -1599,8 +1669,9 @@ pub(crate) fn dispatch_util(
                 if let Some((k, _)) = entries.iter().last() {
                     return Some(Ok(k.clone()));
                 }
-                return Some(match vm.raise_exception(
+                return Some(match vm.raise_exception_jdk(
                     "NoSuchElementException",
+                    None,
                     "空の Map に対して lastKey() を呼び出しました".to_string(),
                     line,
                 ) {
@@ -1613,8 +1684,8 @@ pub(crate) fn dispatch_util(
         "EnumSet::range" => {
             if let (Some(Value::Array(all)), Some(from), Some(to)) = (args.first(), args.get(1), args.get(2)) {
                 let vals = all.borrow();
-                let start = vals.iter().position(|v| vm.values_equal(v, from));
-                let end = vals.iter().position(|v| vm.values_equal(v, to));
+                let start = vals.iter().position(|v| v.equals(from));
+                let end = vals.iter().position(|v| v.equals(to));
                 if let (Some(s), Some(e)) = (start, end) {
                     if s <= e {
                         return Some(new_tree_set(vm, None, vals[s..=e].to_vec(), line));
@@ -1629,7 +1700,7 @@ pub(crate) fn dispatch_util(
                 let comp: Vec<Value> = all
                     .borrow()
                     .iter()
-                    .filter(|v| !ex.iter().any(|x| vm.values_equal(v, x)))
+                    .filter(|v| !ex.iter().any(|x| v.equals(x)))
                     .cloned()
                     .collect();
                 return Some(new_tree_set(vm, None, comp, line));
@@ -1661,12 +1732,7 @@ pub(crate) fn dispatch_util(
         "Dynamic::compareTo" => {
             let a = args.first().unwrap_or(&Value::Null);
             let b = args.get(1).unwrap_or(&Value::Null);
-            let n = match try_vm!(vm.compare_values_natural(a, b, line)) {
-                Ordering::Less => -1,
-                Ordering::Equal => 0,
-                Ordering::Greater => 1,
-            };
-            Some(Ok(Value::Int(n)))
+            Some(vm.natural_compare_result(a, b, line).map(Value::Int))
         }
         "Dynamic::toUpperCase" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
@@ -1920,15 +1986,20 @@ fn zero_like(v: &Value) -> Value {
     }
 }
 
-fn deep_equals(vm: &Vm, a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Array(x), Value::Array(y)) => {
-            let xv = x.borrow();
-            let yv = y.borrow();
-            xv.len() == yv.len() && xv.iter().zip(yv.iter()).all(|(e1, e2)| deep_equals(vm, e1, e2))
-        }
-        _ => vm.values_equal(a, b),
+fn deep_equals(vm: &mut Vm, a: &Value, b: &Value, line: u32) -> Result<bool, VmOutcome> {
+    let (Value::Array(x), Value::Array(y)) = (a, b) else {
+        return vm.values_equal_vm(a, b, line);
+    };
+    let (x, y) = (x.borrow().clone(), y.borrow().clone());
+    if x.len() != y.len() {
+        return Ok(false);
     }
+    for (e1, e2) in x.iter().zip(&y) {
+        if !deep_equals(vm, e1, e2, line)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 type Queue = RefCell<crate::value::PriorityQueueState>;
