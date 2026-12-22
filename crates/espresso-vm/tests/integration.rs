@@ -3112,6 +3112,39 @@ fn issue31_string_runtime_concat_readln_intern_and_switch() {
     );
 }
 
+#[test]
+fn issue36_list_remove_integer_object_vs_int_index() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        void removeVal(List<Integer> list, Integer val) {
+            list.remove(val);
+        }
+
+        void main() {
+            List<Integer> l = new ArrayList<>(List.of(10, 20, 30));
+            l.remove(Integer.valueOf(10));
+            IO.println(l);
+            Integer t = 30;
+            l.remove(t);
+            IO.println(l);
+
+            List<Integer> l2 = new ArrayList<>(List.of(1, 2, 3));
+            l2.remove(Integer.valueOf(2));
+            IO.println(l2);
+            l2.remove(0); // primitive int -> remove by index 0
+            IO.println(l2);
+
+            List<Integer> l3 = new ArrayList<>(List.of(5, 6, 7));
+            removeVal(l3, 6);
+            IO.println(l3);
+        }
+        "#,
+    );
+    assert_eq!(out, "[20, 30]\n[20]\n[1, 3]\n[3]\n[5, 7]\n");
+}
+
 
 
 
