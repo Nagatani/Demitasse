@@ -9,6 +9,18 @@ use crate::sema::{
 };
 use crate::types::Type;
 
+/// ラベルを、文そのもの（ループか switch）が受け持つか
+fn is_jump_target(stmt: &TypedStmt) -> bool {
+    matches!(
+        stmt.kind,
+        TypedStmtKind::While { .. }
+            | TypedStmtKind::DoWhile { .. }
+            | TypedStmtKind::For { .. }
+            | TypedStmtKind::ForEach { .. }
+            | TypedStmtKind::Switch { .. }
+    )
+}
+
 struct LoopContext {
     label: Option<String>,
     break_jumps: Vec<usize>,
@@ -20,6 +32,8 @@ struct LoopContext {
     is_switch: bool,
     /// switch 式（`yield` の行き先）
     is_switch_expr: bool,
+    /// ループでも switch でもない、ラベル付きの文（`break ラベル` だけが対象にする）
+    is_block: bool,
 }
 
 struct FinallyContext {
@@ -204,6 +218,7 @@ impl Compiler {
                     continue_target: Some(loop_start),
                     is_switch: false,
                     is_switch_expr: false,
+                    is_block: false,
                 });
 
                 self.compile_stmt(body);
@@ -224,6 +239,7 @@ impl Compiler {
                     continue_target: None,
                     is_switch: false,
                     is_switch_expr: false,
+                    is_block: false,
                 });
 
                 self.compile_stmt(body);
@@ -261,6 +277,7 @@ impl Compiler {
                     continue_target: None,
                     is_switch: false,
                     is_switch_expr: false,
+                    is_block: false,
                 });
 
                 self.compile_stmt(body);
@@ -342,6 +359,7 @@ impl Compiler {
                     continue_target: None,
                     is_switch: false,
                     is_switch_expr: false,
+                    is_block: false,
                 });
 
                 self.compile_stmt(body);
@@ -397,6 +415,7 @@ impl Compiler {
                     continue_target: None,
                     is_switch: true,
                     is_switch_expr: false,
+                    is_block: false,
                 });
 
                 let mut end_jumps = Vec::new();
@@ -524,6 +543,22 @@ impl Compiler {
                 self.compile_expr(value);
                 self.emit(OpCode::Throw, line);
             }
+            TypedStmtKind::Labeled { label, stmt } if !is_jump_target(stmt) => {
+                self.loops.push(LoopContext {
+                    label: Some(label.clone()),
+                    break_jumps: Vec::new(),
+                    continue_jumps: Vec::new(),
+                    continue_target: None,
+                    is_switch: true,
+                    is_switch_expr: false,
+                    is_block: true,
+                });
+                self.compile_stmt(stmt);
+                let ctx = self.loops.pop().unwrap();
+                for bj in ctx.break_jumps {
+                    self.patch_jump(bj);
+                }
+            }
             TypedStmtKind::Labeled { label, stmt } => {
                 self.pending_label = Some(label.clone());
                 self.compile_stmt(stmt);
@@ -533,7 +568,7 @@ impl Compiler {
                 let target_idx = if let Some(lbl) = label {
                     self.loops.iter().rposition(|c| c.label.as_deref() == Some(lbl.as_str()))
                 } else {
-                    self.loops.len().checked_sub(1)
+                    self.loops.iter().rposition(|c| !c.is_block)
                 };
                 if let Some(t_idx) = target_idx {
                     // Run any finally blocks entered inside the target loop before jumping out
@@ -1098,6 +1133,7 @@ impl Compiler {
                     continue_target: None,
                     is_switch: true,
                     is_switch_expr: true,
+                    is_block: false,
                 });
 
                 let mut end_jumps = Vec::new();

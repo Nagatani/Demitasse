@@ -10,9 +10,9 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **エントリポイント**: Java 25 Compact Source Files（クラス宣言なしの `void main()`）および従来の `public class Main { public static void main(String[] args) }`、インスタンスメソッドの `void main()` を持つクラス
 - **複数ファイル**: 複数 `.java` ファイル間のクラス・インターフェース・enum・record 参照
 - **プリミティブ型・参照型**: `int`, `long`, `short`, `byte`, `double`, `float`, `char`, `boolean`, `String`, `Object`, `var`（ローカル型推論）, `final`
-- **リテラル**: 10進 / 16進（`0x`） / 2進（`0b`）、アンダースコア区切り、テキストブロック（`"""..."""`）、Unicode エスケープ（`\uXXXX`）
+- **リテラル**: 10進 / 16進（`0x`） / 2進（`0b`）、小数（`.5`・`1e3`・16進の `0x1.8p3` も可）、アンダースコア区切り、テキストブロック（`"""..."""`）、Unicode エスケープ（`\uXXXX`）
 - **演算子**: 算術、代入・複合代入、前後置 `++`/`--`（変数・フィールド・配列要素）、比較、短絡論理（`&&`/`||`/`!`）、ビット・シフト（`&`, `|`, `^`, `~`, `<<`, `>>`, `>>>`）、三項演算子、キャスト、`instanceof`
-- **制御構文**: `if / else if / else`, `for`, 拡張 `for`, `while`, `do-while`, `break`, `continue`, `return`, `assert`（JDK の既定と同じく、条件を調べない）, `switch` 文・`switch` 式（従来 `case:` / アロー `->` / `yield` / `-> throw`）
+- **制御構文**: `if / else if / else`, `for`, 拡張 `for`, `while`, `do-while`, `break`, `continue`（ラベル付きも可。`break` はブロックや `if` のラベルにも使える）, `return`, `assert`（JDK の既定と同じく、条件を調べない）, `switch` 文・`switch` 式（従来 `case:` / アロー `->` / `yield` / `-> throw`）
 
 ### オブジェクト指向・モダン Java 機能
 - **クラス・継承**: `class`, `abstract class`, `extends`, `super` / `this` コンストラクタチェーン、`super.フィールド`、`Outer.this`、`@Override`、ポリモーフィズム、メソッド/コンストラクタのオーバーロード、可変長引数（`...`）、`static` フィールド/メソッド
@@ -26,7 +26,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
 - **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）
 - **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`、`catch (java.io.IOException e)` も可）、`try`-with-resources（`AutoCloseable`、`try (r)`、`close()` の例外は `getSuppressed()` で取得できる）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
-- **配列・コレクション継承**: 1次元/2次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等。`List` などの型の変数に代入でき、オーバーライドしたメソッドが呼ばれる）
+- **配列・コレクション継承**: 1次元・多次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等。`List` などの型の変数に代入でき、オーバーライドしたメソッドが呼ばれる）
 
 ---
 
@@ -39,7 +39,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ動作）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
 | `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
-| `java.math` | `BigDecimal`, `BigInteger`, `RoundingMode` |
+| `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`isProbablePrime`・基数指定の `toString` も可。`modPow` の指数は0以上）, `RoundingMode` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
 | `java.text` | `DecimalFormat`, `NumberFormat` |
 | `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |

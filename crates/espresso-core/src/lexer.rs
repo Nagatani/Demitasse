@@ -273,10 +273,10 @@ impl<'a> Lexer<'a> {
         if ch == '\'' {
             return self.lex_char();
         }
-        if ch.is_ascii_digit() {
+        if ch.is_ascii_digit() || (ch == '.' && self.peek_byte_at(1).is_some_and(|b| b.is_ascii_digit())) {
             return self.lex_number();
         }
-        if ch.is_alphabetic() || ch == '_' || ch == '$' {
+        if ch.is_alphabetic() || ch == '_' || ch == '$' || self.peek_unicode_escape().is_some() {
             return Some(self.lex_ident_or_keyword());
         }
 
@@ -728,6 +728,37 @@ impl<'a> Lexer<'a> {
         value
     }
 
+    /// `0x1.8p3` のような、16進の浮動小数点リテラル。`0x` と整数部は読み終えている
+    fn lex_hex_float(&mut self, start: usize, line: u32, col: u32) -> Option<Token> {
+        while self.peek_byte().is_some_and(|b| b.is_ascii_hexdigit() || matches!(b, b'.' | b'_')) {
+            self.advance_char();
+        }
+        let mantissa = self.src[start + 2..self.pos].replace('_', "");
+        let mut exponent = String::new();
+        if matches!(self.peek_byte(), Some(b'p' | b'P')) {
+            self.advance_char();
+            while let Some(b) = self.peek_byte().filter(|b| b.is_ascii_digit() || (exponent.is_empty() && matches!(b, b'+' | b'-'))) {
+                exponent.push(b as char);
+                self.advance_char();
+            }
+        }
+        let is_float = matches!(self.peek_byte(), Some(b'f' | b'F'));
+        if is_float || matches!(self.peek_byte(), Some(b'd' | b'D')) {
+            self.advance_char();
+        }
+        let span = Span::new(start, self.pos, line, col);
+        let (whole, fraction) = mantissa.split_once('.').unwrap_or((&mantissa, ""));
+        let digits = format!("{whole}{fraction}");
+        let parsed = u64::from_str_radix(&digits, 16).ok().zip(exponent.parse::<i32>().ok());
+        let Some((value, exponent)) = parsed else {
+            self.diagnostics.push(Diagnostic::lex("16進の小数リテラルが正しくありません（0x1.8p3 のように、p と指数が必要です）", span));
+            return None;
+        };
+        let value = value as f64 * 2f64.powi(exponent.saturating_sub(fraction.len() as i32 * 4));
+        let kind = if is_float { TokenKind::FloatLit(value as f32) } else { TokenKind::DoubleLit(value) };
+        Some(Token { kind, span })
+    }
+
     fn lex_number(&mut self) -> Option<Token> {
         let start = self.pos;
         let line = self.line;
@@ -751,6 +782,9 @@ impl<'a> Lexer<'a> {
                 } else {
                     break;
                 }
+            }
+            if radix == 16 && matches!(self.peek_byte(), Some(b'.' | b'p' | b'P')) {
+                return self.lex_hex_float(start, line, col);
             }
             let raw = self.src[digits_start..self.pos].replace('_', "");
             let is_long = if matches!(self.peek_byte(), Some(b'l' | b'L')) {
@@ -780,9 +814,14 @@ impl<'a> Lexer<'a> {
         }
 
         // Fractional part
-        if self.peek_byte() == Some(b'.')
-            && self.peek_byte_at(1).is_some_and(|b| b.is_ascii_digit())
-        {
+        // `1.` や `1.f` も小数。`1.method()` のような名前は続かない
+        let after_dot = |b: u8| match b {
+            b'0'..=b'9' => true,
+            b'e' | b'E' => self.peek_byte_at(2).is_some_and(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-')),
+            b'f' | b'F' | b'd' | b'D' => !self.peek_byte_at(2).is_some_and(|b| b.is_ascii_alphanumeric()),
+            _ => !b.is_ascii_alphabetic() && !matches!(b, b'.' | b'_' | b'$'),
+        };
+        if self.peek_byte() == Some(b'.') && self.peek_byte_at(1).is_none_or(after_dot) {
             is_float = true;
             self.advance_char();
             while let Some(b) = self.peek_byte() {
@@ -909,20 +948,36 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// 識別子の中に書いた `\u0061` の文字と、その長さ
+    fn peek_unicode_escape(&self) -> Option<(char, usize)> {
+        let rest = self.src[self.pos..].strip_prefix("\\u")?;
+        let digits = rest.trim_start_matches('u');
+        let code = u32::from_str_radix(digits.get(..4)?, 16).ok()?;
+        let ch = char::from_u32(code).filter(|c| c.is_alphanumeric() || matches!(c, '_' | '$'))?;
+        Some((ch, 2 + (rest.len() - digits.len()) + 4))
+    }
+
     fn lex_ident_or_keyword(&mut self) -> Token {
         let start = self.pos;
         let line = self.line;
         let col = self.column;
 
+        let mut decoded = String::new();
         while let Some(ch) = self.peek_char() {
             if ch.is_alphanumeric() || ch == '_' || ch == '$' {
                 self.advance_char();
+                decoded.push(ch);
+            } else if let Some((ch, len)) = self.peek_unicode_escape() {
+                for _ in 0..len {
+                    self.advance_char();
+                }
+                decoded.push(ch);
             } else {
                 break;
             }
         }
 
-        let text = &self.src[start..self.pos];
+        let text = decoded.as_str();
         let kind = match text {
             "int" => TokenKind::KwInt,
             "long" => TokenKind::KwLong,

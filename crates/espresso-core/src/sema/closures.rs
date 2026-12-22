@@ -110,6 +110,7 @@ pub(super) struct BodyEnv {
     return_type: Option<Type>,
     lambda_return: Option<Type>,
     loop_depth: u32,
+    labels: Vec<super::flow::LabelContext>,
     switch_depth: u32,
     in_static_method: bool,
     current_class: Option<u16>,
@@ -176,6 +177,7 @@ impl Analyzer {
         self.current_return_type = ret.unwrap_or(Type::Void);
         swap(&mut self.lambda_return, &mut env.lambda_return);
         swap(&mut self.loop_depth, &mut env.loop_depth);
+        swap(&mut self.labels, &mut env.labels);
         swap(&mut self.switch_depth, &mut env.switch_depth);
         swap(&mut self.in_static_method, &mut env.in_static_method);
         swap(&mut self.current_class, &mut env.current_class);

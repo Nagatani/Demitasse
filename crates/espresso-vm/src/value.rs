@@ -415,15 +415,15 @@ impl NativeValue {
             }
             NativeValue::RoundingMode(name) => name.clone(),
             NativeValue::LocalDate { year, month, day } => {
-                format!("{:04}-{:02}-{:02}", year, month, day)
+                format!("{}-{:02}-{:02}", iso_year(*year), month, day)
             }
             NativeValue::LocalTime { hour, minute, second, nano } => {
                 format_local_time(*hour, *minute, *second, *nano)
             }
             NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano } => {
                 format!(
-                    "{:04}-{:02}-{:02}T{}",
-                    year,
+                    "{}-{:02}-{:02}T{}",
+                    iso_year(*year),
                     month,
                     day,
                     format_local_time(*hour, *minute, *second, *nano)
@@ -641,6 +641,15 @@ pub fn format_big_decimal(digits: &str, scale: i32, negative: bool) -> String {
     } else {
         let zeros = "0".repeat((-scale) as usize);
         format!("{}{}{}", sign, digits, zeros)
+    }
+}
+
+/// ISO 8601 の年。5桁以上なら `+` を付ける
+fn iso_year(year: i32) -> String {
+    match year {
+        10_000.. => format!("+{year}"),
+        0.. => format!("{year:04}"),
+        _ => format!("{year:05}"),
     }
 }
 
