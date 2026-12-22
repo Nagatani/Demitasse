@@ -3878,6 +3878,74 @@ fn issue63_char_array_arrays_tostring_and_default_tostring() {
     );
 }
 
+#[test]
+fn issue64_javac_static_checks() {
+    // 1. Definite assignment: if without else / for loop -> compile error; if+else -> ok
+    let err = compile("void main() { boolean cond = true; int x; if (cond) x = 1; IO.println(x); }").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("初期化")), "got: {:?}", err);
+
+    let err = compile("void main() { int x; for (int i = 0; i < 3; i++) x = i; IO.println(x); }").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("初期化")), "got: {:?}", err);
+
+    assert!(compile("void main() { boolean cond = true; int x; if (cond) x = 1; else x = 2; IO.println(x); }").is_ok());
+
+    // 2. Unreachable catch order
+    let err = compile("void main() { try { int a = 1 / 0; } catch (Exception e) {} catch (ArithmeticException e) {} }").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("既に捕捉")), "got: {:?}", err);
+
+    // 3. Duplicate case labels
+    let err = compile("void main() { int x = 1; switch (x) { case 1: break; case 1: break; } }").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("重複")), "got: {:?}", err);
+
+    // 4. Switch expression exhaustiveness (int without default, enum missing constant)
+    let err = compile(r#"void main() { int x = 1; String s = switch (x) { case 1 -> "a"; }; IO.println(s); }"#).unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("default")), "got: {:?}", err);
+
+    let err = compile("enum E { A, B } void main() { E e = E.A; int n = switch (e) { case A -> 1; }; IO.println(n); }").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("網羅")), "got: {:?}", err);
+
+    assert!(compile("enum E { A, B } void main() { E e = E.A; int n = switch (e) { case A -> 1; case B -> 2; }; IO.println(n); }").is_ok());
+
+    // 5. Unimplemented abstract methods in interface / abstract class
+    let err = compile("interface I { void f(); } class C implements I {} void main() {}").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("抽象メソッド 'f'")), "got: {:?}", err);
+
+    let err = compile("abstract class A { abstract int f(); } class B extends A {} void main() {}").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("抽象メソッド 'f'")), "got: {:?}", err);
+
+    // 6. Effectively-final lambda capture & friendly outer-var assignment message
+    let err = compile("void main() { int base = 10; base++; List.of(1, 2).forEach(v -> IO.println(v + base)); }").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("実質的に final")), "got: {:?}", err);
+
+    let err = compile("void main() { int total = 0; List.of(1, 2).forEach(v -> total += v); }").unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("ラムダ式の中からは")), "got: {:?}", err);
+
+    // 7. Private field access from sibling top-level class fails in non-compact file, succeeds in compact file
+    let err = compile(r#"
+        class P { private int v = 42; }
+        public class Main {
+            public static void main(String[] args) {
+                P p = new P();
+                IO.println(p.v);
+            }
+        }
+    "#).unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("private")), "got: {:?}", err);
+
+    assert!(compile("class P { private int v = 42; } void main() { P p = new P(); IO.println(p.v); }").is_ok());
+
+    // 8. Non-static field referenced from static main gives clear message
+    let err = compile(r#"
+        public class Main {
+            int count;
+            public static void main(String[] args) {
+                count++;
+            }
+        }
+    "#).unwrap_err();
+    assert!(err.iter().any(|d| d.message.contains("static でないフィールド 'count'")), "got: {:?}", err);
+}
+
 
 
 

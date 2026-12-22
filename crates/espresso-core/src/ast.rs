@@ -6,6 +6,7 @@ pub struct Program {
     pub methods: Vec<MethodDecl>,
     pub classes: Vec<ClassDecl>,
     pub public_top_level_types: Vec<(String, Span)>,
+    pub is_compact_source: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -25,6 +26,8 @@ pub struct ClassDecl {
     pub fields: Vec<FieldDecl>,
     pub constructors: Vec<ConstructorDecl>,
     pub methods: Vec<MethodDecl>,
+    pub private_fields: Vec<String>,
+    pub private_methods: Vec<String>,
     pub span: Span,
 }
 

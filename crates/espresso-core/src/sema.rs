@@ -347,6 +347,10 @@ struct ClassInfo {
     methods: HashMap<String, Vec<ClassMethodInfo>>,
     vtable_entries: Vec<(String, u16)>,
     static_methods: HashMap<String, Vec<ClassMethodInfo>>,
+    private_fields: Vec<String>,
+    private_methods: Vec<String>,
+    is_sealed: bool,
+    permits: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -365,6 +369,8 @@ struct LocalVar {
     ty: Type,
     is_final: bool,
     initialized: bool,
+    reassigned: bool,
+    captured: bool,
     boxed_int_group: Option<u32>,
     is_boxed: bool,
 }
@@ -387,6 +393,7 @@ pub struct Analyzer {
     loop_depth: u32,
     switch_depth: u32,
     next_boxed_group: u32,
+    is_compact_source: bool,
     handled_exceptions: Vec<Vec<String>>,
     diagnostics: Vec<Diagnostic>,
 }
@@ -411,12 +418,14 @@ impl Analyzer {
             loop_depth: 0,
             switch_depth: 0,
             next_boxed_group: 1,
+            is_compact_source: false,
             handled_exceptions: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
 
     pub fn analyze(mut self, program: &Program) -> Result<TypedProgram, Vec<Diagnostic>> {
+        self.is_compact_source = program.is_compact_source;
         // 0. Register class names first so types can reference any class in any order
         for (i, cls) in program.classes.iter().enumerate() {
             let id = i as u16;
@@ -444,6 +453,10 @@ impl Analyzer {
                 methods: HashMap::new(),
                 vtable_entries: Vec::new(),
                 static_methods: HashMap::new(),
+                private_fields: cls.private_fields.clone(),
+                private_methods: cls.private_methods.clone(),
+                is_sealed: cls.is_sealed,
+                permits: cls.permits.clone(),
             });
         }
 
@@ -818,6 +831,70 @@ impl Analyzer {
             self.classes[i].fields = flat_fields;
             self.classes[i].methods = grouped_methods;
             self.classes[i].vtable_entries = vtable_entries;
+
+            // Check unimplemented abstract methods from ancestor classes and implemented interfaces
+            let cls_decl = &program.classes[i];
+            if !cls_decl.is_abstract && !cls_decl.is_interface && !cls_decl.is_enum {
+                let mut required_abstract: Vec<(String, usize)> = Vec::new();
+                // Collect abstract methods from ancestor classes
+                for &cid in &chain {
+                    if cid == i {
+                        continue;
+                    }
+                    for m in &program.classes[cid].methods {
+                        if m.is_abstract && !m.is_static {
+                            let key = (m.name.clone(), m.params.len());
+                            if !required_abstract.contains(&key) {
+                                required_abstract.push(key);
+                            }
+                        }
+                    }
+                }
+                // Collect abstract methods from implemented interfaces (recursively)
+                let mut iface_queue: Vec<u16> = Vec::new();
+                for &cid in &chain {
+                    iface_queue.extend(self.classes[cid].interfaces.iter().copied());
+                }
+                let mut visited_ifaces = std::collections::HashSet::new();
+                while let Some(iid) = iface_queue.pop() {
+                    if !visited_ifaces.insert(iid) {
+                        continue;
+                    }
+                    for m in &program.classes[iid as usize].methods {
+                        if m.is_abstract && !m.is_static {
+                            let key = (m.name.clone(), m.params.len());
+                            if !required_abstract.contains(&key) {
+                                required_abstract.push(key);
+                            }
+                        }
+                    }
+                    iface_queue.extend(self.classes[iid as usize].interfaces.iter().copied());
+                }
+                // Verify each required abstract method has a concrete implementation in `chain`
+                let has_concrete = |mname: &str, arity: usize| -> bool {
+                    for &cid in &chain {
+                        if program.classes[cid]
+                            .methods
+                            .iter()
+                            .any(|m| !m.is_abstract && !m.is_static && m.name == mname && m.params.len() == arity)
+                        {
+                            return true;
+                        }
+                    }
+                    false
+                };
+                for (mname, arity) in required_abstract {
+                    if !has_concrete(&mname, arity) {
+                        self.error(
+                            format!(
+                                "クラス '{}' は抽象メソッド '{}' を実装する必要があります",
+                                cls_decl.name, mname
+                            ),
+                            cls_decl.span,
+                        );
+                    }
+                }
+            }
         }
 
         let entry_id = match entry_function {
@@ -1375,11 +1452,20 @@ impl Analyzer {
                 then_branch,
                 else_branch,
             } => {
+                let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "if 文の条件");
                 let tt = Box::new(self.analyze_stmt(then_branch));
                 self.pop_scope();
+                let then_init = self.snapshot_initialized();
+                self.restore_initialized(&pre_init);
                 let te = else_branch.as_ref().map(|b| Box::new(self.analyze_stmt(b)));
+                if let Some(ref else_stmt) = te {
+                    let else_init = self.snapshot_initialized();
+                    let then_exits = stmt_exits_abruptly(&tt);
+                    let else_exits = stmt_exits_abruptly(else_stmt);
+                    self.merge_initialized(&pre_init, &then_init, &else_init, then_exits, else_exits);
+                }
                 TypedStmtKind::If {
                     cond: tc,
                     then_branch: tt,
@@ -1387,12 +1473,14 @@ impl Analyzer {
                 }
             }
             StmtKind::While { cond, body } => {
+                let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "while 文の条件");
                 self.loop_depth += 1;
                 let tb = Box::new(self.analyze_stmt(body));
                 self.loop_depth -= 1;
                 self.pop_scope();
+                self.restore_initialized(&pre_init);
                 TypedStmtKind::While { cond: tc, body: tb }
             }
             StmtKind::DoWhile { body, cond } => {
@@ -1410,11 +1498,13 @@ impl Analyzer {
             } => {
                 self.push_scope();
                 let ti = init.as_ref().map(|s| Box::new(self.analyze_stmt(s)));
+                let pre_init = self.snapshot_initialized();
                 let tc = cond.as_ref().map(|c| self.analyze_condition(c, "for 文の条件"));
                 let tu = update.as_ref().map(|u| self.analyze_expr(u));
                 self.loop_depth += 1;
                 let tb = Box::new(self.analyze_stmt(body));
                 self.loop_depth -= 1;
+                self.restore_initialized(&pre_init);
                 self.pop_scope();
                 TypedStmtKind::For {
                     init: ti,
@@ -1486,12 +1576,14 @@ impl Analyzer {
                     self.max_slot = self.next_slot;
                 }
 
+                let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let item_slot = self.declare_var(name, item_ty, *is_final, true, stmt.span);
                 self.loop_depth += 1;
                 let tb = Box::new(self.analyze_stmt(body));
                 self.loop_depth -= 1;
                 self.pop_scope();
+                self.restore_initialized(&pre_init);
                 self.next_slot -= 3;
 
                 TypedStmtKind::ForEach {
@@ -1526,11 +1618,15 @@ impl Analyzer {
                     self.max_slot = self.next_slot;
                 }
 
+                let pre_init = self.snapshot_initialized();
                 self.switch_depth += 1;
                 self.push_scope();
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
+                let mut seen_case_keys = std::collections::HashSet::new();
+                let mut arm_inits: Vec<Vec<HashMap<String, bool>>> = Vec::new();
                 for arm in arms {
+                    self.restore_initialized(&pre_init);
                     let has_pattern = arm.labels.iter().any(|l| {
                         matches!(l, SwitchLabel::TypePattern { .. } | SwitchLabel::RecordPattern { .. })
                     });
@@ -1549,6 +1645,9 @@ impl Analyzer {
                             }
                             SwitchLabel::Expr(e) => {
                                 if matches!(e.kind, ExprKind::NullLit) {
+                                    if !seen_case_keys.insert("null".to_string()) {
+                                        self.error("switch の case ラベルが重複しています", e.span);
+                                    }
                                     typed_labels.push(TypedSwitchLabel::Null);
                                 } else {
                                     let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &e.kind) {
@@ -1565,6 +1664,11 @@ impl Analyzer {
                                         self.analyze_expr(e)
                                     };
                                     let tl = self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル");
+                                    if let Some(k) = switch_label_key(&tl) {
+                                        if !seen_case_keys.insert(k) {
+                                            self.error("switch の case ラベルが重複しています", e.span);
+                                        }
+                                    }
                                     typed_labels.push(TypedSwitchLabel::Expr(tl));
                                 }
                             }
@@ -1584,6 +1688,8 @@ impl Analyzer {
                                             ty: target,
                                             is_final: false,
                                             initialized: true,
+                                            reassigned: false,
+                                            captured: false,
                                             boxed_int_group: None,
                                             is_boxed: false,
                                         },
@@ -1619,6 +1725,9 @@ impl Analyzer {
                     if arm.is_arrow || has_pattern {
                         self.pop_scope();
                     }
+                    if !typed_body.is_empty() {
+                        arm_inits.push(self.snapshot_initialized());
+                    }
                     typed_arms.push(TypedSwitchArm {
                         labels: typed_labels,
                         is_arrow: arm.is_arrow,
@@ -1628,6 +1737,20 @@ impl Analyzer {
                 self.pop_scope();
                 self.switch_depth -= 1;
                 self.next_slot -= 1;
+                self.restore_initialized(&pre_init);
+                if has_default && !arm_inits.is_empty() {
+                    for (si, scope) in self.scopes.iter_mut().enumerate() {
+                        for (k, lv) in scope.iter_mut() {
+                            if !lv.initialized
+                                && arm_inits
+                                    .iter()
+                                    .all(|snap| snap.get(si).and_then(|m| m.get(k)).copied().unwrap_or(false))
+                            {
+                                lv.initialized = true;
+                            }
+                        }
+                    }
+                }
 
                 TypedStmtKind::Switch {
                     selector: ts,
@@ -1659,7 +1782,31 @@ impl Analyzer {
                 self.handled_exceptions.pop();
 
                 let mut typed_catches = Vec::with_capacity(catches.len());
+                let mut seen_catch_types: Vec<String> = Vec::new();
                 for c in catches {
+                    let parts: Vec<&str> = c
+                        .exception_type
+                        .split('|')
+                        .map(|p| p.trim())
+                        .filter(|p| !p.is_empty())
+                        .collect();
+                    for &p in &parts {
+                        if let Some(prev) = seen_catch_types
+                            .iter()
+                            .find(|prev| self.exception_is_subtype_of(p, prev))
+                        {
+                            self.error(
+                                format!(
+                                    "例外 '{}' は前の catch 節 '{}' で既に捕捉されているため到達できません",
+                                    p, prev
+                                ),
+                                c.span,
+                            );
+                        }
+                    }
+                    for &p in &parts {
+                        seen_catch_types.push(p.to_string());
+                    }
                     self.push_scope();
                     let var_slot = self.declare_var(&c.var_name, Type::Exception, false, true, c.span);
                     let mut typed_body = Vec::with_capacity(c.body.len());
@@ -1931,7 +2078,19 @@ impl Analyzer {
                         line,
                     }
                 } else {
-                    self.error(format!("未定義の変数 '{}' です", name), expr.span);
+                    if self.current_class.is_none()
+                        && self.classes.iter().any(|c| c.fields.iter().any(|f| f.name == *name))
+                    {
+                        self.error(
+                            format!(
+                                "static でないフィールド '{}' は static メソッドから直接参照できません（フィールドに static を付けるか、インスタンス経由で参照してください）",
+                                name
+                            ),
+                            expr.span,
+                        );
+                    } else {
+                        self.error(format!("未定義の変数 '{}' です", name), expr.span);
+                    }
                     TypedExpr {
                         kind: TypedExprKind::NullLit,
                         ty: Type::Error,
@@ -2150,6 +2309,8 @@ impl Analyzer {
                                     ty: target,
                                     is_final: false,
                                     initialized: true,
+                                    reassigned: false,
+                                    captured: false,
                                     boxed_int_group: None,
                                     is_boxed: false,
                                 },
@@ -2249,6 +2410,18 @@ impl Analyzer {
                             *name_span,
                         );
                     }
+                    if var.captured {
+                        self.error(
+                            format!(
+                                "ラムダ式から参照するローカル変数 '{}' は final または実質的に final である必要があります",
+                                name
+                            ),
+                            *name_span,
+                        );
+                    }
+                    if let Some(v) = self.lookup_var_mut(name) {
+                        v.reassigned = true;
+                    }
                     if !var.ty.is_numeric() && var.ty != Type::Error {
                         self.error(
                             format!(
@@ -2326,7 +2499,27 @@ impl Analyzer {
                             line,
                         };
                     }
-                    self.error(format!("未定義の変数 '{}' です", name), *name_span);
+                    if self.is_outer_capture_var(name) {
+                        self.error(
+                            format!(
+                                "ラムダ式の中からは、外のローカル変数 '{}' に代入できません（final または実質的に final である必要があります）",
+                                name
+                            ),
+                            *name_span,
+                        );
+                    } else if self.current_class.is_none()
+                        && self.classes.iter().any(|c| c.fields.iter().any(|f| f.name == *name))
+                    {
+                        self.error(
+                            format!(
+                                "static でないフィールド '{}' は static メソッドから直接参照できません（フィールドに static を付けるか、インスタンス経由で参照してください）",
+                                name
+                            ),
+                            *name_span,
+                        );
+                    } else {
+                        self.error(format!("未定義の変数 '{}' です", name), *name_span);
+                    }
                     TypedExpr {
                         kind: TypedExprKind::NullLit,
                         ty: Type::Error,
@@ -2388,7 +2581,27 @@ impl Analyzer {
                                 line,
                             };
                         }
-                        self.error(format!("未定義の変数 '{}' です", name), *name_span);
+                        if self.is_outer_capture_var(name) {
+                            self.error(
+                                format!(
+                                    "ラムダ式の中からは、外のローカル変数 '{}' に代入できません（final または実質的に final である必要があります）",
+                                    name
+                                ),
+                                *name_span,
+                            );
+                        } else if self.current_class.is_none()
+                            && self.classes.iter().any(|c| c.fields.iter().any(|f| f.name == *name))
+                        {
+                            self.error(
+                                format!(
+                                    "static でないフィールド '{}' は static メソッドから直接参照できません（フィールドに static を付けるか、インスタンス経由で参照してください）",
+                                    name
+                                ),
+                                *name_span,
+                            );
+                        } else {
+                            self.error(format!("未定義の変数 '{}' です", name), *name_span);
+                        }
                         return TypedExpr {
                             kind: TypedExprKind::NullLit,
                             ty: Type::Error,
@@ -2409,6 +2622,21 @@ impl Analyzer {
                         format!("変数 '{}' は初期化される前に複合代入されています", name),
                         *name_span,
                     );
+                }
+
+                if var.captured {
+                    self.error(
+                        format!(
+                            "ラムダ式から参照するローカル変数 '{}' は final または実質的に final である必要があります",
+                            name
+                        ),
+                        *name_span,
+                    );
+                }
+                if var.initialized || *op != AssignOp::Assign {
+                    if let Some(v) = self.lookup_var_mut(name) {
+                        v.reassigned = true;
+                    }
                 }
 
                 let coerced = match op {
@@ -2455,7 +2683,19 @@ impl Analyzer {
                         }
                     }
                     _ => {
-                        if !var.ty.is_numeric() && var.ty != Type::Error {
+                        if var.captured {
+                        self.error(
+                            format!(
+                                "ラムダ式から参照するローカル変数 '{}' は final または実質的に final である必要があります",
+                                name
+                            ),
+                            *name_span,
+                        );
+                    }
+                    if let Some(v) = self.lookup_var_mut(name) {
+                        v.reassigned = true;
+                    }
+                    if !var.ty.is_numeric() && var.ty != Type::Error {
                             self.error(
                                 format!(
                                     "複合代入演算子は数値型の変数にのみ使用できます（'{}' は {} 型です）",
@@ -2852,6 +3092,18 @@ impl Analyzer {
                 }
                 if let Type::Class(cid) = tt.ty {
                     if let Some(finfo) = self.lookup_class_field(cid, name) {
+                        if !self.is_compact_source
+                            && self.current_class != Some(cid)
+                            && self.classes[cid as usize].private_fields.iter().any(|f| f == name)
+                        {
+                            self.error(
+                                format!(
+                                    "private フィールド '{}.{}' にはクラス外からアクセスできません",
+                                    self.classes[cid as usize].name, name
+                                ),
+                                expr.span,
+                            );
+                        }
                         return TypedExpr {
                             kind: TypedExprKind::GetField {
                                 target: Box::new(tt),
@@ -2924,6 +3176,18 @@ impl Analyzer {
                 let tv = self.analyze_expr(value);
                 if let Type::Class(cid) = tt.ty {
                     if let Some(finfo) = self.lookup_class_field(cid, name) {
+                        if !self.is_compact_source
+                            && self.current_class != Some(cid)
+                            && self.classes[cid as usize].private_fields.iter().any(|f| f == name)
+                        {
+                            self.error(
+                                format!(
+                                    "private フィールド '{}.{}' にはクラス外からアクセスできません",
+                                    self.classes[cid as usize].name, name
+                                ),
+                                expr.span,
+                            );
+                        }
                         let coerced = if *op == AssignOp::AddAssign && finfo.ty == Type::String {
                             to_string_if_needed(tv)
                         } else {
@@ -3358,20 +3622,34 @@ impl Analyzer {
                 }
                 let mut result_ty = expected.unwrap_or(Type::Error);
                 let mut typed_arms = Vec::with_capacity(arms.len());
+                let mut has_default = false;
+                let mut seen_case_keys = std::collections::HashSet::new();
+                let mut seen_enum_slots = std::collections::HashSet::new();
+                let mut seen_bools = (false, false);
+                let mut covered_type_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+                let mut has_unconditional_catchall_pattern = false;
                 for arm in arms {
                     self.push_scope();
                     let mut typed_labels = Vec::with_capacity(arm.labels.len());
                     for lbl in &arm.labels {
                         match lbl {
                             SwitchLabel::Default => {
+                                if has_default {
+                                    self.error("switch 式に default ラベルが重複しています", arm.span);
+                                }
+                                has_default = true;
                                 typed_labels.push(TypedSwitchLabel::Default);
                             }
                             SwitchLabel::Expr(e) => {
                                 if matches!(e.kind, ExprKind::NullLit) {
+                                    if !seen_case_keys.insert("null".to_string()) {
+                                        self.error("switch の case ラベルが重複しています", e.span);
+                                    }
                                     typed_labels.push(TypedSwitchLabel::Null);
                                 } else {
                                     let tl = if let (Type::Class(cid), ExprKind::Ident(cname)) = (sel_ty, &e.kind) {
                                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(cname) {
+                                            seen_enum_slots.insert(gvar.slot);
                                             TypedExpr {
                                                 kind: TypedExprKind::GlobalGet(gvar.slot),
                                                 ty: gvar.ty,
@@ -3383,13 +3661,28 @@ impl Analyzer {
                                     } else {
                                         self.analyze_expr(e)
                                     };
-                                    typed_labels.push(TypedSwitchLabel::Expr(
-                                        self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル"),
-                                    ));
+                                    let coerced_lbl = self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル");
+                                    if let TypedExprKind::BoolLit(b) = coerced_lbl.kind {
+                                        if b { seen_bools.0 = true; } else { seen_bools.1 = true; }
+                                    }
+                                    if let Some(k) = switch_label_key(&coerced_lbl) {
+                                        if !seen_case_keys.insert(k) {
+                                            self.error("switch の case ラベルが重複しています", e.span);
+                                        }
+                                    }
+                                    typed_labels.push(TypedSwitchLabel::Expr(coerced_lbl));
                                 }
                             }
                             SwitchLabel::TypePattern { ty, var_name, guard } => {
                                 let target = self.resolve_type_ref(ty, arm.span, false, false);
+                                if guard.is_none() {
+                                    if target == sel_ty || target == Type::Object {
+                                        has_unconditional_catchall_pattern = true;
+                                    }
+                                    if let Type::Class(tcid) = target {
+                                        covered_type_names.insert(self.classes[tcid as usize].name.clone());
+                                    }
+                                }
                                 let tag = self.type_to_tag(target, arm.span);
                                 let binding_slot = self.next_slot;
                                 self.next_slot += 1;
@@ -3404,6 +3697,8 @@ impl Analyzer {
                                             ty: target,
                                             is_final: false,
                                             initialized: true,
+                                            reassigned: false,
+                                            captured: false,
                                             boxed_int_group: None,
                                             is_boxed: false,
                                         },
@@ -3420,6 +3715,13 @@ impl Analyzer {
                                 });
                             }
                             SwitchLabel::RecordPattern { pattern, guard } => {
+                                if guard.is_none() {
+                                    if let Pattern::Record { record_ty, .. } = pattern {
+                                        if let TypeAnn::Named(ref rname) = record_ty.base {
+                                            covered_type_names.insert(rname.clone());
+                                        }
+                                    }
+                                }
                                 let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), arm.span);
                                 let typed_guard = guard
                                     .as_ref()
@@ -3465,6 +3767,49 @@ impl Analyzer {
                     });
                 }
                 self.next_slot -= 1;
+                // Exhaustiveness check for switch expressions
+                if !has_default && !has_unconditional_catchall_pattern && sel_ty != Type::Error {
+                    match sel_ty {
+                        Type::Class(cid) if self.classes[cid as usize].is_enum => {
+                            let all_covered = self.classes[cid as usize]
+                                .static_fields
+                                .values()
+                                .filter(|gv| gv.ty == sel_ty)
+                                .all(|gv| seen_enum_slots.contains(&gv.slot));
+                            if !all_covered {
+                                self.error(
+                                    "switch 式が enum のすべての定数を網羅していません（不足している case または default が必要です）",
+                                    expr.span,
+                                );
+                            }
+                        }
+                        Type::Class(cid) if self.classes[cid as usize].is_sealed => {
+                            let permits = self.classes[cid as usize].permits.clone();
+                            let all_covered = !permits.is_empty()
+                                && permits.iter().all(|p| covered_type_names.contains(p));
+                            if !all_covered {
+                                self.error(
+                                    "switch 式がすべてのケースを網羅していません（不足している case または default が必要です）",
+                                    expr.span,
+                                );
+                            }
+                        }
+                        Type::Boolean => {
+                            if !(seen_bools.0 && seen_bools.1) {
+                                self.error(
+                                    "switch 式にはすべての値を網羅するために default が必要です",
+                                    expr.span,
+                                );
+                            }
+                        }
+                        _ => {
+                            self.error(
+                                "switch 式にはすべての値を網羅するために default が必要です",
+                                expr.span,
+                            );
+                        }
+                    }
+                }
                 TypedExpr {
                     kind: TypedExprKind::SwitchExpr {
                         selector: Box::new(ts),
@@ -5283,6 +5628,18 @@ impl Analyzer {
     ) -> TypedExpr {
         let line = span.line;
         if let Some(candidates) = self.classes[cid as usize].methods.get(name).cloned() {
+            if !self.is_compact_source
+                && self.current_class != Some(cid)
+                && self.classes[cid as usize].private_methods.iter().any(|m| m == name)
+            {
+                self.error(
+                    format!(
+                        "private メソッド '{}.{}' にはクラス外からアクセスできません",
+                        self.classes[cid as usize].name, name
+                    ),
+                    span,
+                );
+            }
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
             let minfo = match self.resolve_class_method_overload(&candidates, &arg_types) {
                 Some(m) => m,
@@ -8983,6 +9340,8 @@ impl Analyzer {
                     ty,
                     is_final,
                     initialized,
+                    reassigned: false,
+                    captured: false,
                     boxed_int_group: None,
                     is_boxed: false,
                 },
@@ -8991,18 +9350,79 @@ impl Analyzer {
         slot
     }
 
+    fn is_outer_capture_var(&self, name: &str) -> bool {
+        if let Some((outer_scopes, _)) = self.outer_capture_env.as_ref() {
+            for scope in outer_scopes.iter().rev() {
+                if scope.contains_key(name) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn snapshot_initialized(&self) -> Vec<HashMap<String, bool>> {
+        self.scopes
+            .iter()
+            .map(|s| s.iter().map(|(k, v)| (k.clone(), v.initialized)).collect())
+            .collect()
+    }
+
+    fn restore_initialized(&mut self, snap: &[HashMap<String, bool>]) {
+        for (scope, snap_scope) in self.scopes.iter_mut().zip(snap.iter()) {
+            for (k, v) in scope.iter_mut() {
+                if let Some(&init) = snap_scope.get(k) {
+                    v.initialized = init;
+                }
+            }
+        }
+    }
+
+    fn merge_initialized(
+        &mut self,
+        pre: &[HashMap<String, bool>],
+        then_snap: &[HashMap<String, bool>],
+        else_snap: &[HashMap<String, bool>],
+        then_exits: bool,
+        else_exits: bool,
+    ) {
+        for (i, scope) in self.scopes.iter_mut().enumerate() {
+            for (k, v) in scope.iter_mut() {
+                let p = pre.get(i).and_then(|m| m.get(k)).copied().unwrap_or(v.initialized);
+                let t = then_snap.get(i).and_then(|m| m.get(k)).copied().unwrap_or(p);
+                let e = else_snap.get(i).and_then(|m| m.get(k)).copied().unwrap_or(p);
+                v.initialized = if then_exits && !else_exits {
+                    p || e
+                } else if else_exits && !then_exits {
+                    p || t
+                } else {
+                    p || (t && e)
+                };
+            }
+        }
+    }
+
     fn try_capture_outer_var(&mut self, name: &str, span: Span) -> Option<(u16, Type)> {
-        let (outer_slot, ty) = {
+        let (outer_slot, ty, reassigned) = {
             let (outer_scopes, _) = self.outer_capture_env.as_ref()?;
             let mut found = None;
             for scope in outer_scopes.iter().rev() {
                 if let Some(&v) = scope.get(name) {
-                    found = Some((v.slot, v.ty));
+                    found = Some((v.slot, v.ty, v.reassigned));
                     break;
                 }
             }
             found?
         };
+        if reassigned {
+            self.error(
+                format!(
+                    "ラムダ式から参照するローカル変数 '{}' は final または実質的に final である必要があります",
+                    name
+                ),
+                span,
+            );
+        }
         if let Some((_, captures)) = self.outer_capture_env.as_mut() {
             captures.push((outer_slot, name.to_string(), ty));
         }
@@ -9123,6 +9543,11 @@ impl Analyzer {
 
         // Restore outer method analysis state
         self.scopes = saved_scopes;
+        for (_, cap_name, _) in &captures {
+            if let Some(lv) = self.lookup_var_mut(cap_name) {
+                lv.captured = true;
+            }
+        }
         self.next_slot = saved_next_slot;
         self.max_slot = saved_max_slot;
         self.current_return_type = saved_ret;
@@ -10118,6 +10543,8 @@ impl Analyzer {
                                 ty: resolved_ty,
                                 is_final: false,
                                 initialized: true,
+                                reassigned: false,
+                                captured: false,
                                 boxed_int_group: None,
                                 is_boxed: false,
                             },
@@ -10520,4 +10947,29 @@ fn is_close_typo(actual: &str, candidate: &str) -> bool {
         }
     }
     dp[m][n] <= 2
+}
+
+fn stmt_exits_abruptly(stmt: &TypedStmt) -> bool {
+    match &stmt.kind {
+        TypedStmtKind::Return(_) | TypedStmtKind::Throw { .. } => true,
+        TypedStmtKind::Block(stmts) => stmts.iter().any(stmt_exits_abruptly),
+        TypedStmtKind::If {
+            then_branch,
+            else_branch: Some(else_b),
+            ..
+        } => stmt_exits_abruptly(then_branch) && stmt_exits_abruptly(else_b),
+        _ => false,
+    }
+}
+
+fn switch_label_key(expr: &TypedExpr) -> Option<String> {
+    match &expr.kind {
+        TypedExprKind::IntLit(n) => Some(format!("int:{}", n)),
+        TypedExprKind::LongLit(n) => Some(format!("long:{}", n)),
+        TypedExprKind::CharLit(c) => Some(format!("int:{}", c)),
+        TypedExprKind::BoolLit(b) => Some(format!("bool:{}", b)),
+        TypedExprKind::StringLit(s) => Some(format!("str:{}", s)),
+        TypedExprKind::GlobalGet(slot) => Some(format!("global:{}", slot)),
+        _ => None,
+    }
 }
