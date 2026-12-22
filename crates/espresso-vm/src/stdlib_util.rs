@@ -91,28 +91,15 @@ pub(crate) fn dispatch_util(
         // ===== java.util.Collections =====
         "Collections::sort" => {
             if let Some(Value::List(rc)) = args.first() {
-                if let Some(Value::Closure(comp)) = args.get(1).cloned() {
-                    let mut items = rc.borrow().clone();
-                    // Insertion sort using closure comparator
-                    for i in 1..items.len() {
-                        let key = items[i].clone();
-                        let mut j = i;
-                        while j > 0 {
-                            match vm.call_closure_sync(&comp, vec![items[j - 1].clone(), key.clone()], line) {
-                                Ok(Value::Int(c)) if c > 0 => {
-                                    items[j] = items[j - 1].clone();
-                                    j -= 1;
-                                }
-                                Ok(_) => break,
-                                Err(outcome) => return Some(Err(outcome)),
-                            }
-                        }
-                        items[j] = key;
+                let mut items = rc.borrow().clone();
+                if let Some(comp) = args.get(1) {
+                    if let Err(outcome) = vm.sort_values_with_comparator_value(&mut items, comp, line) {
+                        return Some(Err(outcome));
                     }
-                    *rc.borrow_mut() = items;
-                } else {
-                    rc.borrow_mut().sort_by(compare_sortable_values);
+                } else if let Err(outcome) = vm.sort_values_natural(&mut items, line) {
+                    return Some(Err(outcome));
                 }
+                *rc.borrow_mut() = items;
             }
             Some(Ok(Value::Null))
         }
@@ -150,8 +137,10 @@ pub(crate) fn dispatch_util(
             }
             let mut best = items[0].clone();
             for item in &items[1..] {
-                if compare_sortable_values(item, &best) == Ordering::Less {
-                    best = item.clone();
+                match vm.compare_values_natural(item, &best, line) {
+                    Ok(Ordering::Less) => best = item.clone(),
+                    Ok(_) => {}
+                    Err(e) => return Some(Err(e)),
                 }
             }
             Some(Ok(best))
@@ -170,8 +159,10 @@ pub(crate) fn dispatch_util(
             }
             let mut best = items[0].clone();
             for item in &items[1..] {
-                if compare_sortable_values(item, &best) == Ordering::Greater {
-                    best = item.clone();
+                match vm.compare_values_natural(item, &best, line) {
+                    Ok(Ordering::Greater) => best = item.clone(),
+                    Ok(_) => {}
+                    Err(e) => return Some(Err(e)),
                 }
             }
             Some(Ok(best))
@@ -1124,6 +1115,32 @@ pub(crate) fn dispatch_util(
                 }
             }
             Some(Ok(Value::Null))
+        }
+        "TreeMap::new" => {
+            let mut m = crate::hash_table::JavaHashMap::new_sorted();
+            if let Some(Value::Map(src)) = args.first() {
+                for (k, v) in src.borrow().entries() {
+                    m.put_with(k, v, |a, b| vm.values_equal(a, b));
+                }
+            }
+            Some(Ok(Value::Map(Rc::new(RefCell::new(m)))))
+        }
+        "TreeSet::new" => {
+            let mut s = crate::hash_table::JavaHashSet::new_sorted();
+            match args.first() {
+                Some(Value::List(src)) => {
+                    for e in src.borrow().iter().cloned() {
+                        s.add_with(e, |a, b| vm.values_equal(a, b));
+                    }
+                }
+                Some(Value::Set(src)) => {
+                    for e in src.borrow().to_vec() {
+                        s.add_with(e, |a, b| vm.values_equal(a, b));
+                    }
+                }
+                _ => {}
+            }
+            Some(Ok(Value::Set(Rc::new(RefCell::new(s)))))
         }
         "LinkedHashMap::new" => {
             let mut m = crate::hash_table::JavaHashMap::new_linked();

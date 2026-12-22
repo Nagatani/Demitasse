@@ -375,6 +375,7 @@ impl Parser {
                         elem_ty: Some(elem_ty.base.clone()),
                         init: None,
                         linked: coll_super == "LinkedHashSet",
+                        sorted: coll_super == "TreeSet",
                     },
                     span,
                 }),
@@ -412,6 +413,7 @@ impl Parser {
                         val_ty: Some(v_ty.base.clone()),
                         init: None,
                         linked: coll_super == "LinkedHashMap",
+                        sorted: coll_super == "TreeMap",
                     },
                     span,
                 }),
@@ -2407,11 +2409,14 @@ impl Parser {
             let c_start = self.current_span();
             self.advance(); // 'catch'
             self.expect(&TokenKind::LParen, "'('");
-            let (ex_type, _) = self.expect_ident("例外型名（例: Exception）")?;
-            // Also skip multi-catch `| OtherException`
+            let (mut ex_type, _) = self.expect_ident("例外型名（例: Exception）")?;
+            // Collect multi-catch `| OtherException`
             while self.peek_kind() == &TokenKind::Pipe {
                 self.advance();
-                let _ = self.expect_ident("例外型名");
+                if let Some((other, _)) = self.expect_ident("例外型名") {
+                    ex_type.push('|');
+                    ex_type.push_str(&other);
+                }
             }
             let (var_name, _) = self.expect_ident("例外変数名（例: e）")?;
             self.expect(&TokenKind::RParen, "')'");
@@ -3391,6 +3396,10 @@ impl Parser {
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "LinkedHashMap" || s == "LinkedHashSet"
         );
+        let is_sorted = matches!(
+            self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
+            Some(TokenKind::Ident(s)) if s == "TreeMap" || s == "TreeSet"
+        );
         if base == TypeAnn::List || base == TypeAnn::Set {
             let elem_ty = if self.peek_kind() == &TokenKind::Lt {
                 self.advance(); // '<'
@@ -3430,7 +3439,7 @@ impl Parser {
             let kind = if base == TypeAnn::List {
                 ExprKind::NewList { elem_ty, init }
             } else {
-                ExprKind::NewSet { elem_ty, init, linked: is_linked }
+                ExprKind::NewSet { elem_ty, init, linked: is_linked, sorted: is_sorted }
             };
             return Some(Expr {
                 kind,
@@ -3542,7 +3551,7 @@ impl Parser {
             self.expect(&TokenKind::RParen, "')'");
             let end = self.prev_span();
             return Some(Expr {
-                kind: ExprKind::NewMap { key_ty, val_ty, init, linked: is_linked },
+                kind: ExprKind::NewMap { key_ty, val_ty, init, linked: is_linked, sorted: is_sorted },
                 span: start.merge(end),
             });
         }

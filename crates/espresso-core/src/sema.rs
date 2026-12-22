@@ -3598,7 +3598,7 @@ impl Analyzer {
                     }
                 }
             }
-            ExprKind::NewSet { elem_ty, init, linked } => {
+            ExprKind::NewSet { elem_ty, init, linked, sorted } => {
                 let typed_init = init.as_ref().map(|e| self.analyze_expr_with_expected(e, expected));
                 let resolved_elem = if let Some(ann) = elem_ty {
                     self.resolve_elem_type(ann, expr.span)
@@ -3616,7 +3616,17 @@ impl Analyzer {
                     Some(e) => Type::Set(e),
                     None => Type::Error,
                 };
-                if *linked {
+                if *sorted {
+                    let args = typed_init.into_iter().collect();
+                    TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "TreeSet::new".to_string(),
+                            args,
+                        },
+                        ty,
+                        line,
+                    }
+                } else if *linked {
                     let args = typed_init.into_iter().collect();
                     TypedExpr {
                         kind: TypedExprKind::CallNative {
@@ -3646,7 +3656,7 @@ impl Analyzer {
                     }
                 }
             }
-            ExprKind::NewMap { key_ty, val_ty, init, linked } => {
+            ExprKind::NewMap { key_ty, val_ty, init, linked, sorted } => {
                 let typed_init = init.as_ref().map(|e| self.analyze_expr(e));
                 let resolved = match (key_ty, val_ty) {
                     (Some(k), Some(v)) => {
@@ -3670,7 +3680,20 @@ impl Analyzer {
                     Some((ke, ve)) => Type::Map(ke, ve),
                     None => Type::Error,
                 };
-                if *linked {
+                if *sorted {
+                    let args = match typed_init {
+                        Some(ti) if matches!(ti.ty, Type::Map(_, _)) => vec![ti],
+                        _ => vec![],
+                    };
+                    TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "TreeMap::new".to_string(),
+                            args,
+                        },
+                        ty,
+                        line,
+                    }
+                } else if *linked {
                     let args = match typed_init {
                         Some(ti) if matches!(ti.ty, Type::Map(_, _)) => vec![ti],
                         _ => vec![],
@@ -10107,6 +10130,7 @@ impl Analyzer {
                         elem_ty: None,
                         init: None,
                         linked: class_name == "LinkedHashSet",
+                        sorted: class_name == "TreeSet",
                     },
                     span,
                 }
@@ -10117,6 +10141,7 @@ impl Analyzer {
                         val_ty: None,
                         init: None,
                         linked: class_name == "LinkedHashMap",
+                        sorted: class_name == "TreeMap",
                     },
                     span,
                 }

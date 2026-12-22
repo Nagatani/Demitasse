@@ -4209,6 +4209,100 @@ void main() {
     assert!(err.iter().any(|d| d.message.contains("初期化される前に参照")), "got: {:?}", err);
 }
 
+#[test]
+fn issue70_compareto_collection_tostring_treemap_enum_and_multicatch() {
+    // 1. Natural order sort & max/min using user-defined compareTo + l.sort(null)
+    let out = run_ok(r#"
+import java.util.*;
+class P implements Comparable<P> {
+    int v;
+    P(int v) { this.v = v; }
+    public int compareTo(P o) { return v - o.v; }
+    public String toString() { return "P(" + v + ")"; }
+}
+record R(int v) implements Comparable<R> {
+    public int compareTo(R o) { return v - o.v; }
+}
+void main() {
+    List<P> l = new ArrayList<>();
+    l.add(new P(3)); l.add(new P(9)); l.add(new P(1));
+    Collections.sort(l);
+    IO.println(l);
+    IO.println(Collections.max(l).v + "," + Collections.min(l).v);
+
+    List<P> l2 = new ArrayList<>(List.of(new P(5), new P(2), new P(8)));
+    l2.sort(null);
+    IO.println(l2);
+
+    List<String> sl = new ArrayList<>(List.of("b", "c", "a"));
+    sl.sort(null);
+    IO.println(sl);
+
+    P[] arr = { new P(4), new P(1), new P(3) };
+    Arrays.sort(arr);
+    IO.println(Arrays.toString(arr));
+
+    IO.println(List.of(new P(7), new P(2), new P(5)).stream().sorted().toList());
+
+    List<R> rl = new ArrayList<>(List.of(new R(3), new R(1), new R(2)));
+    Collections.sort(rl);
+    IO.println(rl);
+}
+    "#);
+    assert_eq!(
+        out,
+        "[P(1), P(3), P(9)]\n9,1\n[P(2), P(5), P(8)]\n[a, b, c]\n[P(1), P(3), P(4)]\n[P(2), P(5), P(7)]\n[R[v=1], R[v=2], R[v=3]]\n"
+    );
+
+    // 2. Collection toString calls user toString() and enum name
+    let out = run_ok(r#"
+import java.util.*;
+class P { public String toString() { return "p"; } }
+enum C { A, B }
+void main() {
+    List<P> l = new ArrayList<>(); l.add(new P());
+    IO.println(l);
+    IO.println(List.of(new P()));
+    Map<String, P> m = new HashMap<>(); m.put("k", new P());
+    IO.println(m);
+    List<C> lc = new ArrayList<>(); lc.add(C.A);
+    IO.println(lc);
+    IO.println(List.of(C.values()));
+    IO.println(Arrays.asList(C.values()));
+}
+    "#);
+    assert_eq!(out, "[p]\n[p]\n{k=p}\n[A]\n[A, B]\n[A, B]\n");
+
+    // 3. TreeMap with enum keys sorts by enum ordinal order
+    let out = run_ok(r#"
+import java.util.*;
+enum C { A, B, D }
+void main() {
+    Map<C, Integer> m = new TreeMap<>();
+    m.put(C.D, 3);
+    m.put(C.B, 1);
+    m.put(C.A, 2);
+    IO.println(m);
+}
+    "#);
+    assert_eq!(out, "{A=2, B=1, D=3}\n");
+
+    // 4. Multi-catch matches 1st, 2nd, and 3rd listed exception types
+    let out = run_ok(r#"
+void main() {
+    try { Integer.parseInt("x"); }
+    catch (ArithmeticException | NumberFormatException e) { IO.println("c1"); }
+
+    try { int[] a = new int[1]; int x = a[5]; }
+    catch (ArithmeticException | ArrayIndexOutOfBoundsException e) { IO.println("c2"); }
+
+    try { Object o = "hi"; Integer n = (Integer) o; }
+    catch (ArithmeticException | NullPointerException | ClassCastException e) { IO.println("c3"); }
+}
+    "#);
+    assert_eq!(out, "c1\nc2\nc3\n");
+}
+
 
 
 
