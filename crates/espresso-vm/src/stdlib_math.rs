@@ -8,6 +8,15 @@ pub(crate) fn dispatch_math(
     args: &[Value],
     line: u32,
 ) -> Option<Result<Value, VmOutcome>> {
+    // `Number` として受けた BigInteger・BigDecimal
+    if let (Some(method), Some(Value::Native(n))) = (name.strip_prefix("Number::"), args.first()) {
+        let class = n.builtin_class().display_name();
+        if method == "floatValue" {
+            let double = dispatch_math(vm, &format!("{class}::doubleValue"), args, line);
+            return double.map(|r| r.map(|v| Value::Float(v.as_double().unwrap_or(0.0) as f32)));
+        }
+        return dispatch_math(vm, &format!("{class}::{method}"), args, line);
+    }
     match name {
         // ===== RoundingMode constants =====
         "RoundingMode::const" => {

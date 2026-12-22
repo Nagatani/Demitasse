@@ -567,6 +567,11 @@ impl Analyzer {
 
     /// 修飾なしのメソッド呼び出しを、外側のインスタンスのメソッドとして解決する
     pub(super) fn resolve_outer_method(&mut self, name: &str, span: Span) -> Option<(TypedExpr, u16)> {
+        self.resolve_outer(span, |a, cid| a.classes[cid as usize].methods.contains_key(name))
+    }
+
+    /// `this` の外側のインスタンスのうち、`accepts` に合う最も内側のもの
+    pub(super) fn resolve_outer(&mut self, span: Span, accepts: impl Fn(&Self, u16) -> bool) -> Option<(TypedExpr, u16)> {
         if !self.has_this() {
             return None;
         }
@@ -584,7 +589,7 @@ impl Analyzer {
                 line: span.line,
             };
             cid = outer_cid;
-            if self.classes[cid as usize].methods.contains_key(name) {
+            if accepts(self, cid) {
                 return Some((receiver, cid));
             }
         }

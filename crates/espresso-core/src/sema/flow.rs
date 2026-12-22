@@ -166,6 +166,8 @@ pub(super) struct SwitchCoverage {
     pub(super) catch_all: bool,
     /// パターンか `case null` を使っている（文でも網羅が必要になる）
     pub(super) is_enhanced: bool,
+    /// ガードのない型パターンの型
+    dominators: Vec<TypeRef>,
 }
 
 impl SwitchCoverage {
@@ -197,6 +199,76 @@ impl Analyzer {
             typed.push(ts);
         }
         typed
+    }
+
+    /// `case int i` のような、基本型のパターン（JDK 25 ではプレビュー機能）
+    pub(super) fn check_primitive_pattern(&mut self, ty: &TypeRef, span: Span) {
+        if ty.dims == 0 && ty.base.is_primitive() {
+            self.error("基本型のパターンは使えません（Integer などのラッパークラスを指定してください）", span);
+        }
+    }
+
+    /// 前の case がすべて受けてしまうため、届かないパターン
+    pub(super) fn check_dominated(&mut self, cov: &mut SwitchCoverage, label: &SwitchLabel, after_default: bool, span: Span) {
+        let ty = match label {
+            SwitchLabel::TypePattern { ty, .. } => ty,
+            SwitchLabel::RecordPattern { pattern: Pattern::Record { record_ty, .. }, .. } => record_ty,
+            _ => return,
+        };
+        if after_default || cov.dominators.iter().any(|d| self.dominates(d, ty)) {
+            self.error("前の case がすべて受けるため、この case には届きません（順番を入れ替えてください）", span);
+        }
+        if let SwitchLabel::TypePattern { ty, guard, .. } = label {
+            self.check_primitive_pattern(ty, span);
+            if guard.as_ref().is_none_or(|g| matches!(g.kind, ExprKind::BoolLit(true))) {
+                cov.dominators.push(ty.clone());
+            }
+        }
+    }
+
+    /// `case Integer i` の後ろの `case 1` のような、届かない定数
+    pub(super) fn check_dominated_constant(&mut self, cov: &SwitchCoverage, constant: Type, span: Span) {
+        let base = match constant {
+            Type::Int => TypeAnn::BoxedInt,
+            Type::Char => TypeAnn::BoxedChar,
+            Type::String => TypeAnn::String,
+            Type::Class(c) => TypeAnn::Named(self.classes[c as usize].name.clone()),
+            _ => return,
+        };
+        let ty = TypeRef { base, dims: 0, type_args: Vec::new() };
+        if cov.dominators.iter().any(|d| self.dominates(d, &ty)) {
+            self.error("前の case がすべて受けるため、この case には届きません（順番を入れ替えてください）", span);
+        }
+    }
+
+    /// `general` のパターンが、`specific` の型の値をすべて受けるか。
+    /// `ArrayList` と `List` のように区別せずに扱っている型は、受けないものとする
+    fn dominates(&self, general: &TypeRef, specific: &TypeRef) -> bool {
+        if general.base == TypeAnn::Object && general.dims == 0 {
+            return true;
+        }
+        if general.dims > 0 || specific.dims > 0 {
+            return general.dims == specific.dims && general.base == specific.base;
+        }
+        let is_boxed_number = |t: &TypeAnn| {
+            t.is_boxed_primitive() && !matches!(t, TypeAnn::BoxedChar | TypeAnn::BoxedBoolean)
+        };
+        match (&general.base, &specific.base) {
+            (TypeAnn::List | TypeAnn::Set | TypeAnn::Map, _) => false,
+            (TypeAnn::Collection, s) => matches!(s, TypeAnn::List | TypeAnn::Set),
+            (g, s) if g == s => true,
+            (TypeAnn::Named(g), s) => match (self.pattern_class(general), s) {
+                (Some(g), _) => self.pattern_class(specific).is_some_and(|s| self.is_subclass(s, g)),
+                (None, TypeAnn::Named(s)) if exceptions::is_subtype(s, g) => true,
+                (None, _) => match g.as_str() {
+                    "Number" => is_boxed_number(s),
+                    "CharSequence" => matches!(s, TypeAnn::String | TypeAnn::StringBuilder),
+                    "Comparable" => *s == TypeAnn::String || s.is_boxed_primitive(),
+                    _ => false,
+                },
+            },
+            _ => false,
+        }
     }
 
     /// `switch (date.getDayOfWeek())` の `case SATURDAY` を `DayOfWeek.SATURDAY` として読む

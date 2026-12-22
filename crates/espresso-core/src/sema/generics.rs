@@ -78,6 +78,47 @@ impl Analyzer {
         self.resolve_elem_type(ann, span).map_or(Type::Error, ElemType::to_type)
     }
 
+    /// `A<T extends Number>` に `A<String>` のような、上限に合わない型引数を当てはめていないか。
+    /// `is_exact` でなければ `? extends X` の `X` かもしれないので、合うことがありえない型だけを調べる
+    pub(super) fn check_bounds(&mut self, cid: u16, args: &[Type], is_exact: bool, span: Span) {
+        let cid = self.origin(cid);
+        if let Some(pending) = &mut self.pending_bounds {
+            pending.push((cid, args.to_vec(), is_exact, span));
+            return;
+        }
+        let Some(decl) = self.generic_decls.get(&cid).cloned() else { return };
+        for ((name, bound), &arg) in decl.type_params.iter().zip(args) {
+            let Some(bound) = bound else { continue };
+            if self.fits_bound(arg, bound, is_exact) {
+                continue;
+            }
+            let shown = ElemType::from_type(arg).map_or_else(|| self.format_type(arg), |e| e.boxed_display_name());
+            let class = self.classes[cid as usize].name.clone();
+            let message = format!("{shown} 型は、'{class}' の型パラメータ {name} の上限（extends {bound}）に合いません");
+            if !self.diagnostics.iter().any(|d| d.span == span && d.message == message) {
+                self.error(message, span);
+            }
+        }
+    }
+
+    fn fits_bound(&self, arg: Type, bound: &str, is_exact: bool) -> bool {
+        if let Some(&b) = self.class_name_to_id.get(bound) {
+            return match arg {
+                Type::Class(a) if is_exact => self.is_subclass(self.origin(a), b),
+                _ => !self.never_related(arg, Type::Class(b)),
+            };
+        }
+        match (bound, arg) {
+            ("Number", Type::Class(a)) => self.classes[a as usize].is_interface,
+            ("Number", _) => !matches!(arg, Type::String | Type::Boolean | Type::Char),
+            ("Comparable", Type::Class(a)) => {
+                let info = &self.classes[self.origin(a) as usize];
+                info.is_comparable || info.is_interface || info.is_enum
+            }
+            _ => true,
+        }
+    }
+
     /// クラスに型引数を当てはめる。型引数が分からなければ元のクラスを返す
     pub(super) fn instantiate(&mut self, cid: u16, args: Vec<Type>) -> u16 {
         let cid = self.origin(cid);
@@ -135,6 +176,9 @@ impl Analyzer {
             let (origin, args) = (self.origin(id), self.classes[id as usize].type_args.clone());
             self.classes[id as usize] = ClassInfo { type_args: args, ..self.classes[origin as usize].clone() };
             self.fill_instance(id);
+        }
+        for (cid, args, is_exact, span) in self.pending_bounds.take().unwrap_or_default() {
+            self.check_bounds(cid, &args, is_exact, span);
         }
     }
 

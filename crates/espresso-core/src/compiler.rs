@@ -1,5 +1,6 @@
 use crate::ast::{AssignOp, BinaryOp, UnaryOp, UpdateOp};
 use crate::bytecode::{
+    TypeTag,
     BuiltinId, BytecodeProgram, Constant, FunctionChunk, OpCode, NO_DEFAULT_METHOD,
 };
 use crate::sema::{
@@ -717,6 +718,15 @@ impl Compiler {
                     self.emit(OpCode::StoreLocal(*slot), line);
                 }
                 self.emit(OpCode::InstanceOf(*tag), line);
+                if let (TypeTag::CharSequence, Some(slot)) = (tag, binding_slot) {
+                    let no_match = self.emit_jump(OpCode::JumpIfFalse(0), line);
+                    self.bind_pattern(*slot, *slot, *tag, line);
+                    self.emit(OpCode::PushTrue, line);
+                    let end = self.emit_jump(OpCode::Jump(0), line);
+                    self.patch_jump(no_match);
+                    self.emit(OpCode::PushFalse, line);
+                    self.patch_jump(end);
+                }
             }
             TypedExprKind::InstanceOfRecord { expr, temp_slot, pattern } => {
                 self.compile_expr(expr);
@@ -1186,8 +1196,7 @@ impl Compiler {
                     self.emit(OpCode::LoadLocal(selector_slot), *line);
                     self.emit(OpCode::InstanceOf(*tag), *line);
                     let skip = self.emit_jump(OpCode::JumpIfFalse(0), *line);
-                    self.emit(OpCode::LoadLocal(selector_slot), *line);
-                    self.emit(OpCode::StoreLocal(*binding_slot), *line);
+                    self.bind_pattern(selector_slot, *binding_slot, *tag, *line);
                     if let Some(g) = guard {
                         self.compile_expr(g);
                         let j = self.emit_jump(OpCode::JumpIfTrue(0), g.line);
@@ -1221,6 +1230,15 @@ impl Compiler {
         }
     }
 
+    /// パターンに合った値を変数に入れる。`CharSequence` は文字列として扱うので、`StringBuilder` の内容を文字列にする
+    fn bind_pattern(&mut self, from: u16, to: u16, tag: TypeTag, line: u32) {
+        self.emit(OpCode::LoadLocal(from), line);
+        if tag == TypeTag::CharSequence {
+            self.emit(OpCode::ToString, line);
+        }
+        self.emit(OpCode::StoreLocal(to), line);
+    }
+
     fn compile_pattern_check(
         &mut self,
         val_slot: u16,
@@ -1236,8 +1254,7 @@ impl Compiler {
                     fail_jumps.push(self.emit_jump(OpCode::JumpIfFalse(0), line));
                 }
                 if let Some(s) = slot {
-                    self.emit(OpCode::LoadLocal(val_slot), line);
-                    self.emit(OpCode::StoreLocal(*s), line);
+                    self.bind_pattern(val_slot, *s, tag.unwrap_or(TypeTag::Object), line);
                 }
             }
             TypedPattern::Record { tag, components } => {

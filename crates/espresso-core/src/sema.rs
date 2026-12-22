@@ -589,6 +589,8 @@ pub struct Analyzer {
     instances: HashMap<(u16, Vec<Type>), u16>,
     /// メンバーをまだ当てはめていないクラス（宣言の登録が終わるまでの間だけ使う）
     pending_instances: Option<Vec<u16>>,
+    /// 宣言の登録が終わるまで、型パラメータの上限の検査を待たせているもの
+    pending_bounds: Option<Vec<(u16, Vec<Type>, bool, Span)>>,
     /// コンストラクタの本体を解析しているクラス
     ctor_of: Option<u16>,
     /// `List<クラス>` 型の仮引数（関数番号, 何番目か）
@@ -670,6 +672,7 @@ impl Analyzer {
             super_args: HashMap::new(),
             instances: HashMap::new(),
             pending_instances: Some(Vec::new()),
+            pending_bounds: Some(Vec::new()),
             ctor_of: None,
             invariant_params: HashSet::new(),
             reference_params: HashSet::new(),
@@ -1413,6 +1416,12 @@ impl Analyzer {
                 .filter_map(|(name, args)| Some((*self.class_name_to_id.get(name)?, args.clone())))
                 .collect();
             if !supers.is_empty() {
+                self.push_type_params(&type_params_in_scope(program, cls));
+                for (sup, args) in &supers {
+                    let args: Vec<Type> = args.iter().map(|a| self.resolve_type_arg(a, cls.span)).collect();
+                    self.check_bounds(*sup, &args, true, cls.span);
+                }
+                self.active_type_params.pop();
                 self.super_args.insert(i as u16, Rc::new((type_params_in_scope(program, cls), supers)));
             }
         }
@@ -1654,6 +1663,7 @@ impl Analyzer {
                     is_record: c.is_record,
                     is_enum: c.is_enum,
                     is_interface: c.is_interface,
+                    is_comparable: c.is_comparable || c.is_enum,
                     field_names,
                     field_defaults,
                     vtable,
@@ -1841,6 +1851,7 @@ impl Analyzer {
                     ctor
                 }
             };
+            self.check_super_access(&p_ctor, pid, span);
             let mut args = vec![TypedExpr {
                 kind: TypedExprKind::LocalGet(0),
                 ty: Type::Class(cid),
@@ -1983,15 +1994,7 @@ impl Analyzer {
                 line: span.line,
             });
         }
-        let (target, finfo) = self.resolve_implicit_field("__outer", span)?;
-        (finfo.ty == outer_ty).then(|| TypedExpr {
-            kind: TypedExprKind::GetField {
-                target: Box::new(target),
-                field_idx: finfo.idx,
-            },
-            ty: outer_ty,
-            line: span.line,
-        })
+        self.resolve_outer(span, |a, cid| a.is_subclass(cid, outer_cid)).map(|(outer, _)| outer)
     }
 
     /// 内部クラスのコンストラクタから、同じく内部クラスである親へ引き渡す外側のインスタンス
@@ -2615,6 +2618,7 @@ impl Analyzer {
                     }
                     let mut typed_labels = Vec::with_capacity(arm.labels.len());
                     for lbl in &arm.labels {
+                        self.check_dominated(&mut coverage, lbl, has_default, arm.span);
                         match lbl {
                             SwitchLabel::Default => {
                                 if has_default {
@@ -2647,6 +2651,7 @@ impl Analyzer {
                                     } else {
                                         self.analyze_expr(e)
                                     };
+                                    self.check_dominated_constant(&coverage, tl.ty, e.span);
                                     let tl = self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル");
                                     if let Some(k) = switch_label_key(&tl) {
                                         if matches!(sel_ty, Type::Builtin(_)) {
@@ -2662,7 +2667,9 @@ impl Analyzer {
                             SwitchLabel::TypePattern { ty, var_name, guard } => {
                                 let target = self.resolve_type_ref(ty, arm.span, false, false);
                                 coverage.is_enhanced = true;
-                                if guard.is_none() {
+                                // `Object` の値に対する `case Number n` だけでは、すべてを受けない
+                                let is_partial = self.is_object_like_ref(ty) && self.is_declared_object(selector);
+                                if guard.is_none() && !is_partial {
                                     coverage.add_type_pattern(self, target, sel_ty);
                                 }
                                 self.check_related(sel_ty, target, arm.span);
@@ -3200,6 +3207,11 @@ impl Analyzer {
                 if let (Type::Class(_), Type::Class(_)) = (ti.ty, target) {
                     self.check_related(ti.ty, target, expr.span);
                 }
+                let written = TypeRef::scalar(target_ty.clone());
+                if matches!(ti.ty, Type::Object | Type::Any) && self.is_object_like_ref(&written) {
+                    let tag = self.type_ref_to_tag(&written, target, expr.span);
+                    return TypedExpr { kind: TypedExprKind::CheckCast { expr: Box::new(ti), tag }, ty: target, line };
+                }
                 let converted = if ti.ty == target {
                     ti
                 } else {
@@ -3436,6 +3448,7 @@ impl Analyzer {
                     };
                 }
                 let target = self.resolve_type_ref(target_ty, expr.span, false, false);
+                self.check_primitive_pattern(target_ty, expr.span);
                 self.check_related(ti.ty, target, expr.span);
                 let tag = self.type_ref_to_tag(target_ty, target, expr.span);
                 let binding_slot = if let Some(var_name) = binding {
@@ -4480,6 +4493,7 @@ impl Analyzer {
                     ty: Type::Class(cid),
                     line,
                 }];
+                self.check_super_access(&matched, pid, expr.span);
                 let spans = std::iter::repeat_n(expr.span, outer_count).chain(args.iter().map(|a| a.span)).collect();
                 call_args.extend(self.coerce_ctor_args(typed_args, spans, &matched, "super(...) の引数", line));
                 TypedExpr {
@@ -4631,7 +4645,8 @@ impl Analyzer {
                 self.check_compact_static_new(class_name, expr.span);
                 let mut cid = cid;
                 if !type_args.is_empty() {
-                    let args = type_args.iter().map(|a| self.resolve_type_arg(a, expr.span)).collect();
+                    let args: Vec<Type> = type_args.iter().map(|a| self.resolve_type_arg(a, expr.span)).collect();
+                    self.check_bounds(cid, &args, true, expr.span);
                     cid = self.instantiate(cid, args);
                 } else if let Some(Type::Class(e)) = expected.filter(|_| self.is_generic(cid)) {
                     if self.origin(e) == cid {
@@ -4651,6 +4666,12 @@ impl Analyzer {
                     if let Some(outer) = self.implicit_outer_arg(cid, expr.span) {
                         typed_args.insert(0, outer);
                         arg_spans.insert(0, expr.span);
+                    } else if has_outer {
+                        self.error(
+                            format!("内部クラス '{class_name}' を new するには、外側のクラスのインスタンスが必要です（outer.new {class_name}(...) とするか、クラスに static を付けてください）"),
+                            expr.span,
+                        );
+                        return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Class(cid), line };
                     }
                 }
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
@@ -4977,10 +4998,12 @@ impl Analyzer {
                 let mut has_default = false;
                 let mut seen_case_keys = std::collections::HashSet::new();
                 let mut coverage = SwitchCoverage::default();
+                let mut open_arm = None;
                 for arm in arms {
                     self.push_scope();
                     let mut typed_labels = Vec::with_capacity(arm.labels.len());
                     for lbl in &arm.labels {
+                        self.check_dominated(&mut coverage, lbl, has_default, arm.span);
                         match lbl {
                             SwitchLabel::Default => {
                                 if has_default {
@@ -5012,6 +5035,7 @@ impl Analyzer {
                                     } else {
                                         self.analyze_expr(e)
                                     };
+                                    self.check_dominated_constant(&coverage, tl.ty, e.span);
                                     let coerced_lbl = self.coerce_for_assignment(tl, sel_ty, e.span, "case ラベル");
                                     if let TypedExprKind::BoolLit(b) = coerced_lbl.kind {
                                         if b { coverage.bools.0 = true; } else { coverage.bools.1 = true; }
@@ -5029,7 +5053,9 @@ impl Analyzer {
                             }
                             SwitchLabel::TypePattern { ty, var_name, guard } => {
                                 let target = self.resolve_type_ref(ty, arm.span, false, false);
-                                if guard.is_none() {
+                                // `Object` の値に対する `case Number n` だけでは、すべてを受けない
+                                let is_partial = self.is_object_like_ref(ty) && self.is_declared_object(selector);
+                                if guard.is_none() && !is_partial {
                                     coverage.add_type_pattern(self, target, sel_ty);
                                 }
                                 self.check_related(sel_ty, target, arm.span);
@@ -5103,6 +5129,9 @@ impl Analyzer {
                         }
                         SwitchExprBody::Block(stmts) => {
                             let tstmts = self.analyze_stmts(stmts);
+                            if stmts_complete(&tstmts) {
+                                open_arm = Some(arm.span);
+                            }
                             TypedSwitchExprBody::Block(tstmts)
                         }
                     };
@@ -5113,6 +5142,9 @@ impl Analyzer {
                     });
                 }
                 self.next_slot -= 1;
+                if let Some(span) = open_arm {
+                    self.error("switch 式の case が、値を返さずに終わることがあります（yield で値を返してください）", span);
+                }
                 if !has_default && !self.covers_all(sel_ty, &coverage) {
                     let message = match sel_ty {
                         Type::Class(cid) if self.classes[cid as usize].is_enum => {
@@ -10605,6 +10637,11 @@ impl Analyzer {
                     line,
                 }
             }
+            "toString" if typed_args.is_empty() => TypedExpr {
+                kind: TypedExprKind::UnboxCheck(Box::new(receiver)),
+                ty: Type::String,
+                line,
+            },
             "intern" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "String::intern".to_string(),
@@ -12515,7 +12552,8 @@ impl Analyzer {
             let base = self.resolve_type_ann(&TypeAnn::Named(name.clone()), span, allow_void, allow_var);
             match base {
                 Type::Class(cid) => {
-                    let args = tr.type_args.iter().map(|a| self.resolve_type_arg(a, span)).collect();
+                    let args: Vec<Type> = tr.type_args.iter().map(|a| self.resolve_type_arg(a, span)).collect();
+                    self.check_bounds(cid, &args, false, span);
                     Type::Class(self.instantiate(cid, args))
                 }
                 other => other,
@@ -12709,6 +12747,14 @@ impl Analyzer {
         self.capture_stack
             .iter()
             .any(|f| f.scopes.iter().any(|s| s.contains_key(name)))
+    }
+
+    fn check_super_access(&mut self, ctor: &CtorInfo, parent: u16, span: Span) {
+        if ctor.is_private && !self.can_access_private(parent) {
+            let name = &self.classes[parent as usize].name;
+            let message = format!("親クラス '{name}' のコンストラクタは private なので、呼び出せません");
+            self.error(message, span);
+        }
     }
 
     fn can_access_private(&self, target_cid: u16) -> bool {
@@ -14335,7 +14381,9 @@ impl Analyzer {
                     Some(tr) => self.resolve_type_ref(tr, span, false, true),
                 };
                 let need_check = match (ty, expected_ty) {
-                    (Some(tr), Some(exp)) if tr.base != TypeAnn::Var && resolved_ty != exp => {
+                    (Some(tr), Some(exp))
+                        if tr.base != TypeAnn::Var && (resolved_ty != exp || self.is_object_like_ref(tr)) =>
+                    {
                         Some(self.type_ref_to_tag(tr, resolved_ty, span))
                     }
                     _ => None,
@@ -14445,6 +14493,10 @@ impl Analyzer {
         }
     }
 
+    fn is_object_like_ref(&self, ty: &TypeRef) -> bool {
+        matches!(&ty.base, TypeAnn::Named(n) if ty.dims == 0 && self.is_object_like(n))
+    }
+
     /// `Object` として扱う、java.lang の型
     fn is_object_like(&self, name: &str) -> bool {
         matches!(name, "Number" | "Comparable" | "Cloneable")
@@ -14487,6 +14539,14 @@ impl Analyzer {
         if let (Type::Exception, TypeAnn::Named(name)) = (target, &written.base) {
             if let Some(i) = exceptions::index_of(name) {
                 return TypeTag::Exception(i as u8);
+            }
+        }
+        if let (0, TypeAnn::Named(name)) = (written.dims, &written.base) {
+            match name.as_str() {
+                "Number" if self.is_object_like(name) => return TypeTag::Number,
+                "Comparable" if self.is_object_like(name) => return TypeTag::Comparable,
+                "CharSequence" if target == Type::String => return TypeTag::CharSequence,
+                _ => {}
             }
         }
         self.type_to_tag(target, span)
