@@ -173,6 +173,30 @@ pub(crate) fn dispatch_util(
                 Some(Ok(Value::str(vm.format_value(a))))
             }
         }
+        "Map::removeEldestWhen" => {
+            if let (Some(Value::Map(map)), Some(Value::Closure(rule))) = (args.first(), args.get(1)) {
+                map.borrow_mut().eldest_rule = Some(rule.clone());
+            }
+            Some(Ok(Value::Null))
+        }
+        "Object::defaultToString" => Some(Ok(Value::str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
+        "Object::defaultHashCode" => {
+            Some(Ok(Value::Int(crate::hash_table::java_hash_code(args.first().unwrap_or(&Value::Null)))))
+        }
+        "Object::defaultEquals" => Some(Ok(Value::Bool(match (args.first(), args.get(1)) {
+            (Some(Value::Object { fields: a, .. }), Some(Value::Object { fields: b, .. })) => Rc::ptr_eq(a, b),
+            _ => false,
+        }))),
+        "Object::clone" => {
+            let Some(Value::Object { class_id, fields }) = args.first() else { return None };
+            if !matches!(args.get(1), Some(Value::Bool(true))) {
+                let name = vm.class_name_of(&args[0]);
+                let message = format!("'{name}' は Cloneable を実装していないので、複製できません（CloneNotSupportedException）");
+                return Some(Err(vm.raise_and_stop("CloneNotSupportedException", Some(name), message, line)));
+            }
+            let copied = fields.borrow().clone();
+            Some(Ok(Value::Object { class_id: *class_id, fields: Rc::new(RefCell::new(copied)) }))
+        }
         "System::identityHashCode" => {
             let hash = match args.first() {
                 None | Some(Value::Null) => 0,

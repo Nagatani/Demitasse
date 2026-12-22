@@ -472,7 +472,7 @@ impl<'a> Lexer<'a> {
                     Some('\\') => value.push('\\'),
                     Some('"') => value.push('"'),
                     Some('\'') => value.push('\''),
-                    Some('0') => value.push('\0'),
+                    Some(d @ '0'..='7') => value.extend(char::from_u32(self.lex_octal_escape(d))),
                     Some('b') => value.push('\x08'),
                     Some('f') => value.push('\x0C'),
                     Some('u') => {
@@ -657,7 +657,7 @@ impl<'a> Lexer<'a> {
                 Some('\\') => b'\\' as u16,
                 Some('\'') => b'\'' as u16,
                 Some('"') => b'"' as u16,
-                Some('0') => 0,
+                Some(d @ '0'..='7') => self.lex_octal_escape(d) as u16,
                 Some('b') => 0x08,
                 Some('f') => 0x0C,
                 Some('u') => match self.lex_unicode_escape_u16(start, line, col) {
@@ -705,6 +705,17 @@ impl<'a> Lexer<'a> {
             }
             None
         }
+    }
+
+    /// `'\101'` の `101`。`first` は、読み終えた最初の数字
+    fn lex_octal_escape(&mut self, first: char) -> u32 {
+        let mut value = first.to_digit(8).unwrap_or(0);
+        for _ in 1..(if first <= '3' { 3 } else { 2 }) {
+            let Some(digit) = self.peek_char().and_then(|c| c.to_digit(8)) else { break };
+            self.advance_char();
+            value = value * 8 + digit;
+        }
+        value
     }
 
     fn lex_number(&mut self) -> Option<Token> {
