@@ -4473,11 +4473,31 @@ impl Analyzer {
             if q == "String" && (name == "valueOf" || name == "format") {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 if name == "valueOf" {
+                    if typed_args.len() == 3 && typed_args[0].ty == Type::Array(ElemType::Char, 1) {
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "String::fromBytesOrChars".to_string(),
+                                args: typed_args,
+                            },
+                            ty: Type::String,
+                            line,
+                        };
+                    }
                     if typed_args.len() != 1 {
                         self.error("String.valueOf の引数は 1個である必要があります", span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
                     }
                     let arg = typed_args.into_iter().next().unwrap();
+                    if arg.ty == Type::Array(ElemType::Char, 1) {
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "String::fromBytesOrChars".to_string(),
+                                args: vec![arg],
+                            },
+                            ty: Type::String,
+                            line,
+                        };
+                    }
                     return to_string_if_needed(arg);
                 } else {
                     if typed_args.is_empty() {
@@ -7589,7 +7609,16 @@ impl Analyzer {
                             raw_args[0].span,
                         );
                     }
-                    let arg = if arg.ty.is_class() {
+                    let arg = if arg.ty == Type::Array(ElemType::Char, 1) {
+                        TypedExpr {
+                            kind: TypedExprKind::CallNative {
+                                name: "String::fromBytesOrChars".to_string(),
+                                args: vec![arg],
+                            },
+                            ty: Type::String,
+                            line,
+                        }
+                    } else if arg.ty.is_class() {
                         to_string_if_needed(arg)
                     } else {
                         arg
@@ -7649,7 +7678,16 @@ impl Analyzer {
                         raw_args[0].span,
                     );
                 }
-                let arg = if arg.ty.is_class() {
+                let arg = if arg.ty == Type::Array(ElemType::Char, 1) {
+                    TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "String::fromBytesOrChars".to_string(),
+                            args: vec![arg],
+                        },
+                        ty: Type::String,
+                        line,
+                    }
+                } else if arg.ty.is_class() {
                     to_string_if_needed(arg)
                 } else {
                     arg

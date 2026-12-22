@@ -3839,6 +3839,45 @@ fn issue58_map_set_iteration_and_list_foreach_cme() {
     );
 }
 
+#[test]
+fn issue63_char_array_arrays_tostring_and_default_tostring() {
+    let out = run_ok(
+        r#"
+        import java.util.*;
+
+        record P(int x) {}
+        enum Color { RED, GREEN }
+        class Empty {}
+
+        void main() {
+            // 1. char[] output and String.valueOf / new String(cs, offset, count)
+            char[] cs = {'h', 'i'};
+            System.out.println(cs);
+            System.out.print(cs);
+            System.out.println();
+            IO.println(String.valueOf(cs));
+            IO.println(new String(cs));
+            IO.println(new String(cs, 0, 1));
+            IO.println(new String(cs, 1, 1));
+
+            // 2. Arrays.toString calls toString() on record / enum elements
+            P[] ps = {new P(1), new P(2)};
+            IO.println(Arrays.toString(ps));
+            IO.println(Arrays.toString(Color.values()));
+
+            // 3. Default toString() for class without toString() uses ClassName@hex
+            Empty e = new Empty();
+            IO.println(e.toString().startsWith("Main$Empty@"));
+            IO.println(("" + e).startsWith("Main$Empty@"));
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "hi\nhi\nhi\nhi\nh\ni\n[P[x=1], P[x=2]]\n[RED, GREEN]\ntrue\ntrue\n"
+    );
+}
+
 
 
 
