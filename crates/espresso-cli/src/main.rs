@@ -92,16 +92,11 @@ fn main() {
                     let _ = stdout.flush();
                 }
                 let mut line = String::new();
-                if stdin.read_line(&mut line).is_err() {
-                    break;
+                match stdin.read_line(&mut line) {
+                    Ok(0) => vm.provide_eof(),
+                    Ok(_) => vm.provide_input(line),
+                    Err(_) => break,
                 }
-                if line.ends_with('\n') {
-                    line.pop();
-                    if line.ends_with('\r') {
-                        line.pop();
-                    }
-                }
-                vm.provide_input(line);
             }
             VmOutcome::RuntimeError(diag) => {
                 eprintln!("{}", diag);

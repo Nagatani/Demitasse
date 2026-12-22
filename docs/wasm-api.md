@@ -60,7 +60,15 @@ VM を「正常終了」「入力待ち」「エラー」のいずれかに到�
 
 ### `session.provide_input(line) : string`
 
-`status: "waiting_input"` で一時停止中の VM に 1 行分の入力文字列を渡し、実行を再開します。戻り値は `run()` と同じ JSON 文字列です。
+`status: "waiting_input"` で一時停止中の VM に 1 行分の入力文字列を渡し、実行を再開します（末尾の `\r\n` / `\n` は自動除去されます）。戻り値は `run()` と同じ JSON 文字列です。
+
+### `session.provide_eof() : string`
+
+`status: "waiting_input"` に対して EOF（入力終了）を伝えて実行を再開します。`IO.readln()` は `null` を返します。
+
+### `session.run_with_stdin(stdin) : string`
+
+標準入力全体（複数行・CRLF 可）を一括で渡して実行します。`IO.readln()`、`new Scanner(System.in)`、`new BufferedReader(new InputStreamReader(System.in))` すべてがこの入力を読み取り、終端で EOF（`null` / `hasNext* == false`）を返します。自動採点やバッチ実行に便利です。
 
 ### `session.free() : void` / `session[Symbol.dispose]() : void`
 

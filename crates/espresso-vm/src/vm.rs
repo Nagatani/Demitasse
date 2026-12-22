@@ -61,6 +61,8 @@ pub struct Vm {
     steps: u64,
     output: String,
     stderr: String,
+    stdin_buffer: Option<String>,
+    stdin_pos: usize,
     waiting_for_input: bool,
     finished: bool,
     rng_state: u64,
@@ -101,6 +103,8 @@ impl Vm {
             steps: 0,
             output: String::new(),
             stderr: String::new(),
+            stdin_buffer: None,
+            stdin_pos: 0,
             waiting_for_input: false,
             finished: false,
             rng_state: seed,
@@ -131,10 +135,55 @@ impl Vm {
         &self.stderr
     }
 
-    /// 入力待ち状態からユーザー入力を渡して再開する
-    pub fn provide_input(&mut self, line: String) {
+    /// 標準入力全体を一括設定する（採点・バッチ実行用）
+    pub fn set_stdin(&mut self, input: String) {
+        self.stdin_buffer = Some(input);
+        self.stdin_pos = 0;
+    }
+
+    /// まだ読まれていない標準入力の残りを返す
+    pub(crate) fn remaining_stdin(&self) -> String {
+        match &self.stdin_buffer {
+            Some(buf) if self.stdin_pos < buf.len() => buf[self.stdin_pos..].to_string(),
+            _ => String::new(),
+        }
+    }
+
+    fn read_line_from_stdin_buffer(&mut self) -> Option<Option<String>> {
+        let buf = self.stdin_buffer.as_ref()?;
+        if self.stdin_pos >= buf.len() {
+            return Some(None); // EOF
+        }
+        let rest = &buf[self.stdin_pos..];
+        if let Some(nl) = rest.find('\n') {
+            let line = rest[..nl].trim_end_matches('\r').to_string();
+            self.stdin_pos += nl + 1;
+            Some(Some(line))
+        } else {
+            let line = rest.trim_end_matches('\r').to_string();
+            self.stdin_pos = buf.len();
+            Some(Some(line))
+        }
+    }
+
+    /// 入力待ち状態からユーザー入力を渡して再開する（末尾の CR/LF は自動除去）
+    pub fn provide_input(&mut self, mut line: String) {
+        if line.ends_with('\n') {
+            line.pop();
+        }
+        if line.ends_with('\r') {
+            line.pop();
+        }
         if self.waiting_for_input {
             self.stack.push(Value::Str(line));
+            self.waiting_for_input = false;
+        }
+    }
+
+    /// 入力待ち状態に対して EOF（入力終了）を伝えて再開する（IO.readln() は null を返す）
+    pub fn provide_eof(&mut self) {
+        if self.waiting_for_input {
+            self.stack.push(Value::Null);
             self.waiting_for_input = false;
         }
     }
@@ -948,15 +997,32 @@ impl Vm {
                 None
             }
             BuiltinId::IoReadln => {
-                self.waiting_for_input = true;
-                Some(VmOutcome::WaitingForInput { prompt: None })
+                if let Some(maybe_line) = self.read_line_from_stdin_buffer() {
+                    match maybe_line {
+                        Some(s) => self.stack.push(Value::Str(s)),
+                        None => self.stack.push(Value::Null),
+                    }
+                    None
+                } else {
+                    self.waiting_for_input = true;
+                    Some(VmOutcome::WaitingForInput { prompt: None })
+                }
             }
             BuiltinId::IoReadlnPrompt => {
                 let prompt = self.stack.pop().unwrap_or(Value::Null).to_java_string();
-                self.waiting_for_input = true;
-                Some(VmOutcome::WaitingForInput {
-                    prompt: Some(prompt),
-                })
+                if let Some(maybe_line) = self.read_line_from_stdin_buffer() {
+                    self.output.push_str(&prompt);
+                    match maybe_line {
+                        Some(s) => self.stack.push(Value::Str(s)),
+                        None => self.stack.push(Value::Null),
+                    }
+                    None
+                } else {
+                    self.waiting_for_input = true;
+                    Some(VmOutcome::WaitingForInput {
+                        prompt: Some(prompt),
+                    })
+                }
             }
             BuiltinId::IntegerParseInt => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
@@ -2444,6 +2510,9 @@ impl Vm {
     }
 
     fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if name == "System::in" {
+            return Ok(Value::Str(self.remaining_stdin()));
+        }
         if name == "System::exit" {
             let code = args.first().and_then(|v| v.as_int()).unwrap_or(0);
             self.finished = true;

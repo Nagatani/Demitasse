@@ -89,6 +89,22 @@ impl EspressoSession {
         }
         self.run()
     }
+
+    /// IO.readln() の入力待ち状態に対して EOF（入力終了）を伝え、実行を再開する（IO.readln() は null を返す）
+    pub fn provide_eof(&mut self) -> String {
+        if let Some(vm) = self.vm.as_mut() {
+            vm.provide_eof();
+        }
+        self.run()
+    }
+
+    /// 標準入力全体を一括で渡して終了またはエラーまで実行する（採点・バッチ実行向け）
+    pub fn run_with_stdin(&mut self, stdin: &str) -> String {
+        if let Some(vm) = self.vm.as_mut() {
+            vm.set_stdin(stdin.to_string());
+        }
+        self.run()
+    }
 }
 
 fn format_outcome(outcome: VmOutcome, output: &str, stderr: &str) -> String {
