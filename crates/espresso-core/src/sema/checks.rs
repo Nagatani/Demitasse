@@ -528,6 +528,9 @@ impl Analyzer {
         let widths = params.iter().map(|p| if p.ty.dims == 0 { int_width(&p.ty) } else { 0 }).collect();
         self.func_widths.insert(func_id, (0, widths));
         for (i, p) in params.iter().enumerate() {
+            if p.ty.dims > 0 || !p.ty.base.is_primitive() {
+                self.reference_params.insert((func_id, i));
+            }
             let is_class = |a: &TypeAnn| {
                 matches!(a, TypeAnn::Named(n) if self.lookup_type_param(n).is_none() && self.class_name_to_id.contains_key(n))
             };

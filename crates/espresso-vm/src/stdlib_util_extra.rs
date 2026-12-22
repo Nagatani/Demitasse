@@ -583,7 +583,7 @@ pub(crate) fn dispatch_util_extra(
         "IntSummaryStatistics::accept" => {
             if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
                 let v = args.get(1).and_then(|x| x.as_int()).unwrap_or(0);
-                rc.borrow_mut().accept(v);
+                rc.borrow_mut().accept(i64::from(v));
             }
             Some(Ok(Value::Null))
         }
@@ -600,25 +600,25 @@ pub(crate) fn dispatch_util_extra(
         }
         "IntSummaryStatistics::getCount" => {
             if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
-                return Some(Ok(Value::Int(rc.borrow().count as i32)));
+                return Some(Ok(Value::Long(rc.borrow().count as i64)));
             }
             Some(Ok(Value::Int(0)))
         }
         "IntSummaryStatistics::getSum" => {
             if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
-                return Some(Ok(Value::Int(rc.borrow().sum as i32)));
+                return Some(Ok(Value::Long(rc.borrow().sum)));
             }
             Some(Ok(Value::Int(0)))
         }
         "IntSummaryStatistics::getMin" => {
             if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
-                return Some(Ok(Value::Int(rc.borrow().min)));
+                return Some(Ok(Value::Int(rc.borrow().min as i32)));
             }
             Some(Ok(Value::Int(i32::MAX)))
         }
         "IntSummaryStatistics::getMax" => {
             if let Some(Value::Native(NativeValue::IntSummaryStatistics(rc))) = args.first() {
-                return Some(Ok(Value::Int(rc.borrow().max)));
+                return Some(Ok(Value::Int(rc.borrow().max as i32)));
             }
             Some(Ok(Value::Int(i32::MIN)))
         }
@@ -629,6 +629,40 @@ pub(crate) fn dispatch_util_extra(
                 return Some(Ok(Value::Double(avg)));
             }
             Some(Ok(Value::Double(0.0)))
+        }
+        "LongSummaryStatistics::new" => {
+            Some(Ok(Value::Native(NativeValue::LongSummaryStatistics(Rc::new(RefCell::new(IntStatsState::long()))))))
+        }
+        "LongStream::summaryStatistics" => {
+            let mut st = IntStatsState::long();
+            if let Some(Value::Stream(items)) = args.first() {
+                items.iter().filter_map(Value::as_long).for_each(|n| st.accept(n));
+            }
+            Some(Ok(Value::Native(NativeValue::LongSummaryStatistics(Rc::new(RefCell::new(st))))))
+        }
+        _ if name.starts_with("LongSummaryStatistics::") => {
+            let Some(Value::Native(NativeValue::LongSummaryStatistics(rc))) = args.first() else {
+                return None;
+            };
+            let st = rc.borrow().clone();
+            Some(Ok(match name.trim_start_matches("LongSummaryStatistics::") {
+                "accept" => {
+                    rc.borrow_mut().accept(args.get(1).and_then(Value::as_long).unwrap_or(0));
+                    Value::Null
+                }
+                "combine" => {
+                    if let Some(Value::Native(NativeValue::LongSummaryStatistics(other))) = args.get(1) {
+                        let other = other.borrow().clone();
+                        rc.borrow_mut().combine(&other);
+                    }
+                    Value::Null
+                }
+                "getCount" => Value::Long(st.count as i64),
+                "getSum" => Value::Long(st.sum),
+                "getMin" => Value::Long(st.min),
+                "getMax" => Value::Long(st.max),
+                _ => Value::Double(if st.count == 0 { 0.0 } else { st.sum as f64 / st.count as f64 }),
+            }))
         }
         "DoubleStream::summaryStatistics" => {
             let mut st = DoubleStatsState::default();
@@ -647,7 +681,7 @@ pub(crate) fn dispatch_util_extra(
             let mut st = IntStatsState::default();
             for item in items {
                 if let Some(n) = item.as_int() {
-                    st.accept(n);
+                    st.accept(i64::from(n));
                 }
             }
             Some(Ok(Value::Native(NativeValue::IntSummaryStatistics(Rc::new(RefCell::new(st))))))
@@ -670,7 +704,7 @@ pub(crate) fn dispatch_util_extra(
         }
         "DoubleSummaryStatistics::getCount" => {
             if let Some(Value::Native(NativeValue::DoubleSummaryStatistics(rc))) = args.first() {
-                return Some(Ok(Value::Int(rc.borrow().count as i32)));
+                return Some(Ok(Value::Long(rc.borrow().count as i64)));
             }
             Some(Ok(Value::Int(0)))
         }

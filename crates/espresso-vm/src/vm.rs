@@ -4340,7 +4340,11 @@ impl Vm {
             return Ok(Value::Native(crate::value::NativeValue::UsedStream));
         }
         if name == "Stream::take" {
-            let stream = args.first().cloned().unwrap_or(Value::Null);
+            let mut stream = args.first().cloned().unwrap_or(Value::Null);
+            if let Value::Native(crate::value::NativeValue::SharedStream(shared)) = &stream {
+                let taken = shared.replace(Value::Native(crate::value::NativeValue::UsedStream));
+                stream = taken;
+            }
             if !matches!(stream, Value::Native(crate::value::NativeValue::UsedStream)) {
                 return Ok(stream);
             }
@@ -4351,6 +4355,26 @@ impl Vm {
                 line,
             );
             return outcome.map_or(Ok(Value::Null), Err);
+        }
+        if name == "Stream::share" {
+            let stream = args.first().cloned().unwrap_or(Value::Null);
+            if matches!(stream, Value::Native(crate::value::NativeValue::SharedStream(_)) | Value::Null) {
+                return Ok(stream);
+            }
+            return Ok(Value::Native(crate::value::NativeValue::SharedStream(Rc::new(RefCell::new(stream)))));
+        }
+        if args.iter().any(|a| matches!(a, Value::Native(crate::value::NativeValue::SharedStream(_)))) {
+            let mut taken = args.to_vec();
+            for a in &mut taken {
+                if matches!(a, Value::Native(crate::value::NativeValue::SharedStream(_))) {
+                    let handlers = self.handlers.len();
+                    *a = self.exec_native("Stream::take", std::slice::from_ref(a), line)?;
+                    if self.handlers.len() != handlers {
+                        return Ok(Value::Null);
+                    }
+                }
+            }
+            return self.exec_native(name, &taken, line);
         }
         if let Some(op) = Self::lazy_stream_native(name, args) {
             return Ok(op);
@@ -4591,7 +4615,7 @@ impl Vm {
                     }
                     Ok(Value::Null)
                 }
-                Some(v) => Ok(Value::str(self.format_value(v))),
+                Some(v) => self.format_element_with_tostring(v, line).map(Value::str),
             };
         }
         if name == "Object::equals" {
@@ -6323,6 +6347,45 @@ fn java_boxed_type_name(val: &Value) -> &'static str {
     }
 }
 
+/// `%tY` などの、日付と時刻の書式（月や曜日の名前は、実行環境の言語で変わるので扱わない）
+fn format_time_field(val: &Value, field: char) -> Option<String> {
+    use crate::value::NativeValue as N;
+    let Value::Native(native) = val else { return None };
+    let date = match native {
+        N::LocalDate { year, month, day } | N::LocalDateTime { year, month, day, .. } => {
+            Some((i64::from(*year), u32::from(*month), u32::from(*day)))
+        }
+        _ => None,
+    };
+    let time = match native {
+        N::LocalTime { hour, minute, second, .. } | N::LocalDateTime { hour, minute, second, .. } => {
+            Some((*hour, *minute, *second))
+        }
+        _ => None,
+    };
+    Some(match field {
+        'Y' => format!("{:04}", date?.0),
+        'y' => format!("{:02}", date?.0 % 100),
+        'm' => format!("{:02}", date?.1),
+        'd' => format!("{:02}", date?.2),
+        'e' => date?.2.to_string(),
+        'j' => {
+            let (y, m, d) = date?;
+            let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+            let before = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][m as usize - 1];
+            format!("{:03}", before + d + u32::from(leap && m > 2))
+        }
+        'F' => date.map(|(y, m, d)| format!("{y:04}-{m:02}-{d:02}"))?,
+        'D' => date.map(|(y, m, d)| format!("{m:02}/{d:02}/{:02}", y % 100))?,
+        'H' => format!("{:02}", time?.0),
+        'M' => format!("{:02}", time?.1),
+        'S' => format!("{:02}", time?.2),
+        'R' => time.map(|(h, m, _)| format!("{h:02}:{m:02}"))?,
+        'T' => time.map(|(h, m, s)| format!("{h:02}:{m:02}:{s:02}"))?,
+        _ => return None,
+    })
+}
+
 fn format_java_printf<F>(
     fmt: &str,
     args: &[Value],
@@ -6335,6 +6398,7 @@ where
     let chars: Vec<char> = fmt.chars().collect();
     let mut i = 0;
     let mut arg_idx = 0;
+    let mut last_idx = None;
 
     while i < chars.len() {
         if chars[i] != '%' {
@@ -6369,6 +6433,10 @@ where
             let s: String = chars[i..i + digits].iter().collect();
             explicit_index = s.parse().ok();
             i += digits + 1;
+        } else if chars[i] == '<' {
+            // 直前と同じ引数
+            explicit_index = Some(last_idx.map_or(0, |n: usize| n + 1));
+            i += 1;
         }
 
         // Parse optional flags: '-', '0', '+', ' ', ','
@@ -6377,13 +6445,15 @@ where
         let mut plus_sign = false;
         let mut space_sign = false;
         let mut comma_group = false;
-        while i < chars.len() && matches!(chars[i], '-' | '0' | '+' | ' ' | ',') {
+        let mut parenthesize = false;
+        while i < chars.len() && matches!(chars[i], '-' | '0' | '+' | ' ' | ',' | '(') {
             match chars[i] {
                 '-' => left_align = true,
                 '0' => zero_pad = true,
                 '+' => plus_sign = true,
                 ' ' => space_sign = true,
                 ',' => comma_group = true,
+                '(' => parenthesize = true,
                 _ => {}
             }
             i += 1;
@@ -6423,9 +6493,14 @@ where
         }
         let spec = chars[i];
         i += 1;
+        // `%tY` の `Y`
+        let time_field = if spec == 't' { chars.get(i).copied().filter(|c| "YymdeHMSjFTRD".contains(*c)) } else { None };
+        if time_field.is_some() {
+            i += 1;
+        }
         let full_spec: String = chars[spec_start..i].iter().collect();
 
-        if !matches!(
+        if time_field.is_none() && !matches!(
             spec,
             'd' | 'o' | 'x' | 'X' | 'f' | 'e' | 'E' | 'g' | 'G' | 's' | 'S' | 'c' | 'C' | 'b' | 'B' | 'h' | 'H'
         ) {
@@ -6443,6 +6518,7 @@ where
                 arg_idx - 1
             }
         };
+        last_idx = Some(val_idx);
         let Some(val) = args.get(val_idx) else {
             return Err((
                 out,
@@ -6452,6 +6528,14 @@ where
         };
 
         let raw = match spec {
+            't' => match time_field.and_then(|field| format_time_field(val, field)) {
+                Some(text) => text,
+                None if matches!(val, Value::Null) => "null".to_string(),
+                None => {
+                    let field = time_field.unwrap_or('t');
+                    return Err((out, "IllegalFormatConversionException", format!("{field} != {}", java_boxed_type_name(val))));
+                }
+            },
             'd' => match val {
                 Value::Null => "null".to_string(),
                 Value::Int(n) => {
@@ -6655,6 +6739,10 @@ where
                 if spec == 'H' { format!("{:X}", h) } else { format!("{:x}", h) }
             }
             _ => unreachable!(),
+        };
+        let raw = match raw.strip_prefix('-') {
+            Some(digits) if parenthesize && matches!(spec, 'd' | 'f' | 'e' | 'E' | 'g' | 'G') => format!("({digits})"),
+            _ => raw,
         };
 
         if let Some(w) = width {

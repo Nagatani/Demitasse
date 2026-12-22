@@ -97,8 +97,8 @@ pub struct BitSetState {
 pub struct IntStatsState {
     pub count: u64,
     pub sum: i64,
-    pub min: i32,
-    pub max: i32,
+    pub min: i64,
+    pub max: i64,
 }
 
 impl Default for IntStatsState {
@@ -106,16 +106,20 @@ impl Default for IntStatsState {
         Self {
             count: 0,
             sum: 0,
-            min: i32::MAX,
-            max: i32::MIN,
+            min: i64::from(i32::MAX),
+            max: i64::from(i32::MIN),
         }
     }
 }
 
 impl IntStatsState {
-    pub fn accept(&mut self, v: i32) {
+    /// `LongSummaryStatistics` の最初の状態
+    pub fn long() -> Self {
+        Self { min: i64::MAX, max: i64::MIN, ..Self::default() }
+    }
+    pub fn accept(&mut self, v: i64) {
         self.count += 1;
-        self.sum += v as i64;
+        self.sum = self.sum.wrapping_add(v);
         if v < self.min {
             self.min = v;
         }
@@ -270,6 +274,8 @@ pub enum NativeValue {
     DayOfWeek(u8),
     /// 一度使った Stream の変数に残る値
     UsedStream,
+    /// 複数の変数で共有している Stream
+    SharedStream(Rc<RefCell<Value>>),
     /// `Class` オブジェクト（`getName()` の値）
     Class(String),
     Month(u8),
@@ -292,6 +298,7 @@ pub enum NativeValue {
     HexFormat(HexFormatState),
     BitSet(Rc<RefCell<BitSetState>>),
     IntSummaryStatistics(Rc<RefCell<IntStatsState>>),
+    LongSummaryStatistics(Rc<RefCell<IntStatsState>>),
     DoubleSummaryStatistics(Rc<RefCell<DoubleStatsState>>),
     OptionalLong(Option<i64>),
     OptionalInt(Option<i32>),
@@ -343,7 +350,7 @@ impl NativeValue {
             NativeValue::DateTimeFormatter(_) => BuiltinClass::DateTimeFormatter,
             NativeValue::DayOfWeek(_) => BuiltinClass::DayOfWeek,
             NativeValue::Class(_) => BuiltinClass::Class,
-            NativeValue::UsedStream => BuiltinClass::Iterator,
+            NativeValue::UsedStream | NativeValue::SharedStream(_) => BuiltinClass::Iterator,
             NativeValue::Month(_) => BuiltinClass::Month,
             NativeValue::ChronoUnit(_) => BuiltinClass::ChronoUnit,
             NativeValue::Pattern { .. } => BuiltinClass::Pattern,
@@ -354,6 +361,7 @@ impl NativeValue {
             NativeValue::HexFormat(_) => BuiltinClass::HexFormat,
             NativeValue::BitSet(_) => BuiltinClass::BitSet,
             NativeValue::IntSummaryStatistics(_) => BuiltinClass::IntSummaryStatistics,
+            NativeValue::LongSummaryStatistics(_) => BuiltinClass::LongSummaryStatistics,
             NativeValue::DoubleSummaryStatistics(_) => BuiltinClass::DoubleSummaryStatistics,
             NativeValue::OptionalInt(_) => BuiltinClass::OptionalInt,
             NativeValue::OptionalLong(_) => BuiltinClass::OptionalLong,
@@ -418,7 +426,7 @@ impl NativeValue {
             NativeValue::DateTimeFormatter(pat) => format!("DateTimeFormatter({})", pat),
             NativeValue::DayOfWeek(d) => day_of_week_name(*d).to_string(),
             NativeValue::Class(name) => format!("class {name}"),
-            NativeValue::UsedStream => "<Stream>".to_string(),
+            NativeValue::UsedStream | NativeValue::SharedStream(_) => "<Stream>".to_string(),
             NativeValue::Month(m) => month_name(*m).to_string(),
             NativeValue::ChronoUnit(u) => u.clone(),
             NativeValue::Pattern { pattern, .. } => pattern.clone(),
@@ -438,11 +446,12 @@ impl NativeValue {
                     .collect();
                 format!("{{{}}}", indices.join(", "))
             }
-            NativeValue::IntSummaryStatistics(rc) => {
+            NativeValue::IntSummaryStatistics(rc) | NativeValue::LongSummaryStatistics(rc) => {
                 let st = rc.borrow();
                 let avg = if st.count == 0 { 0.0 } else { st.sum as f64 / st.count as f64 };
                 format!(
-                    "IntSummaryStatistics{{count={}, sum={}, min={}, average={:.6}, max={}}}",
+                    "{}{{count={}, sum={}, min={}, average={:.6}, max={}}}",
+                    if matches!(self, NativeValue::IntSummaryStatistics(_)) { "IntSummaryStatistics" } else { "LongSummaryStatistics" },
                     st.count, st.sum, st.min, avg, st.max
                 )
             }

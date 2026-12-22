@@ -801,6 +801,27 @@ impl<'a> Lexer<'a> {
         let cleaned: String = raw.chars().filter(|&c| c != '_').collect();
         let span = Span::new(start, self.pos, line, col);
 
+        // `017` のように 0 で始まる整数は 8 進数
+        if !is_float && cleaned.len() > 1 && cleaned.starts_with('0') {
+            let is_long = suffix.is_some();
+            if cleaned.contains(['8', '9']) {
+                self.diagnostics.push(Diagnostic::lex(
+                    format!("0 で始まる整数は 8 進数なので、8 と 9 は使えません: '{raw}'（10 進数なら先頭の 0 を取ってください）"),
+                    span,
+                ));
+                return None;
+            }
+            let kind = match u64::from_str_radix(&cleaned, 8) {
+                Ok(v) if is_long => TokenKind::LongLit(v as i64),
+                Ok(v) if v <= u64::from(u32::MAX) => TokenKind::IntLit(v as u32 as i32),
+                _ => {
+                    self.diagnostics.push(Diagnostic::lex(format!("整数リテラル '{raw}' は範囲を超えています"), span));
+                    return None;
+                }
+            };
+            return Some(Token { kind, span });
+        }
+
         if matches!(suffix, Some('f' | 'F')) {
             match cleaned.parse::<f32>() {
                 Ok(v) => Some(Token {

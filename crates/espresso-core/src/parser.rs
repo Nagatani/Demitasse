@@ -5230,6 +5230,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "Base64"
         | "HexFormat"
         | "IntSummaryStatistics"
+        | "LongSummaryStatistics"
         | "Iterator"
         | "ListIterator"
         | "NoSuchElementException"
