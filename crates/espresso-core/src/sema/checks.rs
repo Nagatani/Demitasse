@@ -4,6 +4,60 @@ use super::*;
 /// クラスの宣言から得た、メソッド1つ分の情報（名前, 解決済みの情報, static か, @Override があるか, 位置）
 pub(super) type OwnMethod = (String, ClassMethodInfo, bool, bool, Span);
 
+/// 初期値のない final フィールドを表す変数の、名前の先頭（Java の識別子とは重ならない）
+const BLANK_FIELD: &str = "this.";
+
+/// byte=8・short=16・int=32、それ以外は 0（配列は要素の型で決める）
+pub(super) fn int_width(ty: &TypeRef) -> u8 {
+    match ty.base {
+        TypeAnn::Byte | TypeAnn::BoxedByte => 8,
+        TypeAnn::Short | TypeAnn::BoxedShort => 16,
+        TypeAnn::Int | TypeAnn::BoxedInt => 32,
+        _ => 0,
+    }
+}
+
+fn narrowing_message(from: Type, from_width: u8, to: &str) -> String {
+    let from = match (from, from_width) {
+        (Type::Char, _) => "char",
+        (_, 16) => "short",
+        _ => "int",
+    };
+    format!("{from} 型の値を {to} 型に変換すると、値が変わるおそれがあります（({to}) でキャストしてください）")
+}
+
+fn weaker_access(name: &str, owner: &str, required: Access) -> String {
+    let required = match required {
+        Access::Public => "public",
+        Access::Protected => "protected 以上",
+        _ => "private 以外",
+    };
+    format!("メソッド '{name}' のアクセスを、'{owner}' での宣言より狭くすることはできません（{required} にしてください）")
+}
+
+fn extra_throw_message(name: &str, owner: &str, exception: &str) -> String {
+    format!("メソッド '{name}' は、'{owner}' の宣言にない検査例外 '{exception}' を throws に書けません")
+}
+
+/// 標準ライブラリの型から受け継ぐ public メソッドなら、（宣言した型, 投げてよい検査例外）
+fn standard_method(cls: &ClassDecl, name: &str, params: &[Type]) -> Option<(String, &'static [&'static str])> {
+    match (name, params) {
+        ("toString" | "hashCode", []) | ("equals", [Type::Object | Type::Any]) => return Some(("Object".to_string(), &[])),
+        _ => {}
+    }
+    let mut supers = cls.interfaces.iter().chain(&cls.super_class);
+    supers.find_map(|owner| {
+        let throws: &[&str] = match (owner.as_str(), name, params.len()) {
+            ("AutoCloseable", "close", 0) | ("Callable", "call", 0) => &["Exception"],
+            ("Closeable", "close", 0) => &["IOException"],
+            ("Runnable", "run", 0) | ("Comparable", "compareTo", 1) => &[],
+            _ if functional::method_of(owner) == Some((name, params.len())) => &[],
+            _ => return None,
+        };
+        Some((owner.clone(), throws))
+    })
+}
+
 impl Analyzer {
     /// 継承関係やメンバーの宣言を検査する
     pub(super) fn check_declarations(&mut self, program: &Program, own_methods: &[Vec<OwnMethod>]) {
@@ -12,6 +66,7 @@ impl Analyzer {
                 program.classes.get(c as usize).is_some_and(|d| d.is_enum || d.interfaces.iter().any(|n| n == "Comparable"))
             };
             self.classes[i].is_comparable = self.ancestors(i as u16).into_iter().any(implements_comparable);
+            self.check_overrides(program, i as u16, own_methods);
             if is_anon_class_name(&cls.name) {
                 continue;
             }
@@ -33,6 +88,231 @@ impl Analyzer {
                 }
             }
             self.check_default_conflict(i as u16, cls, own_methods);
+        }
+    }
+
+    /// オーバーライドしたメソッドの、アクセス修飾子・static・戻り値の型・throws
+    fn check_overrides(&mut self, program: &Program, cid: u16, own_methods: &[Vec<OwnMethod>]) {
+        let ancestors = self.ancestors(cid);
+        for (name, m, is_static, _, span) in &own_methods[cid as usize] {
+            let mut problem = None;
+            for &a in &ancestors {
+                let info = &self.classes[a as usize];
+                if a == cid {
+                    continue;
+                }
+                let overridden = own_methods[a as usize].iter().find(|(n, o, o_static, ..)| {
+                    n == name
+                        && o.access != Access::Private
+                        && !(info.is_interface && *o_static)
+                        && o.params.len() == m.params.len()
+                        && (o.key == m.key || o.params.iter().zip(&m.params).all(|(&p, &q)| p == q || p == Type::Any))
+                });
+                let Some((_, o, o_static, ..)) = overridden else { continue };
+                let owner = info.name.clone();
+                problem = if o_static != is_static {
+                    let (from, to) = if *o_static { ("static の", "static でない") } else { ("static でない", "static の") };
+                    Some(format!("'{owner}' の{from}メソッド '{name}' を、{to}メソッドで上書きすることはできません"))
+                } else if m.access < o.access {
+                    Some(weaker_access(name, &owner, o.access))
+                } else if !self.return_type_fits(m, o) {
+                    Some(format!(
+                        "メソッド '{name}' の戻り値の型 {} は、'{owner}' での型 {} と合いません",
+                        self.format_type(m.return_type),
+                        self.format_type(o.return_type)
+                    ))
+                } else {
+                    self.extra_throw(m, &o.throws).map(|ex| extra_throw_message(name, &owner, &ex))
+                };
+                if problem.is_some() {
+                    break;
+                }
+            }
+            if problem.is_none() && !is_static {
+                let standard = ancestors.iter().find_map(|&a| standard_method(&program.classes[a as usize], name, &m.params));
+                if let Some((owner, throws)) = standard {
+                    let throws: Vec<String> = throws.iter().map(ToString::to_string).collect();
+                    problem = if m.access < Access::Public {
+                        Some(weaker_access(name, &owner, Access::Public))
+                    } else {
+                        self.extra_throw(m, &throws).map(|ex| extra_throw_message(name, &owner, &ex))
+                    };
+                }
+            }
+            if let Some(message) = problem {
+                self.error(message, *span);
+            }
+        }
+    }
+
+    /// `m` が宣言する検査例外のうち、`allowed` に含まれないもの
+    fn extra_throw(&self, m: &ClassMethodInfo, allowed: &[String]) -> Option<String> {
+        let is_extra = |ex: &&String| {
+            self.is_checked_exception(ex) && !allowed.iter().any(|a| self.exception_is_subtype_of(ex, a))
+        };
+        m.throws.iter().find(is_extra).cloned()
+    }
+
+    fn return_type_fits(&self, m: &ClassMethodInfo, o: &ClassMethodInfo) -> bool {
+        let (from, to) = (m.return_type, o.return_type);
+        if from == Type::Error || to == Type::Error {
+            return true;
+        }
+        if from == Type::Void || to == Type::Void {
+            return from == to;
+        }
+        if !m.returns_boxed || !o.returns_boxed {
+            return m.returns_boxed == o.returns_boxed && from == to;
+        }
+        // 型引数や標準ライブラリの型どうしの関係は、完全には分からないので調べない
+        let is_simple = |t: Type| {
+            t.is_numeric() || matches!(t, Type::Char | Type::Boolean | Type::String | Type::Class(_) | Type::Array(_, _))
+        };
+        let is_value = |t: Type| t.is_numeric() || matches!(t, Type::Char | Type::Boolean);
+        if !is_simple(from) || !is_simple(to) || from == to {
+            return true;
+        }
+        !is_value(from) && !is_value(to) && self.is_assignable(from, to)
+    }
+
+    /// 解析中のコンストラクタで、まだ代入されていない final フィールド
+    pub(super) fn check_blank_fields(&mut self, span: Span) {
+        let mut names: Vec<String> = (self.scopes.iter().flatten())
+            .filter(|(_, v)| !v.initialized)
+            .filter_map(|(n, _)| n.strip_prefix(BLANK_FIELD).map(str::to_string))
+            .collect();
+        names.sort();
+        for name in names {
+            self.error(
+                format!("final フィールド '{name}' が初期化されていません（宣言時か、コンストラクタの中で値を代入してください）"),
+                span,
+            );
+        }
+    }
+
+    /// 初期値のない final フィールドを、代入済みかどうかを調べる変数として登録する
+    pub(super) fn declare_blank_fields(&mut self, cls: &ClassDecl) {
+        if cls.is_record {
+            return;
+        }
+        let blanks = cls.fields.iter().filter(|f| f.is_final && !f.is_static && f.init.is_none() && !f.name.starts_with("__"));
+        let Some(scope) = self.scopes.last_mut() else { return };
+        for f in blanks {
+            let var = LocalVar {
+                slot: u16::MAX,
+                ty: Type::Any,
+                is_final: true,
+                initialized: false,
+                reassigned: false,
+                captured: false,
+                boxed_int_group: None,
+                is_boxed: false,
+                narrow_bits: 0,
+                generic_arg0: None,
+                is_primitive: false,
+                maybe_assigned: false,
+                constant: None,
+                int_width: 0,
+            };
+            scope.insert(format!("{BLANK_FIELD}{}", f.name), var);
+        }
+    }
+
+    /// `this(...)` から始まるコンストラクタでは、final フィールドはすべて代入済みになる
+    pub(super) fn finish_blank_fields(&mut self) {
+        for (_, v) in self.scopes.iter_mut().flatten().filter(|(n, _)| n.starts_with(BLANK_FIELD)) {
+            v.initialized = true;
+        }
+    }
+
+    /// 整数の式の、宣言上の幅（byte=8・short=16・int=32、分からなければ 0）
+    pub(super) fn int_width_of(&self, expr: &TypedExpr) -> u8 {
+        if expr.ty == Type::Char {
+            return 32;
+        }
+        let declared = |slot: u16| {
+            let mut vars = self.scopes.iter().rev().flat_map(|s| s.values());
+            vars.find(|v| v.slot == slot).map_or(0, |v| v.int_width)
+        };
+        match &expr.kind {
+            TypedExprKind::LocalGet(slot)
+            | TypedExprKind::Assign { slot, .. }
+            | TypedExprKind::Update { slot, .. } => declared(*slot),
+            TypedExprKind::GlobalGet(slot) | TypedExprKind::GlobalSet { slot, .. } => {
+                self.global_widths.get(slot).copied().unwrap_or(0)
+            }
+            TypedExprKind::GetField { target, field_idx } | TypedExprKind::SetField { target, field_idx, .. } => {
+                let Type::Class(cid) = target.ty else { return 0 };
+                let field = self.classes[cid as usize].fields.get(*field_idx as usize);
+                field.and_then(|f| self.field_widths.get(&(f.owner, f.name.clone()))).copied().unwrap_or(0)
+            }
+            TypedExprKind::CallUser { func_id, .. } => self.func_widths.get(func_id).map_or(0, |w| w.0),
+            TypedExprKind::ArrayGet { target, .. } => self.int_width_of(target),
+            TypedExprKind::UnboxCheck(e) => self.int_width_of(e),
+            TypedExprKind::IntToByte(_) => 8,
+            TypedExprKind::IntToShort(_) => 16,
+            TypedExprKind::IntLit(_)
+            | TypedExprKind::Unary { .. }
+            | TypedExprKind::Binary { .. }
+            | TypedExprKind::ArrayLen(_)
+            | TypedExprKind::DoubleToInt(_)
+            | TypedExprKind::CharToInt(_)
+            | TypedExprKind::ConvertNum { .. } => 32,
+            TypedExprKind::Ternary { then_expr, else_expr, .. } => {
+                match (self.int_width_of(then_expr), self.int_width_of(else_expr)) {
+                    (0, _) | (_, 0) => 0,
+                    (a, b) => a.max(b),
+                }
+            }
+            TypedExprKind::CallBuiltin { builtin, .. } => match builtin {
+                BuiltinId::StrLength
+                | BuiltinId::StrIndexOf
+                | BuiltinId::ListSize
+                | BuiltinId::SetSize
+                | BuiltinId::MapSize
+                | BuiltinId::SbLength => 32,
+                _ => 0,
+            },
+            TypedExprKind::CallNative { name, .. } => {
+                let returns_int = ["Math::", "Random::", "Integer::"].iter().any(|p| name.starts_with(p));
+                if returns_int || name == "Scanner::nextInt" { 32 } else { 0 }
+            }
+            _ => 0,
+        }
+    }
+
+    /// `final` の変数も含めて、int の定数式なら値を返す
+    pub(super) fn const_value(&self, expr: &TypedExpr) -> Option<i32> {
+        flow::const_int_with(expr, &|e| {
+            if !matches!(e.kind, TypedExprKind::LocalGet(_) | TypedExprKind::GlobalGet(_)) {
+                return None;
+            }
+            let text = self.constant_text(e)?;
+            match e.ty {
+                Type::Char => text.chars().next().map(|c| c as i32),
+                Type::Int => text.parse().ok(),
+                _ => None,
+            }
+        })
+    }
+
+    /// `byte b = x;` のように、値が変わるおそれのある縮小変換。`width` は代入先の幅
+    pub(super) fn check_narrowing(&mut self, value: &TypedExpr, width: u8, span: Span) {
+        let to = match width {
+            8 => "byte",
+            16 => "short",
+            _ => return,
+        };
+        if !matches!(value.ty, Type::Int | Type::Char) {
+            return;
+        }
+        let limit = 1i32 << (width - 1);
+        let fits = match self.const_value(value) {
+            Some(n) => (-limit..limit).contains(&n),
+            None => self.int_width_of(value) <= width,
+        };
+        if !fits {
+            self.error(narrowing_message(value.ty, self.int_width_of(value), to), span);
         }
     }
 
@@ -140,6 +420,18 @@ impl Analyzer {
         let in_ctor = self.ctor_of == Some(field.owner) && self.current_class == self.ctor_of;
         if field.is_final && !(in_ctor && is_simple_assign && !field.has_init) {
             self.error(format!("final フィールド '{}' に再代入することはできません", field.name), span);
+            return;
+        }
+        let assigned = self.scopes.iter_mut().rev().find_map(|s| s.get_mut(&format!("{BLANK_FIELD}{}", field.name)));
+        if let Some(v) = assigned.filter(|_| in_ctor && is_simple_assign) {
+            let again = v.initialized || v.maybe_assigned;
+            v.initialized = true;
+            if again {
+                self.error(
+                    format!("final フィールド '{}' には、すでに値が代入されている可能性があります", field.name),
+                    span,
+                );
+            }
         }
     }
 
@@ -197,7 +489,20 @@ impl Analyzer {
     }
 
     /// `List<Animal>` の引数に `List<Dog>` の変数を渡していないか
+    /// `byte` の引数に int の値を渡していないか（引数では、範囲内の定数でも変換されない）
     pub(super) fn check_invariance(&mut self, func_id: u16, params: &[Type], args: &[TypedExpr], span: Span) {
+        let widths = self.func_widths.get(&func_id).map(|w| w.1.clone()).unwrap_or_default();
+        for (arg, width) in args.iter().zip(widths) {
+            let to = match width {
+                8 => "byte",
+                16 => "short",
+                _ => continue,
+            };
+            let from = self.int_width_of(arg);
+            if matches!(arg.ty, Type::Int | Type::Char) && from > width {
+                self.error(narrowing_message(arg.ty, from, to), span);
+            }
+        }
         for (i, (&p, a)) in params.iter().zip(args).enumerate() {
             let (Type::List(ElemType::Class(sup)), Type::List(ElemType::Class(sub))) = (p, a.ty) else { continue };
             let is_place = matches!(
@@ -220,6 +525,8 @@ impl Analyzer {
 
     /// 仮引数のうち、型引数がワイルドカードでも型パラメータでもない `List<クラス>` を覚えておく
     pub(super) fn note_invariant_params(&mut self, func_id: u16, params: &[Param]) {
+        let widths = params.iter().map(|p| if p.ty.dims == 0 { int_width(&p.ty) } else { 0 }).collect();
+        self.func_widths.insert(func_id, (0, widths));
         for (i, p) in params.iter().enumerate() {
             let is_class = |a: &TypeAnn| {
                 matches!(a, TypeAnn::Named(n) if self.lookup_type_param(n).is_none() && self.class_name_to_id.contains_key(n))
@@ -264,6 +571,9 @@ impl Analyzer {
 
     /// `int` などの基本型として宣言した変数に印を付ける
     pub(super) fn mark_primitive(&mut self, name: &str, ty: &TypeRef) {
+        if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
+            v.int_width = int_width(ty);
+        }
         if ty.dims == 0 && ty.base.is_primitive() {
             if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
                 v.is_primitive = true;

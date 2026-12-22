@@ -901,6 +901,14 @@ impl Compiler {
                 }
                 self.emit(OpCode::CallBuiltin(*builtin, args.len() as u8), line);
             }
+            TypedExprKind::TakeStream(slot) => {
+                let check = self.add_const(Constant::String("Stream::take".to_string()));
+                let used = self.add_const(Constant::String("Stream::used".to_string()));
+                self.emit(OpCode::LoadLocal(*slot), line);
+                self.emit(OpCode::CallNative(check, 1), line);
+                self.emit(OpCode::CallNative(used, 0), line);
+                self.emit(OpCode::StoreLocal(*slot), line);
+            }
             TypedExprKind::CallNative { name, args } => {
                 for a in args {
                     self.compile_expr(a);

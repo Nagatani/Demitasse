@@ -6,6 +6,7 @@ use crate::span::Span;
 struct Modifiers {
     is_public: bool,
     is_private: bool,
+    is_protected: bool,
     is_static: bool,
     is_final: bool,
     is_abstract: bool,
@@ -13,6 +14,17 @@ struct Modifiers {
     is_sealed: bool,
     is_non_sealed: bool,
     is_default: bool,
+}
+
+impl Modifiers {
+    fn access(&self) -> Access {
+        match self {
+            Self { is_public: true, .. } => Access::Public,
+            Self { is_protected: true, .. } => Access::Protected,
+            Self { is_private: true, .. } => Access::Private,
+            _ => Access::Package,
+        }
+    }
 }
 
 pub struct Parser {
@@ -217,6 +229,7 @@ impl Parser {
                                 is_abstract,
                             ) {
                                 m.type_params = m_type_params;
+                                m.access = mods.access();
                                 m.is_final = is_final;
                                 methods.push(m);
                             } else {
@@ -354,6 +367,7 @@ impl Parser {
                 return_type: ret,
                 throws: Vec::new(),
                 body: vec![stmt],
+                access: Access::Public,
                 is_static: false,
                 is_override: false,
                 is_final: false,
@@ -570,6 +584,7 @@ impl Parser {
                         })),
                         span,
                     }],
+                    access: Access::Public,
                     is_static: false,
                     is_override: false,
                     is_final: false,
@@ -684,6 +699,7 @@ impl Parser {
                                 is_abstract,
                             ) {
                                 m.type_params = m_type_params;
+                                m.access = mods.access();
                                 m.is_final = is_final;
                                 methods.push(m);
                             } else {
@@ -859,6 +875,9 @@ impl Parser {
                                     self.error(msg, m.span);
                                 }
                                 m.type_params = m_tp;
+                                if mods.is_private {
+                                    m.access = Access::Private;
+                                }
                                 methods.push(m);
                             } else {
                                 self.synchronize_top_level();
@@ -1053,6 +1072,7 @@ impl Parser {
                                 is_override,
                                 is_abstract,
                             ) {
+                                m.access = mods.access();
                                 m.is_final = is_final;
                                 methods.push(m);
                             } else {
@@ -1196,6 +1216,7 @@ impl Parser {
                 })),
                 span: start,
             }],
+            access: Access::Public,
             is_static: false,
             is_override: false,
             is_final: false,
@@ -1219,6 +1240,7 @@ impl Parser {
                 })),
                 span: start,
             }],
+            access: Access::Public,
             is_static: false,
             is_override: false,
             is_final: false,
@@ -1262,6 +1284,7 @@ impl Parser {
                 })),
                 span: start,
             }],
+            access: Access::Public,
             is_static: false,
             is_override: false,
             is_final: false,
@@ -1286,6 +1309,7 @@ impl Parser {
                     })),
                     span: start,
                 }],
+                access: Access::Public,
                 is_static: false,
                 is_override: false,
                 is_final: false,
@@ -1332,6 +1356,7 @@ impl Parser {
                 })),
                 span: start,
             }],
+            access: Access::Public,
             is_static: true,
             is_override: false,
             is_final: false,
@@ -1432,6 +1457,7 @@ impl Parser {
                     span: start,
                 },
             ],
+            access: Access::Public,
             is_static: true,
             is_override: false,
             is_final: false,
@@ -1731,6 +1757,7 @@ impl Parser {
                                 m_abstract,
                             ) {
                                 m.type_params = m_tp;
+                                m.access = mods.access();
                                 m.is_final = is_final && !mods.is_private;
                                 m.enclosing_class = Some(class_name.clone());
                                 if mods.is_private {
@@ -1881,6 +1908,7 @@ impl Parser {
         let mut mods = Modifiers {
             is_public: false,
             is_private: false,
+            is_protected: false,
             is_static: false,
             is_final: false,
             is_abstract: false,
@@ -1921,6 +1949,7 @@ impl Parser {
                     self.advance();
                 }
                 TokenKind::KwProtected => {
+                    mods.is_protected = true;
                     self.advance();
                 }
                 TokenKind::KwDefault => {
@@ -1995,6 +2024,7 @@ impl Parser {
                 return_type,
                 throws,
                 body: Vec::new(),
+                access: Access::Public,
                 is_static,
                 is_override,
                 is_final: false,
@@ -2011,6 +2041,7 @@ impl Parser {
             return_type,
             throws,
             body,
+            access: Access::Public,
             is_static,
             is_override,
             is_final: false,
@@ -3831,6 +3862,12 @@ impl Parser {
                 }
                 let end = self.prev_span();
                 if let Some(m) = methods.into_iter().next() {
+                    if m.access != Access::Public {
+                        self.error(
+                            format!("インターフェースのメソッド '{}' を実装するときは public を付ける必要があります", m.name),
+                            m.span,
+                        );
+                    }
                     let param_types: Vec<Option<TypeRef>> = m.params.iter().map(|p| Some(p.ty.clone())).collect();
                     let params: Vec<String> = m.params.into_iter().map(|p| p.name).collect();
                     return Some(Expr {
@@ -4019,6 +4056,7 @@ impl Parser {
                                 false,
                             ) {
                                 m.type_params = m_tp;
+                                m.access = mods.access();
                                 methods.push(m);
                             }
                         } else {
@@ -4987,6 +5025,7 @@ fn instance_main_launcher(class_name: &str, main: &MethodDecl) -> MethodDecl {
             })),
             span,
         }],
+        access: Access::Public,
         is_static: true,
         is_override: false,
         ..main.clone()

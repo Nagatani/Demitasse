@@ -248,6 +248,8 @@ pub enum NativeValue {
     },
     DateTimeFormatter(String),
     DayOfWeek(u8),
+    /// 一度使った Stream の変数に残る値
+    UsedStream,
     /// `Class` オブジェクト（`getName()` の値）
     Class(String),
     Month(u8),
@@ -319,6 +321,7 @@ impl NativeValue {
             NativeValue::DateTimeFormatter(_) => BuiltinClass::DateTimeFormatter,
             NativeValue::DayOfWeek(_) => BuiltinClass::DayOfWeek,
             NativeValue::Class(_) => BuiltinClass::Class,
+            NativeValue::UsedStream => BuiltinClass::Iterator,
             NativeValue::Month(_) => BuiltinClass::Month,
             NativeValue::ChronoUnit(_) => BuiltinClass::ChronoUnit,
             NativeValue::Pattern { .. } => BuiltinClass::Pattern,
@@ -393,6 +396,7 @@ impl NativeValue {
             NativeValue::DateTimeFormatter(pat) => format!("DateTimeFormatter({})", pat),
             NativeValue::DayOfWeek(d) => day_of_week_name(*d).to_string(),
             NativeValue::Class(name) => format!("class {name}"),
+            NativeValue::UsedStream => "<Stream>".to_string(),
             NativeValue::Month(m) => month_name(*m).to_string(),
             NativeValue::ChronoUnit(u) => u.clone(),
             NativeValue::Pattern { pattern, .. } => pattern.clone(),

@@ -629,7 +629,7 @@ fn classes_inheritance_super_override_and_records() {
             }
 
             @Override
-            String toString() {
+            public String toString() {
                 return "Dog(" + name + ")";
             }
         }
