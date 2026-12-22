@@ -28,6 +28,7 @@ pub struct ClassDecl {
     pub methods: Vec<MethodDecl>,
     pub private_fields: Vec<String>,
     pub private_methods: Vec<String>,
+    pub enclosing_class: Option<String>,
     pub span: Span,
 }
 
@@ -60,6 +61,7 @@ pub struct MethodDecl {
     pub is_static: bool,
     pub is_override: bool,
     pub is_abstract: bool,
+    pub enclosing_class: Option<String>,
     pub span: Span,
 }
 

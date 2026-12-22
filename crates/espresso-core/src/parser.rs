@@ -310,6 +310,7 @@ impl Parser {
                 is_static: false,
                 is_override: false,
                 is_abstract: false,
+                enclosing_class: None,
                 span,
             }
         };
@@ -519,6 +520,7 @@ impl Parser {
                     is_static: false,
                     is_override: false,
                     is_abstract: false,
+                    enclosing_class: None,
                     span,
                 });
 
@@ -697,6 +699,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            enclosing_class: None,
             span: start.merge(name_span),
         })
     }
@@ -746,21 +749,30 @@ impl Parser {
             let is_static = mods.is_static;
             let is_override = mods.is_override;
             if self.peek_kind() == &TokenKind::KwClass {
+                let before_len = classes.len();
                 self.parse_class(mods.is_abstract, mods.is_final, mods.is_sealed, mods.is_non_sealed, top_methods, classes);
+                for nc in &mut classes[before_len..] {
+                    if nc.enclosing_class.is_none() {
+                        nc.enclosing_class = Some(iface_name.clone());
+                    }
+                }
             } else if self.peek_kind() == &TokenKind::KwInterface {
-                if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, top_methods, classes) {
+                if let Some(mut cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, top_methods, classes) {
+                    cls.enclosing_class = Some(iface_name.clone());
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::KwRecord {
-                if let Some(cls) = self.parse_record() {
+                if let Some(mut cls) = self.parse_record() {
+                    cls.enclosing_class = Some(iface_name.clone());
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::KwEnum {
-                if let Some(cls) = self.parse_enum() {
+                if let Some(mut cls) = self.parse_enum() {
+                    cls.enclosing_class = Some(iface_name.clone());
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
@@ -844,6 +856,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            enclosing_class: None,
             span: start.merge(name_span),
         })
     }
@@ -1113,6 +1126,7 @@ impl Parser {
                     methods: cmethods.clone(),
                     private_fields: Vec::new(),
                     private_methods: Vec::new(),
+            enclosing_class: None,
                     span: *cspan,
                 });
             }
@@ -1139,6 +1153,7 @@ impl Parser {
             is_static: false,
             is_override: false,
             is_abstract: false,
+            enclosing_class: None,
             span: start,
         });
         methods.push(MethodDecl {
@@ -1160,6 +1175,7 @@ impl Parser {
             is_static: false,
             is_override: false,
             is_abstract: false,
+            enclosing_class: None,
             span: start,
         });
         methods.push(MethodDecl {
@@ -1199,6 +1215,7 @@ impl Parser {
             is_static: false,
             is_override: false,
             is_abstract: false,
+            enclosing_class: None,
             span: start,
         });
         if !has_to_string {
@@ -1221,6 +1238,7 @@ impl Parser {
                 is_static: false,
                 is_override: false,
                 is_abstract: false,
+                enclosing_class: None,
                 span: start,
             });
         }
@@ -1265,6 +1283,7 @@ impl Parser {
             is_static: true,
             is_override: false,
             is_abstract: false,
+            enclosing_class: None,
             span: start,
         });
         // `public static EnumName valueOf(String __n)`
@@ -1350,6 +1369,7 @@ impl Parser {
             is_static: true,
             is_override: false,
             is_abstract: false,
+            enclosing_class: None,
             span: start,
         });
 
@@ -1377,6 +1397,7 @@ impl Parser {
             methods,
             private_fields: Vec::new(),
             private_methods: Vec::new(),
+            enclosing_class: None,
             span: start.merge(name_span),
         })
     }
@@ -1494,6 +1515,11 @@ impl Parser {
             if self.peek_kind() == &TokenKind::KwClass {
                 let before_len = classes.len();
                 self.parse_class(m_abstract, m_final, mods.is_sealed, mods.is_non_sealed, top_methods, classes);
+                for nc in &mut classes[before_len..] {
+                    if nc.enclosing_class.is_none() {
+                        nc.enclosing_class = Some(class_name.clone());
+                    }
+                }
                 if !is_static && classes.len() > before_len {
                     let inner_cls = &mut classes[before_len];
                     let span = inner_cls.span;
@@ -1557,19 +1583,22 @@ impl Parser {
                     }
                 }
             } else if self.peek_kind() == &TokenKind::KwInterface {
-                if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, top_methods, classes) {
+                if let Some(mut cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, top_methods, classes) {
+                    cls.enclosing_class = Some(class_name.clone());
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::KwRecord {
-                if let Some(cls) = self.parse_record() {
+                if let Some(mut cls) = self.parse_record() {
+                    cls.enclosing_class = Some(class_name.clone());
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::KwEnum {
-                if let Some(cls) = self.parse_enum() {
+                if let Some(mut cls) = self.parse_enum() {
+                    cls.enclosing_class = Some(class_name.clone());
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
@@ -1610,6 +1639,7 @@ impl Parser {
                                 m_abstract,
                             ) {
                                 m.type_params = m_tp;
+                                m.enclosing_class = Some(class_name.clone());
                                 if mods.is_private {
                                     private_methods.push(m.name.clone());
                                 }
@@ -1739,6 +1769,7 @@ impl Parser {
                 methods: class_methods,
                 private_fields,
                 private_methods,
+                enclosing_class: None,
                 span: start.merge(name_span),
             });
         }
@@ -1902,6 +1933,7 @@ impl Parser {
                 is_static,
                 is_override,
                 is_abstract: true,
+                enclosing_class: None,
                 span,
             });
         }
@@ -1916,6 +1948,7 @@ impl Parser {
             is_static,
             is_override,
             is_abstract: false,
+            enclosing_class: None,
             span,
         })
     }
@@ -3586,6 +3619,7 @@ impl Parser {
                         methods,
                         private_fields: Vec::new(),
                         private_methods: Vec::new(),
+            enclosing_class: None,
                         span: start.merge(end),
                     });
                     return Some(Expr {

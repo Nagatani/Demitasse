@@ -349,6 +349,7 @@ struct ClassInfo {
     static_methods: HashMap<String, Vec<ClassMethodInfo>>,
     private_fields: Vec<String>,
     private_methods: Vec<String>,
+    nest_host: String,
     is_sealed: bool,
     permits: Vec<String>,
 }
@@ -387,6 +388,8 @@ pub struct Analyzer {
     class_name_to_id: HashMap<String, u16>,
     active_type_params: Vec<HashMap<String, Type>>,
     current_class: Option<u16>,
+    current_nest_host: Option<String>,
+    loop_break_inits: Vec<Vec<Vec<HashMap<String, bool>>>>,
     scopes: Vec<HashMap<String, LocalVar>>,
     next_slot: u16,
     max_slot: u16,
@@ -413,6 +416,8 @@ impl Analyzer {
             class_name_to_id: HashMap::new(),
             active_type_params: Vec::new(),
             current_class: None,
+            current_nest_host: None,
+            loop_break_inits: Vec::new(),
             scopes: Vec::new(),
             next_slot: 0,
             max_slot: 0,
@@ -458,6 +463,7 @@ impl Analyzer {
                 static_methods: HashMap::new(),
                 private_fields: cls.private_fields.clone(),
                 private_methods: cls.private_methods.clone(),
+                nest_host: cls.name.clone(),
                 is_sealed: cls.is_sealed,
                 permits: cls.permits.clone(),
             });
@@ -465,6 +471,24 @@ impl Analyzer {
 
         // Resolve parent classes and implemented interfaces
         for (i, cls) in program.classes.iter().enumerate() {
+            // Compute top-level nest host (JLS 6.6.1)
+            let mut host = cls.name.clone();
+            let mut cur_enc = cls.enclosing_class.clone();
+            let mut depth = 0usize;
+            while let Some(enc) = cur_enc {
+                host = enc.clone();
+                depth += 1;
+                if depth > 32 {
+                    break;
+                }
+                cur_enc = program
+                    .classes
+                    .iter()
+                    .find(|c| c.name == enc)
+                    .and_then(|c| c.enclosing_class.clone());
+            }
+            self.classes[i].nest_host = host;
+
             if let Some(ref sup_name) = cls.super_class {
                 match self.class_name_to_id.get(sup_name).copied() {
                     Some(pid) if pid == i as u16 => {
@@ -916,6 +940,12 @@ impl Analyzer {
         let mut typed_functions = Vec::with_capacity(next_func_id as usize + 8);
         self.current_class = None;
         for (method, sig) in program.methods.iter().zip(top_func_sigs.iter()) {
+            self.current_nest_host = method.enclosing_class.clone().map(|enc| {
+                self.class_name_to_id
+                    .get(&enc)
+                    .map(|&cid| self.classes[cid as usize].nest_host.clone())
+                    .unwrap_or(enc)
+            });
             self.push_type_params(&method.type_params);
             let tf = self.analyze_method(method, sig);
             self.pop_type_params();
@@ -926,6 +956,7 @@ impl Analyzer {
         for (i, cls) in program.classes.iter().enumerate() {
             let cid = i as u16;
             self.current_class = Some(cid);
+            self.current_nest_host = Some(self.classes[i].nest_host.clone());
             self.push_type_params(&cls.type_params);
             if cls.constructors.is_empty() {
                 let ctor_tf = self.analyze_constructor(cls, cid, None, 0);
@@ -961,8 +992,7 @@ impl Analyzer {
             self.pop_type_params();
         }
         self.current_class = None;
-
-        // Append all synthesized lambda functions (whose func_ids start at `next_func_id`)
+        self.current_nest_host = None;
         typed_functions.extend(std::mem::take(&mut self.lambda_functions));
 
         // 5. Build <clinit> function if any global/static fields exist
@@ -1523,16 +1553,24 @@ impl Analyzer {
                 let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "while 文の条件");
+                let is_const_true = matches!(tc.kind, TypedExprKind::BoolLit(true));
                 self.loop_depth += 1;
+                self.loop_break_inits.push(Vec::new());
                 let tb = Box::new(self.analyze_stmt(body));
+                let breaks = self.loop_break_inits.pop().unwrap_or_default();
                 self.loop_depth -= 1;
                 self.pop_scope();
                 self.restore_initialized(&pre_init);
+                if is_const_true && !breaks.is_empty() {
+                    self.apply_intersection_initialized(&breaks);
+                }
                 TypedStmtKind::While { cond: tc, body: tb }
             }
             StmtKind::DoWhile { body, cond } => {
                 self.loop_depth += 1;
+                self.loop_break_inits.push(Vec::new());
                 let tb = Box::new(self.analyze_stmt(body));
+                let _ = self.loop_break_inits.pop();
                 self.loop_depth -= 1;
                 let tc = self.analyze_condition(cond, "do-while 文の条件");
                 TypedStmtKind::DoWhile { body: tb, cond: tc }
@@ -1547,11 +1585,19 @@ impl Analyzer {
                 let ti = init.as_ref().map(|s| Box::new(self.analyze_stmt(s)));
                 let pre_init = self.snapshot_initialized();
                 let tc = cond.as_ref().map(|c| self.analyze_condition(c, "for 文の条件"));
+                let is_const_true = tc
+                    .as_ref()
+                    .map_or(true, |c| matches!(c.kind, TypedExprKind::BoolLit(true)));
                 let tu = update.as_ref().map(|u| self.analyze_expr(u));
                 self.loop_depth += 1;
+                self.loop_break_inits.push(Vec::new());
                 let tb = Box::new(self.analyze_stmt(body));
+                let breaks = self.loop_break_inits.pop().unwrap_or_default();
                 self.loop_depth -= 1;
                 self.restore_initialized(&pre_init);
+                if is_const_true && !breaks.is_empty() {
+                    self.apply_intersection_initialized(&breaks);
+                }
                 self.pop_scope();
                 TypedStmtKind::For {
                     init: ti,
@@ -1667,6 +1713,7 @@ impl Analyzer {
 
                 let pre_init = self.snapshot_initialized();
                 self.switch_depth += 1;
+                self.loop_break_inits.push(Vec::new());
                 self.push_scope();
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
@@ -1783,6 +1830,7 @@ impl Analyzer {
                     });
                 }
                 self.pop_scope();
+                let _ = self.loop_break_inits.pop();
                 self.switch_depth -= 1;
                 self.next_slot -= 1;
                 self.restore_initialized(&pre_init);
@@ -1928,6 +1976,12 @@ impl Analyzer {
                         "break 文はループまたは switch 文の中でのみ使用できます",
                         stmt.span,
                     );
+                }
+                if label.is_none() {
+                    let snap = self.snapshot_initialized();
+                    if let Some(top) = self.loop_break_inits.last_mut() {
+                        top.push(snap);
+                    }
                 }
                 TypedStmtKind::Break(label.clone())
             }
@@ -3166,8 +3220,7 @@ impl Analyzer {
                 }
                 if let Type::Class(cid) = tt.ty {
                     if let Some(finfo) = self.lookup_class_field(cid, name) {
-                        if !self.is_compact_source
-                            && self.current_class != Some(cid)
+                        if !self.can_access_private(cid)
                             && self.classes[cid as usize].private_fields.iter().any(|f| f == name)
                         {
                             self.error(
@@ -3250,8 +3303,7 @@ impl Analyzer {
                 let tv = self.analyze_expr(value);
                 if let Type::Class(cid) = tt.ty {
                     if let Some(finfo) = self.lookup_class_field(cid, name) {
-                        if !self.is_compact_source
-                            && self.current_class != Some(cid)
+                        if !self.can_access_private(cid)
                             && self.classes[cid as usize].private_fields.iter().any(|f| f == name)
                         {
                             self.error(
@@ -5797,8 +5849,7 @@ impl Analyzer {
     ) -> TypedExpr {
         let line = span.line;
         if let Some(candidates) = self.classes[cid as usize].methods.get(name).cloned() {
-            if !self.is_compact_source
-                && self.current_class != Some(cid)
+            if !self.can_access_private(cid)
                 && self.classes[cid as usize].private_methods.iter().any(|m| m == name)
             {
                 self.error(
@@ -9704,6 +9755,35 @@ impl Analyzer {
             }
         }
         false
+    }
+
+    fn can_access_private(&self, target_cid: u16) -> bool {
+        if self.is_compact_source || self.current_class == Some(target_cid) {
+            return true;
+        }
+        if let Some(ref cur_host) = self.current_nest_host {
+            if cur_host == &self.classes[target_cid as usize].nest_host {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn apply_intersection_initialized(&mut self, snaps: &[Vec<HashMap<String, bool>>]) {
+        if snaps.is_empty() {
+            return;
+        }
+        for (si, scope) in self.scopes.iter_mut().enumerate() {
+            for (k, lv) in scope.iter_mut() {
+                if !lv.initialized
+                    && snaps
+                        .iter()
+                        .all(|snap| snap.get(si).and_then(|m| m.get(k)).copied().unwrap_or(false))
+                {
+                    lv.initialized = true;
+                }
+            }
+        }
     }
 
     fn snapshot_initialized(&self) -> Vec<HashMap<String, bool>> {
