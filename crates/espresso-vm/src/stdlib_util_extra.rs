@@ -55,6 +55,61 @@ pub(crate) fn dispatch_util_extra(
         }
 
         // ===== Scanner =====
+        "StringTokenizer::new" => {
+            let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let delims = args
+                .get(1)
+                .map(|v| vm.format_value(v))
+                .unwrap_or_else(|| " \t\n\r\x0C".to_string());
+            let delim_chars: Vec<char> = delims.chars().collect();
+            let tokens: Vec<String> = text
+                .split(|c: char| delim_chars.contains(&c))
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .collect();
+            Some(Ok(Value::Native(NativeValue::StringTokenizer(Rc::new(
+                RefCell::new(crate::value::StringTokenizerState { tokens, pos: 0 }),
+            )))))
+        }
+        "StringTokenizer::hasMoreTokens" | "StringTokenizer::hasMoreElements" => {
+            let has = match args.first() {
+                Some(Value::Native(NativeValue::StringTokenizer(rc))) => {
+                    let st = rc.borrow();
+                    st.pos < st.tokens.len()
+                }
+                _ => false,
+            };
+            Some(Ok(Value::Bool(has)))
+        }
+        "StringTokenizer::nextToken" | "StringTokenizer::nextElement" => {
+            if let Some(Value::Native(NativeValue::StringTokenizer(rc))) = args.first() {
+                let mut st = rc.borrow_mut();
+                if st.pos < st.tokens.len() {
+                    let tok = st.tokens[st.pos].clone();
+                    st.pos += 1;
+                    return Some(Ok(Value::str(tok)));
+                }
+            }
+            if let Some(o) = vm.raise_exception_jdk(
+                "NoSuchElementException",
+                None,
+                "StringTokenizer に次のトークンがありません（NoSuchElementException）".to_string(),
+                line,
+            ) {
+                return Some(Err(o));
+            }
+            Some(Ok(Value::Null))
+        }
+        "StringTokenizer::countTokens" => {
+            let rem = match args.first() {
+                Some(Value::Native(NativeValue::StringTokenizer(rc))) => {
+                    let st = rc.borrow();
+                    st.tokens.len().saturating_sub(st.pos) as i32
+                }
+                _ => 0,
+            };
+            Some(Ok(Value::Int(rem)))
+        }
         "Scanner::new" => {
             let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let st = ScannerState {

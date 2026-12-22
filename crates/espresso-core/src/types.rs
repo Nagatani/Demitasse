@@ -46,6 +46,8 @@ pub enum BuiltinClass {
     ZonedDateTime,
     MapEntry,
     Iterator,
+    PriorityQueue,
+    StringTokenizer,
 }
 
 impl BuiltinClass {
@@ -94,6 +96,8 @@ impl BuiltinClass {
             "ZonedDateTime" => Some(Self::ZonedDateTime),
             "Map.Entry" => Some(Self::MapEntry),
             "Iterator" => Some(Self::Iterator),
+            "PriorityQueue" => Some(Self::PriorityQueue),
+            "StringTokenizer" => Some(Self::StringTokenizer),
             _ => None,
         }
     }
@@ -143,6 +147,8 @@ impl BuiltinClass {
             Self::ZonedDateTime => "ZonedDateTime",
             Self::MapEntry => "Map.Entry",
             Self::Iterator => "Iterator",
+            Self::PriorityQueue => "PriorityQueue",
+            Self::StringTokenizer => "StringTokenizer",
         }
     }
 }

@@ -180,6 +180,18 @@ pub struct IteratorState {
 }
 
 #[derive(Debug, Clone)]
+pub struct PriorityQueueState {
+    pub items: Vec<Value>,
+    pub comparator: Option<Rc<ClosureValue>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StringTokenizerState {
+    pub tokens: Vec<String>,
+    pub pos: usize,
+}
+
+#[derive(Debug, Clone)]
 pub enum NativeValue {
     Random(Rc<RefCell<u64>>),
     Uuid(String),
@@ -277,6 +289,8 @@ pub enum NativeValue {
     },
     MapEntry(Box<(Value, Value)>),
     Iterator(Rc<RefCell<IteratorState>>),
+    PriorityQueue(Rc<RefCell<PriorityQueueState>>),
+    StringTokenizer(Rc<RefCell<StringTokenizerState>>),
 }
 
 impl NativeValue {
@@ -325,6 +339,8 @@ impl NativeValue {
             NativeValue::ZonedDateTime { .. } => BuiltinClass::ZonedDateTime,
             NativeValue::MapEntry(_) => BuiltinClass::MapEntry,
             NativeValue::Iterator(_) => BuiltinClass::Iterator,
+            NativeValue::PriorityQueue(_) => BuiltinClass::PriorityQueue,
+            NativeValue::StringTokenizer(_) => BuiltinClass::StringTokenizer,
         }
     }
 
@@ -436,6 +452,12 @@ impl NativeValue {
                 format!("{}={}", pair.0.to_java_string(), pair.1.to_java_string())
             }
             NativeValue::Iterator(_) => "Iterator".to_string(),
+            NativeValue::PriorityQueue(rc) => {
+                let items = &rc.borrow().items;
+                let parts: Vec<String> = items.iter().map(|v| v.to_java_string()).collect();
+                format!("[{}]", parts.join(", "))
+            }
+            NativeValue::StringTokenizer(_) => "StringTokenizer".to_string(),
         }
     }
 
@@ -653,6 +675,8 @@ pub enum ClosureValue {
     Comparing(Rc<ClosureValue>),
     Reversed(Rc<ClosureValue>),
     ReverseNatural,
+    Natural,
+    CaseInsensitiveOrder,
     ThenComparing(Rc<ClosureValue>, Rc<ClosureValue>),
 }
 

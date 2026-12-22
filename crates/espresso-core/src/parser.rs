@@ -2976,6 +2976,7 @@ impl Parser {
             TokenKind::LParen if self.is_primitive_cast() => {
                 self.advance(); // '('
                 let target_ty = self.parse_type_ann()?;
+                self.skip_type_args();
                 self.expect(&TokenKind::RParen, "')'");
                 let operand = self.parse_unary()?;
                 let span = start.merge(operand.span);
@@ -3991,9 +3992,6 @@ impl Parser {
     }
 
     fn is_primitive_cast(&self) -> bool {
-        if self.peek_kind_at(2) != &TokenKind::RParen {
-            return false;
-        }
         match self.peek_kind_at(1) {
             TokenKind::KwInt
             | TokenKind::KwLong
@@ -4002,11 +4000,37 @@ impl Parser {
             | TokenKind::KwDouble
             | TokenKind::KwFloat
             | TokenKind::KwChar
-            | TokenKind::KwBoolean => true,
+            | TokenKind::KwBoolean => self.peek_kind_at(2) == &TokenKind::RParen,
             TokenKind::Ident(_) => {
+                // Support `(Type) expr` and `(Type<...>) expr`
+                let mut k = 2usize;
+                if self.peek_kind_at(k) == &TokenKind::Lt {
+                    let mut depth = 0usize;
+                    while k < 32 {
+                        match self.peek_kind_at(k) {
+                            TokenKind::Lt => depth += 1,
+                            TokenKind::Gt => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    k += 1;
+                                    break;
+                                }
+                            }
+                            TokenKind::Eof | TokenKind::Semicolon | TokenKind::LBrace => return false,
+                            _ => {}
+                        }
+                        k += 1;
+                    }
+                    if depth != 0 {
+                        return false;
+                    }
+                }
+                if self.peek_kind_at(k) != &TokenKind::RParen {
+                    return false;
+                }
                 // Reference cast `(Type) expr`: next token after `)` must start a unary/primary expression
                 matches!(
-                    self.peek_kind_at(3),
+                    self.peek_kind_at(k + 1),
                     TokenKind::Ident(_)
                         | TokenKind::LParen
                         | TokenKind::KwThis
@@ -4187,19 +4211,23 @@ impl Parser {
                         let arg_span = self.current_span();
                         let arg_ann = self.parse_type_ann()?;
                         self.skip_type_args();
-                        let mut is_arr = false;
+                        let mut arg_dims: u8 = 0;
                         while self.peek_kind() == &TokenKind::LBracket {
-                            is_arr = true;
+                            arg_dims += 1;
                             self.advance();
                             self.expect(&TokenKind::RBracket, "']'");
                         }
-                        if arg_ann.is_primitive() && !is_arr {
+                        if arg_ann.is_primitive() && arg_dims == 0 {
                             self.error(
                                 "型引数には基本型（int 等）ではなくラッパークラス（Integer 等）を指定してください",
                                 arg_span,
                             );
                         }
-                        type_args.push(arg_ann);
+                        if arg_dims > 0 {
+                            type_args.push(TypeAnn::Array(Box::new(arg_ann), arg_dims));
+                        } else {
+                            type_args.push(arg_ann);
+                        }
                     }
                     if self.peek_kind() == &TokenKind::Comma {
                         self.advance();
@@ -4486,6 +4514,8 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "Queue"
         | "Deque"
         | "ArrayDeque"
+        | "PriorityQueue"
+        | "StringTokenizer"
         | "Stack"
         | "Collection"
         | "Arrays"
