@@ -8137,6 +8137,504 @@ class Main {
 "#,
         expected_output: "sup5\nrun\n3[1, 2]\nk\n1\n",
     },
+    PositiveCase {
+        name: "issue118_arrays",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int[] a={5,4,3,2,1};
+        Arrays.sort(a,1,4);
+        System.out.println(Arrays.toString(a));
+        Integer[] b={1,2,3,4};
+        Arrays.sort(b,0,3,Comparator.reverseOrder());
+        System.out.println(Arrays.toString(b));
+        Arrays.sort(b,1,4,(x,y)->x-y);
+        System.out.println(Arrays.toString(b));
+        System.out.println(Arrays.stream(a,1,3).sum());
+        System.out.println(Arrays.deepEquals(new int[][]{{1},{2}},new int[][]{{1},{2}})+" "+Arrays.deepEquals(new String[][]{{"a"}},new String[][]{{"b"}}));
+        int[] c={1,2,3};
+        Arrays.parallelPrefix(c,(x,y)->x+y);
+        System.out.println(Arrays.toString(c));
+        try {
+            Arrays.sort(a,2,9);
+        } catch(ArrayIndexOutOfBoundsException e){
+            System.out.println(e.getMessage());
+        }
+        try {
+            Arrays.sort(a,3,1);
+        } catch(IllegalArgumentException e){
+            System.out.println(e.getMessage());
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[5, 2, 3, 4, 1]\n[3, 2, 1, 4]\n[3, 1, 2, 4]\n5\ntrue false\n[1, 3, 6]\nArray index out of range: 9\nfromIndex(3) > toIndex(1)\n",
+    },
+    PositiveCase {
+        name: "issue118_atomic",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        AtomicInteger n=new AtomicInteger();
+        IntStream.range(0,5).forEach(i->n.incrementAndGet());
+        n.addAndGet(3);
+        System.out.println(n+" "+n.get()+n.getAndIncrement()+n.updateAndGet(x->x*2)+n.compareAndSet(18,1)+n.accumulateAndGet(5,(a,b)->a*b));
+        AtomicLong l=new AtomicLong(5L);
+        l.incrementAndGet();
+        System.out.println(l.get());
+        AtomicBoolean b=new AtomicBoolean(true);
+        Runnable r=()->b.set(false);
+        r.run();
+        System.out.println(b);
+        Map<String,Integer> m=new ConcurrentHashMap<>();
+        m.merge("a",1,Integer::sum);
+        m.merge("a",1,Integer::sum);
+        ConcurrentHashMap<String,Integer> k=new ConcurrentHashMap<>(m);
+        k.putIfAbsent("b",3);
+        System.out.println(k);
+
+    }
+
+}
+"#,
+        expected_output: "8 8818true5\n6\nfalse\n{a=2, b=3}\n",
+    },
+    PositiveCase {
+        name: "issue118_classes",
+        source: r#"
+import java.io.*;
+
+enum C{
+    A, B{
+        void f(){}
+    };
+    void f(){}
+}
+class T{}
+class S extends T{}
+class X extends IllegalStateException{}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(C.A.getDeclaringClass()+" "+C.B.getDeclaringClass().getSimpleName());
+        System.out.println(new S().getClass().getSuperclass().getName()+" "+new T().getClass().getSuperclass().getSimpleName()+" "+new Object().getClass().getSuperclass()+" "+new X().getClass().getSuperclass().getName()+" "+C.A.getClass().getSuperclass().getName());
+
+    }
+
+}
+"#,
+        expected_output: "class C C\nT Object null java.lang.IllegalStateException java.lang.Enum\n",
+    },
+    PositiveCase {
+        name: "issue118_null_exception",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    static String g(Exception e){
+        return e==null?"none":e.getMessage();
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Exception last=null;
+        for(int i=0;i<3;i++){
+            try {
+                if(i==1) throw new IOException("x"+i);
+            } catch(IOException e){
+                last=e;
+            }
+        }
+        if(last!=null) System.out.println(last.getMessage());
+        Throwable t=null;
+        System.out.println(t==null);
+        System.out.println(g(null));
+        RuntimeException r=null;
+        try {
+            throw r;
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "x1\ntrue\nnone\nnpe\n",
+    },
+    PositiveCase {
+        name: "issue118_nulls",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+record P(String n,int a){}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<String> l=new ArrayList<>(Arrays.asList("b",null,"a"));
+        l.sort(Comparator.nullsFirst(Comparator.naturalOrder()));
+        System.out.println(l);
+        l.sort(Comparator.nullsLast(Comparator.reverseOrder()));
+        System.out.println(l);
+        List<P> p=new ArrayList<>(List.of(new P("x",2),new P(null,1)));
+        p.sort(Comparator.comparing(P::n,Comparator.nullsFirst(Comparator.naturalOrder())));
+        System.out.println(p);
+        BinaryOperator<String> mx=BinaryOperator.maxBy(Comparator.naturalOrder());
+        System.out.println(mx.apply("a","c")+BinaryOperator.minBy(Comparator.<Integer>naturalOrder()).apply(3,2));
+        Predicate<String> eq=Predicate.isEqual("a");
+        System.out.println(eq.test("a")+" "+eq.test(null));
+        System.out.println(Stream.of("a","b").filter(Predicate.isEqual("b")).count());
+
+    }
+
+}
+"#,
+        expected_output: "[null, a, b]\n[b, a, null]\n[P[n=null, a=1], P[n=x, a=2]]\nc2\ntrue false\n1\n",
+    },
+    PositiveCase {
+        name: "issue118_numbers",
+        source: r##"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(Integer.decode("0x1F")+Integer.decode("-010")+Integer.decode("#a")+" "+Integer.compareUnsigned(-1,1)+Integer.divideUnsigned(-1,2)+" "+Integer.remainderUnsigned(-1,7)+" "+Long.divideUnsigned(-1L,10)+" "+Long.compareUnsigned(1,2));
+        System.out.println(Math.ceilDiv(7,2)+" "+Math.ceilDiv(-7,2)+" "+Math.ceilMod(7,2)+" "+Math.ceilDiv(7L,2)+" "+Math.fma(2.0,3.0,1.0));
+        try {
+            Integer.decode("zz");
+        } catch(NumberFormatException e){
+            System.out.println(e.getMessage());
+        }
+
+    }
+
+}
+"##,
+        expected_output: "33 12147483647 3 1844674407370955161 -1\n4 -3 -1 4 7.0\nFor input string: \"zz\"\n",
+    },
+    PositiveCase {
+        name: "issue118_optional_or",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Optional<String> e=Optional.empty();
+        System.out.println(e.or(()->Optional.of("d")).get()+Optional.of("a").or(()->Optional.of("z")).get());
+        String r=e.or(()->Optional.of("q")).map(x->x+x).orElse("n");
+        System.out.println(r);
+
+    }
+
+}
+"#,
+        expected_output: "da\nqq\n",
+    },
+    PositiveCase {
+        name: "issue118_sleep",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    static void w() throws InterruptedException {
+        Thread.sleep(1L);
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        long s=System.currentTimeMillis();
+        try {
+            Thread.sleep(30);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        System.out.println(System.currentTimeMillis()-s>=30);
+        w();
+        System.out.println(Thread.currentThread().getName());
+
+    }
+
+}
+"#,
+        expected_output: "true\nmain\n",
+    },
+    PositiveCase {
+        name: "issue118_streams",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(List.of(1,2,3).parallelStream().mapToInt(x->x).sum());
+        System.out.println(IntStream.rangeClosed(1,5).parallel().sum()+" "+Stream.of("b","a").sequential().sorted().toList());
+        Set<Integer> s=new TreeSet<>(List.of(2,1));
+        System.out.println(s.parallelStream().map(x->x*2).collect(Collectors.toList()));
+
+    }
+
+}
+"#,
+        expected_output: "6\n15 [a, b]\n[2, 4]\n",
+    },
+    PositiveCase {
+        name: "issue118_suppressed",
+        source: r#"
+import java.io.*;
+
+class R implements AutoCloseable{
+    String n;
+    R(String n){
+        this.n=n;
+    }
+    public void close() throws Exception {
+        System.out.println("close "+n);
+        throw new Exception("close-"+n);
+    }
+}
+class Q implements AutoCloseable{
+    public void close(){
+        System.out.println("q");
+    }
+}
+
+class Main {
+
+    static int f(){
+        for(int i=0;i<3;i++){
+            try(Q q=new Q()){
+                if(i==0) continue;
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        try (R a=new R("a"); R b=new R("b")) {
+            System.out.println("body");
+            throw new IllegalStateException("main");
+        } catch (Exception e) {
+            System.out.println(e);
+            for (Throwable s : e.getSuppressed()) System.out.println("  "+s.getMessage());
+        }
+        try (R a=new R("c")) {
+            System.out.println("ok");
+        } catch (Exception e) {
+            System.out.println(e.getMessage()+e.getSuppressed().length);
+        }
+        R r=new R("d");
+        try (r) {
+            System.out.println("in");
+        } catch (Exception e) {
+            System.out.println(e.getMessage());
+        }
+        System.out.println(f());
+
+    }
+
+}
+"#,
+        expected_output: "body\nclose b\nclose a\njava.lang.IllegalStateException: main\n  close-b\n  close-a\nok\nclose c\nclose-c0\nin\nclose d\nclose-d\nq\nq\n1\n",
+    },
+    PositiveCase {
+        name: "issue118_texts",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        String s="hello";
+        System.out.println(s.subSequence(1,3)+" "+s.contentEquals(new StringBuilder("hello"))+String.copyValueOf(new char[]{'a','b'})+s.transform(x->x+"!")+s.transform(String::length));
+        System.out.println("a\\tb\\101".translateEscapes());
+        System.out.println(new StringBuilder("abc").chars().sum());
+        int n=s.transform(x->x.length()+1);
+        System.out.println(n);
+        CharSequence cs=s.subSequence(0,2);
+        System.out.println(cs);
+
+    }
+
+}
+"#,
+        expected_output: "el trueabhello!5\na\tbA\n294\n6\nhe\n",
+    },
+    PositiveCase {
+        name: "issue118_throwable",
+        source: r#"
+import java.io.*;
+
+class My extends RuntimeException{
+    int v=7;
+    My(String s){
+        super(s);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Exception e=new Exception("a");
+        e.addSuppressed(new RuntimeException("b"));
+        e.initCause(new Error("c"));
+        System.out.println(e.getSuppressed()[0]+" "+e.getCause());
+        My m=new My("m");
+        m.addSuppressed(e);
+        m.addSuppressed(new My("n"));
+        System.out.println(m.getSuppressed().length+m.getSuppressed()[1].getMessage()+m.v+m.getMessage()+new My("z").getSuppressed().length);
+        m.initCause(e);
+        System.out.println(m.getCause()==e);
+        try {
+            m.initCause(null);
+        } catch(IllegalStateException x){
+            System.out.println("ise");
+        }
+        try {
+            e.addSuppressed(e);
+        } catch(IllegalArgumentException x){
+            System.out.println(x.getMessage());
+        }
+        Exception p=new Exception("a"), q=new Exception("a");
+        System.out.println(p.equals(q)+" "+p.equals(p));
+
+    }
+
+}
+"#,
+        expected_output: "java.lang.RuntimeException: b java.lang.Error: c\n2n7m0\ntrue\nise\nSelf-suppression not permitted\nfalse true\n",
+    },
+    PositiveCase {
+        name: "issue118_try_nested",
+        source: r#"
+import java.io.*;
+
+class R implements AutoCloseable{
+    public void close(){
+        System.out.println("close");
+    }
+}
+
+class Main {
+
+    static R mk(){
+        throw new IllegalStateException("mk");
+    }
+    static void a() throws Exception {
+        try(R r=new R()){
+            try(R s=new R()){
+                throw new Exception("in");
+            }
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        try {
+            a();
+        } catch(Exception e){
+            System.out.println(e.getMessage()+e.getSuppressed().length);
+        }
+        try(R r=null){
+            System.out.println("n");
+        }
+        try(R x=new R(); R y=mk()){
+            System.out.println("no");
+        } catch(IllegalStateException e){
+            System.out.println(e.getMessage());
+        } finally {
+            System.out.println("f");
+        }
+        Runnable q=()->{
+            try(R r=new R()){
+                System.out.println("lam");
+            }
+        };
+        q.run();
+
+    }
+
+}
+"#,
+        expected_output: "close\nclose\nin0\nn\nclose\nmk\nf\nlam\nclose\n",
+    },
+    PositiveCase {
+        name: "issue118_writer",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        PrintWriter o=new PrintWriter(System.out);
+        o.printf("%d-%s%n",1,"a");
+        o.println("x");
+        o.print(2.5);
+        o.println();
+        o.flush();
+        PrintWriter q=new PrintWriter(System.out,true);
+        q.println("auto");
+        q.printf("%03d%n",7);
+        StringWriter sw=new StringWriter();
+        PrintWriter p=new PrintWriter(sw);
+        p.printf("%s!","hi");
+        p.flush();
+        System.out.println(sw);
+        PrintWriter z=new PrintWriter(System.out);
+        z.println("lost");
+
+    }
+
+}
+"#,
+        expected_output: "1-a\nx\n2.5\nauto\n007\nhi!\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -11556,6 +12054,120 @@ class Main {
         while(false){
             int q=1;
         }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue118_atomic_final",
+        source: r#"
+import java.io.*;
+
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        String s=new AtomicInteger(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue118_atomic_import",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        AtomicInteger a=null;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue118_sleep_unhandled",
+        source: r#"
+import java.io.*;
+
+class A{
+    void f(){
+        Thread.sleep(1);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue118_sort_type",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Integer[] a={1};
+        Arrays.sort(a,"0",1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue118_supp_type",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        new Exception().addSuppressed("a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue118_try_close",
+        source: r#"
+import java.io.*;
+
+class R implements AutoCloseable{
+    public void close() throws Exception {}
+}
+class A{
+    void f(){
+        try(R r=new R()){
+        }
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
 
     }
 

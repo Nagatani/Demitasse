@@ -25,7 +25,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **パターンマッチング**: `instanceof Type v`、`switch` 型パターン、`when` ガード、`case null`、`record` 分解パターン（`Point(int x, int y)`、ネスト、`var`、無名変数 `_`）
 - **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
 - **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）
-- **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`、`catch (java.io.IOException e)` も可）、`try`-with-resources（`AutoCloseable`）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
+- **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`、`catch (java.io.IOException e)` も可）、`try`-with-resources（`AutoCloseable`、`try (r)`、`close()` の例外は `getSuppressed()` で取得できる）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
 - **配列・コレクション継承**: 1次元/2次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等）
 
 ---
@@ -34,14 +34,15 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 
 | パッケージ | 主な対応クラス・API |
 | --- | --- |
-| `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`), `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
+| `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`), `Thread.sleep`（実際には待たず、`currentTimeMillis` などの時計だけを進める）, `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
 | `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`（`of`・`iterate`）, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
+| `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ動作）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
 | `java.util.regex` | `Pattern`, `Matcher`, `String.matches` / `replaceAll` / `replaceFirst` |
 | `java.math` | `BigDecimal`, `BigInteger`, `RoundingMode` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
 | `java.text` | `DecimalFormat`, `NumberFormat` |
-| `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
+| `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
 
 ---
 
@@ -50,6 +51,8 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 軽量・安全なブラウザ実行環境を維持するため、以下は意図的にスコープ外としています。
 
 - **マルチスレッド / 並行処理**: `Thread`, `ExecutorService`, Virtual Threads 等。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません
+- **一部の Stream API**: `gather` / `Gatherers`, `mapMulti`。`parallelStream` / `parallel` は書けますが、順番に処理します
+- **スタックトレースの取得**: `getStackTrace`（`printStackTrace` は、例外の名前とメッセージだけを表示します）
 - **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等
 - **リフレクション・アノテーション処理**: `java.lang.reflect.*`, `Class.forName`, カスタムアノテーションの実行時取得
 - **GUI**: Swing, AWT, JavaFX

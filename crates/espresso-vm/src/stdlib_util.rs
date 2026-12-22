@@ -1,4 +1,4 @@
-use crate::value::{identity_hash, NativeValue, StringJoinerState, Value};
+use crate::value::{ClosureValue, identity_hash, NativeValue, StringJoinerState, Value};
 use crate::hash_table::{JavaHashMap, JavaHashSet};
 use crate::random::{JavaRandom, RandomKind};
 use crate::stdlib_stream::{LazyStream, StreamOp, StreamSource};
@@ -101,6 +101,74 @@ fn tree_range(
 
 /// Returns `Some(Ok(val))` if handled, `Some(Err(outcome))` if runtime error/exception,
 /// or `None` if `name` does not belong to `stdlib_util`.
+/// 配列の範囲 `from..to` が正しくなければ、例外を発生させる
+fn check_array_range(vm: &mut Vm, from: i32, to: i32, len: usize, line: u32) -> Option<Result<Value, VmOutcome>> {
+    let (ex_type, message) = if from > to {
+        ("IllegalArgumentException", format!("fromIndex({from}) > toIndex({to})"))
+    } else if from < 0 || to as usize > len {
+        let index = if from < 0 { from } else { to };
+        ("ArrayIndexOutOfBoundsException", format!("Array index out of range: {index}"))
+    } else {
+        return None;
+    };
+    Some(vm.raise_exception(ex_type, message, line).map_or(Ok(Value::Null), Err))
+}
+
+/// 例外の `addSuppressed`・`getSuppressed`・`initCause`。
+/// 自作例外では、フィールド 1 に原因、2 に抑制された例外の一覧がある
+fn throwable_state(vm: &mut Vm, name: &str, args: &[Value], line: u32) -> Option<Result<Value, VmOutcome>> {
+    let receiver = args.first()?;
+    let given = args.get(1).cloned().unwrap_or(Value::Null);
+    let is_self = given.equals(receiver);
+    let result = match (name, receiver) {
+        ("Exception::addSuppressed", _) if is_self => Err(("IllegalArgumentException", "Self-suppression not permitted")),
+        ("Exception::addSuppressed", _) if matches!(given, Value::Null) => {
+            Err(("NullPointerException", "Cannot suppress a null exception."))
+        }
+        ("Exception::addSuppressed", Value::Exception { state, .. }) => {
+            state.borrow_mut().suppressed.push(given);
+            Ok(Value::Null)
+        }
+        ("Exception::addSuppressed", Value::Object { fields, .. }) => {
+            let mut fields = fields.borrow_mut();
+            match &fields[2] {
+                Value::List(list) => list.borrow_mut().push(given),
+                _ => fields[2] = Value::new_list(vec![given]),
+            }
+            Ok(Value::Null)
+        }
+        ("Exception::getSuppressed", Value::Exception { state, .. }) => {
+            Ok(Value::new_array(state.borrow().suppressed.clone()))
+        }
+        ("Exception::getSuppressed", Value::Object { fields, .. }) => Ok(Value::new_array(match &fields.borrow()[2] {
+            Value::List(list) => list.borrow().clone(),
+            _ => Vec::new(),
+        })),
+        ("Exception::initCause", _) if is_self => Err(("IllegalArgumentException", "Self-causation not permitted")),
+        ("Exception::initCause", Value::Exception { cause: None, state, .. }) if state.borrow().cause.is_none() => {
+            state.borrow_mut().cause = Some(given);
+            Ok(receiver.clone())
+        }
+        ("Exception::initCause", Value::Object { fields, .. }) if matches!(fields.borrow()[1], Value::Null) => {
+            fields.borrow_mut()[1] = given;
+            Ok(receiver.clone())
+        }
+        ("Exception::initCause", Value::Exception { .. } | Value::Object { .. }) => {
+            Err(("IllegalStateException", "Can't overwrite cause"))
+        }
+        _ => {
+            let message = "null の例外のメソッドを呼び出しました（NullPointerException）".to_string();
+            return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+        }
+    };
+    Some(match result {
+        Ok(value) => Ok(value),
+        Err((ex_type, message)) => {
+            vm.raise_exception(ex_type, message.to_string(), line).map_or(Ok(Value::Null), Err)
+        }
+    })
+}
+
 pub(crate) fn dispatch_util(
     vm: &mut Vm,
     name: &str,
@@ -543,27 +611,84 @@ pub(crate) fn dispatch_util(
                 } else {
                     (0, len as i32)
                 };
-                let bad = if from > to {
-                    Some(("IllegalArgumentException", format!("fromIndex({}) > toIndex({})", from, to)))
-                } else if from < 0 || to as usize > len {
-                    let index = if from < 0 { from } else { to };
-                    Some((
-                        "ArrayIndexOutOfBoundsException",
-                        format!("Array index out of range: {}", index),
-                    ))
-                } else {
-                    None
-                };
-                if let Some((ex_type, msg)) = bad {
-                    return Some(match vm.raise_exception(ex_type, msg, line) {
-                        Some(o) => Err(o),
-                        None => Ok(Value::Null),
-                    });
+                if let Some(outcome) = check_array_range(vm, from, to, len, line) {
+                    return Some(outcome);
                 }
                 let val = args.last().cloned().unwrap_or(Value::Null);
                 rc.borrow_mut()[from as usize..to as usize].fill(val);
             }
             Some(Ok(Value::Null))
+        }
+        "Arrays::sortRange" => {
+            let Some(Value::Array(array)) = args.first() else {
+                let message = "null に対して Arrays.sort を呼び出しました（NullPointerException）".to_string();
+                return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+            };
+            let mut items = array.borrow().clone();
+            let (from, to) = (args[1].as_int().unwrap_or(0), args[2].as_int().unwrap_or(0));
+            if let Some(outcome) = check_array_range(vm, from, to, items.len(), line) {
+                return Some(outcome);
+            }
+            let order = args.get(3).cloned().unwrap_or(Value::Null);
+            try_vm!(vm.sort_values_with_comparator_value(&mut items[from as usize..to as usize], &order, line));
+            *array.borrow_mut() = items;
+            Some(Ok(Value::Null))
+        }
+        "Arrays::deepEquals" => {
+            let null = Value::Null;
+            let equal = deep_equals(vm, args.first().unwrap_or(&null), args.get(1).unwrap_or(&null), line);
+            Some(equal.map(Value::Bool))
+        }
+        "Arrays::parallelPrefix" => {
+            if let (Some(Value::Array(array)), Some(Value::Closure(op))) = (args.first(), args.get(1)) {
+                let len = array.borrow().len();
+                for i in 1..len {
+                    let pair = array.borrow()[i - 1..=i].to_vec();
+                    let combined = try_vm!(vm.call_closure_sync(op, pair, line));
+                    array.borrow_mut()[i] = combined;
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Comparator::nullsFirst" | "Comparator::nullsLast" | "BinaryOperator::maxBy" | "BinaryOperator::minBy" => {
+            let order = match args.first() {
+                Some(Value::Closure(order)) => order.clone(),
+                _ => Rc::new(ClosureValue::Natural),
+            };
+            Some(Ok(Value::Closure(Rc::new(match name {
+                "Comparator::nullsFirst" | "Comparator::nullsLast" => {
+                    ClosureValue::NullsOrder { order, nulls_first: name.ends_with("First") }
+                }
+                _ => ClosureValue::PickBy { order, max: name.ends_with("maxBy") },
+            }))))
+        }
+        "Optional::or" => match (args.first(), args.get(1)) {
+            (Some(Value::Optional(None)), Some(Value::Closure(supplier))) => {
+                Some(vm.call_closure_sync(supplier, Vec::new(), line))
+            }
+            (receiver, _) => Some(Ok(receiver.cloned().unwrap_or(Value::Null))),
+        },
+        "Thread::sleep" => {
+            let millis = args.first().and_then(|v| v.as_long()).unwrap_or(0);
+            if millis < 0 {
+                let message = "timeout value is negative".to_string();
+                return Some(vm.raise_exception("IllegalArgumentException", message, line).map_or(Ok(Value::Null), Err));
+            }
+            vm.slept_millis = vm.slept_millis.saturating_add(millis);
+            Some(Ok(Value::Null))
+        }
+        "String::translateEscapes" => {
+            let text = args.first().map(|v| v.to_java_string()).unwrap_or_default();
+            match espresso_core::lexer::unescape_text_block(&text) {
+                Ok(text) => Some(Ok(Value::str(text))),
+                Err(c) => {
+                    let message = format!("Invalid escape sequence: \\{c} \\\\u{:04X}", c as u32);
+                    Some(vm.raise_exception("IllegalArgumentException", message, line).map_or(Ok(Value::Null), Err))
+                }
+            }
+        }
+        "Exception::addSuppressed" | "Exception::getSuppressed" | "Exception::initCause" => {
+            throwable_state(vm, name, args, line)
         }
         "Arrays::hashCode" => match args.first() {
             Some(Value::Array(items)) => {

@@ -86,6 +86,8 @@ pub struct Vm {
     stderr: String,
     total_output_bytes: usize,
     stdin_buffer: Option<String>,
+    /// `Thread.sleep` で進めた時間（ミリ秒）。実際には待たず、時計だけを進める
+    pub(crate) slept_millis: i64,
     stdin_pos: usize,
     waiting_for_input: bool,
     /// 入力を待っている `Scanner` など。`None` なら `IO.readln` が待っている
@@ -186,6 +188,7 @@ impl Vm {
             stderr: String::new(),
             total_output_bytes: 0,
             stdin_buffer: None,
+            slept_millis: 0,
             stdin_pos: 0,
             waiting_for_input: false,
             input_reader: None,
@@ -356,7 +359,7 @@ impl Vm {
         self.config.max_output_bytes = max_output_bytes;
     }
 
-    fn append_output(&mut self, s: &str, to_stderr: bool, line: u32) -> Option<VmOutcome> {
+    pub(crate) fn append_output(&mut self, s: &str, to_stderr: bool, line: u32) -> Option<VmOutcome> {
         let limit = self.config.max_output_bytes;
         if self.total_output_bytes.saturating_add(s.len()) > limit {
             let remain = limit.saturating_sub(self.total_output_bytes);
@@ -4399,10 +4402,10 @@ impl Vm {
             return Ok(Value::str(self.remaining_stdin()));
         }
         if name == "System::currentTimeMillis" {
-            return Ok(Value::Long(crate::clock::now_millis()));
+            return Ok(Value::Long(crate::clock::now_millis() + self.slept_millis));
         }
         if name == "System::nanoTime" {
-            return Ok(Value::Long(crate::clock::now_nanos()));
+            return Ok(Value::Long(crate::clock::now_nanos().wrapping_add(self.slept_millis.wrapping_mul(1_000_000))));
         }
         if name == "System::exit" {
             let code = args.first().and_then(|v| v.as_int()).unwrap_or(0);
@@ -4659,7 +4662,7 @@ impl Vm {
                 Some(Value::Null) | None => None,
                 Some(v) => Some(Box::new(v.clone())),
             };
-            return Ok(Value::Exception { ex_type, message, cause });
+            return Ok(Value::Exception { ex_type, message, cause, state: Default::default() });
         }
         if name == "Exception::newFromCause" {
             // `new X(cause)` のメッセージは cause.toString() になる
@@ -4673,6 +4676,7 @@ impl Vm {
                 ex_type,
                 message,
                 cause: cause.map(Box::new),
+                state: Default::default(),
             });
         }
         if name == "Exception::init" || name == "Exception::initFromCause" {
@@ -4700,6 +4704,7 @@ impl Vm {
             return match args.first() {
                 Some(Value::Object { fields, .. }) => Ok(fields.borrow().get(1).cloned().unwrap_or(Value::Null)),
                 Some(Value::Exception { cause: Some(c), .. }) => Ok((**c).clone()),
+                Some(Value::Exception { state, .. }) => Ok(state.borrow().cause.clone().unwrap_or(Value::Null)),
                 _ => Ok(Value::Null),
             };
         }
@@ -4758,6 +4763,11 @@ impl Vm {
             match name {
                 "Class::getName" => return Ok(Value::str(class.clone())),
                 "Class::getSimpleName" => return Ok(Value::str(simple_class_name(class))),
+                "Class::getSuperclass" => {
+                    let parent = self.superclass_name(class);
+                    let class = |name| Value::Native(crate::value::NativeValue::Class(name));
+                    return Ok(parent.map_or(Value::Null, class));
+                }
                 _ => {}
             }
         }
@@ -5559,6 +5569,7 @@ impl Vm {
             ex_type: ex_type.to_string(),
             message: jdk_message,
             cause,
+            state: Default::default(),
         };
         self.raise_value_with_diag(value, Some(jp_diag_message), line)
     }
@@ -5676,6 +5687,39 @@ impl Vm {
             Value::Null => name,
             m => format!("{}: {}", name, m.to_java_string()),
         })
+    }
+
+    /// `Class.getSuperclass()`。`Object` とインターフェースには親クラスがない
+    fn superclass_name(&self, name: &str) -> Option<String> {
+        if let Some(meta) = self.program.classes.iter().find(|c| c.jvm_name == name) {
+            if let Some(parent) = meta.parent {
+                return Some(self.program.classes[parent as usize].jvm_name.clone());
+            }
+            if let Some(exception) = &meta.super_exception {
+                return Some(self.format_exception_fqn(exception));
+            }
+            return match (meta.is_interface, meta.is_enum, meta.is_record) {
+                (true, ..) => None,
+                (_, true, _) => Some("java.lang.Enum".to_string()),
+                (.., true) => Some("java.lang.Record".to_string()),
+                _ => Some("java.lang.Object".to_string()),
+            };
+        }
+        let simple = name.rsplit('.').next().unwrap_or(name);
+        if let Some(i) = exceptions::index_of(simple) {
+            let parent = exceptions::BUILTIN_EXCEPTIONS[i].parent;
+            return Some(if parent.is_empty() { "java.lang.Object".to_string() } else { self.format_exception_fqn(parent) });
+        }
+        match name {
+            "java.lang.Object" => None,
+            "java.lang.Integer" | "java.lang.Long" | "java.lang.Double" | "java.lang.Float" | "java.lang.Short"
+            | "java.lang.Byte" => Some("java.lang.Number".to_string()),
+            "java.util.ArrayList" => Some("java.util.AbstractList".to_string()),
+            "java.util.HashMap" | "java.util.TreeMap" => Some("java.util.AbstractMap".to_string()),
+            "java.util.LinkedHashMap" => Some("java.util.HashMap".to_string()),
+            "java.util.HashSet" | "java.util.TreeSet" => Some("java.util.AbstractSet".to_string()),
+            _ => Some("java.lang.Object".to_string()),
+        }
     }
 
     fn format_exception_fqn(&self, ex_type: &str) -> String {
@@ -5822,6 +5866,20 @@ impl Vm {
                 let res = self.call_closure_sync(inner, args, line)?;
                 Ok(Value::Int(-res.as_int().unwrap_or(0)))
             }
+            ClosureValue::NullsOrder { order, nulls_first } => {
+                let null_rank = if *nulls_first { -1 } else { 1 };
+                match (args.first(), args.get(1)) {
+                    (Some(Value::Null), Some(Value::Null)) => Ok(Value::Int(0)),
+                    (Some(Value::Null), _) => Ok(Value::Int(null_rank)),
+                    (_, Some(Value::Null)) => Ok(Value::Int(-null_rank)),
+                    _ => self.call_closure_sync(order, args, line),
+                }
+            }
+            ClosureValue::PickBy { order, max } => {
+                let compared = self.call_closure_sync(order, args.clone(), line)?.as_int().unwrap_or(0);
+                let first = if *max { compared >= 0 } else { compared <= 0 };
+                Ok(args.into_iter().nth(usize::from(!first)).unwrap_or(Value::Null))
+            }
             ClosureValue::ReverseNatural => {
                 let a = args.first().cloned().unwrap_or(Value::Null);
                 let b = args.get(1).cloned().unwrap_or(Value::Null);
@@ -5936,7 +5994,7 @@ impl Vm {
     }
 
     /// 書式の引数のうち、オブジェクトやコレクションを `toString()` の結果に置き換える
-    fn printf_args(&mut self, args: &[Value], line: u32) -> Result<Vec<Value>, VmOutcome> {
+    pub(crate) fn printf_args(&mut self, args: &[Value], line: u32) -> Result<Vec<Value>, VmOutcome> {
         let mut out = Vec::with_capacity(args.len());
         for arg in args {
             out.push(match arg {
@@ -6404,7 +6462,7 @@ fn format_time_field(val: &Value, field: char) -> Option<String> {
     })
 }
 
-fn format_java_printf<F>(
+pub(crate) fn format_java_printf<F>(
     fmt: &str,
     args: &[Value],
     format_val: F,

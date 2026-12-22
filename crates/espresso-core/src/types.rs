@@ -483,6 +483,7 @@ impl Type {
                 | Type::Supplier(_)
                 | Type::Comparator(_)
                 | Type::Runnable
+                | Type::Exception
         )
     }
 
@@ -518,7 +519,7 @@ impl Type {
                 | (Type::Float, Type::Double)
                 | (Type::Char, Type::Int | Type::Long | Type::Float | Type::Double)
                 | (Type::Null, Type::String)
-                | (Type::Null, Type::Class(_))
+                | (Type::Null, Type::Class(_) | Type::Exception)
                 | (Type::Null, Type::Builtin(_))
                 | (Type::Null, Type::Array(_, _))
                 | (Type::Null, Type::List(_))
