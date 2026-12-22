@@ -637,6 +637,174 @@ void main() {
 "#,
         expected_output: "42\nok\n8,12\n30\n7\n9\n2,{a=11}\n3.5\ncba\nb,c\n3,true\n5,7,12\nadd_ovf\nmul_ovf\n4294967295,18446744073709551615\n  a\\n  b\\n\n a\\nb\\n\nx:9\n",
     },
+    PositiveCase {
+        name: "issue98_assign_and_update_semantics",
+        source: r#"
+import java.util.Arrays;
+
+class C {
+    int c;
+    static int s;
+    char ch = 'a';
+    byte b = 127;
+    void run() {
+        IO.println(c++ + " " + ++c + " " + c-- + " " + --c + " " + s++ + " " + ++s);
+        IO.println(ch++ + " " + ch);
+        b++;
+        IO.println(b);
+        this.c++;
+        IO.println(this.c++ + c);
+    }
+}
+class P {
+    int x;
+    P(int x) { this.x = x; }
+    @Override public boolean equals(Object o) {
+        if (o == null || getClass() != o.getClass()) return false;
+        return x == ((P) o).x;
+    }
+}
+int f(int n) { IO.println("f" + n); return n; }
+
+void main() {
+    new C().run();
+    IO.println(new P(1).equals(new P(1)) + " " + new P(1).equals("x"));
+    int[] a = new int[3];
+    a[f(1)] += f(2);
+    int i = 0;
+    a[i] = ++i;
+    a[i++]++;
+    ++a[2];
+    IO.println(Arrays.toString(a) + " " + i + " " + a[0]--);
+    byte b = 127; b++; IO.println(b);
+    b = 10; b <<= 4; IO.println(b);
+    short sh = 32767; IO.println(sh++ + " " + sh);
+    int x = 5; x += x++; IO.println(x);
+    x += 1.7; IO.println(x);
+    x += 3L; IO.println(x);
+    boolean ok = false; ok |= x > 1; ok &= true; IO.println(ok);
+}
+"#,
+        expected_output: "0 2 2 0 0 2\na b\n-128\n3\ntrue false\nf1\nf2\n[1, 3, 1] 2 1\n-128\n-96\n32767 -32768\n10\n11\n14\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue98_implicit_super_and_static_init",
+        source: r#"
+class A { String n = "a"; A() { IO.println("A()"); } }
+class B extends A { int k; B(int k) { this.k = k; IO.println("B " + n); } }
+abstract class Animal {
+    String name;
+    Animal(String name) { this.name = name; init(); }
+    Animal() { this("none"); }
+    void init() { IO.println("Animal.init"); }
+}
+class Dog extends Animal {
+    int legs = 4;
+    Dog() { IO.println("Dog " + name + legs); }
+    Dog(String n) { super(n); IO.println("Dog(String) " + name + legs); }
+    void init() { IO.println("Dog.init " + legs); }
+}
+class Base { static { IO.println("init Base"); } static void hello() { IO.println("hello"); } }
+class Derived extends Base { static { IO.println("init Derived"); } static void bye() { IO.println("bye"); } }
+class Bank {
+    private int total = 10;
+    class Acc { int bal; Acc(int b) { bal = b; total += b; } void show() { IO.println(bal + "/" + total); } }
+    class Vip extends Acc { int point = 1; Vip(int b) { super(b * 2); } void show() { IO.println("vip " + bal + "/" + total + "/" + point); } }
+    Acc open(int b) { return new Acc(b); }
+}
+class Fields { long count; float rate; Long boxed; void add() { count++; rate += 0.5; IO.println(count + " " + rate + " " + boxed); } }
+
+void main() {
+    new B(1);
+    new Dog();
+    new Dog("pochi");
+    Derived.bye();
+    Base.hello();
+    Bank bank = new Bank();
+    bank.open(5).show();
+    bank.new Vip(3).show();
+    new Fields().add();
+}
+"#,
+        expected_output: "A()\nB a\nDog.init 0\nDog none4\nDog.init 0\nDog(String) pochi4\ninit Base\ninit Derived\nbye\nhello\n5/15\nvip 6/21/1\n1 0.5 null\n",
+    },
+    PositiveCase {
+        name: "issue98_lambda_captures_and_dispatch",
+        source: r#"
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+interface Op { int ap(int a, int b); }
+class Add implements Op { public int ap(int a, int b) { return a + b; } }
+interface Step { int f(int x); default int twice(int x) { return f(f(x)); } default void nop() {} }
+
+class Counter {
+    int n = 4;
+    int total;
+    void show() { Runnable r = () -> IO.println(n); r.run(); }
+    void sum() { List.of(1, 2).forEach(x -> total += x); IO.println(total); }
+}
+
+void main() {
+    new Counter().show();
+    new Counter().sum();
+    // 同じインターフェースの実装クラスがあっても、ラムダ自身が呼ばれる
+    Op add = new Add();
+    Op mul = (x, y) -> x * y;
+    IO.println(add.ap(3, 4) + " " + mul.ap(3, 4));
+    Step step = x -> x + 1;
+    step.nop();
+    IO.println(step.twice(1));
+    // ラムダ内で変数を宣言した後の捕捉と、二重のラムダでの捕捉
+    int n = 5;
+    String s = "q";
+    Runnable r = () -> { int k = 1; { int y = 9; IO.println(y + n); } IO.println(n + k); IO.println(s); };
+    r.run();
+    Function<Integer, Function<Integer, Integer>> g = x -> y -> x * y + n;
+    IO.println(g.apply(2).apply(5));
+}
+"#,
+        expected_output: "4\n3\n7 12\n3\n14\n6\nq\n15\n",
+    },
+    PositiveCase {
+        name: "issue98_text_block_and_switch_null",
+        source: r#"
+enum Color { RED, BLUE }
+
+void main() {
+    String t = """
+          a
+            b
+        """;
+    IO.print(t);
+    String u = """
+        a\nb
+        c
+        """;
+    IO.print(u);
+    IO.print("""
+        join \
+        line\s\s
+          tab\tend   
+        "q" \"""
+        no newline""".replace(' ', '.'));
+    IO.println("");
+
+    String s = null;
+    try {
+        switch (s) { case "a" -> IO.println("a"); default -> IO.println("default"); }
+    } catch (NullPointerException e) { IO.println("npe1"); }
+    Color c = null;
+    try {
+        IO.println(switch (c) { case RED -> 1; default -> 2; });
+    } catch (NullPointerException e) { IO.println("npe2"); }
+    Object o = null;
+    IO.println(switch (o) { case null -> "null!"; case String q -> q; default -> "other"; });
+}
+"#,
+        expected_output: "  a\n    b\na\nb\nc\njoin.line..\n..tab\tend\n\"q\".\"\"\"\nno.newline\nnpe1\nnpe2\nnull!\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -795,6 +963,36 @@ void main() { f(); }
 class P { int v = 1; }
 static P p = new P();
 void main() { IO.println(p.v); }
+"#,
+    },
+    NegativeCase {
+        name: "issue98_boolean_plus_assign",
+        source: r#"
+void main() { boolean b = true; b += 1; }
+"#,
+    },
+    NegativeCase {
+        name: "issue98_increment_non_variable",
+        source: r#"
+void main() { final int[] a = { 1 }; ++(a[0] + 1); }
+"#,
+    },
+    NegativeCase {
+        name: "issue98_int_or_assign_double",
+        source: r#"
+void main() { int x = 1; x |= 1.5; }
+"#,
+    },
+    NegativeCase {
+        name: "issue98_string_array_increment",
+        source: r#"
+void main() { String[] a = { "x" }; a[0]++; }
+"#,
+    },
+    NegativeCase {
+        name: "issue98_string_minus_assign",
+        source: r#"
+void main() { String s = "a"; s -= "b"; }
 "#,
     },
 ];

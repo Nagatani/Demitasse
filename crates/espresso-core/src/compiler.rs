@@ -1,8 +1,10 @@
 use crate::ast::{AssignOp, BinaryOp, UnaryOp, UpdateOp};
-use crate::bytecode::{BuiltinId, BytecodeProgram, Constant, FunctionChunk, OpCode};
+use crate::bytecode::{
+    BuiltinId, BytecodeProgram, Constant, FunctionChunk, OpCode, NO_DEFAULT_METHOD,
+};
 use crate::sema::{
-    TypedExpr, TypedExprKind, TypedFunction, TypedPattern, TypedProgram, TypedStmt, TypedStmtKind,
-    TypedSwitchExprBody, TypedSwitchLabel,
+    TypedExpr, TypedExprKind, TypedFunction, TypedPattern, TypedPlace, TypedProgram, TypedStmt, TypedStmtKind,
+    TypedSwitchExprBody, TypedSwitchLabel, CAPTURE_SLOT_BASE,
 };
 use crate::types::Type;
 
@@ -31,6 +33,11 @@ pub struct Compiler {
     finally_stack: Vec<FinallyContext>,
     next_temp_slot: u16,
     pending_label: Option<String>,
+    /// クラスごとの「初回利用時に実行すべき static 初期化があるか」（親クラスの分を含む）
+    needs_init: Vec<bool>,
+    /// func_id ごとの（所属クラス, static か）
+    function_owners: Vec<Option<(u16, bool)>>,
+    current_owner: Option<u16>,
 }
 
 impl Compiler {
@@ -43,6 +50,9 @@ impl Compiler {
             finally_stack: Vec::new(),
             next_temp_slot: 0,
             pending_label: None,
+            needs_init: Vec::new(),
+            function_owners: Vec::new(),
+            current_owner: None,
         }
     }
 
@@ -53,9 +63,28 @@ impl Compiler {
     }
 
     pub fn compile(mut self, program: &TypedProgram) -> BytecodeProgram {
+        self.needs_init = (0..program.classes.len())
+            .map(|i| {
+                let mut cur = Some(i);
+                while let Some(c) = cur {
+                    if program.classes[c].clinit_func_id.is_some() {
+                        return true;
+                    }
+                    cur = program.classes[c].parent.map(usize::from);
+                }
+                false
+            })
+            .collect();
+        self.function_owners = program.function_owners.clone();
         let mut functions = Vec::with_capacity(program.functions.len());
-        for f in &program.functions {
-            functions.push(self.compile_function(f));
+        for (id, f) in program.functions.iter().enumerate() {
+            let owner = self.function_owners.get(id).copied().flatten();
+            self.current_owner = owner.map(|(cid, _)| cid);
+            // main を持つクラスは、main の実行前に初期化される（JVMS 5.5）
+            let init_first = owner
+                .map(|(cid, _)| cid)
+                .filter(|&cid| id == program.entry_function as usize && self.needs_init[cid as usize]);
+            functions.push(self.compile_function(f, init_first));
         }
         BytecodeProgram {
             constants: self.constants,
@@ -68,13 +97,17 @@ impl Compiler {
         }
     }
 
-    fn compile_function(&mut self, func: &TypedFunction) -> FunctionChunk {
+    fn compile_function(&mut self, func: &TypedFunction, init_first: Option<u16>) -> FunctionChunk {
         self.code.clear();
         self.lines.clear();
         self.loops.clear();
         self.finally_stack.clear();
         self.next_temp_slot = func.local_count;
 
+        if let Some(cid) = init_first {
+            let line = func.body.first().map(|s| s.line).unwrap_or(1);
+            self.emit(OpCode::InitClass(cid), line);
+        }
         for stmt in &func.body {
             self.compile_stmt(stmt);
         }
@@ -85,10 +118,27 @@ impl Compiler {
             self.emit(OpCode::ReturnVoid, last_line);
         }
 
+        let captures = u16::from(func.capture_count);
+        if captures > 0 {
+            // 捕捉した変数は、VM が引数の直後のスロットに置く
+            let params = u16::from(func.param_count) - captures;
+            for op in &mut self.code {
+                op.remap_locals(|slot| {
+                    if slot >= CAPTURE_SLOT_BASE {
+                        params + (slot - CAPTURE_SLOT_BASE)
+                    } else if slot >= params {
+                        slot + captures
+                    } else {
+                        slot
+                    }
+                });
+            }
+        }
+
         FunctionChunk {
             name: func.name.clone(),
             param_count: func.param_count,
-            local_count: self.next_temp_slot.max(func.local_count),
+            local_count: self.next_temp_slot.max(func.local_count) + captures,
             code: std::mem::take(&mut self.code),
             lines: std::mem::take(&mut self.lines),
         }
@@ -308,8 +358,7 @@ impl Compiler {
                 arms,
             } => {
                 // 1. Evaluate selector and store in hidden local slot
-                self.compile_expr(selector);
-                self.emit(OpCode::StoreLocal(*selector_slot), selector.line);
+                self.compile_switch_selector(selector, *selector_slot, arms.iter().flat_map(|a| &a.labels));
 
                 // 2. Emit dispatch comparisons (placeholder jumps to each arm body)
                 let mut arm_dispatch_jumps: Vec<Vec<usize>> = vec![Vec::new(); arms.len()];
@@ -612,102 +661,12 @@ impl Compiler {
             TypedExprKind::NullLit => self.emit(OpCode::PushNull, line),
             TypedExprKind::LocalGet(slot) => self.emit(OpCode::LoadLocal(*slot), line),
             TypedExprKind::GlobalGet(slot) => self.emit(OpCode::LoadGlobal(*slot), line),
-            TypedExprKind::GlobalSet { slot, op, value } => {
-                if *op == AssignOp::Assign {
-                    self.compile_expr(value);
-                } else {
-                    self.emit(OpCode::LoadGlobal(*slot), line);
-                    self.compile_expr(value);
-                    match (op, expr.ty) {
-                        (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
-                        (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
-                        (AssignOp::AddAssign, Type::Float) => self.emit(OpCode::AddFloat, line),
-                        (AssignOp::AddAssign, Type::Long) => self.emit(OpCode::AddLong, line),
-                        (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
-                        (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
-                        (AssignOp::SubAssign, Type::Float) => self.emit(OpCode::SubFloat, line),
-                        (AssignOp::SubAssign, Type::Long) => self.emit(OpCode::SubLong, line),
-                        (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
-                        (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
-                        (AssignOp::MulAssign, Type::Float) => self.emit(OpCode::MulFloat, line),
-                        (AssignOp::MulAssign, Type::Long) => self.emit(OpCode::MulLong, line),
-                        (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
-                        (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
-                        (AssignOp::DivAssign, Type::Float) => self.emit(OpCode::DivFloat, line),
-                        (AssignOp::DivAssign, Type::Long) => self.emit(OpCode::DivLong, line),
-                        (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
-                        (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
-                        (AssignOp::ModAssign, Type::Float) => self.emit(OpCode::ModFloat, line),
-                        (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
-                        (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
-                        (AssignOp::ShlAssign, Type::Long) => self.emit(OpCode::ShlLong, line),
-                        (AssignOp::ShlAssign, _) => self.emit(OpCode::ShlInt, line),
-                        (AssignOp::ShrAssign, Type::Long) => self.emit(OpCode::ShrLong, line),
-                        (AssignOp::ShrAssign, _) => self.emit(OpCode::ShrInt, line),
-                        (AssignOp::UShrAssign, Type::Long) => self.emit(OpCode::UshrLong, line),
-                        (AssignOp::UShrAssign, _) => self.emit(OpCode::UshrInt, line),
-                        (AssignOp::BitAndAssign, Type::Long) => self.emit(OpCode::BitAndLong, line),
-                        (AssignOp::BitAndAssign, _) => self.emit(OpCode::BitAnd, line),
-                        (AssignOp::BitOrAssign, Type::Long) => self.emit(OpCode::BitOrLong, line),
-                        (AssignOp::BitOrAssign, _) => self.emit(OpCode::BitOr, line),
-                        (AssignOp::BitXorAssign, Type::Long) => self.emit(OpCode::BitXorLong, line),
-                        (AssignOp::BitXorAssign, _) => self.emit(OpCode::BitXor, line),
-                        (AssignOp::Assign, _) => unreachable!(),
-                    }
-                }
+            TypedExprKind::GlobalSet { slot, value } => {
+                self.compile_expr(value);
                 self.emit(OpCode::Dup, line);
                 self.emit(OpCode::StoreGlobal(*slot), line);
             }
-            TypedExprKind::GlobalUpdate {
-                slot,
-                op,
-                is_prefix,
-            } => {
-                self.emit(OpCode::LoadGlobal(*slot), line);
-                if !is_prefix {
-                    self.emit(OpCode::Dup, line);
-                }
-                if expr.ty == Type::Double {
-                    let one = self.add_const(Constant::Double(1.0));
-                    self.emit(OpCode::PushConst(one), line);
-                    match op {
-                        UpdateOp::Inc => self.emit(OpCode::AddDouble, line),
-                        UpdateOp::Dec => self.emit(OpCode::SubDouble, line),
-                    }
-                } else if expr.ty == Type::Float {
-                    let one = self.add_const(Constant::Float(1.0));
-                    self.emit(OpCode::PushConst(one), line);
-                    match op {
-                        UpdateOp::Inc => self.emit(OpCode::AddFloat, line),
-                        UpdateOp::Dec => self.emit(OpCode::SubFloat, line),
-                    }
-                } else if expr.ty == Type::Long {
-                    let one = self.add_const(Constant::Long(1));
-                    self.emit(OpCode::PushConst(one), line);
-                    match op {
-                        UpdateOp::Inc => self.emit(OpCode::AddLong, line),
-                        UpdateOp::Dec => self.emit(OpCode::SubLong, line),
-                    }
-                } else if expr.ty == Type::Char {
-                    self.emit(OpCode::CharToInt, line);
-                    self.emit(OpCode::PushInt(1), line);
-                    match op {
-                        UpdateOp::Inc => self.emit(OpCode::AddInt, line),
-                        UpdateOp::Dec => self.emit(OpCode::SubInt, line),
-                    }
-                    self.emit(OpCode::IntToChar, line);
-                } else {
-                    self.emit(OpCode::PushInt(1), line);
-                    match op {
-                        UpdateOp::Inc => self.emit(OpCode::AddInt, line),
-                        UpdateOp::Dec => self.emit(OpCode::SubInt, line),
-                    }
-                }
-                if *is_prefix {
-                    self.emit(OpCode::Dup, line);
-                }
-                self.emit(OpCode::StoreGlobal(*slot), line);
-            }
+            TypedExprKind::CompoundAssign { .. } => self.compile_compound_assign(expr, true),
             TypedExprKind::IntToDouble(inner) => {
                 self.compile_expr(inner);
                 self.emit(OpCode::IntToDouble, line);
@@ -718,47 +677,7 @@ impl Compiler {
             }
             TypedExprKind::ConvertNum { expr: inner, from, to } => {
                 self.compile_expr(inner);
-                match (from, to) {
-                    (Type::Char, Type::Int) => self.emit(OpCode::CharToInt, line),
-                    (Type::Char, Type::Long) => {
-                        self.emit(OpCode::CharToInt, line);
-                        self.emit(OpCode::IntToLong, line);
-                    }
-                    (Type::Char, Type::Float) => {
-                        self.emit(OpCode::CharToInt, line);
-                        self.emit(OpCode::IntToFloat, line);
-                    }
-                    (Type::Char, Type::Double) => {
-                        self.emit(OpCode::CharToInt, line);
-                        self.emit(OpCode::IntToDouble, line);
-                    }
-                    (Type::Int, Type::Long) => self.emit(OpCode::IntToLong, line),
-                    (Type::Int, Type::Float) => self.emit(OpCode::IntToFloat, line),
-                    (Type::Int, Type::Double) => self.emit(OpCode::IntToDouble, line),
-                    (Type::Int, Type::Char) => self.emit(OpCode::IntToChar, line),
-                    (Type::Long, Type::Int) => self.emit(OpCode::LongToInt, line),
-                    (Type::Long, Type::Float) => self.emit(OpCode::LongToFloat, line),
-                    (Type::Long, Type::Double) => self.emit(OpCode::LongToDouble, line),
-                    (Type::Long, Type::Char) => {
-                        self.emit(OpCode::LongToInt, line);
-                        self.emit(OpCode::IntToChar, line);
-                    }
-                    (Type::Float, Type::Int) => self.emit(OpCode::FloatToInt, line),
-                    (Type::Float, Type::Long) => self.emit(OpCode::FloatToLong, line),
-                    (Type::Float, Type::Double) => self.emit(OpCode::FloatToDouble, line),
-                    (Type::Float, Type::Char) => {
-                        self.emit(OpCode::FloatToInt, line);
-                        self.emit(OpCode::IntToChar, line);
-                    }
-                    (Type::Double, Type::Int) => self.emit(OpCode::DoubleToInt, line),
-                    (Type::Double, Type::Long) => self.emit(OpCode::DoubleToLong, line),
-                    (Type::Double, Type::Float) => self.emit(OpCode::DoubleToFloat, line),
-                    (Type::Double, Type::Char) => {
-                        self.emit(OpCode::DoubleToInt, line);
-                        self.emit(OpCode::IntToChar, line);
-                    }
-                    _ => {}
-                }
+                self.emit_convert(*from, *to, line);
             }
             TypedExprKind::IntToByte(inner) => {
                 self.compile_expr(inner);
@@ -886,44 +805,8 @@ impl Compiler {
                 } else {
                     self.emit(OpCode::LoadLocal(*slot), line);
                     self.compile_expr(value);
-                    match (op, expr.ty) {
-                        (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
-                        (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
-                        (AssignOp::AddAssign, Type::Float) => self.emit(OpCode::AddFloat, line),
-                        (AssignOp::AddAssign, Type::Long) => self.emit(OpCode::AddLong, line),
-                        (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
-                        (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
-                        (AssignOp::SubAssign, Type::Float) => self.emit(OpCode::SubFloat, line),
-                        (AssignOp::SubAssign, Type::Long) => self.emit(OpCode::SubLong, line),
-                        (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
-                        (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
-                        (AssignOp::MulAssign, Type::Float) => self.emit(OpCode::MulFloat, line),
-                        (AssignOp::MulAssign, Type::Long) => self.emit(OpCode::MulLong, line),
-                        (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
-                        (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
-                        (AssignOp::DivAssign, Type::Float) => self.emit(OpCode::DivFloat, line),
-                        (AssignOp::DivAssign, Type::Long) => self.emit(OpCode::DivLong, line),
-                        (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
-                        (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
-                        (AssignOp::ModAssign, Type::Float) => self.emit(OpCode::ModFloat, line),
-                        (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
-                        (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
-                        (AssignOp::ShlAssign, Type::Long) => self.emit(OpCode::ShlLong, line),
-                        (AssignOp::ShlAssign, _) => self.emit(OpCode::ShlInt, line),
-                        (AssignOp::ShrAssign, Type::Long) => self.emit(OpCode::ShrLong, line),
-                        (AssignOp::ShrAssign, _) => self.emit(OpCode::ShrInt, line),
-                        (AssignOp::UShrAssign, Type::Long) => self.emit(OpCode::UshrLong, line),
-                        (AssignOp::UShrAssign, _) => self.emit(OpCode::UshrInt, line),
-                        (AssignOp::BitAndAssign, Type::Long) => self.emit(OpCode::BitAndLong, line),
-                        (AssignOp::BitAndAssign, _) => self.emit(OpCode::BitAnd, line),
-                        (AssignOp::BitOrAssign, Type::Long) => self.emit(OpCode::BitOrLong, line),
-                        (AssignOp::BitOrAssign, _) => self.emit(OpCode::BitOr, line),
-                        (AssignOp::BitXorAssign, Type::Long) => self.emit(OpCode::BitXorLong, line),
-                        (AssignOp::BitXorAssign, _) => self.emit(OpCode::BitXor, line),
-                        (AssignOp::Assign, _) => unreachable!(),
-                    }
-                    if expr.ty == Type::Char {
-                        self.emit(OpCode::IntToChar, line);
+                    if let Some(bin_op) = op.binary_op() {
+                        self.emit(binary_opcode(bin_op, expr.ty), line);
                     }
                 }
                 // Assignment expression evaluates to the assigned value
@@ -968,64 +851,20 @@ impl Compiler {
                     }
                     self.compile_expr(left);
                     self.compile_expr(right);
-                    let is_double = left.ty == Type::Double || right.ty == Type::Double;
-                    let is_float = !is_double && (left.ty == Type::Float || right.ty == Type::Float);
-                    let is_long = !is_double && !is_float && (left.ty == Type::Long || right.ty == Type::Long);
-                    let opcode = match op {
-                        BinaryOp::Add if expr.ty == Type::String => OpCode::ConcatStr,
-                        BinaryOp::Add if is_double => OpCode::AddDouble,
-                        BinaryOp::Add if is_float => OpCode::AddFloat,
-                        BinaryOp::Add if is_long => OpCode::AddLong,
-                        BinaryOp::Add => OpCode::AddInt,
-                        BinaryOp::Sub if is_double => OpCode::SubDouble,
-                        BinaryOp::Sub if is_float => OpCode::SubFloat,
-                        BinaryOp::Sub if is_long => OpCode::SubLong,
-                        BinaryOp::Sub => OpCode::SubInt,
-                        BinaryOp::Mul if is_double => OpCode::MulDouble,
-                        BinaryOp::Mul if is_float => OpCode::MulFloat,
-                        BinaryOp::Mul if is_long => OpCode::MulLong,
-                        BinaryOp::Mul => OpCode::MulInt,
-                        BinaryOp::Div if is_double => OpCode::DivDouble,
-                        BinaryOp::Div if is_float => OpCode::DivFloat,
-                        BinaryOp::Div if is_long => OpCode::DivLong,
-                        BinaryOp::Div => OpCode::DivInt,
-                        BinaryOp::Mod if is_double => OpCode::ModDouble,
-                        BinaryOp::Mod if is_float => OpCode::ModFloat,
-                        BinaryOp::Mod if is_long => OpCode::ModLong,
-                        BinaryOp::Mod => OpCode::ModInt,
-                        BinaryOp::Eq => OpCode::Eq,
-                        BinaryOp::Ne => OpCode::Ne,
-                        BinaryOp::Lt if is_double => OpCode::LtDouble,
-                        BinaryOp::Lt if is_float => OpCode::LtFloat,
-                        BinaryOp::Lt if is_long => OpCode::LtLong,
-                        BinaryOp::Lt => OpCode::LtInt,
-                        BinaryOp::Le if is_double => OpCode::LeDouble,
-                        BinaryOp::Le if is_float => OpCode::LeFloat,
-                        BinaryOp::Le if is_long => OpCode::LeLong,
-                        BinaryOp::Le => OpCode::LeInt,
-                        BinaryOp::Gt if is_double => OpCode::GtDouble,
-                        BinaryOp::Gt if is_float => OpCode::GtFloat,
-                        BinaryOp::Gt if is_long => OpCode::GtLong,
-                        BinaryOp::Gt => OpCode::GtInt,
-                        BinaryOp::Ge if is_double => OpCode::GeDouble,
-                        BinaryOp::Ge if is_float => OpCode::GeFloat,
-                        BinaryOp::Ge if is_long => OpCode::GeLong,
-                        BinaryOp::Ge => OpCode::GeInt,
-                        BinaryOp::BitAnd if is_long => OpCode::BitAndLong,
-                        BinaryOp::BitAnd => OpCode::BitAnd,
-                        BinaryOp::BitOr if is_long => OpCode::BitOrLong,
-                        BinaryOp::BitOr => OpCode::BitOr,
-                        BinaryOp::BitXor if is_long => OpCode::BitXorLong,
-                        BinaryOp::BitXor => OpCode::BitXor,
-                        BinaryOp::Shl if left.ty == Type::Long => OpCode::ShlLong,
-                        BinaryOp::Shl => OpCode::ShlInt,
-                        BinaryOp::Shr if left.ty == Type::Long => OpCode::ShrLong,
-                        BinaryOp::Shr => OpCode::ShrInt,
-                        BinaryOp::Ushr if left.ty == Type::Long => OpCode::UshrLong,
-                        BinaryOp::Ushr => OpCode::UshrInt,
-                        BinaryOp::And | BinaryOp::Or => unreachable!(),
+                    let calc_ty = if expr.ty == Type::String && *op == BinaryOp::Add {
+                        Type::String
+                    } else if matches!(op, BinaryOp::Shl | BinaryOp::Shr | BinaryOp::Ushr) {
+                        left.ty
+                    } else if left.ty == Type::Double || right.ty == Type::Double {
+                        Type::Double
+                    } else if left.ty == Type::Float || right.ty == Type::Float {
+                        Type::Float
+                    } else if left.ty == Type::Long || right.ty == Type::Long {
+                        Type::Long
+                    } else {
+                        Type::Int
                     };
-                    self.emit(opcode, line);
+                    self.emit(binary_opcode(*op, calc_ty), line);
                 }
             },
             TypedExprKind::Ternary {
@@ -1044,6 +883,12 @@ impl Compiler {
             TypedExprKind::CallUser { func_id, args } => {
                 for a in args {
                     self.compile_expr(a);
+                }
+                // static メソッドの呼び出しは、所属クラスの初期化を引き起こす（JLS 12.4.1）
+                if let Some(Some((cid, true))) = self.function_owners.get(*func_id as usize).copied() {
+                    if self.current_owner != Some(cid) && self.needs_init[cid as usize] {
+                        self.emit(OpCode::InitClass(cid), line);
+                    }
                 }
                 self.emit(OpCode::Call(*func_id, args.len() as u8), line);
             }
@@ -1110,63 +955,12 @@ impl Compiler {
             TypedExprKind::ArraySet {
                 target,
                 index,
-                op,
                 value,
             } => {
-                if *op == AssignOp::Assign {
-                    self.compile_expr(target);
-                    self.compile_expr(index);
-                    self.compile_expr(value);
-                    self.emit(OpCode::ArraySet, line);
-                } else {
-                    // Evaluate target and index, read current value, apply op, then store back
-                    self.compile_expr(target);
-                    self.compile_expr(index);
-                    self.compile_expr(target);
-                    self.compile_expr(index);
-                    self.emit(OpCode::ArrayGet, line);
-                    self.compile_expr(value);
-                    match (op, expr.ty) {
-                        (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
-                        (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
-                        (AssignOp::AddAssign, Type::Float) => self.emit(OpCode::AddFloat, line),
-                        (AssignOp::AddAssign, Type::Long) => self.emit(OpCode::AddLong, line),
-                        (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
-                        (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
-                        (AssignOp::SubAssign, Type::Float) => self.emit(OpCode::SubFloat, line),
-                        (AssignOp::SubAssign, Type::Long) => self.emit(OpCode::SubLong, line),
-                        (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
-                        (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
-                        (AssignOp::MulAssign, Type::Float) => self.emit(OpCode::MulFloat, line),
-                        (AssignOp::MulAssign, Type::Long) => self.emit(OpCode::MulLong, line),
-                        (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
-                        (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
-                        (AssignOp::DivAssign, Type::Float) => self.emit(OpCode::DivFloat, line),
-                        (AssignOp::DivAssign, Type::Long) => self.emit(OpCode::DivLong, line),
-                        (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
-                        (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
-                        (AssignOp::ModAssign, Type::Float) => self.emit(OpCode::ModFloat, line),
-                        (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
-                        (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
-                        (AssignOp::ShlAssign, Type::Long) => self.emit(OpCode::ShlLong, line),
-                        (AssignOp::ShlAssign, _) => self.emit(OpCode::ShlInt, line),
-                        (AssignOp::ShrAssign, Type::Long) => self.emit(OpCode::ShrLong, line),
-                        (AssignOp::ShrAssign, _) => self.emit(OpCode::ShrInt, line),
-                        (AssignOp::UShrAssign, Type::Long) => self.emit(OpCode::UshrLong, line),
-                        (AssignOp::UShrAssign, _) => self.emit(OpCode::UshrInt, line),
-                        (AssignOp::BitAndAssign, Type::Long) => self.emit(OpCode::BitAndLong, line),
-                        (AssignOp::BitAndAssign, _) => self.emit(OpCode::BitAnd, line),
-                        (AssignOp::BitOrAssign, Type::Long) => self.emit(OpCode::BitOrLong, line),
-                        (AssignOp::BitOrAssign, _) => self.emit(OpCode::BitOr, line),
-                        (AssignOp::BitXorAssign, Type::Long) => self.emit(OpCode::BitXorLong, line),
-                        (AssignOp::BitXorAssign, _) => self.emit(OpCode::BitXor, line),
-                        (AssignOp::Assign, _) => unreachable!(),
-                    }
-                    if expr.ty == Type::Char {
-                        self.emit(OpCode::IntToChar, line);
-                    }
-                    self.emit(OpCode::ArraySet, line);
-                }
+                self.compile_expr(target);
+                self.compile_expr(index);
+                self.compile_expr(value);
+                self.emit(OpCode::ArraySet, line);
             }
             TypedExprKind::ArrayLen(target) => {
                 self.compile_expr(target);
@@ -1193,61 +987,17 @@ impl Compiler {
             TypedExprKind::SetField {
                 target,
                 field_idx,
-                op,
                 value,
             } => {
-                if *op == AssignOp::Assign {
-                    self.compile_expr(target);
-                    self.compile_expr(value);
-                    self.emit(OpCode::SetField(*field_idx), line);
-                } else {
-                    self.compile_expr(target);
-                    self.emit(OpCode::Dup, line);
-                    self.emit(OpCode::GetField(*field_idx), line);
-                    self.compile_expr(value);
-                    match (op, expr.ty) {
-                        (AssignOp::AddAssign, Type::String) => self.emit(OpCode::ConcatStr, line),
-                        (AssignOp::AddAssign, Type::Double) => self.emit(OpCode::AddDouble, line),
-                        (AssignOp::AddAssign, Type::Float) => self.emit(OpCode::AddFloat, line),
-                        (AssignOp::AddAssign, Type::Long) => self.emit(OpCode::AddLong, line),
-                        (AssignOp::AddAssign, _) => self.emit(OpCode::AddInt, line),
-                        (AssignOp::SubAssign, Type::Double) => self.emit(OpCode::SubDouble, line),
-                        (AssignOp::SubAssign, Type::Float) => self.emit(OpCode::SubFloat, line),
-                        (AssignOp::SubAssign, Type::Long) => self.emit(OpCode::SubLong, line),
-                        (AssignOp::SubAssign, _) => self.emit(OpCode::SubInt, line),
-                        (AssignOp::MulAssign, Type::Double) => self.emit(OpCode::MulDouble, line),
-                        (AssignOp::MulAssign, Type::Float) => self.emit(OpCode::MulFloat, line),
-                        (AssignOp::MulAssign, Type::Long) => self.emit(OpCode::MulLong, line),
-                        (AssignOp::MulAssign, _) => self.emit(OpCode::MulInt, line),
-                        (AssignOp::DivAssign, Type::Double) => self.emit(OpCode::DivDouble, line),
-                        (AssignOp::DivAssign, Type::Float) => self.emit(OpCode::DivFloat, line),
-                        (AssignOp::DivAssign, Type::Long) => self.emit(OpCode::DivLong, line),
-                        (AssignOp::DivAssign, _) => self.emit(OpCode::DivInt, line),
-                        (AssignOp::ModAssign, Type::Double) => self.emit(OpCode::ModDouble, line),
-                        (AssignOp::ModAssign, Type::Float) => self.emit(OpCode::ModFloat, line),
-                        (AssignOp::ModAssign, Type::Long) => self.emit(OpCode::ModLong, line),
-                        (AssignOp::ModAssign, _) => self.emit(OpCode::ModInt, line),
-                        (AssignOp::ShlAssign, Type::Long) => self.emit(OpCode::ShlLong, line),
-                        (AssignOp::ShlAssign, _) => self.emit(OpCode::ShlInt, line),
-                        (AssignOp::ShrAssign, Type::Long) => self.emit(OpCode::ShrLong, line),
-                        (AssignOp::ShrAssign, _) => self.emit(OpCode::ShrInt, line),
-                        (AssignOp::UShrAssign, Type::Long) => self.emit(OpCode::UshrLong, line),
-                        (AssignOp::UShrAssign, _) => self.emit(OpCode::UshrInt, line),
-                        (AssignOp::BitAndAssign, Type::Long) => self.emit(OpCode::BitAndLong, line),
-                        (AssignOp::BitAndAssign, _) => self.emit(OpCode::BitAnd, line),
-                        (AssignOp::BitOrAssign, Type::Long) => self.emit(OpCode::BitOrLong, line),
-                        (AssignOp::BitOrAssign, _) => self.emit(OpCode::BitOr, line),
-                        (AssignOp::BitXorAssign, Type::Long) => self.emit(OpCode::BitXorLong, line),
-                        (AssignOp::BitXorAssign, _) => self.emit(OpCode::BitXor, line),
-                        (AssignOp::Assign, _) => unreachable!(),
-                    }
-                    self.emit(OpCode::SetField(*field_idx), line);
-                }
+                self.compile_expr(target);
+                self.compile_expr(value);
+                self.emit(OpCode::SetField(*field_idx), line);
             }
             TypedExprKind::CallVirtual {
                 receiver,
                 method_name,
                 args,
+                default_func,
             } => {
                 self.compile_expr(receiver);
                 for a in args {
@@ -1255,7 +1005,11 @@ impl Compiler {
                 }
                 let name_idx = self.add_const(Constant::String(method_name.clone()));
                 self.emit(
-                    OpCode::CallVirtual(name_idx, (args.len() + 1) as u8),
+                    OpCode::CallVirtual(
+                        name_idx,
+                        (args.len() + 1) as u8,
+                        default_func.unwrap_or(NO_DEFAULT_METHOD),
+                    ),
                     line,
                 );
             }
@@ -1280,8 +1034,7 @@ impl Compiler {
                 selector_slot,
                 arms,
             } => {
-                self.compile_expr(selector);
-                self.emit(OpCode::StoreLocal(*selector_slot), selector.line);
+                self.compile_switch_selector(selector, *selector_slot, arms.iter().flat_map(|a| &a.labels));
 
                 let mut arm_dispatch_jumps: Vec<Vec<usize>> = vec![Vec::new(); arms.len()];
                 let mut default_arm_idx: Option<usize> = None;
@@ -1341,6 +1094,20 @@ impl Compiler {
                 }
             }
         }
+    }
+
+    fn compile_switch_selector<'a>(
+        &mut self,
+        selector: &TypedExpr,
+        selector_slot: u16,
+        mut labels: impl Iterator<Item = &'a TypedSwitchLabel>,
+    ) {
+        self.compile_expr(selector);
+        // `case null` がなければ、null の switch は NullPointerException になる（JLS 14.11.3）
+        if !labels.any(|l| matches!(l, TypedSwitchLabel::Null)) {
+            self.emit(OpCode::SwitchNullCheck, selector.line);
+        }
+        self.emit(OpCode::StoreLocal(selector_slot), selector.line);
     }
 
     fn compile_switch_labels(
@@ -1503,11 +1270,12 @@ impl Compiler {
                 (AssignOp::AddAssign, Type::Int) => {
                     if let TypedExprKind::IntLit(k) = value.kind {
                         self.emit(OpCode::IncLocalInt(*slot, k), line);
-                    } else {
+                        return;
+                    } else if keeps_locals(value) {
                         self.compile_expr(value);
                         self.emit(OpCode::AddAssignLocalInt(*slot), line);
+                        return;
                     }
-                    return;
                 }
                 (AssignOp::SubAssign, Type::Int) => {
                     if let TypedExprKind::IntLit(k) = value.kind {
@@ -1524,23 +1292,24 @@ impl Compiler {
                             return;
                         }
                     }
-                    self.compile_expr(value);
-                    self.emit(OpCode::AddAssignLocalLong(*slot), line);
-                    return;
+                    if keeps_locals(value) {
+                        self.compile_expr(value);
+                        self.emit(OpCode::AddAssignLocalLong(*slot), line);
+                        return;
+                    }
                 }
-                (AssignOp::AddAssign, Type::Double) => {
+                (AssignOp::AddAssign, Type::Double) if keeps_locals(value) => {
                     self.compile_expr(value);
                     self.emit(OpCode::AddAssignLocalDouble(*slot), line);
                     return;
                 }
                 _ => {}
             },
-            TypedExprKind::ArraySet {
-                target,
-                index,
-                op: AssignOp::Assign,
-                value,
-            } => {
+            TypedExprKind::CompoundAssign { .. } => {
+                self.compile_compound_assign(expr, false);
+                return;
+            }
+            TypedExprKind::ArraySet { target, index, value } if keeps_locals(value) => {
                 if let (TypedExprKind::LocalGet(arr_slot), TypedExprKind::LocalGet(idx_slot)) =
                     (&target.kind, &index.kind)
                 {
@@ -1554,6 +1323,132 @@ impl Compiler {
         self.compile_expr(expr);
         if expr.ty != Type::Void {
             self.emit(OpCode::Pop, line);
+        }
+    }
+
+    /// 複合代入と `++` / `--`。対象の式（配列・添字・オブジェクト）は一度だけ評価する。
+    /// `want_value` が false のときは、式の値をスタックに残さない。
+    fn compile_compound_assign(&mut self, expr: &TypedExpr, want_value: bool) {
+        let TypedExprKind::CompoundAssign {
+            place,
+            op,
+            calc_ty,
+            value,
+            narrow_bits,
+            is_postfix,
+        } = &expr.kind
+        else {
+            return;
+        };
+        let line = expr.line;
+        // 1. 対象の現在の値を積む
+        match place {
+            TypedPlace::Local(slot) => self.emit(OpCode::LoadLocal(*slot), line),
+            TypedPlace::Global(slot) => self.emit(OpCode::LoadGlobal(*slot), line),
+            TypedPlace::Field { target, field_idx } => {
+                self.compile_expr(target);
+                self.emit(OpCode::Dup, line);
+                self.emit(OpCode::GetField(*field_idx), line);
+            }
+            TypedPlace::Array { target, index } => {
+                self.compile_expr(target);
+                self.compile_expr(index);
+                if let (TypedExprKind::LocalGet(t), TypedExprKind::LocalGet(i)) = (&target.kind, &index.kind) {
+                    self.emit(OpCode::ArrayGetLocal(*t, *i), line);
+                } else {
+                    self.emit(OpCode::Dup2, line);
+                    self.emit(OpCode::ArrayGet, line);
+                }
+            }
+        }
+        let old_value = (*is_postfix && want_value).then(|| {
+            let slot = self.alloc_temp_slot();
+            self.emit(OpCode::Dup, line);
+            self.emit(OpCode::StoreLocal(slot), line);
+            slot
+        });
+        // 2. 計算して、対象の型に戻す（JLS 15.26.2 の暗黙の縮小変換）
+        self.emit_convert(expr.ty, *calc_ty, line);
+        self.compile_expr(value);
+        self.emit(binary_opcode(*op, *calc_ty), line);
+        self.emit_convert(*calc_ty, expr.ty, line);
+        match narrow_bits {
+            8 => self.emit(OpCode::IntToByte, line),
+            16 => self.emit(OpCode::IntToShort, line),
+            _ => {}
+        }
+        // 3. 書き戻す
+        let keep_new = want_value && old_value.is_none();
+        match place {
+            TypedPlace::Local(_) | TypedPlace::Global(_) => {
+                if keep_new {
+                    self.emit(OpCode::Dup, line);
+                }
+                match place {
+                    TypedPlace::Global(slot) => self.emit(OpCode::StoreGlobal(*slot), line),
+                    TypedPlace::Local(slot) => self.emit(OpCode::StoreLocal(*slot), line),
+                    _ => {}
+                }
+            }
+            TypedPlace::Field { .. } | TypedPlace::Array { .. } => {
+                self.emit(
+                    match place {
+                        TypedPlace::Field { field_idx, .. } => OpCode::SetField(*field_idx),
+                        _ => OpCode::ArraySet,
+                    },
+                    line,
+                );
+                if !keep_new {
+                    self.emit(OpCode::Pop, line);
+                }
+            }
+        }
+        if let Some(slot) = old_value {
+            self.emit(OpCode::LoadLocal(slot), line);
+        }
+    }
+
+    fn emit_convert(&mut self, from: Type, to: Type, line: u32) {
+        match (from, to) {
+            (Type::Char, Type::Int) => self.emit(OpCode::CharToInt, line),
+            (Type::Char, Type::Long) => {
+                self.emit(OpCode::CharToInt, line);
+                self.emit(OpCode::IntToLong, line);
+            }
+            (Type::Char, Type::Float) => {
+                self.emit(OpCode::CharToInt, line);
+                self.emit(OpCode::IntToFloat, line);
+            }
+            (Type::Char, Type::Double) => {
+                self.emit(OpCode::CharToInt, line);
+                self.emit(OpCode::IntToDouble, line);
+            }
+            (Type::Int, Type::Long) => self.emit(OpCode::IntToLong, line),
+            (Type::Int, Type::Float) => self.emit(OpCode::IntToFloat, line),
+            (Type::Int, Type::Double) => self.emit(OpCode::IntToDouble, line),
+            (Type::Int, Type::Char) => self.emit(OpCode::IntToChar, line),
+            (Type::Long, Type::Int) => self.emit(OpCode::LongToInt, line),
+            (Type::Long, Type::Float) => self.emit(OpCode::LongToFloat, line),
+            (Type::Long, Type::Double) => self.emit(OpCode::LongToDouble, line),
+            (Type::Long, Type::Char) => {
+                self.emit(OpCode::LongToInt, line);
+                self.emit(OpCode::IntToChar, line);
+            }
+            (Type::Float, Type::Int) => self.emit(OpCode::FloatToInt, line),
+            (Type::Float, Type::Long) => self.emit(OpCode::FloatToLong, line),
+            (Type::Float, Type::Double) => self.emit(OpCode::FloatToDouble, line),
+            (Type::Float, Type::Char) => {
+                self.emit(OpCode::FloatToInt, line);
+                self.emit(OpCode::IntToChar, line);
+            }
+            (Type::Double, Type::Int) => self.emit(OpCode::DoubleToInt, line),
+            (Type::Double, Type::Long) => self.emit(OpCode::DoubleToLong, line),
+            (Type::Double, Type::Float) => self.emit(OpCode::DoubleToFloat, line),
+            (Type::Double, Type::Char) => {
+                self.emit(OpCode::DoubleToInt, line);
+                self.emit(OpCode::IntToChar, line);
+            }
+            _ => {}
         }
     }
 
@@ -1622,5 +1517,64 @@ impl Compiler {
         let idx = self.constants.len() as u16;
         self.constants.push(c);
         idx
+    }
+}
+
+/// 二項演算の命令を選ぶ。`calc_ty` は両辺を昇格させた後の型（シフトでは左辺の型）。
+fn binary_opcode(op: BinaryOp, calc_ty: Type) -> OpCode {
+    let pick = |int, long, float, double| match calc_ty {
+        Type::Double => double,
+        Type::Float => float,
+        Type::Long => long,
+        _ => int,
+    };
+    use OpCode::*;
+    match op {
+        BinaryOp::Add if calc_ty == Type::String => ConcatStr,
+        BinaryOp::Add => pick(AddInt, AddLong, AddFloat, AddDouble),
+        BinaryOp::Sub => pick(SubInt, SubLong, SubFloat, SubDouble),
+        BinaryOp::Mul => pick(MulInt, MulLong, MulFloat, MulDouble),
+        BinaryOp::Div => pick(DivInt, DivLong, DivFloat, DivDouble),
+        BinaryOp::Mod => pick(ModInt, ModLong, ModFloat, ModDouble),
+        BinaryOp::Lt => pick(LtInt, LtLong, LtFloat, LtDouble),
+        BinaryOp::Le => pick(LeInt, LeLong, LeFloat, LeDouble),
+        BinaryOp::Gt => pick(GtInt, GtLong, GtFloat, GtDouble),
+        BinaryOp::Ge => pick(GeInt, GeLong, GeFloat, GeDouble),
+        BinaryOp::Eq => Eq,
+        BinaryOp::Ne => Ne,
+        BinaryOp::BitAnd => pick(BitAnd, BitAndLong, BitAnd, BitAnd),
+        BinaryOp::BitOr => pick(BitOr, BitOrLong, BitOr, BitOr),
+        BinaryOp::BitXor => pick(BitXor, BitXorLong, BitXor, BitXor),
+        BinaryOp::Shl => pick(ShlInt, ShlLong, ShlInt, ShlInt),
+        BinaryOp::Shr => pick(ShrInt, ShrLong, ShrInt, ShrInt),
+        BinaryOp::Ushr => pick(UshrInt, UshrLong, UshrInt, UshrInt),
+        BinaryOp::And | BinaryOp::Or => unreachable!("short-circuit operators are compiled as jumps"),
+    }
+}
+
+/// 式を評価してもローカル変数が変わらないと分かる場合に true。
+/// 左辺を後から読む最適化命令（`ArraySetLocalPop` など）を使ってよいかの判定に使う。
+fn keeps_locals(expr: &TypedExpr) -> bool {
+    use TypedExprKind::*;
+    match &expr.kind {
+        IntLit(_) | LongLit(_) | FloatLit(_) | DoubleLit(_) | CharLit(_) | BoolLit(_) | StringLit(_)
+        | NullLit | LocalGet(_) | GlobalGet(_) => true,
+        IntToDouble(e) | DoubleToInt(e) | IntToByte(e) | IntToShort(e) | CharToInt(e) | IntToChar(e)
+        | UnboxCheck(e) | ToString(e) | ArrayLen(e) => keeps_locals(e),
+        ConvertNum { expr, .. } | CheckCast { expr, .. } => keeps_locals(expr),
+        Unary { operand, .. } => keeps_locals(operand),
+        Binary { left, right, .. } => keeps_locals(left) && keeps_locals(right),
+        Ternary {
+            cond,
+            then_expr,
+            else_expr,
+        } => keeps_locals(cond) && keeps_locals(then_expr) && keeps_locals(else_expr),
+        ArrayGet { target, index } => keeps_locals(target) && keeps_locals(index),
+        GetField { target, .. } => keeps_locals(target),
+        CallUser { args, .. } | CallBuiltin { args, .. } | CallNative { args, .. } | NewObject { args, .. } => {
+            args.iter().all(keeps_locals)
+        }
+        CallVirtual { receiver, args, .. } => keeps_locals(receiver) && args.iter().all(keeps_locals),
+        _ => false,
     }
 }
