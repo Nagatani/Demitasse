@@ -630,6 +630,9 @@ impl Vm {
                             if let Value::Int(ref mut n) = locals[slot as usize] {
                                 *n = n.wrapping_add(delta);
                             } else {
+                                if matches!(locals[slot as usize], Value::Null) {
+                                    break Some((op, op_ip));
+                                }
                                 let cur = locals[slot as usize].as_int().unwrap_or(0);
                                 locals[slot as usize] = Value::Int(cur.wrapping_add(delta));
                             }
@@ -638,6 +641,9 @@ impl Vm {
                             if let Value::Long(ref mut n) = locals[slot as usize] {
                                 *n = n.wrapping_add(delta as i64);
                             } else {
+                                if matches!(locals[slot as usize], Value::Null) {
+                                    break Some((op, op_ip));
+                                }
                                 let cur = locals[slot as usize].as_long().unwrap_or(0);
                                 locals[slot as usize] = Value::Long(cur.wrapping_add(delta as i64));
                             }
@@ -651,6 +657,10 @@ impl Vm {
                             if let Value::Int(ref mut n) = locals[slot as usize] {
                                 *n = n.wrapping_add(rhs);
                             } else {
+                                if matches!(locals[slot as usize], Value::Null) {
+                                    stack.push(Value::Int(rhs));
+                                    break Some((op, op_ip));
+                                }
                                 let cur = locals[slot as usize].as_int().unwrap_or(0);
                                 locals[slot as usize] = Value::Int(cur.wrapping_add(rhs));
                             }
@@ -664,6 +674,10 @@ impl Vm {
                             if let Value::Long(ref mut n) = locals[slot as usize] {
                                 *n = n.wrapping_add(rhs);
                             } else {
+                                if matches!(locals[slot as usize], Value::Null) {
+                                    stack.push(Value::Long(rhs));
+                                    break Some((op, op_ip));
+                                }
                                 let cur = locals[slot as usize].as_long().unwrap_or(0);
                                 locals[slot as usize] = Value::Long(cur.wrapping_add(rhs));
                             }
@@ -677,6 +691,10 @@ impl Vm {
                             if let Value::Double(ref mut d) = locals[slot as usize] {
                                 *d += rhs;
                             } else {
+                                if matches!(locals[slot as usize], Value::Null) {
+                                    stack.push(Value::Double(rhs));
+                                    break Some((op, op_ip));
+                                }
                                 let cur = locals[slot as usize].as_double().unwrap_or(0.0);
                                 locals[slot as usize] = Value::Double(cur + rhs);
                             }
@@ -2218,25 +2236,40 @@ impl Vm {
                 self.pop_frame();
             }
             OpCode::IncLocalInt(slot, delta) => {
+                if let Some(outcome) = self.check_local_unbox(frame_idx, slot, line) {
+                    return outcome;
+                }
                 let cur = self.frames[frame_idx].locals[slot as usize].as_int().unwrap_or(0);
                 self.frames[frame_idx].locals[slot as usize] = Value::Int(cur.wrapping_add(delta));
             }
             OpCode::IncLocalLong(slot, delta) => {
+                if let Some(outcome) = self.check_local_unbox(frame_idx, slot, line) {
+                    return outcome;
+                }
                 let cur = self.frames[frame_idx].locals[slot as usize].as_long().unwrap_or(0);
                 self.frames[frame_idx].locals[slot as usize] = Value::Long(cur.wrapping_add(delta as i64));
             }
             OpCode::AddAssignLocalInt(slot) => {
                 let rhs = self.pop_int();
+                if let Some(outcome) = self.check_local_unbox(frame_idx, slot, line) {
+                    return outcome;
+                }
                 let cur = self.frames[frame_idx].locals[slot as usize].as_int().unwrap_or(0);
                 self.frames[frame_idx].locals[slot as usize] = Value::Int(cur.wrapping_add(rhs));
             }
             OpCode::AddAssignLocalLong(slot) => {
                 let rhs = self.pop_long();
+                if let Some(outcome) = self.check_local_unbox(frame_idx, slot, line) {
+                    return outcome;
+                }
                 let cur = self.frames[frame_idx].locals[slot as usize].as_long().unwrap_or(0);
                 self.frames[frame_idx].locals[slot as usize] = Value::Long(cur.wrapping_add(rhs));
             }
             OpCode::AddAssignLocalDouble(slot) => {
                 let rhs = self.pop_double();
+                if let Some(outcome) = self.check_local_unbox(frame_idx, slot, line) {
+                    return outcome;
+                }
                 let cur = self.frames[frame_idx].locals[slot as usize].as_double().unwrap_or(0.0);
                 self.frames[frame_idx].locals[slot as usize] = Value::Double(cur + rhs);
             }
@@ -4916,6 +4949,19 @@ impl Vm {
             format!("未実装の標準ライブラリ呼び出し: {}", name),
             line,
         )))
+    }
+
+    /// `n++` や `n += 1` で、`Integer` の変数が `null` なら例外を起こす
+    fn check_local_unbox(&mut self, frame_idx: usize, slot: u16, line: u32) -> Option<Option<VmOutcome>> {
+        if !matches!(self.frames[frame_idx].locals[slot as usize], Value::Null) {
+            return None;
+        }
+        Some(self.raise_exception_jdk(
+            "NullPointerException",
+            Some(NULL_UNBOX.to_string()),
+            "null を基本型にアンボクシングできません（NullPointerException）".to_string(),
+            line,
+        ))
     }
 
     fn pop_int(&mut self) -> i32 {

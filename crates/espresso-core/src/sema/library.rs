@@ -45,7 +45,7 @@ impl Analyzer {
                 let mut typed = vec![array];
                 for bound in [from, to] {
                     let value = self.analyze_expr(bound);
-                    typed.push(self.coerce_for_assignment(value, Type::Int, bound.span, "Arrays.sort の範囲"));
+                    typed.push(self.coerce_to_primitive(value, Type::Int, bound.span, "Arrays.sort の範囲"));
                 }
                 for order in order {
                     typed.push(self.analyze_expr_with_expected(order, Some(Type::Comparator(elem))));
@@ -105,7 +105,7 @@ impl Analyzer {
                 let wide = is_long(&typed[1]) || (name == "ceilDiv" && is_long(&typed[0]));
                 for (value, arg) in typed.iter_mut().zip(args) {
                     let given = std::mem::replace(value, error_typed_expr(line));
-                    *value = self.coerce_for_assignment(given, Type::Long, arg.span, &format!("Math.{name} の引数"));
+                    *value = self.coerce_to_primitive(given, Type::Long, arg.span, &format!("Math.{name} の引数"));
                 }
                 let (suffix, ty) = if wide { ("Long", Type::Long) } else { ("", Type::Int) };
                 Some(native(&format!("Math::{name}{suffix}"), typed, ty, line))
@@ -113,7 +113,7 @@ impl Analyzer {
             ("Thread", "sleep", [millis]) => {
                 self.check_thrown_exception("InterruptedException", span);
                 let value = self.analyze_expr(millis);
-                let value = self.coerce_for_assignment(value, Type::Long, millis.span, "Thread.sleep の引数");
+                let value = self.coerce_to_primitive(value, Type::Long, millis.span, "Thread.sleep の引数");
                 Some(native("Thread::sleep", vec![value], Type::Void, line))
             }
             _ => None,
