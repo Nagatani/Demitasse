@@ -155,7 +155,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
     "line": 8,
     "column": 1,
     "message": "実行ステップ数が上限（1000000）を超えました。無限ループになっていませんか？",
-    "exception": null
+    "exception": "StepLimitExceeded"
   }
 }
 ```
@@ -172,7 +172,36 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 | `line` | `number` | 1 始まりの行番号（不明時は `0`） |
 | `column` | `number` | 1 始まりの列番号 |
 | `message` | `string` | 日本語のエラーメッセージ |
-| `exception` | `string \| null` | 実行時例外クラス名（例: `"ArithmeticException"`、該当なしの場合は `null`） |
+| `exception` | `string \| null` | 実行時例外クラス名または安全上限の識別子（下記一覧参照。該当なしの場合は `null`） |
+
+### ホスト判定用の `error.exception` 一覧
+
+ホストアプリが停止理由をメッセージ文字列に頼らず機械判定するために、`status: "runtime_error"` 時の `error.exception` には以下の固定識別子が入ります。
+
+#### 1. 安全上限による停止（4種類）
+
+| `error.exception` | 種別 | 発生条件 |
+| --- | --- | --- |
+| `"StepLimitExceeded"` | Espresso 独自識別子 | 実行命令数が `max_steps` を超過（無限ループ / TLE 相当） |
+| `"OutputLimitExceeded"` | Espresso 独自識別子 | `stdout` + `stderr` の合計出力バイト数が `max_output_bytes` を超過 |
+| `"StackOverflowError"` | Java 標準例外クラス名 | コールスタック深さが `max_call_depth` を超過、またはオペランドスタック上限超過 |
+| `"OutOfMemoryError"` | Java 標準例外クラス名 | 配列確保サイズ（総要素数）が `max_array_length` を超過 |
+
+#### 2. 主な Java 標準実行時例外
+
+未捕捉の Java 例外（組み込み例外・`throw` で投げられたユーザー定義例外を含む）では、例外の単純クラス名がそのまま入ります。
+
+- `"NullPointerException"`（`null` 参照へのメソッド呼び出し・フィールド／配列アクセス等）
+- `"ArithmeticException"`（整数ゼロ除算・剰余等）
+- `"ArrayIndexOutOfBoundsException"` / `"StringIndexOutOfBoundsException"` / `"IndexOutOfBoundsException"`
+- `"NegativeArraySizeException"`
+- `"NumberFormatException"`
+- `"ClassCastException"`
+- `"NoSuchElementException"` / `"InputMismatchException"`
+- `"IllegalArgumentException"` / `"IllegalStateException"` / `"UnsupportedOperationException"`
+- その他 `throw new CustomException(...)` の場合は `"CustomException"`
+
+> **区別について**: `"StepLimitExceeded"` と `"OutputLimitExceeded"` は Java 標準ライブラリには存在しない Espresso 独自の安全上限識別子です。それ以外は Java の例外／エラークラス名（単純名）です。
 
 ---
 

@@ -351,13 +351,16 @@ impl Vm {
                         self.frames[frame_idx].ip = ip;
                         let line = self.current_line();
                         self.finished = true;
-                        return VmOutcome::RuntimeError(Diagnostic::runtime(
-                            format!(
-                                "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
-                                max_steps
-                            ),
-                            line,
-                        ));
+                        return VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                format!(
+                                    "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
+                                    max_steps
+                                ),
+                                line,
+                            )
+                            .with_exception("StepLimitExceeded"),
+                        );
                     }
                     if ip >= code.len() {
                         break None;
@@ -3871,13 +3874,16 @@ impl Vm {
                     if self.steps >= self.config.max_steps {
                         let cur_line = self.current_line();
                         self.finished = true;
-                        return Err(VmOutcome::RuntimeError(Diagnostic::runtime(
-                            format!(
-                                "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
-                                self.config.max_steps
-                            ),
-                            cur_line,
-                        )));
+                        return Err(VmOutcome::RuntimeError(
+                            Diagnostic::runtime(
+                                format!(
+                                    "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
+                                    self.config.max_steps
+                                ),
+                                cur_line,
+                            )
+                            .with_exception("StepLimitExceeded"),
+                        ));
                     }
                     let frame_idx = self.frames.len() - 1;
                     let func_id = self.frames[frame_idx].func_id as usize;
