@@ -558,6 +558,8 @@ pub struct Analyzer {
     /// 解析中の匿名クラスのコンストラクタが呼ぶ、親のコンストラクタ
     anon_super_ctor: Option<CtorInfo>,
     /// 初期値のない static final フィールド（スロット → 持ち主のクラスと、代入されたか）
+    /// `Cloneable` を実装しているクラス
+    cloneable_classes: HashSet<u16>,
     blank_statics: HashMap<u16, (u16, bool)>,
     /// static ブロックを解析中のクラス
     static_init_class: Option<u16>,
@@ -644,6 +646,7 @@ impl Analyzer {
             queue_fields: HashMap::new(),
             returns_boxed: false,
             primitive_funcs: std::collections::HashSet::new(),
+            cloneable_classes: HashSet::new(),
             blank_statics: HashMap::new(),
             static_init_class: None,
             yield_types: Vec::new(),
@@ -838,6 +841,9 @@ impl Analyzer {
                     "AutoCloseable" | "Closeable" | "Serializable" | "Cloneable" | "Comparable" | "Runnable" | "Callable"
                 ) {
                     // Built-in standard marker/functional interfaces
+                    if iname == "Cloneable" {
+                        self.cloneable_classes.insert(i as u16);
+                    }
                 } else {
                     self.error(
                         format!("インターフェース '{}' が見つかりません", iname),
@@ -2920,6 +2926,13 @@ impl Analyzer {
                 ty: Type::String,
                 line,
             },
+            ExprKind::ClassLit(name) if name.ends_with("[]") => {
+                let base = name.trim_end_matches("[]");
+                let dims = ((name.len() - base.len()) / 2) as u8;
+                let ty = self.resolve_type_ann(&type_ann_of_name(base), expr.span, false, false);
+                let elem = type_to_elem_opt(ty).unwrap_or(ElemType::Object);
+                self.class_object(self.format_array_jvm_prefix(elem, dims), line)
+            }
             ExprKind::ClassLit(name) => {
                 let class = match self.class_name_to_id.get(name) {
                     Some(&cid) => self.classes[cid as usize].jvm_name.clone(),
@@ -3111,7 +3124,8 @@ impl Analyzer {
                             ty: Type::Optional(e),
                             line,
                         },
-                        (Type::Object, Type::String) => TypedExpr {
+                        (Type::Object, Type::Any) => TypedExpr { kind: ti.kind, ty: Type::Any, line },
+                        (Type::Object | Type::Any, Type::String) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
                                 tag: TypeTag::String,
@@ -3130,7 +3144,7 @@ impl Analyzer {
                                 line,
                             }
                         }
-                        (Type::Object | Type::Exception, Type::Class(cid)) | (Type::Class(_), Type::Class(cid)) => TypedExpr {
+                        (Type::Object | Type::Any | Type::Exception | Type::Class(_), Type::Class(cid)) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
                                 tag: TypeTag::Class(self.origin(cid)),
@@ -3151,7 +3165,7 @@ impl Analyzer {
                             ty: Type::Array(e, d),
                             line,
                         },
-                        (Type::Object, Type::List(e)) => TypedExpr {
+                        (Type::Object | Type::Any, Type::List(e)) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
                                 tag: TypeTag::List,
@@ -4262,10 +4276,8 @@ impl Analyzer {
                     ty: Type::Class(cid),
                     line,
                 }];
-                for (i, (ta, &pty)) in typed_args.into_iter().zip(matched.params.iter()).enumerate() {
-                    let arg_span = i.checked_sub(outer_count).map_or(expr.span, |i| args[i].span);
-                    call_args.push(self.coerce_for_assignment(ta, pty, arg_span, "super(...) の引数"));
-                }
+                let spans = std::iter::repeat_n(expr.span, outer_count).chain(args.iter().map(|a| a.span)).collect();
+                call_args.extend(self.coerce_ctor_args(typed_args, spans, &matched, "super(...) の引数", line));
                 TypedExpr {
                     kind: TypedExprKind::CallUser {
                         func_id: matched.func_id,
@@ -4301,9 +4313,8 @@ impl Analyzer {
                     ty: Type::Class(cid),
                     line,
                 }];
-                for ((ta, &pty), raw) in typed_args.into_iter().zip(matched.params.iter()).zip(args.iter()) {
-                    call_args.push(self.coerce_for_assignment(ta, pty, raw.span, "this(...) の引数"));
-                }
+                let spans = args.iter().map(|a| a.span).collect();
+                call_args.extend(self.coerce_ctor_args(typed_args, spans, &matched, "this(...) の引数", line));
                 TypedExpr {
                     kind: TypedExprKind::CallUser {
                         func_id: matched.func_id,
@@ -4466,15 +4477,8 @@ impl Analyzer {
                 if self.is_generic(cid) && self.origin(cid) == cid {
                     cid = self.infer_instance(cid, matched.func_id, &arg_types, expr.span);
                 }
-                let mut checked_args = Vec::with_capacity(args.len());
-                for ((ta, &pty), arg_span) in typed_args.into_iter().zip(matched.params.iter()).zip(arg_spans) {
-                    checked_args.push(self.coerce_for_assignment(
-                        ta,
-                        pty,
-                        arg_span,
-                        &format!("new {} の引数", class_name),
-                    ));
-                }
+                let ctx = format!("new {} の引数", class_name);
+                let checked_args = self.coerce_ctor_args(typed_args, arg_spans, &matched, &ctx, line);
                 let class_id = self.origin(cid);
                 TypedExpr {
                     kind: TypedExprKind::NewObject {
@@ -6668,6 +6672,9 @@ impl Analyzer {
                             return self.analyze_map_method(backing_expr, k, v, name, typed_args, args, span);
                         }
                     }
+                    if let Some(call) = self.object_super_call(cid, name, args, span) {
+                        return call;
+                    }
                     self.error("親クラスが存在しないため super を使用できません", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
@@ -6675,6 +6682,9 @@ impl Analyzer {
             let candidates = match self.classes[pid as usize].methods.get(name).cloned() {
                 Some(c) => c,
                 None => {
+                    if let Some(call) = self.object_super_call(cid, name, args, span) {
+                        return call;
+                    }
                     self.error(format!("親クラスにメソッド '{}' が見つかりません", name), span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
@@ -7943,6 +7953,17 @@ impl Analyzer {
         let k_ty = k.to_type();
         let v_ty = v.to_type();
         match name {
+            // `removeEldestEntry` を上書きした匿名クラスを、パーサーが置き換えたもの
+            "__removeEldestWhen" => {
+                let entry = Type::MapEntry(k.to_simple(), v.to_simple());
+                let entry = type_to_elem_opt(entry).unwrap_or(ElemType::Object);
+                let rule = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Predicate(entry)));
+                TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "Map::removeEldestWhen".to_string(), args: vec![receiver, rule] },
+                    ty: Type::Void,
+                    line,
+                }
+            }
             "put" => {
                 if typed_args.len() != 2 {
                     self.error("Map.put の引数は 2個（key, value）である必要があります", span);
@@ -10914,6 +10935,32 @@ impl Analyzer {
         }
     }
 
+    /// `super.toString()` などが、`Object` のメソッドを呼ぶとき
+    fn object_super_call(&mut self, cid: u16, name: &str, args: &[Expr], span: Span) -> Option<TypedExpr> {
+        let (native, ty) = match (name, args.len()) {
+            ("toString", 0) => ("Object::defaultToString", Type::String),
+            ("hashCode", 0) => ("Object::defaultHashCode", Type::Int),
+            ("equals", 1) => ("Object::defaultEquals", Type::Boolean),
+            ("clone", 0) => ("Object::clone", Type::Object),
+            _ => return None,
+        };
+        let line = span.line;
+        let slot = self.resolve_this_slot(span);
+        let mut call_args = vec![TypedExpr { kind: TypedExprKind::LocalGet(slot), ty: Type::Class(cid), line }];
+        call_args.extend(args.iter().map(|a| self.analyze_expr(a)));
+        if name == "clone" {
+            self.check_thrown_exception("CloneNotSupportedException", span);
+            let mut class = Some(cid);
+            let mut is_cloneable = false;
+            while let Some(c) = class {
+                is_cloneable |= self.cloneable_classes.contains(&self.origin(c));
+                class = self.classes[c as usize].parent;
+            }
+            call_args.push(TypedExpr { kind: TypedExprKind::BoolLit(is_cloneable), ty: Type::Boolean, line });
+        }
+        Some(TypedExpr { kind: TypedExprKind::CallNative { name: native.to_string(), args: call_args }, ty, line })
+    }
+
     fn analyze_user_call(
         &mut self,
         name: &str,
@@ -10925,6 +10972,15 @@ impl Analyzer {
         let candidates = match self.functions.get(name).cloned() {
             Some(c) => c,
             None => {
+                // 自分のクラスで宣言していない `hashCode()` など
+                if self.current_class.is_some()
+                    && !self.in_static_method
+                    && matches!((name, args.len()), ("toString" | "hashCode" | "getClass", 0) | ("equals", 1))
+                {
+                    let target = Some(Box::new(Expr { kind: ExprKind::This, span }));
+                    let kind = ExprKind::MethodCall { target, name: name.to_string(), args: args.to_vec() };
+                    return self.analyze_expr(&Expr { kind, span });
+                }
                 let has_instance_method = self
                     .classes
                     .iter()
@@ -11004,6 +11060,18 @@ impl Analyzer {
             ty: ret_ty,
             line,
         }
+    }
+
+    fn coerce_ctor_args(
+        &mut self,
+        typed_args: Vec<TypedExpr>,
+        spans: Vec<Span>,
+        ctor: &CtorInfo,
+        ctx: &str,
+        line: u32,
+    ) -> Vec<TypedExpr> {
+        let raw_args: Vec<Expr> = spans.into_iter().map(|span| Expr { kind: ExprKind::NullLit, span }).collect();
+        self.coerce_call_args(typed_args, &raw_args, &ctor.params, ctor.is_varargs, ctx, line)
     }
 
     fn coerce_call_args(
@@ -11886,7 +11954,7 @@ impl Analyzer {
             TypeAnn::Set => Some(ElemType::Set(SimpleElemType::Object)),
             TypeAnn::Map => Some(ElemType::Map(SimpleElemType::Object, SimpleElemType::Object)),
             TypeAnn::Object | TypeAnn::Stream => Some(ElemType::Object),
-            TypeAnn::Named(name) if name == "Number" => Some(ElemType::Object),
+            TypeAnn::Named(name) if self.is_object_like(name) => Some(ElemType::Object),
             TypeAnn::Named(name) if matches!(name.as_str(), "Locale" | "CharSequence") => Some(ElemType::String),
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
@@ -12112,7 +12180,7 @@ impl Analyzer {
             TypeAnn::String => Type::String,
             TypeAnn::StringBuilder => Type::StringBuilder,
             TypeAnn::Object => Type::Object,
-            TypeAnn::Named(name) if name == "Number" => Type::Object,
+            TypeAnn::Named(name) if self.is_object_like(name) => Type::Object,
             TypeAnn::Named(name) if matches!(name.as_str(), "Locale" | "CharSequence") => Type::String,
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
@@ -12752,13 +12820,22 @@ impl Analyzer {
                     span,
                 }
             } else {
-                let args = param_names
-                    .iter()
-                    .map(|p| Expr {
-                        kind: ExprKind::Ident(p.clone()),
-                        span,
-                    })
-                    .collect();
+                let args: Vec<Expr> =
+                    param_names.iter().map(|p| Expr { kind: ExprKind::Ident(p.clone()), span }).collect();
+                if class_name.ends_with("[]") {
+                    // `int[][]::new` は、いちばん外側の大きさだけを受け取る
+                    let base = class_name.trim_end_matches("[]");
+                    let empty_dims = ((class_name.len() - base.len()) / 2 - 1) as u8;
+                    let new_array = ExprKind::NewArray { elem_ty: type_ann_of_name(base), sizes: args, empty_dims };
+                    let body = LambdaBody::Expr(Box::new(Expr { kind: new_array, span }));
+                    return self.analyze_lambda(&param_names, &[], &body, refined_expected, span);
+                }
+                if matches!(type_ann_of_name(&class_name), t if t.is_boxed_primitive()) {
+                    let target = Some(Box::new(Expr { kind: ExprKind::Ident(class_name), span }));
+                    let value_of = ExprKind::MethodCall { target, name: "valueOf".to_string(), args };
+                    let body = LambdaBody::Expr(Box::new(Expr { kind: value_of, span }));
+                    return self.analyze_lambda(&param_names, &[], &body, refined_expected, span);
+                }
                 Expr {
                     kind: ExprKind::NewObject { class_name, args, type_args: Vec::new() },
                     span,
@@ -13932,6 +14009,13 @@ impl Analyzer {
         }
     }
 
+    /// `Object` として扱う、java.lang の型
+    fn is_object_like(&self, name: &str) -> bool {
+        matches!(name, "Number" | "Comparable" | "Cloneable")
+            && !self.class_name_to_id.contains_key(name)
+            && self.lookup_type_param(name).is_none()
+    }
+
     fn push_type_params(&mut self, tps: &[(String, Option<String>)]) {
         let mut map = HashMap::new();
         for (name, bound) in tps {
@@ -14019,6 +14103,34 @@ impl Analyzer {
 /// ソースに書かれたとおりのクラス名（同名のローカルクラスに付けた `#番号` を除く）
 fn source_name(name: &str) -> &str {
     name.split('#').next().unwrap_or(name)
+}
+
+fn type_ann_of_name(name: &str) -> TypeAnn {
+    match name {
+        "int" => TypeAnn::Int,
+        "long" => TypeAnn::Long,
+        "short" => TypeAnn::Short,
+        "byte" => TypeAnn::Byte,
+        "double" => TypeAnn::Double,
+        "float" => TypeAnn::Float,
+        "char" => TypeAnn::Char,
+        "boolean" => TypeAnn::Boolean,
+        "Integer" => TypeAnn::BoxedInt,
+        "Long" => TypeAnn::BoxedLong,
+        "Short" => TypeAnn::BoxedShort,
+        "Byte" => TypeAnn::BoxedByte,
+        "Double" => TypeAnn::BoxedDouble,
+        "Float" => TypeAnn::BoxedFloat,
+        "Character" => TypeAnn::BoxedChar,
+        "Boolean" => TypeAnn::BoxedBoolean,
+        "String" => TypeAnn::String,
+        "Object" => TypeAnn::Object,
+        "StringBuilder" => TypeAnn::StringBuilder,
+        "List" | "ArrayList" => TypeAnn::List,
+        "Set" => TypeAnn::Set,
+        "Map" => TypeAnn::Map,
+        _ => TypeAnn::Named(name.to_string()),
+    }
 }
 
 /// 最後の引数の関数が返す値を、結果とする Collector

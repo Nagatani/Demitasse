@@ -35,6 +35,7 @@ pub(super) fn type_params_in_scope(program: &Program, cls: &ClassDecl) -> Vec<(S
             .filter(|_| !c.is_static_nested)
             .and_then(|name| program.classes.iter().find(|o| &o.name == name));
     }
+    params.extend(cls.outer_type_params.iter().cloned());
     params
 }
 

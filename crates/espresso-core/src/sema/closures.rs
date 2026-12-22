@@ -204,14 +204,7 @@ impl Analyzer {
                 self.check_thrown_exception(ex, span);
             }
             let ctx = format!("new {} の引数", base_name);
-            if ctor.is_varargs {
-                let fake: Vec<Expr> = spans.iter().map(|&span| Expr { kind: ExprKind::NullLit, span }).collect();
-                call_args = self.coerce_call_args(typed, &fake, &ctor.params, true, &ctx, line);
-            } else {
-                for ((a, &p), s) in typed.into_iter().zip(&ctor.params).zip(spans) {
-                    call_args.push(self.coerce_for_assignment(a, p, s, &ctx));
-                }
-            }
+            call_args = self.coerce_ctor_args(typed, spans, &ctor, &ctx, line);
             super_ctor = Some(ctor);
         } else if !args.is_empty() {
             self.error(
@@ -231,6 +224,7 @@ impl Analyzer {
         self.current_nest_host = frame.outer.nest_host.clone().or_else(|| Some(anon.decl.name.clone()));
         self.anon_stack.push(frame);
 
+        self.push_type_params(&anon.decl.outer_type_params);
         self.anon_super_ctor = super_ctor;
         let ctor = self.analyze_constructor(&anon.decl, cid, None, 0);
         self.anon_results.insert(ctor_func_id, ctor);
@@ -241,6 +235,7 @@ impl Analyzer {
             self.anon_results.insert(info.func_id, body);
         }
 
+        self.pop_type_params();
         let mut frame = self.anon_stack.pop().expect("匿名クラスの解析状態");
         self.swap_env(&mut frame.outer);
         TypedExpr {

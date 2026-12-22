@@ -148,6 +148,8 @@ pub struct JavaHashMap {
     pub access_order: bool,
     /// `Hashtable` の順に並べる
     pub legacy: bool,
+    /// `removeEldestEntry`。追加したあとに呼び、true なら最初の要素を消す
+    pub eldest_rule: Option<Rc<crate::value::ClosureValue>>,
 }
 
 impl Default for JavaHashMap {
@@ -169,6 +171,7 @@ impl JavaHashMap {
             initial_cap: 0,
             access_order: false,
             legacy: false,
+            eldest_rule: None,
         }
     }
 
@@ -184,6 +187,7 @@ impl JavaHashMap {
             initial_cap: 0,
             access_order: false,
             legacy: false,
+            eldest_rule: None,
         }
     }
 
@@ -199,6 +203,7 @@ impl JavaHashMap {
             initial_cap: 0,
             access_order: false,
             legacy: false,
+            eldest_rule: None,
         }
     }
 

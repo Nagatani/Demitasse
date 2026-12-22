@@ -17,7 +17,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 ### オブジェクト指向・モダン Java 機能
 - **クラス・継承**: `class`, `abstract class`, `extends`, `super` / `this` コンストラクタチェーン、`super.フィールド`、`Outer.this`、`@Override`、ポリモーフィズム、メソッド/コンストラクタのオーバーロード、可変長引数（`...`）、`static` フィールド/メソッド
 - **アノテーション**: `@Override` と `@FunctionalInterface` は検査に使用。`@SuppressWarnings`・`@Deprecated` などの標準アノテーションと `@interface` の宣言は読み飛ばす
-- **インターフェース**: `interface`, `implements`, `default` メソッド、`static` メソッド、`InterfaceName.super.method()`、匿名クラス（外側のローカル変数の捕捉、親コンストラクタへの引数に対応）
+- **インターフェース**: `interface`, `implements`, `default` メソッド、`static` メソッド、`InterfaceName.super.method()`、匿名クラス（外側のローカル変数の捕捉、親コンストラクタへの引数、囲むクラスやメソッドの型パラメータに対応）。コレクションの匿名クラスは、`new ArrayList<>() {{ add(1); }}` と、`LinkedHashMap` の `removeEldestEntry` の上書きだけに対応
 - **内部・ローカル型**: `static` ネストクラス、非 `static` メンバー内部クラス（`outer.new Inner()`）、ローカル `class` / `record` / `enum` / `interface`（`class` は外側の実質的 final な変数を捕捉できる）
 - **`record`**: コンパクトコンストラクタ、補助コンストラクタ、`static` フィールド、ネスト型、`implements`、値ベースの `equals` / `toString`
 - **`enum`**: フィールド・コンストラクタ・メソッド・`abstract` メソッド、定数ごとのクラス本体、`implements`、`values()` / `valueOf()` / `name()` / `ordinal()` / `compareTo()`
@@ -25,7 +25,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **パターンマッチング**: `instanceof Type v`、`switch` 型パターン、`when` ガード、`case null`、`record` 分解パターン（`Point(int x, int y)`、ネスト、`var`、無名変数 `_`）
 - **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
 - **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）
-- **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`）、`try`-with-resources（`AutoCloseable`）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
+- **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`、`catch (java.io.IOException e)` も可）、`try`-with-resources（`AutoCloseable`）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
 - **配列・コレクション継承**: 1次元/2次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等）
 
 ---
@@ -49,7 +49,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 
 軽量・安全なブラウザ実行環境を維持するため、以下は意図的にスコープ外としています。
 
-- **マルチスレッド / 並行処理**: `Thread`, `ExecutorService`, `synchronized`, Virtual Threads 等
+- **マルチスレッド / 並行処理**: `Thread`, `ExecutorService`, Virtual Threads 等。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません
 - **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等
 - **リフレクション・アノテーション処理**: `java.lang.reflect.*`, `Class.forName`, カスタムアノテーションの実行時取得
 - **GUI**: Swing, AWT, JavaFX

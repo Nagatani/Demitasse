@@ -39,6 +39,8 @@ pub struct ClassDecl {
     pub private_fields: Vec<String>,
     pub private_methods: Vec<String>,
     pub enclosing_class: Option<String>,
+    /// 匿名クラスを囲むクラスとメソッドの型パラメータ
+    pub outer_type_params: Vec<(String, Option<String>)>,
     pub span: Span,
 }
 

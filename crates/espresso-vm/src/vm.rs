@@ -3345,14 +3345,7 @@ impl Vm {
                         line,
                     );
                 }
-                let h = match self.map_key_hash(&map, &key, line) {
-                    Ok(h) => h,
-                    Err(e) => return Some(e),
-                };
-                let old = match map
-                    .borrow_mut()
-                    .put_with_hash(h, key, val, |a, b| self.values_equal_vm(a, b, line))
-                {
+                let old = match self.map_put(&map, key, val, line) {
                     Ok(v) => v.unwrap_or(Value::Null),
                     Err(e) => return Some(e),
                 };
@@ -5067,8 +5060,33 @@ impl Vm {
         line: u32,
     ) -> Result<Option<Value>, VmOutcome> {
         let h = self.map_key_hash(map, &key, line)?;
-        let mut map = map.borrow_mut();
-        map.put_with_hash(h, key, value, |a, b| self.values_equal_vm(a, b, line))
+        let len = map.borrow().len();
+        let old = map.borrow_mut().put_with_hash(h, key, value, |a, b| self.values_equal_vm(a, b, line))?;
+        if map.borrow().len() > len {
+            self.remove_eldest(map, line)?;
+        }
+        Ok(old)
+    }
+
+    /// 要素を追加したあとに、`removeEldestEntry` の結果に従って最初の要素を消す
+    fn remove_eldest(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        line: u32,
+    ) -> Result<(), VmOutcome> {
+        let Some(rule) = map.borrow().eldest_rule.clone() else { return Ok(()) };
+        let Some((key, value)) = map.borrow().iter().next().map(|(k, v)| (k.clone(), v.clone())) else { return Ok(()) };
+        let entry = crate::value::MapEntry {
+            key: key.clone(),
+            value: RefCell::new(value),
+            map: Some(map.clone()),
+            is_immutable: false,
+        };
+        let entry = Value::Native(crate::value::NativeValue::MapEntry(Rc::new(entry)));
+        if self.call_closure_sync(&rule, vec![entry], line)?.as_bool() == Some(true) {
+            self.map_remove(map, &key, line)?;
+        }
+        Ok(())
     }
 
     /// `merge` / `compute` / `computeIfAbsent` の前に、`key` の今の値を調べる
@@ -5096,7 +5114,7 @@ impl Vm {
     ) -> Result<(), VmOutcome> {
         let h = self.map_key_hash(map, &key, line)?;
         map.borrow_mut().insert_first(h, key, value);
-        Ok(())
+        self.remove_eldest(map, line)
     }
 
     pub(crate) fn map_merge(
