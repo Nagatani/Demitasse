@@ -2271,6 +2271,28 @@ impl Vm {
                 *slot = Value::new_list(rc.borrow().items.clone());
             }
         }
+        // `Collection` 型の変数の中身が Set のとき
+        let is_set = matches!(receiver.and_then(|i| self.stack.get(i)), Some(Value::Set(_)));
+        let builtin = match builtin {
+            BuiltinId::ListAdd if is_set => BuiltinId::SetAdd,
+            BuiltinId::ListRemoveValue if is_set => BuiltinId::SetRemove,
+            BuiltinId::ListContains if is_set => BuiltinId::SetContains,
+            BuiltinId::ListSize if is_set => BuiltinId::SetSize,
+            BuiltinId::ListIsEmpty if is_set => BuiltinId::SetIsEmpty,
+            BuiltinId::ListClear if is_set => BuiltinId::SetClear,
+            other => other,
+        };
+        if is_set && matches!(builtin, BuiltinId::ListForEach | BuiltinId::ListRemoveIf) {
+            let method = if builtin == BuiltinId::ListForEach { "Set::forEach" } else { "Set::removeIf" };
+            let args: Vec<Value> = self.stack.drain(self.stack.len() - argc as usize..).collect();
+            let handlers = self.handlers.len();
+            match self.exec_native(method, &args, line) {
+                Ok(v) if self.handlers.len() == handlers && builtin == BuiltinId::ListRemoveIf => self.stack.push(v),
+                Ok(_) => {}
+                Err(outcome) => return Some(outcome),
+            }
+            return None;
+        }
         match builtin {
             BuiltinId::IoPrintlnEmpty => self.append_output("\n", false, line),
             BuiltinId::IoPrintln => {
@@ -3171,6 +3193,8 @@ impl Vm {
                 set.borrow_mut().clear();
                 None
             }
+            // `Collection` 型の変数の中身が、Set 以外のとき
+            BuiltinId::SetToList if matches!(self.stack.last(), Some(Value::List(_))) => None,
             BuiltinId::SetToList => {
                 let set = match self.pop_non_null_set(line, "iterator") {
                     Ok(s) => s,
@@ -3235,6 +3259,9 @@ impl Vm {
                     Ok(v) => v.unwrap_or(Value::Null),
                     Err(e) => return Some(e),
                 };
+                if let Err(e) = map.borrow_mut().touch(h, &key, |a, b| self.values_equal_vm(a, b, line)) {
+                    return Some(e);
+                }
                 self.stack.push(res);
                 None
             }
@@ -3256,6 +3283,9 @@ impl Vm {
                     Ok(v) => v.unwrap_or(default_val),
                     Err(e) => return Some(e),
                 };
+                if let Err(e) = map.borrow_mut().touch(h, &key, |a, b| self.values_equal_vm(a, b, line)) {
+                    return Some(e);
+                }
                 self.stack.push(res);
                 None
             }
@@ -4163,7 +4193,7 @@ impl Vm {
         Some(Self::stream_with_op(stream, op))
     }
 
-    fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+    pub(crate) fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
         if let (Some(Value::Native(crate::value::NativeValue::PriorityQueue(rc))), Some(op)) =
             (args.first(), name.strip_prefix("List::"))
         {
@@ -4176,6 +4206,11 @@ impl Vm {
             let mut as_list = args.to_vec();
             as_list[0] = Value::new_list(rc.borrow().items.clone());
             return self.exec_native(name, &as_list, line);
+        }
+        if let (Some(Value::Set(_)), Some(op)) = (args.first(), name.strip_prefix("List::")) {
+            if matches!(op, "addAll" | "removeAll" | "retainAll" | "containsAll" | "iterator") {
+                return self.exec_native(&format!("Set::{op}"), args, line);
+            }
         }
         if name == "Stream::used" {
             return Ok(Value::Native(crate::value::NativeValue::UsedStream));
@@ -4905,6 +4940,8 @@ impl Vm {
         if !map.borrow().is_sorted() {
             map.borrow_mut().grow_before_compute();
         }
+        let h = self.map_key_hash(map, key, line)?;
+        map.borrow_mut().touch(h, key, |a, b| self.values_equal_vm(a, b, line))?;
         self.map_get(map, key, line)
     }
 
@@ -5212,6 +5249,10 @@ impl Vm {
             TypeTag::Boolean => matches!(val, Value::Bool(_)),
             TypeTag::Array => matches!(val, Value::Array(_)),
             TypeTag::List => matches!(val, Value::List(_)),
+            TypeTag::Collection => matches!(
+                val,
+                Value::List(_) | Value::Set(_) | Value::Native(crate::value::NativeValue::PriorityQueue(_))
+            ),
             TypeTag::Set => matches!(val, Value::Set(_)),
             TypeTag::Map => matches!(val, Value::Map(_)),
             TypeTag::Optional => matches!(val, Value::Optional(_)),
@@ -5311,6 +5352,7 @@ impl Vm {
             TypeTag::Char => qualified_name("Character"),
             TypeTag::Boolean => qualified_name("Boolean"),
             TypeTag::List => qualified_name("List"),
+            TypeTag::Collection => qualified_name("Collection"),
             TypeTag::Set => qualified_name("Set"),
             TypeTag::Map => qualified_name("Map"),
             TypeTag::Optional => qualified_name("Optional"),

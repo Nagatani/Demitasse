@@ -255,7 +255,7 @@ pub(crate) fn dispatch_util(
             }
             let mut best = items[0].clone();
             for item in &items[1..] {
-                match vm.compare_values_natural(item, &best, line) {
+                match vm.compare_with(args.get(1), item, &best, line) {
                     Ok(Ordering::Less) => best = item.clone(),
                     Ok(_) => {}
                     Err(e) => return Some(Err(e)),
@@ -278,7 +278,7 @@ pub(crate) fn dispatch_util(
             }
             let mut best = items[0].clone();
             for item in &items[1..] {
-                match vm.compare_values_natural(item, &best, line) {
+                match vm.compare_with(args.get(1), item, &best, line) {
                     Ok(Ordering::Greater) => best = item.clone(),
                     Ok(_) => {}
                     Err(e) => return Some(Err(e)),
@@ -995,6 +995,32 @@ pub(crate) fn dispatch_util(
         }
 
         // ===== Map extras =====
+        "Map::floorEntry" | "Map::ceilingEntry" | "Map::higherEntry" | "Map::lowerEntry" => {
+            if let (Some(Value::Map(rc)), Some(target)) = (args.first(), args.get(1)) {
+                let keys = rc.borrow().keys();
+                let comparator = rc.borrow().comparator();
+                let bounds = try_vm!(tree_bounds(vm, &keys, comparator.as_ref(), target, line));
+                let op = name["Map::".len()..].trim_end_matches("Entry");
+                let found = tree_neighbor(op, bounds).and_then(|i| rc.borrow().entries().get(i).cloned());
+                return Some(Ok(match found {
+                    Some((k, v)) => Value::Native(NativeValue::MapEntry(new_entry(k, v, true))),
+                    None => Value::Null,
+                }));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Stack::search" => {
+            let (Some(Value::List(list)), Some(value)) = (args.first(), args.get(1)) else {
+                return Some(Ok(Value::Null));
+            };
+            let items = list.borrow().clone();
+            for (depth, item) in items.iter().rev().enumerate() {
+                if try_vm!(vm.values_equal_vm(item, value, line)) {
+                    return Some(Ok(Value::Int(depth as i32 + 1)));
+                }
+            }
+            Some(Ok(Value::Int(-1)))
+        }
         "Map::floorKey" | "Map::ceilingKey" | "Map::higherKey" | "Map::lowerKey" => {
             if let (Some(Value::Map(rc)), Some(target)) = (args.first(), args.get(1)) {
                 let keys = rc.borrow().keys();
@@ -1252,7 +1278,11 @@ pub(crate) fn dispatch_util(
                 let key = args.get(1).cloned().unwrap_or(Value::Null);
                 let val = args.get(2).cloned().unwrap_or(Value::Null);
                 let existing = try_vm!(vm.map_get(rc, &key, line));
-                if existing.is_some() == (name == "Map::replace") {
+                let writes = match name {
+                    "Map::replace" => existing.is_some(),
+                    _ => matches!(existing, None | Some(Value::Null)),
+                };
+                if writes {
                     try_vm!(vm.map_put(rc, key, val, line));
                 }
                 return Some(Ok(existing.unwrap_or(Value::Null)));
@@ -1383,6 +1413,7 @@ pub(crate) fn dispatch_util(
         }
         "LinkedHashMap::new" => {
             let map = Rc::new(RefCell::new(JavaHashMap::new_linked()));
+            map.borrow_mut().access_order = matches!(args.first(), Some(Value::Bool(true)));
             if let Some(Value::Map(src)) = args.first() {
                 let entries = src.borrow().entries();
                 for (k, v) in entries {
@@ -1801,6 +1832,10 @@ pub(crate) fn dispatch_util(
                 return Some(new_tree_set(vm, None, comp, line));
             }
             Some(new_tree_set(vm, None, Vec::new(), line))
+        }
+        "Dynamic::getKey" | "Dynamic::getValue" => {
+            let getter = &name["Dynamic::".len()..];
+            Some(vm.exec_native(&format!("Map.Entry::{getter}"), args, line))
         }
         "Dynamic::stream" => match args.first() {
             Some(Value::List(rc)) | Some(Value::Array(rc)) => {

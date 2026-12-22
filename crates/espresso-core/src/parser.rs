@@ -50,6 +50,7 @@ pub struct Parser {
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
+        let (tokens, annotation_errors) = strip_annotations(tokens);
         let mut user_defined_types = std::collections::HashSet::new();
         for i in 0..tokens.len().saturating_sub(1) {
             if matches!(
@@ -100,7 +101,7 @@ impl Parser {
             local_classes: Vec::new(),
             tokens,
             pos: 0,
-            diagnostics: Vec::new(),
+            diagnostics: annotation_errors,
             saw_wildcard: false,
             anon_classes: Vec::new(),
             static_inits: Vec::new(),
@@ -481,7 +482,7 @@ impl Parser {
             let v_ty = type_args.get(1).cloned().unwrap_or_else(|| obj_ty.clone());
             fields.push(FieldDecl {
                 is_static: false,
-                is_final: true,
+                is_final: false,
                 ty: TypeRef {
                     base: TypeAnn::Map,
                     dims: 0,
@@ -493,6 +494,7 @@ impl Parser {
                         key_ty: Some(k_ty.base.clone()),
                         val_ty: Some(v_ty.base.clone()),
                         init: None,
+                        access_order: None,
                         linked: coll_super == "LinkedHashMap",
                         sorted: coll_super == "TreeMap",
                     },
@@ -514,9 +516,14 @@ impl Parser {
                 ("values", vec![], TypeRef { base: TypeAnn::List, dims: 0, type_args: vec![v_ty.base.clone()] }, false),
                 ("toString", vec![], str_ty.clone(), false),
             ];
+            let is_bounded = has_method(methods, "removeEldestEntry", 1);
             for (name, params, ret, is_void) in specs {
                 if !has_method(methods, name, params.len()) {
-                    methods.push(make_delegate(name, params, ret, is_void));
+                    let mut method = make_delegate(name, params, ret, is_void);
+                    if name == "put" && is_bounded {
+                        method.body = bounded_put_body();
+                    }
+                    methods.push(method);
                 }
             }
         }
@@ -1645,14 +1652,19 @@ impl Parser {
             // Nested class / interface / record / enum
             else if self.peek_kind() == &TokenKind::KwClass {
                 let before_len = classes.len();
+                let inner_name = match self.peek_kind_at(1) {
+                    TokenKind::Ident(name) => name.clone(),
+                    _ => String::new(),
+                };
                 self.parse_class(m_abstract, m_final, mods.is_sealed, mods.is_non_sealed, top_methods, classes);
                 for nc in &mut classes[before_len..] {
                     if nc.enclosing_class.is_none() {
                         nc.enclosing_class = Some(class_name.clone());
                     }
                 }
-                if !is_static && classes.len() > before_len {
-                    let inner_cls = &mut classes[before_len];
+                // 内部クラスの中の内部クラスも `classes` に入っているので、名前で選ぶ
+                let inner = classes[before_len..].iter_mut().find(|c| c.name == inner_name);
+                if let Some(inner_cls) = inner.filter(|_| !is_static) {
                     let span = inner_cls.span;
                     inner_cls.fields.push(FieldDecl {
                         is_static: false,
@@ -2186,6 +2198,53 @@ impl Parser {
     pub fn with_file_index(mut self, index: usize) -> Self {
         self.file_index = index;
         self
+    }
+
+    fn is_map_entry(&self, expr: &Expr) -> bool {
+        let is_user_type = |name: &str| self.user_defined_types.contains(name);
+        match &expr.kind {
+            ExprKind::Ident(name) => name == "Entry" && !is_user_type("Entry"),
+            ExprKind::FieldAccess { target, name } => {
+                name == "Entry" && matches!(&target.kind, ExprKind::Ident(q) if q == "Map" && !is_user_type("Map"))
+            }
+            _ => false,
+        }
+    }
+
+    /// `Map.Entry.comparingByKey(...)` を `Comparator.comparing(e -> e.getKey(), ...)` に置き換える
+    fn parse_entry_comparator(&mut self) -> Option<Option<ExprKind>> {
+        let start = self.pos;
+        let entry_type = if self.peek_kind() == &TokenKind::Lt {
+            self.advance();
+            let key = self.parse_type_arg()?;
+            self.expect(&TokenKind::Comma, "','");
+            let value = self.parse_type_arg()?;
+            self.expect(&TokenKind::Gt, "'>'");
+            Some(TypeRef { base: TypeAnn::Named("Map.Entry".to_string()), dims: 0, type_args: vec![key, value] })
+        } else {
+            None
+        };
+        let getter = match self.peek_kind() {
+            TokenKind::Ident(name) if name == "comparingByKey" => "getKey",
+            TokenKind::Ident(name) if name == "comparingByValue" => "getValue",
+            _ => {
+                self.pos = start;
+                return Some(None);
+            }
+        };
+        let span = self.current_span();
+        self.advance();
+        let expr = |kind| Expr { kind, span };
+        let entry = Box::new(expr(ExprKind::Ident("__entry".to_string())));
+        let body = expr(ExprKind::MethodCall { target: Some(entry), name: getter.to_string(), args: Vec::new() });
+        let mut args = vec![expr(ExprKind::Lambda {
+            params: vec!["__entry".to_string()],
+            param_types: vec![entry_type],
+            body: LambdaBody::Expr(Box::new(body)),
+        })];
+        args.extend(self.parse_arg_list()?);
+        let target = Some(Box::new(expr(ExprKind::Ident("Comparator".to_string()))));
+        Some(Some(ExprKind::MethodCall { target, name: "comparing".to_string(), args }))
     }
 
     /// メソッドの中の class・record・enum・interface の宣言か
@@ -3553,6 +3612,13 @@ impl Parser {
                         };
                         continue;
                     }
+                    if self.peek_kind() == &TokenKind::KwThis {
+                        let span = expr.span.merge(self.current_span());
+                        self.advance(); // 'this'
+                        let target = Box::new(expr);
+                        expr = Expr { kind: ExprKind::FieldAccess { target, name: "this".to_string() }, span };
+                        continue;
+                    }
                     if self.peek_kind() == &TokenKind::KwClass {
                         let end_span = self.current_span();
                         self.advance();
@@ -3585,6 +3651,13 @@ impl Parser {
                             span,
                         };
                         continue;
+                    }
+                    if self.is_map_entry(&expr) {
+                        if let Some(comparator) = self.parse_entry_comparator()? {
+                            let span = expr.span.merge(self.prev_span());
+                            expr = Expr { kind: comparator, span };
+                            continue;
+                        }
                     }
                     // Explicit type arguments on method calls, e.g. Optional.<String>empty()
                     if self.peek_kind() == &TokenKind::Lt {
@@ -3891,10 +3964,20 @@ impl Parser {
             } else {
                 None
             };
+            // 2番目の loadFactor は、結果に影響しないので読み飛ばす
+            let mut access_order = None;
+            if !is_sorted && init.is_some() && self.peek_kind() == &TokenKind::Comma {
+                self.advance();
+                self.parse_expr()?;
+                if is_linked && self.peek_kind() == &TokenKind::Comma {
+                    self.advance();
+                    access_order = Some(Box::new(self.parse_expr()?));
+                }
+            }
             self.expect(&TokenKind::RParen, "')'");
             let end = self.prev_span();
             return Some(Expr {
-                kind: ExprKind::NewMap { key_ty, val_ty, init, linked: is_linked, sorted: is_sorted },
+                kind: ExprKind::NewMap { key_ty, val_ty, init, access_order, linked: is_linked, sorted: is_sorted },
                 span: start.merge(end),
             });
         }
@@ -4813,11 +4896,12 @@ impl Parser {
             TokenKind::Ident(ref s)
                 if matches!(
                     s.as_str(),
-                    "List" | "ArrayList" | "LinkedList" | "Queue" | "Deque" | "ArrayDeque" | "Stack" | "Collection" | "Iterable"
+                    "List" | "ArrayList" | "LinkedList" | "Queue" | "Deque" | "ArrayDeque" | "Stack" | "Iterable"
                 ) =>
             {
                 Some(TypeAnn::List)
             }
+            TokenKind::Ident(ref s) if s == "Collection" => Some(TypeAnn::Collection),
             TokenKind::Ident(ref s) if s == "Set" || s == "HashSet" || s == "LinkedHashSet" || s == "TreeSet" || s == "EnumSet" || s == "SortedSet" || s == "NavigableSet" => Some(TypeAnn::Set),
             TokenKind::Ident(ref s) if s == "Map" && self.peek_kind() == &TokenKind::Dot && matches!(self.peek_kind_at(1), TokenKind::Ident(inner) if inner == "Entry") => {
                 self.advance(); // '.'
@@ -4983,6 +5067,89 @@ impl Parser {
             }
         }
     }
+}
+
+/// `removeEldestEntry` をオーバーライドした LinkedHashMap の `put`
+fn bounded_put_body() -> Vec<Stmt> {
+    let source = "{
+        int count = this.__backing.size();
+        var previous = this.__backing.put(k, v);
+        if (this.__backing.size() > count && this.removeEldestEntry(this.__backing.entrySet().iterator().next())) {
+            this.__backing.remove(this.__backing.keySet().iterator().next());
+        }
+        return previous;
+    }";
+    let tokens = crate::lexer::Lexer::new(source).tokenize().unwrap_or_default();
+    Parser::new(tokens).parse_block_stmts().unwrap_or_default()
+}
+
+/// 動作に影響しないアノテーションと `@interface` の宣言を取り除く。
+/// `@Override` と `@FunctionalInterface` は、検査に使うので残す。
+fn strip_annotations(tokens: Vec<Token>) -> (Vec<Token>, Vec<Diagnostic>) {
+    const KNOWN: [&str; 9] = [
+        "SuppressWarnings", "Deprecated", "SafeVarargs", "Retention", "Target", "Documented", "Inherited", "Repeatable",
+        "Native",
+    ];
+    let name_at = |i: usize| match tokens.get(i).map(|t| &t.kind) {
+        Some(TokenKind::Ident(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    let is = |i: usize, kind: &TokenKind| tokens.get(i).is_some_and(|t| &t.kind == kind);
+    // `open` から、対応する `close` の次の位置まで進む
+    let skip_group = |mut i: usize, open: &TokenKind, close: &TokenKind| {
+        let mut depth = 0usize;
+        while i < tokens.len() && tokens[i].kind != TokenKind::Eof {
+            if is(i, open) {
+                depth += 1;
+            } else if is(i, close) {
+                depth -= 1;
+                if depth == 0 {
+                    return i + 1;
+                }
+            }
+            i += 1;
+        }
+        i
+    };
+    let declared: Vec<&str> = (0..tokens.len())
+        .filter(|&i| is(i, &TokenKind::At) && is(i + 1, &TokenKind::KwInterface))
+        .filter_map(|i| name_at(i + 2))
+        .collect();
+    let mut errors = Vec::new();
+    let mut kept: Vec<Token> = Vec::with_capacity(tokens.len());
+    let mut i = 0;
+    while i < tokens.len() {
+        if !is(i, &TokenKind::At) {
+            kept.push(tokens[i].clone());
+            i += 1;
+        } else if is(i + 1, &TokenKind::KwInterface) {
+            while matches!(kept.last().map(|t| &t.kind), Some(TokenKind::KwPublic | TokenKind::KwPrivate | TokenKind::KwStatic)) {
+                kept.pop();
+            }
+            while i < tokens.len() && !is(i, &TokenKind::LBrace) {
+                i += 1;
+            }
+            i = skip_group(i, &TokenKind::LBrace, &TokenKind::RBrace);
+        } else {
+            let start = i;
+            i += 2;
+            while is(i, &TokenKind::Dot) && name_at(i + 1).is_some() {
+                i += 2;
+            }
+            let name = name_at(i - 1).unwrap_or_default();
+            if matches!(name, "Override" | "FunctionalInterface") {
+                kept.extend([tokens[start].clone(), tokens[i - 1].clone()]);
+                continue;
+            }
+            if !KNOWN.contains(&name) && !declared.contains(&name) {
+                errors.push(Diagnostic::parse(format!("未定義のアノテーション '@{name}' です"), tokens[start].span));
+            }
+            if is(i, &TokenKind::LParen) {
+                i = skip_group(i, &TokenKind::LParen, &TokenKind::RParen);
+            }
+        }
+    }
+    (kept, errors)
 }
 
 fn collect_method_ref_target(expr: &Expr, out: &mut Vec<String>) {

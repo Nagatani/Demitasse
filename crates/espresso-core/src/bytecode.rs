@@ -171,6 +171,7 @@ pub enum TypeTag {
     Exception(u8),
     Array,
     List,
+    Collection,
     Set,
     Map,
     Optional,

@@ -288,6 +288,7 @@ impl ElemType {
             Type::MapEntry(k, v) => Self::MapEntry(k, v),
             Type::Object | Type::Any => Self::Object,
             Type::Array(_, _)
+            | Type::Collection(_)
             | Type::Optional(_)
             | Type::Stream(_)
             | Type::StringBuilder
@@ -403,6 +404,8 @@ pub enum Type {
     Array(ElemType, u8),
     /// List<T> / ArrayList<T>
     List(ElemType),
+    /// `Collection<E>`（実行時は List・Set・PriorityQueue のどれか）
+    Collection(ElemType),
     /// Set<T> / HashSet<T>
     Set(ElemType),
     /// Map<K, V> / HashMap<K, V>
@@ -463,6 +466,7 @@ impl Type {
                 | Type::Builtin(_)
                 | Type::Array(_, _)
                 | Type::List(_)
+                | Type::Collection(_)
                 | Type::Set(_)
                 | Type::Map(_, _)
                 | Type::Optional(_)
@@ -515,6 +519,7 @@ impl Type {
                 | (Type::Null, Type::Builtin(_))
                 | (Type::Null, Type::Array(_, _))
                 | (Type::Null, Type::List(_))
+                | (Type::Null, Type::Collection(_))
                 | (Type::Null, Type::Set(_))
                 | (Type::Null, Type::Map(_, _))
                 | (Type::Null, Type::Optional(_))
@@ -555,6 +560,7 @@ impl Type {
                 s
             }
             Type::List(elem) => format!("List<{}>", elem.boxed_display_name()),
+            Type::Collection(elem) => format!("Collection<{}>", elem.boxed_display_name()),
             Type::Set(elem) => format!("Set<{}>", elem.boxed_display_name()),
             Type::Map(k, v) => format!("Map<{}, {}>", k.boxed_display_name(), v.boxed_display_name()),
             Type::Optional(t) => format!("Optional<{}>", t.boxed_display_name()),

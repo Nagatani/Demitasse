@@ -6630,6 +6630,464 @@ class Main {
 "#,
         expected_output: "1 a=10\n2 b=20\n{a=10, b=20}\n{a=11, b=21}\nk=3 k 4 true\nuoe not supported\n1 s=9\n{1=y, 2=x}\nnpe\nduplicate key: 1\nuoe2\nuoe3\n[b=21, a=11]\n{z=[1, 2]}\n",
     },
+    PositiveCase {
+        name: "issue88_access_order_map",
+        source: r#"
+import java.util.*;
+
+class Lru<K, V> extends LinkedHashMap<K, V> {
+    private final int cap;
+    Lru(int cap) {
+        super(16, 0.75f, true);
+        this.cap = cap;
+    }
+
+    @Override protected boolean removeEldestEntry(Map.Entry<K, V> e) {
+        return size() > cap;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Lru<String, Integer> c = new Lru<>(2);
+
+        c.put("a", 1);
+        c.put("b", 2);
+        c.get("a");
+        c.put("c", 3);
+        System.out.println(c + " " + c.size() + c.containsKey("b"));
+
+        Map<String, Integer> t = new LinkedHashMap<>(8, 0.5f, true);
+
+        for (String k : "x y z".split(" ")) t.put(k, k.length());
+
+        t.get("x");
+        t.merge("y", 5, Integer::sum);
+        t.containsKey("z");
+        t.computeIfAbsent("w", k -> 0);
+
+        System.out.println(t);
+
+        Map<Integer, Integer> f = new LinkedHashMap<>(16, 0.75f, false);
+        f.put(1, 1);
+        f.put(2, 2);
+        f.get(1);
+        System.out.println(f);
+
+        try {
+            for (String k : t.keySet()) t.get(k);
+        } catch (ConcurrentModificationException e) {
+            System.out.println("cme");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "{a=1, c=3} 2false\n{z=1, x=1, y=6, w=0}\n{1=1, 2=2}\ncme\n",
+    },
+    PositiveCase {
+        name: "issue88_annotations",
+        source: r#"
+import java.util.*;
+
+import java.lang.annotation.*;
+
+@Retention(RetentionPolicy.RUNTIME) @Target({
+    ElementType.METHOD, ElementType.TYPE})
+@interface Info {
+    String author() default "x";
+    int version() default 1;
+}
+
+@Info(author = "me", version = 2) class Doc {
+
+    @Deprecated(since = "1") int count = 1;
+
+    @Info @Deprecated public int old() {
+        return count;
+    }
+
+    @java.lang.Override public String toString() {
+        return "doc";
+    }
+
+}
+
+class Main {
+
+    @SafeVarargs static <T> T first(final T... ts) {
+        return ts[0];
+    }
+
+    public static void main(String[] args) {
+
+        @SuppressWarnings({
+            "unchecked", "rawtypes"}) List<String> xs = new ArrayList<>();
+
+        xs.add("a");
+
+        for (@SuppressWarnings("unused") String s : xs) System.out.println(s);
+
+        System.out.println(new Doc().old() + first("p", "q"));
+
+    }
+
+}
+"#,
+        expected_output: "a\n1p\n",
+    },
+    PositiveCase {
+        name: "issue88_collection_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static void show(Collection<?> c) {
+        for (Object o : c) System.out.print(o + ",");
+        System.out.println(c.size());
+    }
+
+    static double total(Collection<? extends Number> c) {
+        double t = 0;
+        for (Number n : c) t += n.doubleValue();
+        return t;
+    }
+
+    public static void main(String[] args) {
+
+        Collection<Integer> s = new TreeSet<>(List.of(3, 1, 2));
+
+        Collection<Integer> l = new ArrayList<>(List.of(1, 2, 2, 5));
+
+        show(s);
+        show(l);
+        show(new PriorityQueue<>(List.of(4)));
+        show(Map.of("k", 7).values());
+
+        System.out.println(s.add(1) + " " + l.add(1) + " " + s.remove(1) + " " + l.remove(5) + " " + s.contains(2) + " " + l.containsAll(s));
+
+        s.addAll(l);
+        l.removeAll(List.of(2));
+        l.removeIf(x -> x > 3);
+
+        System.out.println(s + " " + l + " " + s.isEmpty() + s.equals(Set.of(1, 2, 3)));
+
+        s.retainAll(List.of(1));
+        s.forEach(System.out::println);
+        l.forEach(x -> System.out.print(x + ";"));
+        System.out.println();
+
+        System.out.println(l.stream().mapToInt(x -> x).sum() + s.stream().count());
+
+        List<Integer> copy = new ArrayList<>(s);
+        copy.addAll(l);
+        System.out.println(copy + " " + Collections.max(l) + new HashSet<>(l));
+
+        Iterator<Integer> it = s.iterator();
+        it.next();
+        it.remove();
+        System.out.println(s.size());
+
+        Object o = l;
+        System.out.println((o instanceof Collection<?>) + " " + (o instanceof Collection<?> c ? c.size() : -1));
+
+        Collection<String> names = Set.of("z");
+        for (String n : names) System.out.println(n.toUpperCase());
+
+        List<Integer> back = (List<Integer>) l;
+        System.out.println(back.get(0));
+
+        l.clear();
+        System.out.println(l + "" + total(List.of(1.5, 2.5)));
+
+        try {
+            for (Integer x : copy) copy.add(x);
+        } catch (ConcurrentModificationException e) {
+            System.out.println("cme");
+        }
+
+        Collection<Integer> q = new ArrayDeque<>();
+        q.add(4);
+        System.out.println(q);
+
+    }
+
+}
+"#,
+        expected_output: "1,2,3,3\n1,2,2,5,4\n4,1\n7,1\nfalse true true true true false\n[1, 2, 3] [1, 1] falsetrue\n1\n1;1;\n3\n[1, 1, 1] 1[1]\n0\ntrue 2\nZ\n1\n[]4.0\ncme\n[4]\n",
+    },
+    PositiveCase {
+        name: "issue88_entry_comparators",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new HashMap<>(Map.of("x", 2, "y", 9, "z", 5));
+
+        System.out.println(m.entrySet().stream().sorted(Map.Entry.comparingByValue()).map(e -> e.getKey()).toList());
+
+        System.out.println(m.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(2).map(Map.Entry::getKey).collect(Collectors.joining(",")));
+
+        System.out.println(m.entrySet().stream().sorted(Map.Entry.comparingByKey(Comparator.reverseOrder())).toList());
+
+        System.out.println(Collections.max(m.entrySet(), Map.Entry.comparingByValue()).getKey());
+
+        System.out.println(m.entrySet().stream().min(Map.Entry.comparingByValue()).get().getKey());
+
+        Iterator<Map.Entry<String, Integer>> it = new TreeMap<>(m).entrySet().iterator();
+
+        while (it.hasNext()) {
+            Map.Entry<String, Integer> e = it.next();
+            System.out.print(e.getKey() + e.getValue() + " ");
+        }
+
+        System.out.println();
+
+    }
+
+}
+"#,
+        expected_output: "[x, z, y]\ny,z\n[z=5, y=9, x=2]\ny\nx\nx2 y9 z5 \n",
+    },
+    PositiveCase {
+        name: "issue88_max_with_comparator",
+        source: r#"
+import java.util.*;
+
+class Main {
+    public static void main(String[] a) {
+        List<Integer> l = List.of(3, 9, 1);
+        System.out.println(Collections.max(l, (x, y) -> y - x) + " " + Collections.min(l, Comparator.reverseOrder()) + Collections.max(Set.of("aa", "b"), Comparator.comparing(s -> s.length())));
+    }
+}
+"#,
+        expected_output: "1 9aa\n",
+    },
+    PositiveCase {
+        name: "issue88_null_elements",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new LinkedHashMap<>();
+
+        m.put("a", null);
+        m.put(null, 1);
+        System.out.println(m + " " + m.get(null) + m.containsKey(null) + m.containsValue(null));
+
+        System.out.println(m.putIfAbsent("a", 5) + " " + m.putIfAbsent("a", 6) + " " + m.get("a"));
+
+        List<Integer> l = new ArrayList<>(Arrays.asList(1, null, 3));
+        l.add(0, null);
+
+        System.out.println(l + " " + l.contains(null) + l.indexOf(null) + l.remove(null) + l);
+
+        Set<String> s = new HashSet<>();
+        s.add(null);
+        System.out.println(s.contains(null) + " " + s + s.remove(null));
+
+        try {
+            int x = m.get("none");
+        } catch (NullPointerException e) {
+            System.out.println("npe");
+        }
+
+        System.out.println(m.getOrDefault("z", null));
+
+    }
+
+}
+"#,
+        expected_output: "{a=null, null=1} 1truetrue\nnull 5 5\n[null, 1, null, 3] true0true[1, null, 3]\ntrue [null]true\nnpe\nnull\n",
+    },
+    PositiveCase {
+        name: "issue88_qualified_this",
+        source: r#"
+import java.util.function.*;
+
+class Outer {
+    int v = 3;
+
+    class In {
+        int v = 4;
+        class Deep {
+            int v = 5;
+            String s() {
+                return v + "" + In.this.v + Outer.this.v + Deep.this.v;
+            }
+        }
+    }
+
+    void run() {
+
+        System.out.println(new In().new Deep().s());
+
+        Runnable r = new Runnable() {
+            int v = 9;
+            public void run() {
+                Outer.this.v++;
+                System.out.println(v + " " + Outer.this.v + " " + Outer.this.me());
+            }
+        };
+
+        r.run();
+
+        Supplier<Integer> s = () -> Outer.this.v;
+
+        System.out.println(s.get());
+
+        class L {
+            int g() {
+                return Outer.this.v * 2;
+            }
+        }
+
+        System.out.println(new L().g());
+
+        System.out.println(Outer.this == this);
+
+    }
+
+    String me() {
+        return "me" + v;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        new Outer().run();
+
+    }
+
+}
+"#,
+        expected_output: "5435\n9 4 me4\n4\n8\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue88_stack_queue_and_tree_map",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Stack<String> s = new Stack<>();
+        System.out.println(s.empty() + " " + s.search("a"));
+        s.push("a");
+        s.push("b");
+        s.push("a");
+
+        System.out.println(s.search("a") + " " + s.search("b") + " " + s.empty());
+
+        TreeMap<String, Integer> m = new TreeMap<>(Map.of("b", 1, "d", 2));
+
+        System.out.println(m.floorEntry("c") + " " + m.ceilingEntry("c") + " " + m.higherEntry("d") + " " + m.lowerEntry("d").getKey() + m.navigableKeySet());
+
+        try {
+            m.floorEntry("c").setValue(1);
+        } catch (UnsupportedOperationException e) {
+            System.out.println("uoe");
+        }
+
+        Queue<Integer> q = new LinkedList<>();
+        q.offer(1);
+        System.out.println(q.element() + q.remove());
+        try {
+            q.remove();
+        } catch (NoSuchElementException e) {
+            System.out.println("empty");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "true -1\n1 2 false\nb=1 d=2 null b[b, d]\nuoe\n2\nempty\n",
+    },
+    PositiveCase {
+        name: "issue88_super_field",
+        source: r#"
+class A {
+    int x = 1;
+    protected String name = "a";
+    int[] data = {1, 2};
+}
+
+class B extends A {
+    int x = 2;
+    int up() {
+        return super.x;
+    }
+}
+
+class C extends B {
+    int x = 3;
+
+    C() {
+        super.x = 20;
+        super.name = "c";
+    }
+
+    void show() {
+        super.x += 5;
+        super.data[0]++;
+        System.out.println(super.x + " " + up() + " " + super.name.length() + " " + super.data[0]);
+        Runnable r = () -> System.out.println(super.x);
+        r.run();
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        C c = new C();
+        c.show();
+        System.out.println(c.x + " " + ((B) c).x + " " + ((A) c).x);
+
+    }
+
+}
+"#,
+        expected_output: "25 1 1 2\n25\n3 25 1\n",
+    },
+    PositiveCase {
+        name: "issue88_varargs_type_inference",
+        source: r#"
+class Main {
+    static <T> T f(T... t) {
+        return t[0];
+    }
+    static <T> T g(T t) {
+        return t;
+    }
+
+    public static void main(String[] a) {
+        System.out.println(1 + f("p", "q"));
+        System.out.println(1 + g("p"));
+        String s = f("z");
+        System.out.println(f("p","q") + 1);
+        System.out.println(f(3, 4) + 1);
+    }
+}
+"#,
+        expected_output: "1p\n1p\np1\n4\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -8786,6 +9244,360 @@ class Main {
 
         Map.Entry<String, Integer> e = Map.entry("a", 1);
         e.setValue("s");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_access_order_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<Integer, Integer> m = new LinkedHashMap<>(16, 0.75f, 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_collection_add_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Collection<Integer> c = new HashSet<>();
+        c.add("x");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_collection_element_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Collection<String> c = new ArrayList<Integer>();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_collection_for_each_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Collection<Integer> c = Set.of(1);
+        for (String s : c) {}
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_collection_get",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Collection<Integer> c = List.of(1);
+        c.get(0);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_collection_to_list",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Collection<Integer> c = List.of(1);
+        List<Integer> l = c;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_floor_entry_key_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        TreeMap<Integer, Integer> m = new TreeMap<>();
+        m.floorEntry("x");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_map_as_collection",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static void f(Collection<?> c) {}
+
+    public static void main(String[] args) {
+
+        f(Map.of(1, 2));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_map_put_string_value",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new HashMap<>();
+        m.put("a", "b");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_null_to_int",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        int x = null;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_outer_this_in_static_nested",
+        source: r#"
+class O {
+    int v;
+    static class I {
+        int f() {
+            return O.this.v;
+        }
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_super_field_in_static_method",
+        source: r#"
+class A {
+    static int x;
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(super.x);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_super_field_in_static_subclass_method",
+        source: r#"
+class A {
+    int x;
+}
+class B extends A {
+    static int f() {
+        return super.x;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_super_field_without_parent",
+        source: r#"
+class A {
+    void f() {
+        System.out.println(super.x);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_super_final_field",
+        source: r#"
+class A {
+    final int x = 1;
+}
+class B extends A {
+    void f() {
+        super.x = 2;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_super_private_field",
+        source: r#"
+class A {
+    private int x;
+}
+class B extends A {
+    int f() {
+        return super.x;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_unknown_annotation",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        @Overide int x = 1;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_unknown_annotation_on_method",
+        source: r#"
+class A {
+    @SuppresWarnings("x") void f() {}
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_unknown_entry_comparator",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<Map.Entry<String, Integer>> l = new ArrayList<>();
+        l.sort(Map.Entry.comparingByFoo());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue88_unrelated_class_this",
+        source: r#"
+class A {
+    int x;
+}
+class B {
+    int f() {
+        return A.this.x;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
 
     }
 
