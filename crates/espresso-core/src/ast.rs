@@ -336,6 +336,12 @@ pub enum ExprKind {
         op: UpdateOp,
         is_prefix: bool,
     },
+    /// `a[i]++` / `--obj.field` のように、変数名以外を対象とする `++` / `--`
+    UpdatePlace {
+        target: Box<Expr>,
+        op: UpdateOp,
+        is_prefix: bool,
+    },
     Ternary {
         cond: Box<Expr>,
         then_expr: Box<Expr>,
@@ -454,6 +460,26 @@ pub enum AssignOp {
     BitAndAssign,
     BitOrAssign,
     BitXorAssign,
+}
+
+impl AssignOp {
+    /// 複合代入に対応する二項演算子（単純代入なら `None`）
+    pub fn binary_op(self) -> Option<BinaryOp> {
+        Some(match self {
+            AssignOp::Assign => return None,
+            AssignOp::AddAssign => BinaryOp::Add,
+            AssignOp::SubAssign => BinaryOp::Sub,
+            AssignOp::MulAssign => BinaryOp::Mul,
+            AssignOp::DivAssign => BinaryOp::Div,
+            AssignOp::ModAssign => BinaryOp::Mod,
+            AssignOp::ShlAssign => BinaryOp::Shl,
+            AssignOp::ShrAssign => BinaryOp::Shr,
+            AssignOp::UShrAssign => BinaryOp::Ushr,
+            AssignOp::BitAndAssign => BinaryOp::BitAnd,
+            AssignOp::BitOrAssign => BinaryOp::BitOr,
+            AssignOp::BitXorAssign => BinaryOp::BitXor,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

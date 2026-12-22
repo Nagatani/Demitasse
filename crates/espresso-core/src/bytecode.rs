@@ -186,6 +186,8 @@ pub enum OpCode {
     PushNull,
     Pop,
     Dup,
+    /// スタック上位2要素を複製する（[a, b] -> [a, b, a, b]）
+    Dup2,
 
     LoadLocal(u16),
     StoreLocal(u16),
@@ -289,12 +291,17 @@ pub enum OpCode {
     InstanceOf(TypeTag),
     /// 参照型キャストの実行時チェック（失敗時 ClassCastException）
     CheckCast(TypeTag),
+    /// switch の対象が null なら NullPointerException
+    SwitchNullCheck,
     /// 基本型へのアンボクシング時の null チェック（null なら NullPointerException）
     UnboxCheck,
 
     Call(u16, u8),
-    /// 動的ディスパッチ（method_name の定数プールインデックス, 引数数（this 含む））
-    CallVirtual(u16, u8),
+    /// 動的ディスパッチ（method_name の定数プールインデックス, 引数数（this 含む）,
+    /// レシーバがラムダのときに呼ぶ default メソッドの func_id（なければ `NO_DEFAULT_METHOD`））
+    CallVirtual(u16, u8, u16),
+    /// クラスの static 初期化を（未実行なら）実行する
+    InitClass(u16),
     /// クロージャ生成（func_id, キャプチャ変数数）
     MakeClosure(u16, u8),
     /// クロージャ呼び出し（スタック上に [closure, arg0, ..., argN-1]）
@@ -334,6 +341,38 @@ pub enum OpCode {
     ArrayGetLocal(u16, u16),
     ArraySetLocalPop(u16, u16),
 }
+
+impl OpCode {
+    /// ローカル変数のスロット番号を `f` で付け替える
+    pub(crate) fn remap_locals(&mut self, f: impl Fn(u16) -> u16) {
+        match self {
+            OpCode::LoadLocal(s)
+            | OpCode::StoreLocal(s)
+            | OpCode::IncLocalInt(s, _)
+            | OpCode::IncLocalLong(s, _)
+            | OpCode::AddAssignLocalInt(s)
+            | OpCode::AddAssignLocalLong(s)
+            | OpCode::AddAssignLocalDouble(s)
+            | OpCode::JumpIfGeLocalIntConst(s, _, _)
+            | OpCode::JumpIfGtLocalIntConst(s, _, _)
+            | OpCode::LoadLocalModIntConst(s, _)
+            | OpCode::LoadLocalModLongConst(s, _) => *s = f(*s),
+            OpCode::JumpIfGeLocalInt(a, b, _)
+            | OpCode::JumpIfGtLocalInt(a, b, _)
+            | OpCode::JumpIfGeLocalLong(a, b, _)
+            | OpCode::JumpIfGtLocalLong(a, b, _)
+            | OpCode::ArrayGetLocal(a, b)
+            | OpCode::ArraySetLocalPop(a, b) => {
+                *a = f(*a);
+                *b = f(*b);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `OpCode::CallVirtual` で、ラムダに対して呼べる default メソッドがないことを表す値
+pub const NO_DEFAULT_METHOD: u16 = u16::MAX;
 
 /// 1つの関数に対応するバイトコードチャンク
 #[derive(Debug, Clone)]

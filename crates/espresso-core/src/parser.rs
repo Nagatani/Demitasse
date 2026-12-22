@@ -3132,16 +3132,31 @@ impl Parser {
                     UpdateOp::Dec
                 };
                 self.advance();
-                let (name, name_span) = self.expect_ident("変数名")?;
-                Some(Expr {
-                    kind: ExprKind::Update {
-                        name,
-                        name_span,
-                        op,
-                        is_prefix: true,
-                    },
-                    span: start.merge(name_span),
-                })
+                let operand = self.parse_unary()?;
+                let span = start.merge(operand.span);
+                match operand.kind {
+                    ExprKind::Ident(name) => Some(Expr {
+                        kind: ExprKind::Update {
+                            name,
+                            name_span: operand.span,
+                            op,
+                            is_prefix: true,
+                        },
+                        span,
+                    }),
+                    ExprKind::Index { .. } | ExprKind::FieldAccess { .. } => Some(Expr {
+                        kind: ExprKind::UpdatePlace {
+                            target: Box::new(operand),
+                            op,
+                            is_prefix: true,
+                        },
+                        span,
+                    }),
+                    _ => {
+                        self.error("'++' / '--' は変数に対してのみ使用できます", operand.span);
+                        None
+                    }
+                }
             }
             TokenKind::LParen if self.is_primitive_cast() => {
                 self.advance(); // '('
@@ -3187,42 +3202,15 @@ impl Parser {
                                 span: expr.span.merge(op_span),
                             };
                         }
-                        ExprKind::Index { target, index } => {
-                            let assign_op = if op == UpdateOp::Inc {
-                                AssignOp::AddAssign
-                            } else {
-                                AssignOp::SubAssign
-                            };
+                        ExprKind::Index { .. } | ExprKind::FieldAccess { .. } => {
+                            let span = expr.span.merge(op_span);
                             expr = Expr {
-                                kind: ExprKind::IndexAssign {
-                                    target,
-                                    index,
-                                    op: assign_op,
-                                    value: Box::new(Expr {
-                                        kind: ExprKind::IntLit(1),
-                                        span: op_span,
-                                    }),
+                                kind: ExprKind::UpdatePlace {
+                                    target: Box::new(expr),
+                                    op,
+                                    is_prefix: false,
                                 },
-                                span: expr.span.merge(op_span),
-                            };
-                        }
-                        ExprKind::FieldAccess { target, name } => {
-                            let assign_op = if op == UpdateOp::Inc {
-                                AssignOp::AddAssign
-                            } else {
-                                AssignOp::SubAssign
-                            };
-                            expr = Expr {
-                                kind: ExprKind::FieldAssign {
-                                    target,
-                                    name,
-                                    op: assign_op,
-                                    value: Box::new(Expr {
-                                        kind: ExprKind::IntLit(1),
-                                        span: op_span,
-                                    }),
-                                },
-                                span: expr.span.merge(op_span),
+                                span,
                             };
                         }
                         _ => {

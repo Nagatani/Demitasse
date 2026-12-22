@@ -2,7 +2,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use espresso_core::bytecode::{BuiltinId, BytecodeProgram, Constant, OpCode, TypeTag};
+use espresso_core::bytecode::{
+    BuiltinId, BytecodeProgram, Constant, OpCode, TypeTag, NO_DEFAULT_METHOD,
+};
 use espresso_core::diagnostic::Diagnostic;
 use espresso_core::types::ElemType;
 
@@ -186,6 +188,12 @@ impl Vm {
         let idx = cid as usize;
         if idx < self.initialized_classes.len() && !self.initialized_classes[idx] {
             self.initialized_classes[idx] = true;
+            // JLS 12.4.1: 親クラスを先に初期化する
+            if let Some(parent) = self.program.classes[idx].parent {
+                if let Some(err) = self.ensure_class_initialized(parent, line) {
+                    return Some(err);
+                }
+            }
             if let Some(fid) = self.program.classes[idx].clinit_func_id {
                 let closure = ClosureValue::Function {
                     func_id: fid,
@@ -1110,6 +1118,10 @@ impl Vm {
                     self.stack.push(top);
                 }
             }
+            OpCode::Dup2 => {
+                let start = self.stack.len().saturating_sub(2);
+                self.stack.extend_from_within(start..);
+            }
             OpCode::LoadLocal(slot) => {
                 let val = self.frames[frame_idx].locals[slot as usize].clone();
                 self.stack.push(val);
@@ -1623,6 +1635,21 @@ impl Vm {
                     );
                 }
             }
+            OpCode::InitClass(cid) => {
+                if let Some(err) = self.ensure_class_initialized(cid, line) {
+                    return Some(err);
+                }
+            }
+            OpCode::SwitchNullCheck => {
+                if matches!(self.stack.last(), Some(Value::Null)) {
+                    self.stack.pop();
+                    return self.raise_exception(
+                        "NullPointerException",
+                        "null を switch の対象にすることはできません（NullPointerException）".to_string(),
+                        line,
+                    );
+                }
+            }
             OpCode::UnboxCheck => {
                 if matches!(self.stack.last(), Some(Value::Null)) {
                     self.stack.pop();
@@ -1676,7 +1703,7 @@ impl Vm {
                     }
                 }
             }
-            OpCode::CallVirtual(name_const_idx, argc) => {
+            OpCode::CallVirtual(name_const_idx, argc, default_fid) => {
                 let argc_usize = argc as usize;
                 let recv_idx = self.stack.len().saturating_sub(argc_usize);
                 let recv = self.stack.get(recv_idx).cloned().unwrap_or(Value::Null);
@@ -1699,18 +1726,9 @@ impl Vm {
                         }
                     }
                     Value::Closure(closure) => {
-                        let default_fid = self.program.classes.iter().find_map(|cls| {
-                            cls.vtable.iter().find_map(|(k, fid)| {
-                                if k == &method_name {
-                                    let code = &self.program.functions[*fid as usize].code;
-                                    if !matches!(code.as_slice(), [] | [OpCode::ReturnVoid]) {
-                                        return Some(*fid);
-                                    }
-                                }
-                                None
-                            })
-                        });
-                        if let Some(fid) = default_fid {
+                        // ラムダ自身は抽象メソッドの実装なので、default メソッドだけを関数として呼ぶ
+                        if default_fid != NO_DEFAULT_METHOD {
+                            let fid = default_fid;
                             if let Some(err) = self.invoke_function(fid, argc, line) {
                                 return Some(err);
                             }
@@ -4359,7 +4377,8 @@ impl Vm {
                 Some(Value::Array(_)) => "Array".to_string(),
                 _ => "Object".to_string(),
             };
-            return Ok(Value::str(cname));
+            // 同じクラスの Class オブジェクトは同一なので、`==` で比較できるようにする
+            return Ok(Value::Str(self.intern_string(&cname)));
         }
         if name == "Class::getSimpleName" {
             let s = args.first().map(|v| v.to_java_string()).unwrap_or_default();

@@ -515,28 +515,21 @@ impl<'a> Lexer<'a> {
             }
             let ch = self.advance_char().unwrap();
             if ch == '\\' {
+                // エスケープの展開は字下げを取り除いた後に行う（JLS 3.10.6）
                 match self.advance_char() {
-                    Some('n') => raw.push('\n'),
-                    Some('r') => raw.push('\r'),
-                    Some('t') => raw.push('\t'),
-                    Some('\\') => raw.push('\\'),
-                    Some('"') => raw.push('"'),
-                    Some('\'') => raw.push('\''),
-                    Some('b') => raw.push('\x08'),
-                    Some('f') => raw.push('\x0C'),
                     Some('u') => {
                         if let Some(c) = self.lex_unicode_escape(start, line, col) {
                             raw.push(c);
                         }
                     }
-                    Some('\n') => {} // line continuation
+                    Some('\r') => raw.push_str("\\\n"),
                     Some(other) => {
                         raw.push('\\');
                         raw.push(other);
                     }
                     None => break,
                 }
-            } else {
+            } else if ch != '\r' {
                 raw.push(ch);
             }
         }
@@ -547,25 +540,32 @@ impl<'a> Lexer<'a> {
             ));
             return None;
         }
-        // Strip common incidental indentation (Java text block rule)
+        // Strip common incidental indentation (Java text block rule).
+        // The last line counts even when blank: the position of the closing delimiter matters.
         let lines: Vec<&str> = raw.split('\n').collect();
+        let last = lines.len() - 1;
+        let indent_of = |l: &str| l.len() - l.trim_start_matches([' ', '\t']).len();
         let min_indent = lines
             .iter()
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
+            .enumerate()
+            .filter(|(i, l)| *i == last || !l.trim().is_empty())
+            .map(|(_, l)| indent_of(l))
             .min()
             .unwrap_or(0);
         let stripped: Vec<&str> = lines
             .iter()
-            .map(|l| {
-                if l.len() >= min_indent && l[..min_indent].trim().is_empty() {
-                    &l[min_indent..]
-                } else {
-                    l.trim_start()
-                }
-            })
+            .map(|l| l[min_indent.min(indent_of(l))..].trim_end_matches([' ', '\t']))
             .collect();
-        let result = stripped.join("\n");
+        let result = match unescape_text_block(&stripped.join("\n")) {
+            Ok(s) => s,
+            Err(bad) => {
+                self.diagnostics.push(Diagnostic::lex(
+                    format!("不明なエスケープシーケンス '\\{}' です", bad),
+                    Span::new(start, self.pos, line, col),
+                ));
+                return None;
+            }
+        };
         Some(Token {
             kind: TokenKind::StringLit(result),
             span: Span::new(start, self.pos, line, col),
@@ -912,4 +912,45 @@ impl<'a> Lexer<'a> {
             span: Span::new(start, self.pos, line, col),
         }
     }
+}
+
+/// テキストブロックのエスケープシーケンスを展開する（不明なものは `Err` で返す）
+fn unescape_text_block(s: &str) -> Result<String, char> {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('s') => out.push(' '),
+            Some('b') => out.push('\x08'),
+            Some('f') => out.push('\x0C'),
+            Some(c @ ('\\' | '"' | '\'')) => out.push(c),
+            Some('\n') => {} // line continuation
+            Some(d @ '0'..='7') => {
+                let max_len = if d <= '3' { 3 } else { 2 };
+                let mut v = d.to_digit(8).unwrap_or(0);
+                let mut len = 1;
+                while len < max_len {
+                    match chars.peek().and_then(|c| c.to_digit(8)) {
+                        Some(n) => {
+                            v = v * 8 + n;
+                            chars.next();
+                            len += 1;
+                        }
+                        None => break,
+                    }
+                }
+                out.extend(char::from_u32(v));
+            }
+            Some(other) => return Err(other),
+            None => {}
+        }
+    }
+    Ok(out)
 }

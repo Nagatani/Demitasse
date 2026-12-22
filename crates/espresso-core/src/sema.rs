@@ -12,6 +12,8 @@ pub struct TypedProgram {
     pub classes: Vec<ClassMeta>,
     pub global_count: u16,
     pub global_owner_class: Vec<Option<u16>>,
+    /// func_id ごとの（所属クラス, static か）。ラムダなど、どのクラスにも属さない関数は `None`
+    pub function_owners: Vec<Option<(u16, bool)>>,
     pub init_function: Option<u16>,
     pub entry_function: u16,
 }
@@ -19,11 +21,18 @@ pub struct TypedProgram {
 #[derive(Debug, Clone)]
 pub struct TypedFunction {
     pub name: String,
+    /// 引数の数（ラムダでは、捕捉した変数の数を含む）
     pub param_count: u8,
+    /// ラムダが捕捉した変数の数。本体では `CAPTURE_SLOT_BASE + i` 番のスロットとして参照する
+    pub capture_count: u8,
     pub local_count: u16,
     pub return_type: Type,
     pub body: Vec<TypedStmt>,
 }
+
+/// ラムダが捕捉した変数に、解析中だけ割り当てる仮のスロット番号の先頭
+/// （捕捉する数は本体を解析し終えるまで決まらないため、コンパイル時に実際の番号へ付け替える）
+pub const CAPTURE_SLOT_BASE: u16 = 0x8000;
 
 #[derive(Debug, Clone)]
 pub struct TypedStmt {
@@ -158,13 +167,18 @@ pub enum TypedExprKind {
     GlobalGet(u16),
     GlobalSet {
         slot: u16,
-        op: AssignOp,
         value: Box<TypedExpr>,
     },
-    GlobalUpdate {
-        slot: u16,
-        op: UpdateOp,
-        is_prefix: bool,
+    /// 複合代入と `++` / `--`（`calc_ty` で計算し、式の型へ暗黙に縮小変換する）
+    CompoundAssign {
+        place: TypedPlace,
+        op: BinaryOp,
+        calc_ty: Type,
+        value: Box<TypedExpr>,
+        /// 対象が byte / short なら 8 / 16、それ以外は 0
+        narrow_bits: u8,
+        /// true なら、式の値は変更前の値になる
+        is_postfix: bool,
     },
     IntToDouble(Box<TypedExpr>),
     DoubleToInt(Box<TypedExpr>),
@@ -249,7 +263,6 @@ pub enum TypedExprKind {
     ArraySet {
         target: Box<TypedExpr>,
         index: Box<TypedExpr>,
-        op: AssignOp,
         value: Box<TypedExpr>,
     },
     ArrayLen(Box<TypedExpr>),
@@ -265,13 +278,14 @@ pub enum TypedExprKind {
     SetField {
         target: Box<TypedExpr>,
         field_idx: u16,
-        op: AssignOp,
         value: Box<TypedExpr>,
     },
     CallVirtual {
         receiver: Box<TypedExpr>,
         method_name: String,
         args: Vec<TypedExpr>,
+        /// 呼び出し先がインターフェースの default メソッドなら、その func_id
+        default_func: Option<u16>,
     },
     MakeClosure {
         func_id: u16,
@@ -285,6 +299,21 @@ pub enum TypedExprKind {
         selector: Box<TypedExpr>,
         selector_slot: u16,
         arms: Vec<TypedSwitchExprArm>,
+    },
+}
+
+/// 複合代入の対象
+#[derive(Debug, Clone)]
+pub enum TypedPlace {
+    Local(u16),
+    Global(u16),
+    Field {
+        target: Box<TypedExpr>,
+        field_idx: u16,
+    },
+    Array {
+        target: Box<TypedExpr>,
+        index: Box<TypedExpr>,
     },
 }
 
@@ -305,6 +334,9 @@ struct FieldInfo {
     name: String,
     idx: u16,
     ty: Type,
+    narrow_bits: u8,
+    /// `Integer` などのラッパー型（既定値は null）
+    is_boxed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -322,6 +354,7 @@ struct GlobalVar {
     slot: u16,
     ty: Type,
     is_final: bool,
+    narrow_bits: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -385,13 +418,60 @@ struct LocalVar {
     generic_arg0: Option<Type>,
 }
 
+struct CaptureFrame {
+    scopes: Vec<HashMap<String, LocalVar>>,
+    /// （囲む関数でのスロット, 変数名）
+    captures: Vec<(u16, String)>,
+}
+
+/// 複合代入・`++` / `--` の右辺
+struct CompoundRhs {
+    assign_op: AssignOp,
+    op: BinaryOp,
+    value: TypedExpr,
+    is_update: bool,
+    is_postfix: bool,
+}
+
+impl CompoundRhs {
+    /// 単純代入なら `None`
+    fn assign(op: AssignOp, value: &TypedExpr) -> Option<Self> {
+        op.binary_op().map(|bin_op| Self {
+            assign_op: op,
+            op: bin_op,
+            value: value.clone(),
+            is_update: false,
+            is_postfix: false,
+        })
+    }
+
+    fn update(op: UpdateOp, is_prefix: bool, line: u32) -> Self {
+        let (assign_op, bin_op) = match op {
+            UpdateOp::Inc => (AssignOp::AddAssign, BinaryOp::Add),
+            UpdateOp::Dec => (AssignOp::SubAssign, BinaryOp::Sub),
+        };
+        Self {
+            assign_op,
+            op: bin_op,
+            value: TypedExpr {
+                kind: TypedExprKind::IntLit(1),
+                ty: Type::Int,
+                line,
+            },
+            is_update: true,
+            is_postfix: !is_prefix,
+        }
+    }
+}
+
 pub struct Analyzer {
     functions: HashMap<String, Vec<FuncSig>>,
     globals: HashMap<String, GlobalVar>,
     next_global_slot: u16,
     next_func_id: u16,
     lambda_functions: Vec<TypedFunction>,
-    outer_capture_env: Option<(Vec<HashMap<String, LocalVar>>, Vec<(u16, String, Type)>)>,
+    /// 解析中のラムダを囲む関数のスコープと、そこから捕捉した変数（外側から順に積む）
+    capture_stack: Vec<CaptureFrame>,
     classes: Vec<ClassInfo>,
     class_name_to_id: HashMap<String, u16>,
     active_type_params: Vec<HashMap<String, Type>>,
@@ -420,7 +500,7 @@ impl Analyzer {
             next_global_slot: 0,
             next_func_id: 0,
             lambda_functions: Vec::new(),
-            outer_capture_env: None,
+            capture_stack: Vec::new(),
             classes: Vec::new(),
             class_name_to_id: HashMap::new(),
             active_type_params: Vec::new(),
@@ -698,6 +778,7 @@ impl Analyzer {
                     slot,
                     ty: gty,
                     is_final: g.is_final,
+                    narrow_bits: narrow_bits_of(&g.ty),
                 },
             );
             global_init_list.push((slot, gty, g.init.clone(), g.span, g.name.clone(), g.is_static));
@@ -707,7 +788,7 @@ impl Analyzer {
         let mut class_method_func_ids: Vec<Vec<u16>> = vec![Vec::new(); program.classes.len()];
 
         // Resolve own fields & ctor & own methods first
-        let mut own_fields_all: Vec<Vec<(String, Type, bool, Span)>> =
+        let mut own_fields_all: Vec<Vec<(String, Type, u8, bool)>> =
             vec![Vec::new(); program.classes.len()];
         let mut own_methods_all: Vec<Vec<(String, ClassMethodInfo, bool, bool, Span)>> =
             vec![Vec::new(); program.classes.len()];
@@ -751,6 +832,7 @@ impl Analyzer {
                             slot,
                             ty: fty,
                             is_final: f.is_final,
+                            narrow_bits: narrow_bits_of(&f.ty),
                         },
                     );
                     if cls.is_enum {
@@ -761,7 +843,8 @@ impl Analyzer {
                         class_static_inits[i].push((slot, fty, f.init.clone(), f.span, f.name.clone()));
                     }
                 } else {
-                    own_fields_all[i].push((f.name.clone(), fty, f.is_final, f.span));
+                    let is_boxed = f.ty.dims == 0 && f.ty.base.is_boxed_primitive();
+                    own_fields_all[i].push((f.name.clone(), fty, narrow_bits_of(&f.ty), is_boxed));
                 }
             }
 
@@ -842,12 +925,14 @@ impl Analyzer {
             }
 
             for &cid in &chain {
-                for (fname, fty, _is_final, _) in &own_fields_all[cid] {
+                for (fname, fty, narrow_bits, is_boxed) in &own_fields_all[cid] {
                     let idx = flat_fields.len() as u16;
                     flat_fields.push(FieldInfo {
                         name: fname.clone(),
                         idx,
                         ty: *fty,
+                        narrow_bits: *narrow_bits,
+                        is_boxed: *is_boxed,
                     });
                 }
                 for (mname, minfo, is_static, is_override, span) in &own_methods_all[cid] {
@@ -1065,7 +1150,6 @@ impl Analyzer {
                     kind: TypedStmtKind::ExprStmt(TypedExpr {
                         kind: TypedExprKind::GlobalSet {
                             slot,
-                            op: AssignOp::Assign,
                             value: Box::new(val_expr),
                         },
                         ty: gty,
@@ -1087,6 +1171,7 @@ impl Analyzer {
             typed_functions.push(TypedFunction {
                 name: "<clinit>".to_string(),
                 param_count: 0,
+                capture_count: 0,
                 local_count: self.max_slot,
                 return_type: Type::Void,
                 body: init_body,
@@ -1125,7 +1210,6 @@ impl Analyzer {
                     kind: TypedStmtKind::ExprStmt(TypedExpr {
                         kind: TypedExprKind::GlobalSet {
                             slot,
-                            op: AssignOp::Assign,
                             value: Box::new(val_expr),
                         },
                         ty: gty,
@@ -1147,12 +1231,27 @@ impl Analyzer {
             typed_functions.push(TypedFunction {
                 name: format!("<clinit:{}>", cls.name),
                 param_count: 0,
+                capture_count: 0,
                 local_count: self.max_slot,
                 return_type: Type::Void,
                 body,
             });
             typed_functions.extend(std::mem::take(&mut self.lambda_functions));
             class_clinit_ids[i] = Some(clinit_id);
+        }
+
+        let mut function_owners: Vec<Option<(u16, bool)>> = vec![None; typed_functions.len()];
+        for (method, sig) in program.methods.iter().zip(top_func_sigs.iter()) {
+            let owner = method.enclosing_class.as_ref().and_then(|c| self.class_name_to_id.get(c));
+            function_owners[sig.id as usize] = owner.map(|&cid| (cid, method.is_static));
+        }
+        for (i, cls) in program.classes.iter().enumerate() {
+            for ctor in &self.classes[i].constructors {
+                function_owners[ctor.func_id as usize] = Some((i as u16, false));
+            }
+            for (m, &fid) in cls.methods.iter().zip(&class_method_func_ids[i]) {
+                function_owners[fid as usize] = Some((i as u16, m.is_static));
+            }
         }
 
         // Build ClassMeta for VM
@@ -1165,7 +1264,7 @@ impl Analyzer {
                 let field_defaults = c
                     .fields
                     .iter()
-                    .map(|f| type_to_default_elem(f.ty))
+                    .map(|f| if f.is_boxed { ElemType::Object } else { type_to_default_elem(f.ty) })
                     .collect();
                 let vtable = c.vtable_entries.clone();
                 ClassMeta {
@@ -1188,6 +1287,7 @@ impl Analyzer {
                 classes: class_metas,
                 global_count: self.next_global_slot,
                 global_owner_class,
+                function_owners,
                 init_function,
                 entry_function: entry_id,
             })
@@ -1209,6 +1309,7 @@ impl Analyzer {
         self.current_return_type = Type::Void;
         self.loop_depth = 0;
         self.switch_depth = 0;
+        self.in_static_method = false;
 
         let ctor_throws = self.classes[cid as usize].constructors[ctor_idx].throws.clone();
         self.handled_exceptions.push(ctor_throws);
@@ -1246,7 +1347,6 @@ impl Analyzer {
                                 line: f.span.line,
                             }),
                             field_idx,
-                            op: AssignOp::Assign,
                             value: Box::new(coerced),
                         },
                         ty: fty,
@@ -1264,29 +1364,55 @@ impl Analyzer {
             self.pop_scope();
         }
 
+        // `super(...)` を省略したときに補う、親クラスの引数なしコンストラクタの呼び出し
+        let implicit_super = self.classes[cid as usize].parent.and_then(|pid| {
+            let line = ctor_opt.map_or(cls.span.line, |c| c.span.line);
+            let outer = self.super_outer_arg(pid, line);
+            let outer_ty = outer.as_ref().map(|a| a.ty);
+            let p_ctor = self.classes[pid as usize]
+                .constructors
+                .iter()
+                .find(|c| c.params.iter().copied().eq(outer_ty))?;
+            let mut args = vec![TypedExpr {
+                kind: TypedExprKind::LocalGet(0),
+                ty: Type::Class(cid),
+                line,
+            }];
+            args.extend(outer);
+            Some(TypedStmt {
+                kind: TypedStmtKind::ExprStmt(TypedExpr {
+                    kind: TypedExprKind::CallUser {
+                        func_id: p_ctor.func_id,
+                        args,
+                    },
+                    ty: Type::Void,
+                    line,
+                }),
+                line,
+            })
+        });
+
         if let Some(ctor) = ctor_opt {
             let mut stmts_iter = ctor.body.iter().peekable();
-            let starts_with_this_ctor = stmts_iter.peek().is_some_and(|first| {
-                matches!(
-                    first.kind,
-                    StmtKind::ExprStmt(Expr {
-                        kind: ExprKind::ThisCtorCall { .. },
-                        ..
-                    })
-                )
-            });
-            let starts_with_super_ctor = stmts_iter.peek().is_some_and(|first| {
-                matches!(
-                    first.kind,
-                    StmtKind::ExprStmt(Expr {
-                        kind: ExprKind::SuperCtorCall { .. },
-                        ..
-                    })
-                )
-            });
+            // 内部クラス用に合成した `this.__outer = __outer` は、親のコンストラクタより先に行う
+            if let Some(s) = stmts_iter.next_if(|s| {
+                matches!(&s.kind, StmtKind::ExprStmt(Expr { kind: ExprKind::FieldAssign { name, .. }, .. })
+                    if name == "__outer")
+            }) {
+                body.push(self.analyze_stmt(s));
+            }
+            let first_is = |pred: fn(&ExprKind) -> bool, first: Option<&&Stmt>| {
+                first.is_some_and(|s| matches!(&s.kind, StmtKind::ExprStmt(e) if pred(&e.kind)))
+            };
+            let starts_with_this_ctor =
+                first_is(|k| matches!(k, ExprKind::ThisCtorCall { .. }), stmts_iter.peek());
+            let starts_with_super_ctor =
+                first_is(|k| matches!(k, ExprKind::SuperCtorCall { .. }), stmts_iter.peek());
             if starts_with_this_ctor || starts_with_super_ctor {
                 let s = stmts_iter.next().unwrap();
                 body.push(self.analyze_stmt(s));
+            } else {
+                body.extend(implicit_super);
             }
             if !starts_with_this_ctor {
                 body.extend(field_init_stmts);
@@ -1295,31 +1421,7 @@ impl Analyzer {
                 body.push(self.analyze_stmt(s));
             }
         } else {
-            // Default constructor: call parent's 0-arg constructor if parent exists
-            if let Some(pid) = self.classes[cid as usize].parent {
-                if let Some(p_ctor) = self.classes[pid as usize]
-                    .constructors
-                    .iter()
-                    .find(|c| c.params.is_empty())
-                    .cloned()
-                {
-                    body.push(TypedStmt {
-                        kind: TypedStmtKind::ExprStmt(TypedExpr {
-                            kind: TypedExprKind::CallUser {
-                                func_id: p_ctor.func_id,
-                                args: vec![TypedExpr {
-                                    kind: TypedExprKind::LocalGet(0),
-                                    ty: Type::Class(cid),
-                                    line: cls.span.line,
-                                }],
-                            },
-                            ty: Type::Void,
-                            line: cls.span.line,
-                        }),
-                        line: cls.span.line,
-                    });
-                }
-            }
+            body.extend(implicit_super);
             body.extend(field_init_stmts);
         }
 
@@ -1329,10 +1431,91 @@ impl Analyzer {
         TypedFunction {
             name: format!("{}::<init>#{}", cls.name, ctor_idx),
             param_count: (ctor_params.len() + 1) as u8,
+            capture_count: 0,
             local_count: self.max_slot,
             return_type: Type::Void,
             body,
         }
+    }
+
+    fn has_this(&self) -> bool {
+        self.lookup_var("this").is_some() || self.is_outer_capture_var("this")
+    }
+
+    /// `this.` を省略したフィールド参照を解決する（内部クラスでは外側のインスタンスも探す）。
+    /// 戻り値は（フィールドを持つオブジェクト, フィールド）
+    fn resolve_implicit_field(&mut self, name: &str, span: Span) -> Option<(TypedExpr, FieldInfo)> {
+        if !self.has_this() {
+            return None;
+        }
+        let mut cid = self.current_class?;
+        let mut path = Vec::new();
+        let finfo = loop {
+            if let Some(f) = self.lookup_class_field(cid, name) {
+                break f;
+            }
+            let outer = self.lookup_class_field(cid, "__outer")?;
+            let Type::Class(outer_cid) = outer.ty else {
+                return None;
+            };
+            path.push(outer);
+            cid = outer_cid;
+        };
+        let this_slot = self.resolve_this_slot(span);
+        let mut target = TypedExpr {
+            kind: TypedExprKind::LocalGet(this_slot),
+            ty: self.current_class.map_or(Type::Error, Type::Class),
+            line: span.line,
+        };
+        for outer in path {
+            target = TypedExpr {
+                kind: TypedExprKind::GetField {
+                    target: Box::new(target),
+                    field_idx: outer.idx,
+                },
+                ty: outer.ty,
+                line: span.line,
+            };
+        }
+        Some((target, finfo))
+    }
+
+    /// `new Inner(...)` に渡す外側のインスタンス（`Inner` が内部クラスで、囲むクラスの中にいるとき）
+    fn implicit_outer_arg(&mut self, cid: u16, span: Span) -> Option<TypedExpr> {
+        let outer_ty = self.lookup_class_field(cid, "__outer")?.ty;
+        let Type::Class(outer_cid) = outer_ty else {
+            return None;
+        };
+        let cur = self.current_class.filter(|_| self.has_this())?;
+        if self.is_subclass(cur, outer_cid) {
+            let slot = self.resolve_this_slot(span);
+            return Some(TypedExpr {
+                kind: TypedExprKind::LocalGet(slot),
+                ty: Type::Class(cur),
+                line: span.line,
+            });
+        }
+        let (target, finfo) = self.resolve_implicit_field("__outer", span)?;
+        (finfo.ty == outer_ty).then(|| TypedExpr {
+            kind: TypedExprKind::GetField {
+                target: Box::new(target),
+                field_idx: finfo.idx,
+            },
+            ty: outer_ty,
+            line: span.line,
+        })
+    }
+
+    /// 内部クラスのコンストラクタから、同じく内部クラスである親へ引き渡す外側のインスタンス
+    fn super_outer_arg(&self, parent: u16, line: u32) -> Option<TypedExpr> {
+        let outer = self.lookup_var("__outer")?;
+        self.lookup_class_field(parent, "__outer")
+            .filter(|f| f.ty == outer.ty)
+            .map(|_| TypedExpr {
+                kind: TypedExprKind::LocalGet(outer.slot),
+                ty: outer.ty,
+                line,
+            })
     }
 
     fn analyze_class_method(
@@ -1348,6 +1531,7 @@ impl Analyzer {
         self.current_return_type = minfo.return_type;
         self.loop_depth = 0;
         self.switch_depth = 0;
+        self.in_static_method = false;
 
         self.handled_exceptions.push(minfo.throws.clone());
         self.push_scope();
@@ -1406,6 +1590,7 @@ impl Analyzer {
         TypedFunction {
             name: format!("{}::{}", cls.name, method.name),
             param_count: (method.params.len() + 1) as u8,
+            capture_count: 0,
             local_count: self.max_slot,
             return_type: minfo.return_type,
             body,
@@ -1472,6 +1657,7 @@ impl Analyzer {
         TypedFunction {
             name: method.name.clone(),
             param_count,
+            capture_count: 0,
             local_count: self.max_slot,
             return_type: sig.return_type,
             body,
@@ -1626,8 +1812,8 @@ impl Analyzer {
                         }
                     }
                 }
-                if matches!(ty.base, TypeAnn::Byte | TypeAnn::Short) && ty.dims == 0 {
-                    let bits = if ty.base == TypeAnn::Byte { 8 } else { 16 };
+                let bits = narrow_bits_of(ty);
+                if bits != 0 {
                     if let Some(scope) = self.scopes.last_mut() {
                         if let Some(lv) = scope.get_mut(name) {
                             lv.narrow_bits = bits;
@@ -2276,57 +2462,14 @@ impl Analyzer {
                         ty,
                         line,
                     }
-                } else if let Some((cid, finfo)) = self.lookup_current_class_field(name) {
+                } else if let Some((target, finfo)) = self.resolve_implicit_field(name, expr.span) {
                     TypedExpr {
                         kind: TypedExprKind::GetField {
-                            target: Box::new(TypedExpr {
-                                kind: TypedExprKind::LocalGet(0),
-                                ty: Type::Class(cid),
-                                line,
-                            }),
+                            target: Box::new(target),
                             field_idx: finfo.idx,
                         },
                         ty: finfo.ty,
                         line,
-                    }
-                } else if let Some((cid, outer_finfo)) = self.lookup_current_class_field("__outer") {
-                    if let Type::Class(outer_cid) = outer_finfo.ty {
-                        if let Some(ofinfo) = self.lookup_class_field(outer_cid, name) {
-                            let outer_expr = TypedExpr {
-                                kind: TypedExprKind::GetField {
-                                    target: Box::new(TypedExpr {
-                                        kind: TypedExprKind::LocalGet(0),
-                                        ty: Type::Class(cid),
-                                        line,
-                                    }),
-                                    field_idx: outer_finfo.idx,
-                                },
-                                ty: Type::Class(outer_cid),
-                                line,
-                            };
-                            return TypedExpr {
-                                kind: TypedExprKind::GetField {
-                                    target: Box::new(outer_expr),
-                                    field_idx: ofinfo.idx,
-                                },
-                                ty: ofinfo.ty,
-                                line,
-                            };
-                        }
-                    }
-                    if let Some(gvar) = self.lookup_global_or_static_field(name) {
-                        TypedExpr {
-                            kind: TypedExprKind::GlobalGet(gvar.slot),
-                            ty: gvar.ty,
-                            line,
-                        }
-                    } else {
-                        self.error(format!("未定義の変数 '{}' です", name), expr.span);
-                        TypedExpr {
-                            kind: TypedExprKind::NullLit,
-                            ty: Type::Error,
-                            line,
-                        }
                     }
                 } else if let Some(gvar) = self.lookup_global_or_static_field(name) {
                     TypedExpr {
@@ -2335,7 +2478,7 @@ impl Analyzer {
                         line,
                     }
                 } else {
-                    if self.current_class.is_none()
+                    if !self.has_this()
                         && self.classes.iter().any(|c| c.fields.iter().any(|f| f.name == *name))
                     {
                         self.error(
@@ -2705,6 +2848,15 @@ impl Analyzer {
                             expr.span,
                         );
                     }
+                    if var.narrow_bits != 0 {
+                        return self.build_compound_assign(
+                            TypedPlace::Local(var.slot),
+                            var.ty,
+                            var.narrow_bits,
+                            CompoundRhs::update(*op, *is_prefix, line),
+                            expr.span,
+                        );
+                    }
                     TypedExpr {
                         kind: TypedExprKind::Update {
                             slot: var.slot,
@@ -2716,45 +2868,17 @@ impl Analyzer {
                     }
                 }
                 None => {
-                    if let Some(cid) = self.current_class {
-                        if let Some(finfo) = self.classes[cid as usize]
-                            .fields
-                            .iter()
-                            .find(|f| f.name == *name)
-                            .cloned()
-                        {
-                            let assign_op = match op {
-                                UpdateOp::Inc => AssignOp::AddAssign,
-                                UpdateOp::Dec => AssignOp::SubAssign,
-                            };
-                            let one = if finfo.ty == Type::Double {
-                                TypedExpr {
-                                    kind: TypedExprKind::DoubleLit(1.0),
-                                    ty: Type::Double,
-                                    line,
-                                }
-                            } else {
-                                TypedExpr {
-                                    kind: TypedExprKind::IntLit(1),
-                                    ty: Type::Int,
-                                    line,
-                                }
-                            };
-                            return TypedExpr {
-                                kind: TypedExprKind::SetField {
-                                    target: Box::new(TypedExpr {
-                                        kind: TypedExprKind::LocalGet(0),
-                                        ty: Type::Class(cid),
-                                        line,
-                                    }),
-                                    field_idx: finfo.idx,
-                                    op: assign_op,
-                                    value: Box::new(one),
-                                },
-                                ty: finfo.ty,
-                                line,
-                            };
-                        }
+                    if let Some((target, finfo)) = self.resolve_implicit_field(name, expr.span) {
+                        return self.build_compound_assign(
+                            TypedPlace::Field {
+                                target: Box::new(target),
+                                field_idx: finfo.idx,
+                            },
+                            finfo.ty,
+                            finfo.narrow_bits,
+                            CompoundRhs::update(*op, *is_prefix, line),
+                            expr.span,
+                        );
                     }
                     if let Some(gvar) = self.lookup_global_or_static_field(name) {
                         if gvar.is_final {
@@ -2763,15 +2887,13 @@ impl Analyzer {
                                 *name_span,
                             );
                         }
-                        return TypedExpr {
-                            kind: TypedExprKind::GlobalUpdate {
-                                slot: gvar.slot,
-                                op: *op,
-                                is_prefix: *is_prefix,
-                            },
-                            ty: gvar.ty,
-                            line,
-                        };
+                        return self.build_compound_assign(
+                            TypedPlace::Global(gvar.slot),
+                            gvar.ty,
+                            gvar.narrow_bits,
+                            CompoundRhs::update(*op, *is_prefix, line),
+                            expr.span,
+                        );
                     }
                     if self.is_outer_capture_var(name) {
                         self.error(
@@ -2781,7 +2903,7 @@ impl Analyzer {
                             ),
                             *name_span,
                         );
-                    } else if self.current_class.is_none()
+                    } else if !self.has_this()
                         && self.classes.iter().any(|c| c.fields.iter().any(|f| f.name == *name))
                     {
                         self.error(
@@ -2801,6 +2923,21 @@ impl Analyzer {
                     }
                 }
             },
+            ExprKind::UpdatePlace { target, op, is_prefix } => {
+                let rhs = CompoundRhs::update(*op, *is_prefix, line);
+                match &target.kind {
+                    ExprKind::FieldAccess { target, name } => {
+                        self.analyze_field_compound_assign(target, name, rhs, expr.span)
+                    }
+                    ExprKind::Index { target, index } => {
+                        self.analyze_index_compound_assign(target, index, rhs, expr.span)
+                    }
+                    _ => {
+                        self.error("'++' / '--' は変数に対してのみ使用できます", expr.span);
+                        error_typed_expr(line)
+                    }
+                }
+            }
             ExprKind::Assign {
                 name,
                 name_span,
@@ -2811,7 +2948,19 @@ impl Analyzer {
                 let var = match self.lookup_var_mut(name) {
                     Some(v) => v.clone(),
                     None => {
-                        if let Some((cid, finfo)) = self.lookup_current_class_field(name) {
+                        if let Some((target, finfo)) = self.resolve_implicit_field(name, expr.span) {
+                            if let Some(rhs) = CompoundRhs::assign(*op, &tv) {
+                                return self.build_compound_assign(
+                                    TypedPlace::Field {
+                                        target: Box::new(target),
+                                        field_idx: finfo.idx,
+                                    },
+                                    finfo.ty,
+                                    finfo.narrow_bits,
+                                    rhs,
+                                    expr.span,
+                                );
+                            }
                             let coerced = self.coerce_for_assignment(
                                 tv,
                                 finfo.ty,
@@ -2820,13 +2969,8 @@ impl Analyzer {
                             );
                             return TypedExpr {
                                 kind: TypedExprKind::SetField {
-                                    target: Box::new(TypedExpr {
-                                        kind: TypedExprKind::LocalGet(0),
-                                        ty: Type::Class(cid),
-                                        line,
-                                    }),
+                                    target: Box::new(target),
                                     field_idx: finfo.idx,
-                                    op: *op,
                                     value: Box::new(coerced),
                                 },
                                 ty: finfo.ty,
@@ -2840,15 +2984,20 @@ impl Analyzer {
                                     *name_span,
                                 );
                             }
-                            let coerced = if *op == AssignOp::AddAssign && gvar.ty == Type::String {
-                                to_string_if_needed(tv)
-                            } else {
-                                self.coerce_for_assignment(tv, gvar.ty, value.span, &format!("変数 '{}'", name))
-                            };
+                            if let Some(rhs) = CompoundRhs::assign(*op, &tv) {
+                                return self.build_compound_assign(
+                                    TypedPlace::Global(gvar.slot),
+                                    gvar.ty,
+                                    gvar.narrow_bits,
+                                    rhs,
+                                    expr.span,
+                                );
+                            }
+                            let coerced =
+                                self.coerce_for_assignment(tv, gvar.ty, value.span, &format!("変数 '{}'", name));
                             return TypedExpr {
                                 kind: TypedExprKind::GlobalSet {
                                     slot: gvar.slot,
-                                    op: *op,
                                     value: Box::new(coerced),
                                 },
                                 ty: gvar.ty,
@@ -2863,7 +3012,7 @@ impl Analyzer {
                                 ),
                                 *name_span,
                             );
-                        } else if self.current_class.is_none()
+                        } else if !self.has_this()
                             && self.classes.iter().any(|c| c.fields.iter().any(|f| f.name == *name))
                         {
                             self.error(
@@ -2913,157 +3062,38 @@ impl Analyzer {
                     }
                 }
 
-                let coerced = match op {
-                    AssignOp::Assign => {
-                        if let Some(v) = self.lookup_var_mut(name) {
-                            v.initialized = true;
+                if let Some(rhs) = CompoundRhs::assign(*op, &tv) {
+                    return self.build_compound_assign(
+                        TypedPlace::Local(var.slot),
+                        var.ty,
+                        var.narrow_bits,
+                        rhs,
+                        expr.span,
+                    );
+                }
+                if let Some(v) = self.lookup_var_mut(name) {
+                    v.initialized = true;
+                }
+                let coerced = if var.is_boxed && tv.ty == Type::Null {
+                    tv
+                } else {
+                    let coerced = self.coerce_for_assignment(tv, var.ty, value.span, &format!("変数 '{}'", name));
+                    if !var.is_boxed
+                        && matches!(
+                            var.ty,
+                            Type::Int | Type::Long | Type::Float | Type::Double | Type::Char | Type::Boolean
+                        )
+                        && self.may_be_null_boxed(&coerced)
+                    {
+                        let l = coerced.line;
+                        let cty = coerced.ty;
+                        TypedExpr {
+                            kind: TypedExprKind::UnboxCheck(Box::new(coerced)),
+                            ty: cty,
+                            line: l,
                         }
-                        if var.is_boxed && tv.ty == Type::Null {
-                            tv
-                        } else {
-                            let coerced = self.coerce_for_assignment(tv, var.ty, value.span, &format!("変数 '{}'", name));
-                            if !var.is_boxed
-                                && matches!(
-                                    var.ty,
-                                    Type::Int | Type::Long | Type::Float | Type::Double | Type::Char | Type::Boolean
-                                )
-                                && self.may_be_null_boxed(&coerced)
-                            {
-                                let l = coerced.line;
-                                let cty = coerced.ty;
-                                TypedExpr {
-                                    kind: TypedExprKind::UnboxCheck(Box::new(coerced)),
-                                    ty: cty,
-                                    line: l,
-                                }
-                            } else {
-                                coerced
-                            }
-                        }
-                    }
-                    AssignOp::AddAssign if var.ty == Type::String => {
-                        if tv.ty == Type::Void {
-                            self.error("void 型の値は文字列に連結できません", value.span);
-                            tv
-                        } else if tv.ty == Type::String {
-                            tv
-                        } else {
-                            let l = tv.line;
-                            TypedExpr {
-                                kind: TypedExprKind::ToString(Box::new(tv)),
-                                ty: Type::String,
-                                line: l,
-                            }
-                        }
-                    }
-                    _ => {
-                        if var.captured {
-                        self.error(
-                            format!(
-                                "ラムダ式から参照するローカル変数 '{}' は final または実質的に final である必要があります",
-                                name
-                            ),
-                            *name_span,
-                        );
-                    }
-                    if let Some(v) = self.lookup_var_mut(name) {
-                        v.reassigned = true;
-                    }
-                    if !var.ty.is_numeric() && var.ty != Type::Error {
-                            self.error(
-                                format!(
-                                    "複合代入演算子は数値型の変数にのみ使用できます（'{}' は {} 型です）",
-                                    name, var.ty
-                                ),
-                                expr.span,
-                            );
-                        }
-                        if var.ty == Type::Int && tv.ty == Type::Double {
-                            let bin_op = match op {
-                                AssignOp::AddAssign => Some(BinaryOp::Add),
-                                AssignOp::SubAssign => Some(BinaryOp::Sub),
-                                AssignOp::MulAssign => Some(BinaryOp::Mul),
-                                AssignOp::DivAssign => Some(BinaryOp::Div),
-                                AssignOp::ModAssign => Some(BinaryOp::Mod),
-                                _ => None,
-                            };
-                            if let Some(bop) = bin_op {
-                                let lhs = promote_to_double(TypedExpr {
-                                    kind: TypedExprKind::LocalGet(var.slot),
-                                    ty: Type::Int,
-                                    line,
-                                });
-                                let calc = TypedExpr {
-                                    kind: TypedExprKind::Binary {
-                                        op: bop,
-                                        left: Box::new(lhs),
-                                        right: Box::new(tv),
-                                    },
-                                    ty: Type::Double,
-                                    line,
-                                };
-                                let narrowed = TypedExpr {
-                                    kind: TypedExprKind::DoubleToInt(Box::new(calc)),
-                                    ty: Type::Int,
-                                    line,
-                                };
-                                return TypedExpr {
-                                    kind: TypedExprKind::Assign {
-                                        slot: var.slot,
-                                        op: AssignOp::Assign,
-                                        value: Box::new(narrowed),
-                                    },
-                                    ty: Type::Int,
-                                    line,
-                                };
-                            }
-                        }
-                        if var.ty == Type::Int && (var.narrow_bits == 8 || var.narrow_bits == 16) {
-                            let bin_op = match op {
-                                AssignOp::AddAssign => Some(BinaryOp::Add),
-                                AssignOp::SubAssign => Some(BinaryOp::Sub),
-                                AssignOp::MulAssign => Some(BinaryOp::Mul),
-                                AssignOp::DivAssign => Some(BinaryOp::Div),
-                                AssignOp::ModAssign => Some(BinaryOp::Mod),
-                                _ => None,
-                            };
-                            if let Some(bop) = bin_op {
-                                let lhs = TypedExpr {
-                                    kind: TypedExprKind::LocalGet(var.slot),
-                                    ty: Type::Int,
-                                    line,
-                                };
-                                let rhs = self.coerce_for_assignment(tv, Type::Int, value.span, "複合代入の右辺");
-                                let calc = TypedExpr {
-                                    kind: TypedExprKind::Binary {
-                                        op: bop,
-                                        left: Box::new(lhs),
-                                        right: Box::new(rhs),
-                                    },
-                                    ty: Type::Int,
-                                    line,
-                                };
-                                let narrowed = TypedExpr {
-                                    kind: if var.narrow_bits == 8 {
-                                        TypedExprKind::IntToByte(Box::new(calc))
-                                    } else {
-                                        TypedExprKind::IntToShort(Box::new(calc))
-                                    },
-                                    ty: Type::Int,
-                                    line,
-                                };
-                                return TypedExpr {
-                                    kind: TypedExprKind::Assign {
-                                        slot: var.slot,
-                                        op: AssignOp::Assign,
-                                        value: Box::new(narrowed),
-                                    },
-                                    ty: Type::Int,
-                                    line,
-                                };
-                            }
-                        }
-                        self.coerce_for_assignment(tv, var.ty, value.span, &format!("変数 '{}'", name))
+                    } else {
+                        coerced
                     }
                 };
 
@@ -3505,6 +3535,16 @@ impl Analyzer {
                 op,
                 value,
             } => {
+                if *op != AssignOp::Assign {
+                    let place = self.analyze_field_place(target, name, expr.span);
+                    let tv = self.analyze_expr(value);
+                    return match (place, CompoundRhs::assign(*op, &tv)) {
+                        (Some((place, ty, bits)), Some(rhs)) => {
+                            self.build_compound_assign(place, ty, bits, rhs, expr.span)
+                        }
+                        _ => error_typed_expr(line),
+                    };
+                }
                 if let ExprKind::Ident(ref q) = target.kind {
                     if let Some(&cid) = self.class_name_to_id.get(q) {
                         if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
@@ -3515,15 +3555,11 @@ impl Analyzer {
                                     expr.span,
                                 );
                             }
-                            let coerced = if *op == AssignOp::AddAssign && gvar.ty == Type::String {
-                                to_string_if_needed(tv)
-                            } else {
-                                self.coerce_for_assignment(tv, gvar.ty, value.span, &format!("フィールド '{}.{}'", q, name))
-                            };
+                            let coerced =
+                                self.coerce_for_assignment(tv, gvar.ty, value.span, &format!("フィールド '{}.{}'", q, name));
                             return TypedExpr {
                                 kind: TypedExprKind::GlobalSet {
                                     slot: gvar.slot,
-                                    op: *op,
                                     value: Box::new(coerced),
                                 },
                                 ty: gvar.ty,
@@ -3547,21 +3583,16 @@ impl Analyzer {
                                 expr.span,
                             );
                         }
-                        let coerced = if *op == AssignOp::AddAssign && finfo.ty == Type::String {
-                            to_string_if_needed(tv)
-                        } else {
-                            self.coerce_for_assignment(
-                                tv,
-                                finfo.ty,
-                                value.span,
-                                &format!("フィールド '{}'", name),
-                            )
-                        };
+                        let coerced = self.coerce_for_assignment(
+                            tv,
+                            finfo.ty,
+                            value.span,
+                            &format!("フィールド '{}'", name),
+                        );
                         return TypedExpr {
                             kind: TypedExprKind::SetField {
                                 target: Box::new(tt),
                                 field_idx: finfo.idx,
-                                op: *op,
                                 value: Box::new(coerced),
                             },
                             ty: finfo.ty,
@@ -3569,30 +3600,8 @@ impl Analyzer {
                         };
                     }
                 }
-                if tt.ty != Type::Error {
-                    let msg = if tt.ty == Type::String && name == "length" {
-                        "String 型にフィールド '.length' は存在しません（文字列の長さは length ではなく length() メソッドで取得します）".to_string()
-                    } else if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
-                        && name == "length"
-                    {
-                        format!(
-                            "{} 型にフィールド '.length' は存在しません（要素数は length ではなく size() メソッドで取得します）",
-                            self.format_type(tt.ty)
-                        )
-                    } else {
-                        format!(
-                            "{} 型にフィールド '.{}' は存在しません",
-                            self.format_type(tt.ty),
-                            name
-                        )
-                    };
-                    self.error(msg, expr.span);
-                }
-                TypedExpr {
-                    kind: TypedExprKind::NullLit,
-                    ty: Type::Error,
-                    line,
-                }
+                self.report_missing_field(tt.ty, name, expr.span);
+                error_typed_expr(line)
             }
             ExprKind::SuperCtorCall { args } => {
                 let cid = match self.current_class {
@@ -3615,7 +3624,10 @@ impl Analyzer {
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                     }
                 };
-                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let outer = self.super_outer_arg(pid, line);
+                let outer_count = usize::from(outer.is_some());
+                let typed_args: Vec<TypedExpr> =
+                    outer.into_iter().chain(args.iter().map(|a| self.analyze_expr(a))).collect();
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                 let ctors = self.classes[pid as usize].constructors.clone();
                 let matched = match self.resolve_ctor_overload(&ctors, &arg_types) {
@@ -3633,8 +3645,9 @@ impl Analyzer {
                     ty: Type::Class(cid),
                     line,
                 }];
-                for ((ta, &pty), raw) in typed_args.into_iter().zip(matched.params.iter()).zip(args.iter()) {
-                    call_args.push(self.coerce_for_assignment(ta, pty, raw.span, "super(...) の引数"));
+                for (i, (ta, &pty)) in typed_args.into_iter().zip(matched.params.iter()).enumerate() {
+                    let arg_span = i.checked_sub(outer_count).map_or(expr.span, |i| args[i].span);
+                    call_args.push(self.coerce_for_assignment(ta, pty, arg_span, "super(...) の引数"));
                 }
                 TypedExpr {
                     kind: TypedExprKind::CallUser {
@@ -3767,7 +3780,17 @@ impl Analyzer {
                     );
                 }
                 self.check_compact_static_new(class_name, expr.span);
-                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let mut typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                // 外側のメソッドの中の `new Inner(...)` は `this.new Inner(...)` と同じ
+                // （`outer.new Inner(...)` では、構文解析時に outer が先頭の引数になっている）
+                let mut arg_spans: Vec<Span> = args.iter().map(|a| a.span).collect();
+                let outer_given = args.first().is_some_and(|a| a.span.start == expr.span.start);
+                if !outer_given {
+                    if let Some(outer) = self.implicit_outer_arg(cid, expr.span) {
+                        typed_args.insert(0, outer);
+                        arg_spans.insert(0, expr.span);
+                    }
+                }
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                 let ctors = self.classes[cid as usize].constructors.clone();
                 let matched = match self.resolve_ctor_overload(&ctors, &arg_types) {
@@ -3788,11 +3811,11 @@ impl Analyzer {
                     self.check_thrown_exception(ex, expr.span);
                 }
                 let mut checked_args = Vec::with_capacity(args.len());
-                for ((ta, &pty), raw) in typed_args.into_iter().zip(matched.params.iter()).zip(args.iter()) {
+                for ((ta, &pty), arg_span) in typed_args.into_iter().zip(matched.params.iter()).zip(arg_spans) {
                     checked_args.push(self.coerce_for_assignment(
                         ta,
                         pty,
-                        raw.span,
+                        arg_span,
                         &format!("new {} の引数", class_name),
                     ));
                 }
@@ -4360,48 +4383,232 @@ impl Analyzer {
                 op,
                 value,
             } => {
-                let tt = self.analyze_expr(target);
-                let ti = self.analyze_expr(index);
-                let ti = self.coerce_for_assignment(ti, Type::Int, index.span, "配列インデックス");
-                let elem_ty = match tt.ty.array_element_type() {
-                    Some(et) => et,
-                    None => {
-                        if tt.ty != Type::Error {
-                            self.error(
-                                format!("{} 型の値には配列インデックス代入を使用できません", tt.ty),
-                                target.span,
-                            );
+                let (tt, ti, elem_ty) = self.analyze_index_place(target, index);
+                if *op != AssignOp::Assign {
+                    let tv = self.analyze_expr(value);
+                    return match CompoundRhs::assign(*op, &tv) {
+                        Some(rhs) => {
+                            let place = TypedPlace::Array {
+                                target: Box::new(tt),
+                                index: Box::new(ti),
+                            };
+                            self.build_compound_assign(place, elem_ty, 0, rhs, expr.span)
                         }
-                        Type::Error
-                    }
-                };
+                        None => error_typed_expr(line),
+                    };
+                }
                 let tv = self.analyze_expr_with_expected(value, Some(elem_ty));
-                let coerced = match op {
-                    AssignOp::Assign => {
-                        self.coerce_for_assignment(tv, elem_ty, value.span, "配列要素への代入")
-                    }
-                    AssignOp::AddAssign if elem_ty == Type::String => to_string_if_needed(tv),
-                    _ => {
-                        if !elem_ty.is_numeric() && elem_ty != Type::Error {
-                            self.error(
-                                format!("複合代入は数値型の配列要素にのみ使用できます（{} 型）", elem_ty),
-                                expr.span,
-                            );
-                        }
-                        self.coerce_for_assignment(tv, elem_ty, value.span, "配列要素への複合代入")
-                    }
-                };
+                let coerced = self.coerce_for_assignment(tv, elem_ty, value.span, "配列要素への代入");
                 TypedExpr {
                     kind: TypedExprKind::ArraySet {
                         target: Box::new(tt),
                         index: Box::new(ti),
-                        op: *op,
                         value: Box::new(coerced),
                     },
                     ty: elem_ty,
                     line,
                 }
             }
+        }
+    }
+
+    fn report_missing_field(&mut self, ty: Type, name: &str, span: Span) {
+        if ty != Type::Error {
+            let msg = if ty == Type::String && name == "length" {
+                "String 型にフィールド '.length' は存在しません（文字列の長さは length ではなく length() メソッドで取得します）".to_string()
+            } else if matches!(ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+                && name == "length"
+            {
+                format!(
+                    "{} 型にフィールド '.length' は存在しません（要素数は length ではなく size() メソッドで取得します）",
+                    self.format_type(ty)
+                )
+            } else {
+                format!(
+                    "{} 型にフィールド '.{}' は存在しません",
+                    self.format_type(ty),
+                    name
+                )
+            };
+            self.error(msg, span);
+        }
+    }
+
+    /// 代入先としての `target[index]` を解析する（配列, 添字, 要素型）
+    fn analyze_index_place(&mut self, target: &Expr, index: &Expr) -> (TypedExpr, TypedExpr, Type) {
+        let tt = self.analyze_expr(target);
+        let ti = self.analyze_expr(index);
+        let ti = self.coerce_for_assignment(ti, Type::Int, index.span, "配列インデックス");
+        let elem_ty = match tt.ty.array_element_type() {
+            Some(et) => et,
+            None => {
+                if tt.ty != Type::Error {
+                    self.error(
+                        format!("{} 型の値には配列インデックス代入を使用できません", tt.ty),
+                        target.span,
+                    );
+                }
+                Type::Error
+            }
+        };
+        (tt, ti, elem_ty)
+    }
+
+    /// 複合代入の対象としての `target.name` を解析する（対象, 型, narrow_bits）
+    fn analyze_field_place(&mut self, target: &Expr, name: &str, span: Span) -> Option<(TypedPlace, Type, u8)> {
+        if let ExprKind::Ident(ref q) = target.kind {
+            if let Some(&cid) = self.class_name_to_id.get(q) {
+                if let Some(&gvar) = self.classes[cid as usize].static_fields.get(name) {
+                    if gvar.is_final {
+                        self.error(
+                            format!("final フィールド '{}.{}' に再代入することはできません", q, name),
+                            span,
+                        );
+                    }
+                    return Some((TypedPlace::Global(gvar.slot), gvar.ty, gvar.narrow_bits));
+                }
+            }
+        }
+        let tt = self.analyze_expr(target);
+        if let Type::Class(cid) = tt.ty {
+            if let Some(finfo) = self.lookup_class_field(cid, name) {
+                if !self.can_access_private(cid)
+                    && self.classes[cid as usize].private_fields.iter().any(|f| f == name)
+                {
+                    self.error(
+                        format!(
+                            "private フィールド '{}.{}' にはクラス外からアクセスできません",
+                            self.classes[cid as usize].name, name
+                        ),
+                        span,
+                    );
+                }
+                let place = TypedPlace::Field {
+                    target: Box::new(tt),
+                    field_idx: finfo.idx,
+                };
+                return Some((place, finfo.ty, finfo.narrow_bits));
+            }
+        }
+        self.report_missing_field(tt.ty, name, span);
+        None
+    }
+
+    fn analyze_field_compound_assign(
+        &mut self,
+        target: &Expr,
+        name: &str,
+        rhs: CompoundRhs,
+        span: Span,
+    ) -> TypedExpr {
+        match self.analyze_field_place(target, name, span) {
+            Some((place, ty, bits)) => self.build_compound_assign(place, ty, bits, rhs, span),
+            None => error_typed_expr(span.line),
+        }
+    }
+
+    fn analyze_index_compound_assign(
+        &mut self,
+        target: &Expr,
+        index: &Expr,
+        rhs: CompoundRhs,
+        span: Span,
+    ) -> TypedExpr {
+        let (tt, ti, elem_ty) = self.analyze_index_place(target, index);
+        let place = TypedPlace::Array {
+            target: Box::new(tt),
+            index: Box::new(ti),
+        };
+        self.build_compound_assign(place, elem_ty, 0, rhs, span)
+    }
+
+    /// 複合代入・`++` / `--` の型を検査し、`E1 = (T)((E1) op (E2))` に相当する式を作る（JLS 15.26.2）
+    fn build_compound_assign(
+        &mut self,
+        place: TypedPlace,
+        place_ty: Type,
+        narrow_bits: u8,
+        rhs: CompoundRhs,
+        span: Span,
+    ) -> TypedExpr {
+        let line = span.line;
+        let CompoundRhs { assign_op, op, value, is_update, is_postfix } = rhs;
+        if place_ty == Type::Error || value.ty == Type::Error {
+            return error_typed_expr(line);
+        }
+        let is_shift = matches!(op, BinaryOp::Shl | BinaryOp::Shr | BinaryOp::Ushr);
+        let is_bitwise = matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor);
+        let promote = |ty: Type| if ty == Type::Char { Type::Int } else { ty };
+        let (lt, rt) = (promote(place_ty), promote(value.ty));
+        let calc_ty = if place_ty == Type::String && op == BinaryOp::Add && value.ty != Type::Void && !is_update {
+            Some(Type::String)
+        } else if lt == Type::Boolean && matches!(rt, Type::Boolean | Type::Any) && is_bitwise {
+            Some(Type::Boolean)
+        } else if !lt.is_numeric() || !(rt.is_numeric() || rt == Type::Any) {
+            None
+        } else if is_shift || is_bitwise {
+            let integral = lt.is_integral() && (rt.is_integral() || rt == Type::Any);
+            integral.then(|| {
+                if lt == Type::Long || (is_bitwise && rt == Type::Long) {
+                    Type::Long
+                } else {
+                    Type::Int
+                }
+            })
+        } else {
+            [Type::Double, Type::Float, Type::Long]
+                .into_iter()
+                .find(|&t| lt == t || rt == t)
+                .or(Some(Type::Int))
+        };
+        let Some(calc_ty) = calc_ty else {
+            let msg = if is_update {
+                format!(
+                    "'++' / '--' は数値型（int / double）の変数にのみ使用できます（対象は {} 型です）",
+                    self.format_type(place_ty)
+                )
+            } else {
+                format!(
+                    "この複合代入演算子は {} 型と {} 型の組み合わせには使用できません",
+                    self.format_type(place_ty),
+                    self.format_type(value.ty)
+                )
+            };
+            self.error(msg, span);
+            return error_typed_expr(line);
+        };
+        let value = match calc_ty {
+            Type::String => self.to_string_with_array_prefix(value),
+            Type::Boolean => value,
+            _ if value.ty == Type::Any => value,
+            _ if is_shift => convert_numeric(value, Type::Int),
+            _ => convert_numeric(value, calc_ty),
+        };
+        // ローカル変数で型変換が要らないものは、高速な専用命令が使える形にする
+        if let (TypedPlace::Local(slot), false, 0) = (&place, is_update, narrow_bits) {
+            if calc_ty == place_ty && calc_ty != Type::Boolean {
+                return TypedExpr {
+                    kind: TypedExprKind::Assign {
+                        slot: *slot,
+                        op: assign_op,
+                        value: Box::new(value),
+                    },
+                    ty: place_ty,
+                    line,
+                };
+            }
+        }
+        TypedExpr {
+            kind: TypedExprKind::CompoundAssign {
+                place,
+                op,
+                calc_ty,
+                value: Box::new(value),
+                narrow_bits,
+                is_postfix,
+            },
+            ty: place_ty,
+            line,
         }
     }
 
@@ -4768,8 +4975,9 @@ impl Analyzer {
                             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                             if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types) {
                                 let mut final_args = Vec::with_capacity(1 + typed_args.len());
+                                let this_slot = self.resolve_this_slot(span);
                                 final_args.push(TypedExpr {
-                                    kind: TypedExprKind::LocalGet(0),
+                                    kind: TypedExprKind::LocalGet(this_slot),
                                     ty: Type::Class(cur_cid),
                                     line,
                                 });
@@ -5582,10 +5790,11 @@ impl Analyzer {
                 Some(p) => p,
                 None => {
                     if let Some(bfinfo) = self.lookup_class_field(cid, "__backing") {
+                        let this_slot = self.resolve_this_slot(span);
                         let backing_expr = TypedExpr {
                             kind: TypedExprKind::GetField {
                                 target: Box::new(TypedExpr {
-                                    kind: TypedExprKind::LocalGet(0),
+                                    kind: TypedExprKind::LocalGet(this_slot),
                                     ty: Type::Class(cid),
                                     line,
                                 }),
@@ -5628,8 +5837,9 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
             };
+            let this_slot = self.resolve_this_slot(span);
             let mut call_args = vec![TypedExpr {
-                kind: TypedExprKind::LocalGet(0),
+                kind: TypedExprKind::LocalGet(this_slot),
                 ty: Type::Class(cid),
                 line,
             }];
@@ -6486,6 +6696,8 @@ impl Analyzer {
                     receiver: Box::new(receiver),
                     method_name: vtable_key,
                     args: checked,
+                    default_func: (self.classes[cid as usize].is_interface && !minfo.is_abstract)
+                        .then_some(minfo.func_id),
                 },
                 ty: minfo.return_type,
                 line,
@@ -10265,7 +10477,7 @@ impl Analyzer {
             | TypedExprKind::Binary { .. }
             | TypedExprKind::ArrayLen(_)
             | TypedExprKind::Update { .. }
-            | TypedExprKind::GlobalUpdate { .. }
+            | TypedExprKind::CompoundAssign { .. }
             | TypedExprKind::IntToDouble(_)
             | TypedExprKind::DoubleToInt(_)
             | TypedExprKind::ConvertNum { .. }
@@ -10695,7 +10907,9 @@ impl Analyzer {
 
     fn pop_scope(&mut self) {
         if let Some(scope) = self.scopes.pop() {
-            self.next_slot -= scope.len() as u16;
+            // 捕捉した変数は、仮のスロット番号を使うので数えない
+            let own = scope.values().filter(|v| v.slot < CAPTURE_SLOT_BASE).count();
+            self.next_slot -= own as u16;
         }
     }
 
@@ -10751,14 +10965,9 @@ impl Analyzer {
     }
 
     fn is_outer_capture_var(&self, name: &str) -> bool {
-        if let Some((outer_scopes, _)) = self.outer_capture_env.as_ref() {
-            for scope in outer_scopes.iter().rev() {
-                if scope.contains_key(name) {
-                    return true;
-                }
-            }
-        }
-        false
+        self.capture_stack
+            .iter()
+            .any(|f| f.scopes.iter().any(|s| s.contains_key(name)))
     }
 
     fn can_access_private(&self, target_cid: u16) -> bool {
@@ -10842,18 +11051,33 @@ impl Analyzer {
     }
 
     fn try_capture_outer_var(&mut self, name: &str, span: Span) -> Option<(u16, Type)> {
-        let (outer_slot, ty, reassigned) = {
-            let (outer_scopes, _) = self.outer_capture_env.as_ref()?;
-            let mut found = None;
-            for scope in outer_scopes.iter().rev() {
-                if let Some(&v) = scope.get(name) {
-                    found = Some((v.slot, v.ty, v.reassigned));
-                    break;
+        let level = self.capture_stack.len().checked_sub(1)?;
+        let var = self.capture_from_level(level, name, span)?;
+        if let Some(scope) = self.scopes.first_mut() {
+            scope.insert(name.to_string(), var);
+        }
+        Some((var.slot, var.ty))
+    }
+
+    /// `capture_stack[level]` の関数から変数を捕捉し、直下のラムダでの変数として返す。
+    /// 見つからなければさらに外側から捕捉し、途中のラムダにも順に引き継ぐ。
+    fn capture_from_level(&mut self, level: usize, name: &str, span: Span) -> Option<LocalVar> {
+        let found = self.capture_stack[level]
+            .scopes
+            .iter()
+            .rev()
+            .find_map(|s| s.get(name).copied());
+        let outer = match found {
+            Some(v) => v,
+            None => {
+                let v = self.capture_from_level(level.checked_sub(1)?, name, span)?;
+                if let Some(scope) = self.capture_stack[level].scopes.first_mut() {
+                    scope.insert(name.to_string(), v);
                 }
+                v
             }
-            found?
         };
-        if reassigned {
+        if outer.reassigned {
             self.error(
                 format!(
                     "ラムダ式から参照するローカル変数 '{}' は final または実質的に final である必要があります",
@@ -10862,11 +11086,17 @@ impl Analyzer {
                 span,
             );
         }
-        if let Some((_, captures)) = self.outer_capture_env.as_mut() {
-            captures.push((outer_slot, name.to_string(), ty));
-        }
-        let local_slot = self.declare_var(name, ty, true, true, span);
-        Some((local_slot, ty))
+        let captures = &mut self.capture_stack[level].captures;
+        let slot = CAPTURE_SLOT_BASE + captures.len() as u16;
+        captures.push((outer.slot, name.to_string()));
+        Some(LocalVar {
+            slot,
+            is_final: true,
+            initialized: true,
+            reassigned: false,
+            captured: false,
+            ..outer
+        })
     }
 
     fn expected_lambda_signature(&self, expected: Option<Type>) -> Option<(Vec<Type>, Type)> {
@@ -10956,9 +11186,11 @@ impl Analyzer {
         let saved_ret = self.current_return_type;
         let saved_loop = self.loop_depth;
         let saved_switch = self.switch_depth;
-        let saved_capture = self.outer_capture_env.take();
 
-        self.outer_capture_env = Some((saved_scopes.clone(), Vec::new()));
+        self.capture_stack.push(CaptureFrame {
+            scopes: saved_scopes,
+            captures: Vec::new(),
+        });
         self.next_slot = 0;
         self.max_slot = 0;
         self.current_return_type = ret_type;
@@ -11019,15 +11251,14 @@ impl Analyzer {
         self.pop_scope();
 
         let lambda_local_count = self.max_slot;
-        let captures = self
-            .outer_capture_env
-            .take()
-            .map(|(_, caps)| caps)
-            .unwrap_or_default();
 
         // Restore outer method analysis state
-        self.scopes = saved_scopes;
-        for (_, cap_name, _) in &captures {
+        let mut captures = Vec::new();
+        if let Some(frame) = self.capture_stack.pop() {
+            self.scopes = frame.scopes;
+            captures = frame.captures;
+        }
+        for (_, cap_name) in &captures {
             if let Some(lv) = self.lookup_var_mut(cap_name) {
                 lv.captured = true;
             }
@@ -11037,14 +11268,14 @@ impl Analyzer {
         self.current_return_type = saved_ret;
         self.loop_depth = saved_loop;
         self.switch_depth = saved_switch;
-        self.outer_capture_env = saved_capture;
 
         let func_id = self.next_func_id;
         self.next_func_id += 1;
-        let capture_slots: Vec<u16> = captures.iter().map(|(s, _, _)| *s).collect();
+        let capture_slots: Vec<u16> = captures.iter().map(|(s, _)| *s).collect();
         self.lambda_functions.push(TypedFunction {
             name: format!("<lambda#{}>", func_id),
             param_count: (params.len() + capture_slots.len()) as u8,
+            capture_count: capture_slots.len() as u8,
             local_count: lambda_local_count,
             return_type: inferred_ret,
             body: typed_body,
@@ -12385,6 +12616,8 @@ fn default_typed_expr(ty: Type, line: u32) -> TypedExpr {
 fn type_to_default_elem(ty: Type) -> ElemType {
     match ty {
         Type::Int => ElemType::Int,
+        Type::Long => ElemType::Long,
+        Type::Float => ElemType::Float,
         Type::Double => ElemType::Double,
         Type::Char => ElemType::Char,
         Type::Boolean => ElemType::Boolean,
@@ -12451,6 +12684,23 @@ fn unify_numeric(left: TypedExpr, right: TypedExpr) -> (Type, TypedExpr, TypedEx
         Type::Int
     };
     (target, convert_numeric(left, target), convert_numeric(right, target))
+}
+
+fn error_typed_expr(line: u32) -> TypedExpr {
+    TypedExpr {
+        kind: TypedExprKind::NullLit,
+        ty: Type::Error,
+        line,
+    }
+}
+
+/// `Type` では int として扱う byte / short の幅（それ以外は 0）
+fn narrow_bits_of(ty: &TypeRef) -> u8 {
+    match ty.base {
+        TypeAnn::Byte if ty.dims == 0 => 8,
+        TypeAnn::Short if ty.dims == 0 => 16,
+        _ => 0,
+    }
 }
 
 fn to_string_if_needed(expr: TypedExpr) -> TypedExpr {
