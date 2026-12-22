@@ -12,6 +12,8 @@ pub struct VmConfig {
     pub max_call_depth: usize,
     /// 最大オペランドスタック深さ
     pub max_stack_size: usize,
+    /// 配列の最大要素数
+    pub max_array_length: usize,
     /// Math.random() 用の初期シード値（0 の場合はデフォルトシード）
     pub rng_seed: u64,
 }
@@ -20,8 +22,9 @@ impl Default for VmConfig {
     fn default() -> Self {
         Self {
             max_steps: 1_000_000,
-            max_call_depth: 256,
-            max_stack_size: 4096,
+            max_call_depth: 8_192,
+            max_stack_size: 16_384,
+            max_array_length: 10_000_000,
             rng_seed: 0x9E37_79B9_7F4A_7C15,
         }
     }
@@ -113,6 +116,23 @@ impl Vm {
 
     pub fn steps(&self) -> u64 {
         self.steps
+    }
+
+    pub fn set_limits(
+        &mut self,
+        max_steps: Option<u64>,
+        max_call_depth: Option<usize>,
+        max_array_length: Option<usize>,
+    ) {
+        if let Some(s) = max_steps {
+            self.config.max_steps = s;
+        }
+        if let Some(d) = max_call_depth {
+            self.config.max_call_depth = d;
+        }
+        if let Some(a) = max_array_length {
+            self.config.max_array_length = a;
+        }
     }
 
     /// 溜まった標準出力を取り出す（内部バッファはクリアされる）
@@ -232,10 +252,118 @@ impl Vm {
             }
 
             let op = chunk.code[ip];
-            let line = chunk.lines[ip];
-            self.frames[frame_idx].ip += 1;
+            self.frames[frame_idx].ip = ip + 1;
             self.steps += 1;
 
+            // Hot-loop fast path for frequent primitive/branch/local opcodes
+            match op {
+                OpCode::PushInt(n) => {
+                    self.stack.push(Value::Int(n));
+                    continue;
+                }
+                OpCode::LoadLocal(slot) => {
+                    let val = match &self.frames[frame_idx].locals[slot as usize] {
+                        Value::Int(n) => Value::Int(*n),
+                        Value::Double(d) => Value::Double(*d),
+                        Value::Bool(b) => Value::Bool(*b),
+                        Value::Char(c) => Value::Char(*c),
+                        Value::Null => Value::Null,
+                        other => other.clone(),
+                    };
+                    self.stack.push(val);
+                    continue;
+                }
+                OpCode::StoreLocal(slot) => {
+                    if let Some(val) = self.stack.pop() {
+                        self.frames[frame_idx].locals[slot as usize] = val;
+                    }
+                    continue;
+                }
+                OpCode::AddInt => {
+                    let b = self.pop_int();
+                    let a = self.pop_int();
+                    self.stack.push(Value::Int(a.wrapping_add(b)));
+                    continue;
+                }
+                OpCode::SubInt => {
+                    let b = self.pop_int();
+                    let a = self.pop_int();
+                    self.stack.push(Value::Int(a.wrapping_sub(b)));
+                    continue;
+                }
+                OpCode::MulInt => {
+                    let b = self.pop_int();
+                    let a = self.pop_int();
+                    self.stack.push(Value::Int(a.wrapping_mul(b)));
+                    continue;
+                }
+                OpCode::LtInt => {
+                    let b = self.pop_int();
+                    let a = self.pop_int();
+                    self.stack.push(Value::Bool(a < b));
+                    continue;
+                }
+                OpCode::LeInt => {
+                    let b = self.pop_int();
+                    let a = self.pop_int();
+                    self.stack.push(Value::Bool(a <= b));
+                    continue;
+                }
+                OpCode::GtInt => {
+                    let b = self.pop_int();
+                    let a = self.pop_int();
+                    self.stack.push(Value::Bool(a > b));
+                    continue;
+                }
+                OpCode::GeInt => {
+                    let b = self.pop_int();
+                    let a = self.pop_int();
+                    self.stack.push(Value::Bool(a >= b));
+                    continue;
+                }
+                OpCode::Jump(offset) => {
+                    let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                    self.frames[frame_idx].ip = next_ip as usize;
+                    continue;
+                }
+                OpCode::JumpIfFalse(offset) => {
+                    let cond = self.stack.pop().and_then(|v| v.as_bool()).unwrap_or(false);
+                    if !cond {
+                        let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                        self.frames[frame_idx].ip = next_ip as usize;
+                    }
+                    continue;
+                }
+                OpCode::JumpIfTrue(offset) => {
+                    let cond = self.stack.pop().and_then(|v| v.as_bool()).unwrap_or(false);
+                    if cond {
+                        let next_ip = self.frames[frame_idx].ip as isize + offset as isize;
+                        self.frames[frame_idx].ip = next_ip as usize;
+                    }
+                    continue;
+                }
+                OpCode::Pop => {
+                    self.stack.pop();
+                    continue;
+                }
+                OpCode::Dup => {
+                    if let Some(top) = self.stack.last() {
+                        let v = match top {
+                            Value::Int(n) => Value::Int(*n),
+                            Value::Double(d) => Value::Double(*d),
+                            Value::Bool(b) => Value::Bool(*b),
+                            Value::Char(c) => Value::Char(*c),
+                            Value::Null => Value::Null,
+                            other => other.clone(),
+                        };
+                        self.stack.push(v);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+
+            let line = self.program.functions[func_id].lines[ip];
             if let Some(outcome) = self.exec_op(op, line, frame_idx) {
                 return outcome;
             }
@@ -974,10 +1102,10 @@ impl Vm {
                         line,
                     )));
                 }
-                if len as usize > 100_000 {
+                if len as usize > self.config.max_array_length {
                     self.finished = true;
                     return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!("配列サイズ（{}）が上限（100000）を超えています", len),
+                        format!("配列サイズ（{}）が上限（{}）を超えています", len, self.config.max_array_length),
                         line,
                     )));
                 }
@@ -994,10 +1122,10 @@ impl Vm {
                         line,
                     )));
                 }
-                if (rows as usize).saturating_mul(cols as usize) > 100_000 {
+                if (rows as usize).saturating_mul(cols as usize) > self.config.max_array_length {
                     self.finished = true;
                     return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        "2次元配列の総要素数が上限（100000）を超えています",
+                        format!("2次元配列の総要素数が上限（{}）を超えています", self.config.max_array_length),
                         line,
                     )));
                 }
@@ -1773,7 +1901,8 @@ impl Vm {
             BuiltinId::SetCopy => {
                 let src = self.stack.pop().unwrap_or(Value::Null);
                 let raw = match src {
-                    Value::List(rc) | Value::Set(rc) => rc.borrow().clone(),
+                    Value::List(rc) => rc.borrow().clone(),
+                    Value::Set(rc) => rc.borrow().to_vec(),
                     _ => {
                         return self.raise_exception(
                             "NullPointerException",
@@ -1782,13 +1911,11 @@ impl Vm {
                         );
                     }
                 };
-                let mut elems = Vec::new();
+                let mut set = crate::hash_table::JavaHashSet::new();
                 for v in raw {
-                    if !elems.iter().any(|x| self.values_equal(x, &v)) {
-                        elems.push(v);
-                    }
+                    set.add_with(v, |a, b| self.values_equal(a, b));
                 }
-                self.stack.push(Value::new_set(elems));
+                self.stack.push(Value::Set(std::rc::Rc::new(std::cell::RefCell::new(set))));
                 None
             }
             BuiltinId::SetAdd => {
@@ -1797,13 +1924,8 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let mut borrow = set.borrow_mut();
-                if borrow.iter().any(|x| self.values_equal(x, &val)) {
-                    self.stack.push(Value::Bool(false));
-                } else {
-                    borrow.push(val);
-                    self.stack.push(Value::Bool(true));
-                }
+                let added = set.borrow_mut().add_with(val, |a, b| self.values_equal(a, b));
+                self.stack.push(Value::Bool(added));
                 None
             }
             BuiltinId::SetRemove => {
@@ -1812,13 +1934,8 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let mut borrow = set.borrow_mut();
-                if let Some(pos) = borrow.iter().position(|x| self.values_equal(x, &val)) {
-                    borrow.remove(pos);
-                    self.stack.push(Value::Bool(true));
-                } else {
-                    self.stack.push(Value::Bool(false));
-                }
+                let removed = set.borrow_mut().remove_with(&val, |a, b| self.values_equal(a, b));
+                self.stack.push(Value::Bool(removed));
                 None
             }
             BuiltinId::SetContains => {
@@ -1827,7 +1944,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let found = set.borrow().iter().any(|x| self.values_equal(x, &val));
+                let found = set.borrow().contains_with(&val, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(found));
                 None
             }
@@ -1860,7 +1977,7 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return Some(e),
                 };
-                let cloned = set.borrow().clone();
+                let cloned = set.borrow().to_vec();
                 self.stack.push(Value::new_list(cloned));
                 None
             }
@@ -1875,14 +1992,11 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return Some(e),
                 };
-                let mut borrow = map.borrow_mut();
-                if let Some(entry) = borrow.iter_mut().find(|(ek, _)| self.values_equal(ek, &key)) {
-                    let old = std::mem::replace(&mut entry.1, val);
-                    self.stack.push(old);
-                } else {
-                    borrow.push((key, val));
-                    self.stack.push(Value::Null);
-                }
+                let old = map
+                    .borrow_mut()
+                    .put_with(key, val, |a, b| self.values_equal(a, b))
+                    .unwrap_or(Value::Null);
+                self.stack.push(old);
                 None
             }
             BuiltinId::MapGet => {
@@ -1891,11 +2005,10 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return Some(e),
                 };
-                let borrow = map.borrow();
-                let res = borrow
-                    .iter()
-                    .find(|(ek, _)| self.values_equal(ek, &key))
-                    .map(|(_, v)| v.clone())
+                let res = map
+                    .borrow()
+                    .get_with(&key, |a, b| self.values_equal(a, b))
+                    .cloned()
                     .unwrap_or(Value::Null);
                 self.stack.push(res);
                 None
@@ -1907,11 +2020,10 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return Some(e),
                 };
-                let borrow = map.borrow();
-                let res = borrow
-                    .iter()
-                    .find(|(ek, _)| self.values_equal(ek, &key))
-                    .map(|(_, v)| v.clone())
+                let res = map
+                    .borrow()
+                    .get_with(&key, |a, b| self.values_equal(a, b))
+                    .cloned()
                     .unwrap_or(default_val);
                 self.stack.push(res);
                 None
@@ -1922,7 +2034,7 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return Some(e),
                 };
-                let found = map.borrow().iter().any(|(ek, _)| self.values_equal(ek, &key));
+                let found = map.borrow().contains_key_with(&key, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(found));
                 None
             }
@@ -1932,7 +2044,7 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return Some(e),
                 };
-                let found = map.borrow().iter().any(|(_, ev)| self.values_equal(ev, &val));
+                let found = map.borrow().contains_value_with(&val, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(found));
                 None
             }
@@ -1942,13 +2054,11 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return Some(e),
                 };
-                let mut borrow = map.borrow_mut();
-                if let Some(pos) = borrow.iter().position(|(ek, _)| self.values_equal(ek, &key)) {
-                    let (_, old) = borrow.remove(pos);
-                    self.stack.push(old);
-                } else {
-                    self.stack.push(Value::Null);
-                }
+                let old = map
+                    .borrow_mut()
+                    .remove_with(&key, |a, b| self.values_equal(a, b))
+                    .unwrap_or(Value::Null);
+                self.stack.push(old);
                 None
             }
             BuiltinId::MapSize => {
@@ -2280,7 +2390,8 @@ impl Vm {
             BuiltinId::StreamFromCollection => {
                 let src = self.stack.pop().unwrap_or(Value::Null);
                 let elems = match src {
-                    Value::List(rc) | Value::Set(rc) | Value::Array(rc) => rc.borrow().clone(),
+                    Value::List(rc) | Value::Array(rc) => rc.borrow().clone(),
+                    Value::Set(rc) => rc.borrow().to_vec(),
                     Value::Stream(v) => v,
                     _ => {
                         return self.raise_exception(
@@ -2351,8 +2462,11 @@ impl Vm {
                     for v in st {
                         match self.call_closure_sync(&c, vec![v], line) {
                             Ok(Value::Stream(inner)) => out.extend(inner),
-                            Ok(Value::List(rc)) | Ok(Value::Set(rc)) | Ok(Value::Array(rc)) => {
+                            Ok(Value::List(rc)) | Ok(Value::Array(rc)) => {
                                 out.extend(rc.borrow().clone());
+                            }
+                            Ok(Value::Set(rc)) => {
+                                out.extend(rc.borrow().to_vec());
                             }
                             Ok(_) => {}
                             Err(e) => return Some(e),
@@ -2829,7 +2943,8 @@ impl Vm {
     fn pop_stream(&mut self) -> Vec<Value> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Stream(v) => v,
-            Value::List(rc) | Value::Set(rc) | Value::Array(rc) => rc.borrow().clone(),
+            Value::List(rc) | Value::Array(rc) => rc.borrow().clone(),
+            Value::Set(rc) => rc.borrow().to_vec(),
             _ => Vec::new(),
         }
     }
@@ -2898,7 +3013,7 @@ impl Vm {
         &mut self,
         line: u32,
         ctx: &str,
-    ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<Value>>>, VmOutcome> {
+    ) -> Result<std::rc::Rc<std::cell::RefCell<crate::hash_table::JavaHashSet>>, VmOutcome> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Set(rc) => Ok(rc),
             _ => {
@@ -2915,7 +3030,7 @@ impl Vm {
         &mut self,
         line: u32,
         ctx: &str,
-    ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<(Value, Value)>>>, VmOutcome> {
+    ) -> Result<std::rc::Rc<std::cell::RefCell<crate::hash_table::JavaHashMap>>, VmOutcome> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Map(rc) => Ok(rc),
             _ => {
@@ -3211,14 +3326,14 @@ impl Vm {
 
     fn invoke_function(&mut self, target_id: u16, argc: u8, line: u32) -> Option<VmOutcome> {
         if self.frames.len() >= self.config.max_call_depth {
-            self.finished = true;
-            return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
+            return self.raise_exception(
+                "StackOverflowError",
                 format!(
                     "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
                     self.config.max_call_depth
                 ),
                 line,
-            )));
+            );
         }
         let local_count = self.program.functions[target_id as usize].local_count as usize;
         let mut locals = vec![Value::Null; local_count];
@@ -3270,7 +3385,19 @@ impl Vm {
                     val.to_java_string()
                 }
             }
-            Value::List(rc) | Value::Set(rc) => {
+            Value::List(rc) => {
+                let borrow = rc.borrow();
+                let mut out = String::from("[");
+                for (i, el) in borrow.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&self.format_value(el));
+                }
+                out.push(']');
+                out
+            }
+            Value::Set(rc) => {
                 let borrow = rc.borrow();
                 let mut out = String::from("[");
                 for (i, el) in borrow.iter().enumerate() {
@@ -3775,8 +3902,14 @@ fn format_float_sci_half_up(d: f64, prec: usize, upper: bool) -> String {
 }
 
 fn exception_matches(catch_type: &str, thrown_type: &str) -> bool {
-    if catch_type == "Exception" || catch_type == "RuntimeException" || catch_type == "Throwable" {
+    if catch_type == "Throwable" {
         return true;
+    }
+    if catch_type == "Error" {
+        return thrown_type.ends_with("Error");
+    }
+    if catch_type == "Exception" || catch_type == "RuntimeException" {
+        return !thrown_type.ends_with("Error");
     }
     if catch_type == thrown_type {
         return true;

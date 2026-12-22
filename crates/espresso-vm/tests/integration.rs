@@ -2587,6 +2587,85 @@ fn long_64bit_and_float_32bit_exact_semantics() {
     assert!(err.is_err(), "long -> int without cast should fail to compile");
 }
 
+#[test]
+fn hashmap_o1_performance_jdk_order_limits_and_stackoverflow_catch() {
+    // 1. 20,000 puts + 20,000 gets on HashMap & 20,000 adds on HashSet + 200,000 array + f(5000) recursion
+    let prog = compile(
+        r#"
+        import java.util.*;
+
+        int sumRec(int n) {
+            if (n <= 0) return 0;
+            return 1 + sumRec(n - 1);
+        }
+
+        void main() {
+            Map<Integer, Integer> map = new HashMap<>();
+            for (int i = 0; i < 20000; i++) {
+                map.put(i, i * 2);
+            }
+            int total = 0;
+            for (int i = 0; i < 20000; i++) {
+                total += map.get(i);
+            }
+            IO.println("map=" + map.size() + " total=" + total);
+
+            Set<Integer> set = new HashSet<>();
+            for (int i = 0; i < 20000; i++) {
+                set.add(i);
+            }
+            IO.println("set=" + set.size() + " has19999=" + set.contains(19999));
+
+            int[] big = new int[200_000];
+            big[199_999] = 77;
+            IO.println("big=" + big.length + ":" + big[199_999]);
+
+            IO.println("rec=" + sumRec(5000));
+
+            // JDK HashMap bucket order check (keys inserted in non-bucket order)
+            Map<String, Integer> words = new HashMap<>();
+            words.put("banana", 6);
+            words.put("apple", 5);
+            words.put("cherry", 6);
+            words.put("date", 4);
+            IO.println(words);
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut cfg = VmConfig::default();
+    cfg.max_steps = 5_000_000;
+    let mut vm = Vm::new(prog, cfg);
+    let outcome = vm.run();
+    assert!(matches!(outcome, VmOutcome::Finished { .. }), "got {:?}", outcome);
+    let out = vm.take_output();
+    assert!(out.contains("map=20000 total=399980000\n"), "out={}", out);
+    assert!(out.contains("set=20000 has19999=true\n"), "out={}", out);
+    assert!(out.contains("big=200000:77\n"), "out={}", out);
+    assert!(out.contains("rec=5000\n"), "out={}", out);
+    // In OpenJDK 16-bucket HashMap: banana(1), date(5), apple(10), cherry(11)
+    assert!(out.contains("{banana=6, date=4, apple=5, cherry=6}\n"), "out={}", out);
+
+    // 2. StackOverflowError is catchable when max_call_depth is exceeded
+    let prog2 = compile(
+        r#"
+        int boom(int n) { return boom(n + 1); }
+        void main() {
+            try {
+                boom(0);
+            } catch (StackOverflowError e) {
+                IO.println("caught-so");
+            }
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm2 = Vm::new(prog2, VmConfig::default());
+    vm2.set_limits(None, Some(64), None);
+    assert!(matches!(vm2.run(), VmOutcome::Finished { .. }));
+    assert_eq!(vm2.take_output(), "caught-so\n");
+}
+
 
 
 

@@ -455,7 +455,10 @@ pub(crate) fn dispatch_lang_stream(
             let delim = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let parts: Vec<String> = if args.len() == 2 {
                 match &args[1] {
-                    Value::List(rc) | Value::Set(rc) | Value::Array(rc) => {
+                    Value::List(rc) | Value::Array(rc) => {
+                        rc.borrow().iter().map(|v| vm.format_value(v)).collect()
+                    }
+                    Value::Set(rc) => {
                         rc.borrow().iter().map(|v| vm.format_value(v)).collect()
                     }
                     other => vec![vm.format_value(other)],
