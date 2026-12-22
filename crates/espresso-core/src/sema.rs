@@ -11,10 +11,12 @@ use crate::types::{push_class_name, qualified_name, reset_tables, BuiltinClass, 
 
 mod closures;
 mod flow;
+mod boxing;
 mod checks;
 mod collections;
 mod generics;
 mod library;
+use boxing::{is_value_type, BOXED_ARRAY};
 use checks::int_width;
 use flow::{pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
 use checks::OwnMethod;
@@ -85,6 +87,8 @@ pub enum TypedStmtKind {
         body: Box<TypedStmt>,
     },
     ForEach {
+        /// `for (int x : list)` のように、`null` かもしれない要素を基本型として受け取る
+        unboxes_item: bool,
         iterable: TypedExpr,
         is_list: bool,
         iter_slot: u16,
@@ -464,6 +468,8 @@ struct LocalVar {
     is_primitive: bool,
     /// `Object` 型と書いて宣言した
     is_declared_object: bool,
+    /// `int[]` のように、基本型の配列として宣言した
+    is_primitive_array: bool,
     /// try の途中までで代入されたかもしれない
     maybe_assigned: bool,
     /// 定数式で初期化した final 変数なら、`constants` での番号
@@ -589,6 +595,10 @@ pub struct Analyzer {
     reference_params: HashSet<(u16, usize)>,
     /// 標準のコレクションを継承したクラスの、中身を作る式
     backing_inits: HashMap<u16, ExprKind>,
+    /// `int` など、基本型で宣言した仮引数（可変長引数を含む）
+    primitive_params: HashSet<(u16, usize)>,
+    /// `Integer` などで宣言した static フィールド
+    boxed_globals: HashSet<u16>,
     /// `PriorityQueue<T>` 型のフィールドの要素型
     queue_fields: HashMap<(u16, String), ElemType>,
     /// 解析中のメソッドが null を返せるか（`Integer` などを返す）
@@ -655,6 +665,8 @@ impl Analyzer {
             invariant_params: HashSet::new(),
             reference_params: HashSet::new(),
             backing_inits: HashMap::new(),
+            primitive_params: HashSet::new(),
+            boxed_globals: HashSet::new(),
             queue_fields: HashMap::new(),
             returns_boxed: false,
             primitive_funcs: std::collections::HashSet::new(),
@@ -960,6 +972,9 @@ impl Analyzer {
             self.next_global_slot += 1;
             global_owner_class.push(None);
             self.note_global_width(slot, &g.ty, g.is_final);
+            if !g.ty.base.is_primitive() {
+                self.boxed_globals.insert(slot);
+            }
             self.globals.insert(
                 g.name.clone(),
                 GlobalVar {
@@ -1030,6 +1045,9 @@ impl Analyzer {
                     let slot = self.next_global_slot;
                     self.next_global_slot += 1;
                     self.note_global_width(slot, &f.ty, f.is_final);
+                    if !f.ty.base.is_primitive() {
+                        self.boxed_globals.insert(slot);
+                    }
                     self.classes[i].static_fields.insert(
                         f.name.clone(),
                         GlobalVar {
@@ -1442,7 +1460,10 @@ impl Analyzer {
                         let width = self.global_widths.get(&slot).copied().unwrap_or(0);
                         self.check_narrowing(&te, width, expr.span);
                     }
-                    self.coerce_for_assignment(te, gty, expr.span, &format!("変数 '{}'", name))
+                    self.coerce_declared(te, gty, self.boxed_globals.contains(&slot), expr.span, &format!("変数 '{}'", name))
+                } else if self.boxed_globals.contains(&slot) {
+                    // `static Integer count;` の初期値は、0 ではなく null
+                    TypedExpr { kind: TypedExprKind::NullLit, ty: gty, line: span.line }
                 } else {
                     default_typed_expr(gty, span.line)
                 };
@@ -1511,7 +1532,10 @@ impl Analyzer {
                         let width = self.global_widths.get(&slot).copied().unwrap_or(0);
                         self.check_narrowing(&te, width, expr.span);
                     }
-                    self.coerce_for_assignment(te, gty, expr.span, &format!("変数 '{}'", name))
+                    self.coerce_declared(te, gty, self.boxed_globals.contains(&slot), expr.span, &format!("変数 '{}'", name))
+                } else if self.boxed_globals.contains(&slot) {
+                    // `static Integer count;` の初期値は、0 ではなく null
+                    TypedExpr { kind: TypedExprKind::NullLit, ty: gty, line: span.line }
                 } else {
                     default_typed_expr(gty, span.line)
                 };
@@ -1706,7 +1730,7 @@ impl Analyzer {
                     self.check_narrowing(&te, int_width(&f.ty), init_expr.span);
                 }
                 let coerced =
-                    self.coerce_for_assignment(te, fty, init_expr.span, &format!("フィールド '{}'", f.name));
+                    self.coerce_declared(te, fty, !f.ty.base.is_primitive(), init_expr.span, &format!("フィールド '{}'", f.name));
                 field_init_stmts.push(TypedStmt {
                     kind: TypedStmtKind::ExprStmt(TypedExpr {
                         kind: TypedExprKind::SetField {
@@ -2165,13 +2189,19 @@ impl Analyzer {
                     {
                         self.comparator_lambda_param = decl_generic_arg0;
                     }
-                    self.literal_width = if ty.dims > 0 { int_width(ty) } else { 0 };
+                    self.literal_width = match ty.dims {
+                        0 => 0,
+                        _ if is_boxed_array => BOXED_ARRAY,
+                        _ => int_width(ty),
+                    };
                     let typed_init = init.as_ref().map(|expr| {
                         let te = if is_boxed_array {
                             if let ExprKind::ArrayLiteral { elem_ty: None, elements } = &expr.kind {
                                 let elem_expected = declared.array_element_type();
                                 let mut typed_elems = Vec::with_capacity(elements.len());
                                 for el in elements {
+                                    let is_nested = matches!(el.kind, ExprKind::ArrayLiteral { .. });
+                                    self.literal_width = if is_nested { BOXED_ARRAY } else { 0 };
                                     let el_te = self.analyze_expr_with_expected(el, elem_expected);
                                     let el_te = if el_te.ty == Type::Null {
                                         el_te
@@ -2202,7 +2232,7 @@ impl Analyzer {
                             if ty.dims == 0 {
                                 self.check_narrowing(&te, int_width(ty), expr.span);
                             }
-                            let coerced = self.coerce_for_assignment(te, declared, expr.span, &format!("変数 '{}'", name));
+                            let coerced = self.coerce_declared(te, declared, !is_prim_decl, expr.span, &format!("変数 '{}'", name));
                             if is_prim_decl && self.may_be_null_boxed(&coerced) {
                                 let l = coerced.line;
                                 let cty = coerced.ty;
@@ -2471,7 +2501,10 @@ impl Analyzer {
                 self.restore_initialized(&pre_init);
                 self.next_slot -= 3;
 
+                let unboxes_item =
+                    ty.dims == 0 && ty.base.is_primitive() && (is_list || self.is_boxed_var_expr(&ti));
                 TypedStmtKind::ForEach {
+                    unboxes_item,
                     iterable: ti,
                     is_list,
                     iter_slot,
@@ -2596,6 +2629,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                     is_declared_object: false,
+                    is_primitive_array: false,
                                             maybe_assigned: false,
                                             constant: None,
                                             int_width: 0,
@@ -2884,8 +2918,9 @@ impl Analyzer {
                     let coerced = if te.ty == Type::Null && self.returns_boxed {
                         te
                     } else {
+                        let te = if self.returns_boxed { te } else { self.unbox(te) };
                         let te = self.coerce_for_assignment(te, expected, expr.span, "return 文");
-                        if !self.returns_boxed && self.is_nullable_boxed(&te) {
+                        if !self.returns_boxed && is_value_type(te.ty) && self.is_boxed_value(&te) {
                             let (ty, line) = (te.ty, te.line);
                             TypedExpr { kind: TypedExprKind::UnboxCheck(Box::new(te)), ty, line }
                         } else {
@@ -2911,7 +2946,7 @@ impl Analyzer {
                 expr.span,
             );
         }
-        te
+        self.unbox(te)
     }
 
     fn analyze_expr(&mut self, expr: &Expr) -> TypedExpr {
@@ -3094,7 +3129,7 @@ impl Analyzer {
                     ti
                 } else {
                     match (ti.ty, target) {
-                        (Type::Null, t) if t.is_reference() => TypedExpr { kind: ti.kind, ty: t, line },
+                        (Type::Null, t) if t.is_reference() || target_ty.is_boxed_primitive() => TypedExpr { kind: ti.kind, ty: t, line },
                         (Type::Object | Type::Any, t)
                             if !matches!(t, Type::Class(_)) && self.expected_lambda_signature(Some(t)).is_some() =>
                         {
@@ -3353,6 +3388,7 @@ impl Analyzer {
                                     generic_arg0: None,
                                     is_primitive: false,
                     is_declared_object: false,
+                    is_primitive_array: false,
                                     maybe_assigned: false,
                                     constant: None,
                                     int_width: 0,
@@ -3376,6 +3412,7 @@ impl Analyzer {
             }
             ExprKind::Unary { op, operand } => {
                 let to = self.analyze_expr(operand);
+                let to = self.unbox(to);
                 match op {
                     UnaryOp::Neg | UnaryOp::Pos => {
                         if !to.ty.is_numeric() && to.ty != Type::Error {
@@ -3593,9 +3630,10 @@ impl Analyzer {
                                 );
                             }
                             self.check_narrowing(&tv, finfo.narrow_bits, value.span);
-                            let coerced = self.coerce_for_assignment(
+                            let coerced = self.coerce_declared(
                                 tv,
                                 finfo.ty,
+                                finfo.is_boxed,
                                 value.span,
                                 &format!("フィールド '{}'", name),
                             );
@@ -3627,7 +3665,7 @@ impl Analyzer {
                             }
                             self.check_narrowing(&tv, gvar.narrow_bits, value.span);
                             let coerced =
-                                self.coerce_for_assignment(tv, gvar.ty, value.span, &format!("変数 '{}'", name));
+                                self.coerce_declared(tv, gvar.ty, self.boxed_globals.contains(&gvar.slot), value.span, &format!("変数 '{}'", name));
                             return TypedExpr {
                                 kind: TypedExprKind::GlobalSet {
                                     slot: gvar.slot,
@@ -3716,7 +3754,7 @@ impl Analyzer {
                     if !var.ty.is_array() {
                         self.check_narrowing(&tv, var.int_width, value.span);
                     }
-                    let coerced = self.coerce_for_assignment(tv, var.ty, value.span, &format!("変数 '{}'", name));
+                    let coerced = self.coerce_declared(tv, var.ty, !var.is_primitive, value.span, &format!("変数 '{}'", name));
                     if !var.is_boxed
                         && matches!(
                             var.ty,
@@ -3760,6 +3798,12 @@ impl Analyzer {
                 let te = self.analyze_expr_with_expected(else_expr, expected);
                 self.show_vars(when_true);
                 self.pop_scope();
+                // `Integer` と `int` のどちらかになる式の型は `int` なので、`Integer` の方の `null` は例外になる
+                let (tt, te) = match (is_value_type(tt.ty) && is_value_type(te.ty), tt.ty == te.ty) {
+                    (true, true) => self.unbox_operands(BinaryOp::Eq, tt, te),
+                    (true, false) => (self.unbox(tt), self.unbox(te)),
+                    _ => (tt, te),
+                };
                 let (result_ty, tt, te) = if tt.ty == Type::Error || te.ty == Type::Error {
                     (Type::Error, tt, te)
                 } else if tt.ty == te.ty {
@@ -4268,7 +4312,7 @@ impl Analyzer {
                             }
                             self.check_narrowing(&tv, gvar.narrow_bits, value.span);
                             let coerced =
-                                self.coerce_for_assignment(tv, gvar.ty, value.span, &format!("フィールド '{}.{}'", q, name));
+                                self.coerce_declared(tv, gvar.ty, self.boxed_globals.contains(&gvar.slot), value.span, &format!("フィールド '{}.{}'", q, name));
                             return TypedExpr {
                                 kind: TypedExprKind::GlobalSet {
                                     slot: gvar.slot,
@@ -4291,9 +4335,10 @@ impl Analyzer {
                         self.check_field_access(cid, &finfo, expr.span);
                         self.check_final_field(&finfo, true, expr.span);
                         self.check_narrowing(&tv, finfo.narrow_bits, value.span);
-                        let coerced = self.coerce_for_assignment(
+                        let coerced = self.coerce_declared(
                             tv,
                             finfo.ty,
+                            finfo.is_boxed,
                             value.span,
                             &format!("フィールド '{}'", name),
                         );
@@ -4754,7 +4799,7 @@ impl Analyzer {
                         (_, Some(order)) => {
                             let order_span = order.span;
                             let order = self.analyze_expr(order);
-                            vec![self.coerce_for_assignment(order, Type::Boolean, order_span, "accessOrder の引数")]
+                            vec![self.coerce_to_primitive(order, Type::Boolean, order_span, "accessOrder の引数")]
                         }
                         (Some(ti), None) if matches!(ti.ty, Type::Map(_, _)) => vec![ti],
                         _ => vec![],
@@ -4934,6 +4979,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                     is_declared_object: false,
+                    is_primitive_array: false,
                                             maybe_assigned: false,
                                             constant: None,
                                             int_width: 0,
@@ -5035,7 +5081,7 @@ impl Analyzer {
                 match (sizes.len(), *empty_dims) {
                     (1, 0) => {
                         let s0 = self.analyze_expr(&sizes[0]);
-                        let s0 = self.coerce_for_assignment(s0, Type::Int, sizes[0].span, "配列サイズ");
+                        let s0 = self.coerce_to_primitive(s0, Type::Int, sizes[0].span, "配列サイズ");
                         TypedExpr {
                             kind: TypedExprKind::NewArray {
                                 elem,
@@ -5047,7 +5093,7 @@ impl Analyzer {
                     }
                     (1, 1) => {
                         let s0 = self.analyze_expr(&sizes[0]);
-                        let s0 = self.coerce_for_assignment(s0, Type::Int, sizes[0].span, "配列の行数");
+                        let s0 = self.coerce_to_primitive(s0, Type::Int, sizes[0].span, "配列の行数");
                         TypedExpr {
                             kind: TypedExprKind::NewArray {
                                 elem: ElemType::Object,
@@ -5059,9 +5105,9 @@ impl Analyzer {
                     }
                     (2, 0) => {
                         let s0 = self.analyze_expr(&sizes[0]);
-                        let s0 = self.coerce_for_assignment(s0, Type::Int, sizes[0].span, "配列の行数");
+                        let s0 = self.coerce_to_primitive(s0, Type::Int, sizes[0].span, "配列の行数");
                         let s1 = self.analyze_expr(&sizes[1]);
-                        let s1 = self.coerce_for_assignment(s1, Type::Int, sizes[1].span, "配列の列数");
+                        let s1 = self.coerce_to_primitive(s1, Type::Int, sizes[1].span, "配列の列数");
                         TypedExpr {
                             kind: TypedExprKind::NewArray2D {
                                 elem,
@@ -5108,14 +5154,23 @@ impl Analyzer {
 
                 let elem_expected = arr_ty.array_element_type();
                 let inherited = std::mem::take(&mut self.literal_width);
+                let holds_null = elem_ty.as_ref().map_or(inherited == BOXED_ARRAY, |t| t.base.is_boxed_primitive());
+                let is_boxed = elem_ty.as_ref().map_or(inherited == 0 || holds_null, |t| !t.base.is_primitive());
+                let inherited = if holds_null { 0 } else { inherited };
                 let width = elem_ty.as_ref().map_or(inherited, int_width);
                 let mut typed_elems = Vec::with_capacity(elements.len());
                 for el in elements {
-                    self.literal_width = if matches!(el.kind, ExprKind::ArrayLiteral { .. }) { width } else { 0 };
+                    self.literal_width = if matches!(el.kind, ExprKind::ArrayLiteral { .. }) {
+                        if holds_null { BOXED_ARRAY } else { width }
+                    } else {
+                        0
+                    };
                     let te = self.analyze_expr_with_expected(el, elem_expected);
                     self.check_narrowing(&te, width, el.span);
-                    let te = if let Some(et) = elem_expected {
-                        self.coerce_for_assignment(te, et, el.span, "配列要素")
+                    let te = if te.ty == Type::Null && holds_null {
+                        te
+                    } else if let Some(et) = elem_expected {
+                        self.coerce_declared(te, et, is_boxed, el.span, "配列要素")
                     } else {
                         te
                     };
@@ -5130,7 +5185,7 @@ impl Analyzer {
             ExprKind::Index { target, index } => {
                 let tt = self.analyze_expr(target);
                 let ti = self.analyze_expr(index);
-                let ti = self.coerce_for_assignment(ti, Type::Int, index.span, "配列インデックス");
+                let ti = self.coerce_to_primitive(ti, Type::Int, index.span, "配列インデックス");
                 let elem_ty = match tt.ty.array_element_type() {
                     Some(et) => et,
                     None => {
@@ -5176,7 +5231,7 @@ impl Analyzer {
                 if !elem_ty.is_array() {
                     self.check_narrowing(&tv, self.int_width_of(&tt), value.span);
                 }
-                let coerced = self.coerce_for_assignment(tv, elem_ty, value.span, "配列要素への代入");
+                let coerced = self.coerce_declared(tv, elem_ty, !self.is_primitive_array_var(&tt), value.span, "配列要素への代入");
                 TypedExpr {
                     kind: TypedExprKind::ArraySet {
                         target: Box::new(tt),
@@ -5216,7 +5271,7 @@ impl Analyzer {
     fn analyze_index_place(&mut self, target: &Expr, index: &Expr) -> (TypedExpr, TypedExpr, Type) {
         let tt = self.analyze_expr(target);
         let ti = self.analyze_expr(index);
-        let ti = self.coerce_for_assignment(ti, Type::Int, index.span, "配列インデックス");
+        let ti = self.coerce_to_primitive(ti, Type::Int, index.span, "配列インデックス");
         let elem_ty = match tt.ty.array_element_type() {
             Some(et) => et,
             None => {
@@ -5298,6 +5353,7 @@ impl Analyzer {
     ) -> TypedExpr {
         let line = span.line;
         let CompoundRhs { assign_op, op, value, is_update, is_postfix } = rhs;
+        let value = if place_ty == Type::String { value } else { self.unbox(value) };
         if place_ty == Type::Error || value.ty == Type::Error {
             return error_typed_expr(line);
         }
@@ -5418,6 +5474,7 @@ impl Analyzer {
             };
         }
 
+        let (tl, tr) = self.unbox_operands(op, tl, tr);
         match op {
             BinaryOp::Add => {
                 if tl.ty == Type::String || tr.ty == Type::String {
@@ -5769,9 +5826,10 @@ impl Analyzer {
                                 for (i, a) in typed_args.into_iter().enumerate() {
                                     let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
                                     let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
-                                    final_args.push(self.coerce_for_assignment(
+                                    final_args.push(self.coerce_argument(
                                         a,
                                         target_ty,
+                                        (minfo.func_id, i),
                                         arg_span,
                                         &format!("{}.super.{} の引数", root, name),
                                     ));
@@ -5820,9 +5878,10 @@ impl Analyzer {
                                 for (i, a) in typed_args.into_iter().enumerate() {
                                     let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
                                     let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
-                                    final_args.push(self.coerce_for_assignment(
+                                    final_args.push(self.coerce_argument(
                                         a,
                                         target_ty,
+                                        (minfo.func_id, i),
                                         arg_span,
                                         &format!("{}.{} の引数", self.classes[cid as usize].name, name),
                                     ));
@@ -6123,9 +6182,9 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(ElemType::Int), line };
                 }
                 let a0 = self.analyze_expr(&args[0]);
-                let a0 = self.coerce_for_assignment(a0, Type::Int, args[0].span, "IntStream の開始値");
+                let a0 = self.coerce_to_primitive(a0, Type::Int, args[0].span, "IntStream の開始値");
                 let a1 = self.analyze_expr(&args[1]);
-                let a1 = self.coerce_for_assignment(a1, Type::Int, args[1].span, "IntStream の終了値");
+                let a1 = self.coerce_to_primitive(a1, Type::Int, args[1].span, "IntStream の終了値");
                 let builtin = if name == "range" {
                     BuiltinId::StreamRange
                 } else {
@@ -6371,7 +6430,7 @@ impl Analyzer {
                 let mut typed: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 for i in [1, 3, 4] {
                     let arg = std::mem::replace(&mut typed[i], error_typed_expr(line));
-                    typed[i] = self.coerce_for_assignment(arg, Type::Int, args[i].span, "System.arraycopy の引数");
+                    typed[i] = self.coerce_to_primitive(arg, Type::Int, args[i].span, "System.arraycopy の引数");
                 }
                 for i in [0, 2] {
                     let kind = match typed[i].ty {
@@ -6418,7 +6477,7 @@ impl Analyzer {
                     self.error("System.exit の引数は 1個（int）である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                 }
-                let code = self.coerce_for_assignment(
+                let code = self.coerce_to_primitive(
                     typed_args.into_iter().next().unwrap(),
                     Type::Int,
                     args[0].span,
@@ -6543,6 +6602,7 @@ impl Analyzer {
                         self.check_thrown_exception(ex, span);
                     }
                     let checked = self.coerce_call_args(
+                        minfo.func_id,
                         typed_args,
                         args,
                         &minfo.params,
@@ -6682,6 +6742,7 @@ impl Analyzer {
                         self.check_thrown_exception(ex, span);
                     }
                     let checked = self.coerce_call_args(
+                        minfo.func_id,
                         typed_args,
                         args,
                         &minfo.params,
@@ -6789,8 +6850,8 @@ impl Analyzer {
                 ty: Type::Class(cid),
                 line,
             }];
-            for ((ta, &pty), raw) in typed_args.into_iter().zip(minfo.params.iter()).zip(args.iter()) {
-                call_args.push(self.coerce_for_assignment(ta, pty, raw.span, &format!("super.{} の引数", name)));
+            for (i, ((ta, &pty), raw)) in typed_args.into_iter().zip(minfo.params.iter()).zip(args.iter()).enumerate() {
+                call_args.push(self.coerce_argument(ta, pty, (minfo.func_id, i), raw.span, &format!("super.{} の引数", name)));
             }
             return TypedExpr {
                 kind: TypedExprKind::CallUser {
@@ -7084,6 +7145,7 @@ impl Analyzer {
             if matches!(tt.ty, Type::Int | Type::Double | Type::Any | Type::Object)
                 && matches!(name, "doubleValue" | "intValue" | "longValue")
             {
+                let tt = self.unbox(tt);
                 let (native, ret_ty) = if name == "doubleValue" {
                     ("Number::doubleValue", Type::Double)
                 } else {
@@ -7553,9 +7615,10 @@ impl Analyzer {
                     for (i, a) in typed_args.into_iter().enumerate() {
                         let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
                         let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
-                        final_args.push(self.coerce_for_assignment(
+                        final_args.push(self.coerce_argument(
                             a,
                             target_ty,
+                            (minfo.func_id, i),
                             arg_span,
                             &format!("{}.{} の引数", self.classes[cid as usize].name, name),
                         ));
@@ -7651,6 +7714,7 @@ impl Analyzer {
             }
             self.check_invariance(minfo.func_id, &minfo.params, &typed_args, span);
             let checked = self.coerce_call_args(
+                minfo.func_id,
                 typed_args,
                 raw_args,
                 &minfo.params,
@@ -7686,7 +7750,7 @@ impl Analyzer {
                     self.check_thrown_exception(ex, span);
                 }
                 let ctx = format!("メソッド '{}' の引数", name);
-                let args = self.coerce_call_args(typed_args, raw_args, &m.params, m.is_varargs, &ctx, line);
+                let args = self.coerce_call_args(m.func_id, typed_args, raw_args, &m.params, m.is_varargs, &ctx, line);
                 return TypedExpr {
                     kind: TypedExprKind::CallUser { func_id: m.func_id, args },
                     ty: self.infer_return_type(&m.generic, m.return_type, &arg_types, span),
@@ -8361,7 +8425,7 @@ impl Analyzer {
                 }
                 2 => {
                     let mut it = typed_args.into_iter();
-                    let idx = self.coerce_for_assignment(
+                    let idx = self.coerce_to_primitive(
                         it.next().unwrap(),
                         Type::Int,
                         raw_args[0].span,
@@ -8392,7 +8456,7 @@ impl Analyzer {
                     self.error("List.get の引数は 1個（int）である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
                 }
-                let idx = self.coerce_for_assignment(
+                let idx = self.coerce_to_primitive(
                     typed_args.into_iter().next().unwrap(),
                     Type::Int,
                     raw_args[0].span,
@@ -8413,7 +8477,7 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
                 }
                 let mut it = typed_args.into_iter();
-                let idx = self.coerce_for_assignment(
+                let idx = self.coerce_to_primitive(
                     it.next().unwrap(),
                     Type::Int,
                     raw_args[0].span,
@@ -8945,7 +9009,7 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(elem), line };
                 }
                 let n = self.analyze_expr(&raw_args[0]);
-                let n = self.coerce_for_assignment(n, Type::Int, raw_args[0].span, &format!("Stream.{} の引数", name));
+                let n = self.coerce_to_primitive(n, Type::Int, raw_args[0].span, &format!("Stream.{} の引数", name));
                 let builtin = if name == "limit" { BuiltinId::StreamLimit } else { BuiltinId::StreamSkip };
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
@@ -9638,7 +9702,7 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
                 }
                 let def = self.analyze_expr_with_expected(&raw_args[0], Some(elem_ty));
-                let def = self.coerce_for_assignment(def, elem_ty, raw_args[0].span, "Optional.orElse の引数");
+                let def = self.coerce_element(def, elem_ty, raw_args[0].span, "Optional.orElse の引数");
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::OptOrElse,
@@ -9796,7 +9860,7 @@ impl Analyzer {
                 let mut args = typed_args.into_iter();
                 let text = args.next().map(to_string_if_needed);
                 let bounds: Vec<TypedExpr> =
-                    args.map(|a| self.coerce_for_assignment(a, Type::Int, span, "append の位置")).collect();
+                    args.map(|a| self.coerce_to_primitive(a, Type::Int, span, "append の位置")).collect();
                 let part = TypedExpr {
                     kind: TypedExprKind::CallNative {
                         name: "CharSequence::range".to_string(),
@@ -10097,7 +10161,7 @@ impl Analyzer {
                     self.error("String.repeat の引数は 1個（int）である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
                 }
-                let count = self.coerce_for_assignment(
+                let count = self.coerce_to_primitive(
                     typed_args.into_iter().next().unwrap(),
                     Type::Int,
                     raw_args[0].span,
@@ -10130,7 +10194,7 @@ impl Analyzer {
                     self.error("String.charAt の引数は 1個（int）である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Char, line };
                 }
-                let idx = self.coerce_for_assignment(
+                let idx = self.coerce_to_primitive(
                     typed_args.into_iter().next().unwrap(),
                     Type::Int,
                     raw_args[0].span,
@@ -10147,7 +10211,7 @@ impl Analyzer {
             }
             "substring" => match typed_args.len() {
                 1 => {
-                    let a0 = self.coerce_for_assignment(
+                    let a0 = self.coerce_to_primitive(
                         typed_args.into_iter().next().unwrap(),
                         Type::Int,
                         raw_args[0].span,
@@ -10164,13 +10228,13 @@ impl Analyzer {
                 }
                 2 => {
                     let mut it = typed_args.into_iter();
-                    let a0 = self.coerce_for_assignment(
+                    let a0 = self.coerce_to_primitive(
                         it.next().unwrap(),
                         Type::Int,
                         raw_args[0].span,
                         "String.substring の開始位置",
                     );
-                    let a1 = self.coerce_for_assignment(
+                    let a1 = self.coerce_to_primitive(
                         it.next().unwrap(),
                         Type::Int,
                         raw_args[1].span,
@@ -10225,7 +10289,7 @@ impl Analyzer {
                     self.coerce_for_assignment(part, Type::String, raw_args[0].span, &format!("String.{name} の第1引数"))
                 };
                 let from = it.next().unwrap();
-                let from = self.coerce_for_assignment(from, Type::Int, raw_args[1].span, &format!("String.{name} の第2引数"));
+                let from = self.coerce_to_primitive(from, Type::Int, raw_args[1].span, &format!("String.{name} の第2引数"));
                 TypedExpr {
                     kind: TypedExprKind::CallNative { name: format!("String::{name}"), args: vec![receiver, part, from] },
                     ty: if name == "indexOf" { Type::Int } else { Type::Boolean },
@@ -10303,7 +10367,7 @@ impl Analyzer {
                         raw_args[0].span,
                         "String.split の第1引数",
                     );
-                    let limit = self.coerce_for_assignment(
+                    let limit = self.coerce_to_primitive(
                         it.next().unwrap(),
                         Type::Int,
                         raw_args[1].span,
@@ -10648,6 +10712,8 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
+        let is_number = matches!(q, "Math" | "Integer" | "Double");
+        let typed_args = typed_args.into_iter().map(|a| if is_number { self.unbox(a) } else { a }).collect::<Vec<_>>();
         match (q, name) {
             ("IO", "println") | ("IO", "print") => {
                 self.analyze_io_print_like("IO", name, typed_args, args, span)
@@ -10702,7 +10768,7 @@ impl Analyzer {
                         args[0].span,
                         "Integer.parseInt の第1引数",
                     );
-                    let r = self.coerce_for_assignment(
+                    let r = self.coerce_to_primitive(
                         it.next().unwrap(),
                         Type::Int,
                         args[1].span,
@@ -10812,7 +10878,7 @@ impl Analyzer {
                         line,
                     }
                 } else {
-                    let arg = self.coerce_for_assignment(arg, Type::Int, args[0].span, "Math.abs の引数");
+                    let arg = self.coerce_to_primitive(arg, Type::Int, args[0].span, "Math.abs の引数");
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin: BuiltinId::MathAbsInt,
@@ -10832,8 +10898,8 @@ impl Analyzer {
                 let a = it.next().unwrap();
                 let b = it.next().unwrap();
                 if a.ty == Type::Long || b.ty == Type::Long {
-                    let a = self.coerce_for_assignment(a, Type::Long, args[0].span, &format!("Math.{} の第1引数", name));
-                    let b = self.coerce_for_assignment(b, Type::Long, args[1].span, &format!("Math.{} の第2引数", name));
+                    let a = self.coerce_to_primitive(a, Type::Long, args[0].span, &format!("Math.{} の第1引数", name));
+                    let b = self.coerce_to_primitive(b, Type::Long, args[1].span, &format!("Math.{} の第2引数", name));
                     TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: format!("Math::{}Long", name),
@@ -10843,8 +10909,8 @@ impl Analyzer {
                         line,
                     }
                 } else {
-                    let a = self.coerce_for_assignment(a, Type::Int, args[0].span, &format!("Math.{} の第1引数", name));
-                    let b = self.coerce_for_assignment(b, Type::Int, args[1].span, &format!("Math.{} の第2引数", name));
+                    let a = self.coerce_to_primitive(a, Type::Int, args[0].span, &format!("Math.{} の第1引数", name));
+                    let b = self.coerce_to_primitive(b, Type::Int, args[1].span, &format!("Math.{} の第2引数", name));
                     TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: format!("Math::{}Int", name),
@@ -10905,7 +10971,7 @@ impl Analyzer {
                 let arg = typed_args.into_iter().next().unwrap();
                 if name == "round" && matches!(arg.ty, Type::Float | Type::Long | Type::Int) {
                     // round(float) は int を返す（整数の引数も float に広げられる）
-                    let arg = self.coerce_for_assignment(arg, Type::Float, args[0].span, "Math.round の引数");
+                    let arg = self.coerce_to_primitive(arg, Type::Float, args[0].span, "Math.round の引数");
                     return TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: "Math::roundFloat".to_string(),
@@ -10915,7 +10981,7 @@ impl Analyzer {
                         line,
                     };
                 }
-                let coerced = self.coerce_for_assignment(arg, Type::Double, args[0].span, &format!("Math.{} の引数", name));
+                let coerced = self.coerce_to_primitive(arg, Type::Double, args[0].span, &format!("Math.{} の引数", name));
                 let (builtin, ret_ty) = match name {
                     "sqrt" => (BuiltinId::MathSqrt, Type::Double),
                     "floor" => (BuiltinId::MathFloor, Type::Double),
@@ -10938,8 +11004,8 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
                 let mut it = typed_args.into_iter();
-                let a = self.coerce_for_assignment(it.next().unwrap(), Type::Double, args[0].span, "Math.pow の第1引数");
-                let b = self.coerce_for_assignment(it.next().unwrap(), Type::Double, args[1].span, "Math.pow の第2引数");
+                let a = self.coerce_to_primitive(it.next().unwrap(), Type::Double, args[0].span, "Math.pow の第1引数");
+                let b = self.coerce_to_primitive(it.next().unwrap(), Type::Double, args[1].span, "Math.pow の第2引数");
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::MathPow,
@@ -11144,6 +11210,7 @@ impl Analyzer {
 
         self.check_invariance(sig.id, &sig.params, &typed_args, span);
         let checked_args = self.coerce_call_args(
+            sig.id,
             typed_args,
             args,
             &sig.params,
@@ -11188,11 +11255,12 @@ impl Analyzer {
         line: u32,
     ) -> Vec<TypedExpr> {
         let raw_args: Vec<Expr> = spans.into_iter().map(|span| Expr { kind: ExprKind::NullLit, span }).collect();
-        self.coerce_call_args(typed_args, &raw_args, &ctor.params, ctor.is_varargs, ctx, line)
+        self.coerce_call_args(ctor.func_id, typed_args, &raw_args, &ctor.params, ctor.is_varargs, ctx, line)
     }
 
     fn coerce_call_args(
         &mut self,
+        func_id: u16,
         typed_args: Vec<TypedExpr>,
         raw_args: &[Expr],
         params: &[Type],
@@ -11202,8 +11270,8 @@ impl Analyzer {
     ) -> Vec<TypedExpr> {
         if !is_varargs || params.is_empty() {
             let mut out = Vec::with_capacity(typed_args.len());
-            for ((arg, &pty), raw) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()) {
-                out.push(self.coerce_argument(arg, pty, raw.span, ctx));
+            for (i, ((arg, &pty), raw)) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()).enumerate() {
+                out.push(self.coerce_argument(arg, pty, (func_id, i), raw.span, ctx));
             }
             return out;
         }
@@ -11214,8 +11282,8 @@ impl Analyzer {
             && self.is_assignable(typed_args[fixed].ty, vararg_arr_ty)
         {
             let mut out = Vec::with_capacity(typed_args.len());
-            for ((arg, &pty), raw) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()) {
-                out.push(self.coerce_argument(arg, pty, raw.span, ctx));
+            for (i, ((arg, &pty), raw)) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()).enumerate() {
+                out.push(self.coerce_argument(arg, pty, (func_id, i), raw.span, ctx));
             }
             return out;
         }
@@ -11224,9 +11292,9 @@ impl Analyzer {
         let mut rest = Vec::new();
         for (idx, (arg, raw)) in typed_args.into_iter().zip(raw_args.iter()).enumerate() {
             if idx < fixed {
-                out.push(self.coerce_argument(arg, params[idx], raw.span, ctx));
+                out.push(self.coerce_argument(arg, params[idx], (func_id, idx), raw.span, ctx));
             } else {
-                rest.push(self.coerce_argument(arg, elem_ty, raw.span, ctx));
+                rest.push(self.coerce_argument(arg, elem_ty, (func_id, fixed), raw.span, ctx));
             }
         }
         out.push(TypedExpr {
@@ -11235,14 +11303,6 @@ impl Analyzer {
             line,
         });
         out
-    }
-
-    /// `Integer` の引数には `null` も渡せる（`int` の引数に渡せないことは、オーバーロードを選ぶときに調べている）
-    fn coerce_argument(&mut self, arg: TypedExpr, param: Type, span: Span, ctx: &str) -> TypedExpr {
-        if arg.ty == Type::Null {
-            return arg;
-        }
-        self.coerce_for_assignment(arg, param, span, ctx)
     }
 
     fn matches_varargs(&self, params: &[Type], arg_types: &[Type]) -> bool {
@@ -11858,7 +11918,7 @@ impl Analyzer {
                 typed.push(value);
                 continue;
             }
-            typed.push(self.coerce_for_assignment(value, param, arg.span, &format!("{class_name}.{method} の引数")));
+            typed.push(self.coerce_to_primitive(value, param, arg.span, &format!("{class_name}.{method} の引数")));
         }
         TypedExpr { kind: TypedExprKind::CallNative { name: native, args: typed }, ty: ret, line: span.line }
     }
@@ -12447,6 +12507,7 @@ impl Analyzer {
                     generic_arg0: None,
                     is_primitive: false,
                     is_declared_object: false,
+                    is_primitive_array: false,
                     maybe_assigned: false,
                     constant: None,
                     int_width: 0,
@@ -13056,7 +13117,7 @@ impl Analyzer {
         match (receiver.ty, name) {
             (Type::Predicate(t), "test") => {
                 let arg = typed_args.first()?.clone();
-                let coerced = self.coerce_for_assignment(arg, t.to_type(), raw_args[0].span, "Predicate.test の引数");
+                let coerced = self.coerce_element(arg, t.to_type(), raw_args[0].span, "Predicate.test の引数");
                 Some(TypedExpr {
                     kind: TypedExprKind::CallClosure {
                         callee: Box::new(receiver.clone()),
@@ -13068,7 +13129,7 @@ impl Analyzer {
             }
             (Type::Function(a, r), "apply" | "applyAsInt" | "applyAsLong" | "applyAsDouble") => {
                 let arg = typed_args.first()?.clone();
-                let coerced = self.coerce_for_assignment(arg, a.to_type(), raw_args[0].span, "Function.apply の引数");
+                let coerced = self.coerce_element(arg, a.to_type(), raw_args[0].span, "Function.apply の引数");
                 Some(TypedExpr {
                     kind: TypedExprKind::CallClosure {
                         callee: Box::new(receiver.clone()),
@@ -13082,8 +13143,8 @@ impl Analyzer {
                 if typed_args.len() != 2 {
                     return None;
                 }
-                let a0 = self.coerce_for_assignment(typed_args[0].clone(), a.to_type(), raw_args[0].span, "BiFunction.apply の第1引数");
-                let a1 = self.coerce_for_assignment(typed_args[1].clone(), b.to_type(), raw_args[1].span, "BiFunction.apply の第2引数");
+                let a0 = self.coerce_element(typed_args[0].clone(), a.to_type(), raw_args[0].span, "BiFunction.apply の第1引数");
+                let a1 = self.coerce_element(typed_args[1].clone(), b.to_type(), raw_args[1].span, "BiFunction.apply の第2引数");
                 Some(TypedExpr {
                     kind: TypedExprKind::CallClosure {
                         callee: Box::new(receiver.clone()),
@@ -13095,7 +13156,7 @@ impl Analyzer {
             }
             (Type::Consumer(t), "accept") => {
                 let arg = typed_args.first()?.clone();
-                let coerced = self.coerce_for_assignment(arg, t.to_type(), raw_args[0].span, "Consumer.accept の引数");
+                let coerced = self.coerce_element(arg, t.to_type(), raw_args[0].span, "Consumer.accept の引数");
                 Some(TypedExpr {
                     kind: TypedExprKind::CallClosure {
                         callee: Box::new(receiver.clone()),
@@ -13117,8 +13178,8 @@ impl Analyzer {
                 if typed_args.len() != 2 {
                     return None;
                 }
-                let a0 = self.coerce_for_assignment(typed_args[0].clone(), a.to_type(), raw_args[0].span, "BiConsumer.accept の第1引数");
-                let a1 = self.coerce_for_assignment(typed_args[1].clone(), b.to_type(), raw_args[1].span, "BiConsumer.accept の第2引数");
+                let a0 = self.coerce_element(typed_args[0].clone(), a.to_type(), raw_args[0].span, "BiConsumer.accept の第1引数");
+                let a1 = self.coerce_element(typed_args[1].clone(), b.to_type(), raw_args[1].span, "BiConsumer.accept の第2引数");
                 Some(TypedExpr {
                     kind: TypedExprKind::CallClosure {
                         callee: Box::new(receiver.clone()),
@@ -13132,8 +13193,8 @@ impl Analyzer {
                 if typed_args.len() != 2 {
                     return None;
                 }
-                let a0 = self.coerce_for_assignment(typed_args[0].clone(), t.to_type(), raw_args[0].span, "Comparator.compare の第1引数");
-                let a1 = self.coerce_for_assignment(typed_args[1].clone(), t.to_type(), raw_args[1].span, "Comparator.compare の第2引数");
+                let a0 = self.coerce_element(typed_args[0].clone(), t.to_type(), raw_args[0].span, "Comparator.compare の第1引数");
+                let a1 = self.coerce_element(typed_args[1].clone(), t.to_type(), raw_args[1].span, "Comparator.compare の第2引数");
                 Some(TypedExpr {
                     kind: TypedExprKind::CallClosure {
                         callee: Box::new(receiver.clone()),
@@ -13415,7 +13476,14 @@ impl Analyzer {
                 let value = self.analyze_expr_with_expected(a, compare_ty.filter(|_| i == 2));
                 // `List.of(l)` や `Objects.requireNonNull(l)` では、クラスのまま渡す
                 let keeps_class = class_name == "Objects" || method == "of" || method.starts_with("singleton");
-                if keeps_class { value } else { self.as_collection(value) }
+                let is_number = matches!(class_name, "Math" | "Integer" | "Long" | "Double" | "Float" | "Boolean" | "Character");
+                if is_number {
+                    self.unbox(value)
+                } else if keeps_class {
+                    value
+                } else {
+                    self.as_collection(value)
+                }
             })
             .collect();
         if let ("Collections", "sort" | "min" | "max", [list]) = (class_name, method, &typed_args[..]) {
@@ -13444,7 +13512,7 @@ impl Analyzer {
         }
         if let ("Collections", "rotate", [_, distance]) = (class_name, method, &mut typed_args[..]) {
             let value = std::mem::replace(distance, error_typed_expr(line));
-            *distance = self.coerce_for_assignment(value, Type::Int, args[1].span, "Collections.rotate の第2引数");
+            *distance = self.coerce_to_primitive(value, Type::Int, args[1].span, "Collections.rotate の第2引数");
         }
         let ret_ty = match (class_name, method) {
             ("Objects", "equals" | "deepEquals" | "isNull" | "nonNull") => Type::Boolean,
@@ -13660,7 +13728,7 @@ impl Analyzer {
 
             ("Math", "toIntExact") => {
                 if let Some(a) = typed_args.pop() {
-                    typed_args.push(self.coerce_for_assignment(a, Type::Long, args[0].span, "Math.toIntExact の引数"));
+                    typed_args.push(self.coerce_to_primitive(a, Type::Long, args[0].span, "Math.toIntExact の引数"));
                 }
                 Type::Int
             }
@@ -14085,6 +14153,7 @@ impl Analyzer {
                                 generic_arg0: None,
                                 is_primitive: false,
                     is_declared_object: false,
+                    is_primitive_array: false,
                                 maybe_assigned: false,
                                 constant: None,
                                 int_width: 0,

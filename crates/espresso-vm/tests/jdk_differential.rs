@@ -10309,6 +10309,1290 @@ class Main {
 "#,
         expected_output: "true false[a]false\na\n1\n",
     },
+    PositiveCase {
+        name: "issue128_allowed",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.io.*;
+
+class H{
+    Integer v;
+    Integer[] a={1};
+    static Integer sv=1;
+    void set(Integer x){
+        v=x;
+        this.v=x;
+    }
+    Integer get(){
+        return v;
+    }
+}
+record R(Integer x){}
+class Box<T>{
+    T t;
+    Box(T t){
+        this.t=t;
+    }
+}
+enum EE{
+    A(null);
+    final Integer v;
+    EE(Integer v){
+        this.v=v;
+    }
+}
+
+class Main {
+
+    static Integer pass(Integer x){
+        return x;
+    }
+    static String va(Integer... x){
+        return x.length+""+x[0];
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Integer n=null;
+        Boolean b=null;
+        Integer[] a={null,1};
+        Integer[][] g={{n,2},{null}};
+        g[0][0]=n;
+        a[1]=n;
+        for(Integer[] r:g) r[0]=n;
+        for(Integer x:a) System.out.println(x);
+        var v=new Integer[]{n};
+        v[0]=n;
+        H h=new H();
+        h.v=n;
+        h.a[0]=n;
+        H.sv=n;
+        h.set(n);
+        System.out.println(h.v+" "+H.sv+h.a[0]+h.get());
+        Integer q=n;
+        q=n;
+        Object o=n;
+        System.out.println(o+" "+(n==null)+(b!=null)+(q==n)+(null==n));
+        List<Integer> l=new ArrayList<>();
+        l.add(n);
+        l.add(null);
+        l.set(0,n);
+        System.out.println(l+""+l.contains(n)+l.indexOf(null));
+        Map<String,Integer> m=new HashMap<>();
+        m.put("a",n);
+        System.out.println(m+""+m.get("z")+m.getOrDefault("q",n));
+        System.out.println(new R(n)+" "+pass(n)+va(n,n)+Optional.ofNullable(n).orElse(null));
+        Function<Integer,Integer> f=x->x;
+        System.out.println(f.apply(n)+""+f.apply(null));
+        Supplier<Boolean> s=()->b;
+        System.out.println(s.get());
+        Integer t=true?n:n;
+        System.out.println(t+""+(Integer)null+(Integer)n);
+        String w="x";
+        w+=n;
+        System.out.println(w+n+b);
+        Box<Integer> bx=new Box<>(n);
+        System.out.println(bx.t);
+        bx.t=n;
+        EE e=EE.A;
+        System.out.println(e.v);
+        System.out.println(Objects.hash(n)+Objects.requireNonNullElse(n,5));
+        switch(w){
+            default -> System.out.println("d");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "null\nnull\nnull nullnullnull\nnull truefalsetruetrue\n[null, null]true0\n{a=null}nullnull\nR[x=null] null2nullnull\nnullnull\nnull\nnullnullnull\nxnullnullnull\nnull\nnull\n36\nd\n",
+    },
+    PositiveCase {
+        name: "issue128_args",
+        source: r#"
+import java.io.*;
+
+class A{
+    int f;
+    static int sf;
+    A(){}
+    A(int x){}
+    void p(int x){}
+    void two(String s,double d){}
+    static void s(int x){}
+    void v(int... x){}
+    void l(long x){}
+    void z(boolean b){}
+    void c(char c){}
+    void i(Integer x){}
+    void o(Object x){}
+    <T> void g(T x){}
+    Integer nul(){
+        return null;
+    }
+    static Integer snul(){
+        return null;
+    }
+}
+class B extends A{
+    B(Integer n){
+        super(n);
+    }
+    void q(Integer n){
+        super.p(n);
+    }
+}
+class D{
+    D(Integer n){
+        this(n,1);
+    }
+    D(int a,int b){}
+}
+record R(int x){}
+enum E1{
+    X;
+    void e(int x){}
+}
+interface I1{
+    void m(int x);
+}
+
+class Main {
+
+    static void t(int x){}
+
+    public static void main(String[] args) throws Exception {
+
+        Integer n=null;
+        A a=new A();
+        try{
+            a.p(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            A.s(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            new A(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            t(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            new B(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            new B(1).q(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            new D(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            new R(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            E1.X.e(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            I1 i=x->{};
+            i.m(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\n",
+    },
+    PositiveCase {
+        name: "issue128_assign",
+        source: r#"
+import java.io.*;
+
+class A{
+    int f;
+    static int sf;
+    A(){}
+    A(int x){}
+    void p(int x){}
+    void two(String s,double d){}
+    static void s(int x){}
+    void v(int... x){}
+    void l(long x){}
+    void z(boolean b){}
+    void c(char c){}
+    void i(Integer x){}
+    void o(Object x){}
+    <T> void g(T x){}
+    Integer nul(){
+        return null;
+    }
+    static Integer snul(){
+        return null;
+    }
+}
+class B extends A{
+    B(Integer n){
+        super(n);
+    }
+    void q(Integer n){
+        super.p(n);
+    }
+}
+class D{
+    D(Integer n){
+        this(n,1);
+    }
+    D(int a,int b){}
+}
+record R(int x){}
+enum E1{
+    X;
+    void e(int x){}
+}
+interface I1{
+    void m(int x);
+}
+
+class Main {
+
+    static int r1(Integer q){
+        return q;
+    }
+    static int r2(){
+        Integer q=null;
+        return q;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Integer n=null;
+        A a=new A();
+        try{
+            int x=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int x;
+            x=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.f=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            A.sf=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int[] z={0};
+            z[0]=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int[] z={n};
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int[] z=new int[]{1,n};
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            r1(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            r2();
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            long y=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            double y=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int x=1;
+            x+=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int x=n+1;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            if(n==1){}
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            n++;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int x=-n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int[] z={1};
+            int q=z[n];
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            switch(n){
+                default -> {}
+            }
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Integer k=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nno\n",
+    },
+    PositiveCase {
+        name: "issue128_cond",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Boolean b=null;
+        try{
+            if(b){}
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            while(b){}
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            boolean x=!b;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            boolean x=b&&true;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int x=b?1:2;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            for(;b;){}
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            do{}
+            while(b);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            boolean x=b;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\n",
+    },
+    PositiveCase {
+        name: "issue128_exc",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class A2{
+    int count=3;
+}
+
+class Main {
+
+    static Integer find(String s){
+        return null;
+    }
+    static void show(int x){
+        System.out.println(x);
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        try{
+            show(null==null?find("x"):1);
+        } catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        } finally {
+            System.out.println("f");
+        }
+        int t=0;
+        try{
+            for(int x:Arrays.asList(1,2,null,4)) t+=x;
+        } catch(NullPointerException e){
+            System.out.println(t);
+        }
+        A2 a=new A2();
+        System.out.println(a.count);
+        try{
+            a.count=find("q");
+        } catch(NullPointerException e){
+            System.out.println(a.count);
+        }
+
+    }
+
+}
+"#,
+        expected_output: "NullPointerException\nf\n3\n3\n3\n",
+    },
+    PositiveCase {
+        name: "issue128_kinds",
+        source: r#"
+import java.io.*;
+
+class A{
+    int f;
+    static int sf;
+    A(){}
+    A(int x){}
+    void p(int x){}
+    void two(String s,double d){}
+    static void s(int x){}
+    void v(int... x){}
+    void l(long x){}
+    void z(boolean b){}
+    void c(char c){}
+    void i(Integer x){}
+    void o(Object x){}
+    <T> void g(T x){}
+    Integer nul(){
+        return null;
+    }
+    static Integer snul(){
+        return null;
+    }
+}
+class B extends A{
+    B(Integer n){
+        super(n);
+    }
+    void q(Integer n){
+        super.p(n);
+    }
+}
+class D{
+    D(Integer n){
+        this(n,1);
+    }
+    D(int a,int b){}
+}
+record R(int x){}
+enum E1{
+    X;
+    void e(int x){}
+}
+interface I1{
+    void m(int x);
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A a=new A();
+        Double d=null;
+        Boolean b=null;
+        Character c=null;
+        Long l=null;
+        Integer n=null;
+        try{
+            a.two("s",d);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.z(b);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.c(c);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.l(l);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.l(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.v(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.v(1,n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.i(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.o(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.g(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nno\nno\nno\n",
+    },
+    PositiveCase {
+        name: "issue128_library",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Integer n=null;
+        List<Integer> l=new ArrayList<>(List.of(1,2));
+        try{
+            Math.abs(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Math.max(1,n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            "abc".charAt(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            "abc".substring(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            l.get(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            l.add(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            new int[n].clone();
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            String.valueOf(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Integer.toString(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            "a".repeat(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Objects.equals(n,1);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            System.out.println(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            new ArrayList<Integer>(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\nnpe\nnpe\nnpe\nnpe\nno\nnpe\nno\nnpe\nnpe\nno\nnull\nno\nnpe\n",
+    },
+    PositiveCase {
+        name: "issue128_loops",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.io.*;
+
+class Main {
+
+    static void t(int x){}
+
+    public static void main(String[] args) throws Exception {
+
+        List<Integer> l=new ArrayList<>();
+        l.add(1);
+        l.add(null);
+        try{
+            int s=0;
+            for(int x:l) s+=x;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            for(Integer x:l) System.out.println(x);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int s=0;
+            for(Integer x:l) s+=x;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            l.forEach(x->{
+                int y=x;
+            });
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Supplier<Integer> s=()->null;
+            int v=s.get();
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Function<String,Integer> f=x->null;
+            t(f.apply("a"));
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Integer[] w={null};
+            for(int x:w){}
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Optional<Integer> o=Optional.empty();
+            int z=o.orElse(null);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\n1\nnull\nno\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\n",
+    },
+    PositiveCase {
+        name: "issue128_order",
+        source: r#"
+import java.io.*;
+
+class A{
+    int f;
+    static int sf;
+    A(){}
+    A(int x){}
+    void p(int x){}
+    void two(String s,double d){}
+    static void s(int x){}
+    void v(int... x){}
+    void l(long x){}
+    void z(boolean b){}
+    void c(char c){}
+    void i(Integer x){}
+    void o(Object x){}
+    <T> void g(T x){}
+    Integer nul(){
+        return null;
+    }
+    static Integer snul(){
+        return null;
+    }
+}
+class B extends A{
+    B(Integer n){
+        super(n);
+    }
+    void q(Integer n){
+        super.p(n);
+    }
+}
+class D{
+    D(Integer n){
+        this(n,1);
+    }
+    D(int a,int b){}
+}
+record R(int x){}
+enum E1{
+    X;
+    void e(int x){}
+}
+interface I1{
+    void m(int x);
+}
+
+class Main {
+
+    static String s(){
+        System.out.println("s");
+        return "s";
+    }
+    static double d(int x){
+        return x;
+    }
+    static void u(String a,int b){
+        System.out.println(a+b);
+    }
+    static Integer ok(int x){
+        return x;
+    }
+    static int sum(Integer a,int b){
+        return a+b;
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Integer n=null;
+        A a=null;
+        try{
+            new A().two(s(),null==n?d(n):1);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            u(s(),n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            new A().p(ok(5));
+            u("k",ok(6));
+            Integer w=7;
+            new A().p(w);
+            new A(w);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            u("m",n);
+        } catch(NullPointerException e){
+            System.out.println(e.getClass().getName());
+        }
+        int r=0;
+        Integer[] c={1,2,3};
+        for(int i=0;i<3;i++) r+=sum(c[i],i);
+        System.out.println(r);
+
+    }
+
+}
+"#,
+        expected_output: "s\nnpe\ns\nnpe\nk6\nno\njava.lang.NullPointerException\n9\n",
+    },
+    PositiveCase {
+        name: "issue128_sources",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class A{
+    int f;
+    static int sf;
+    A(){}
+    A(int x){}
+    void p(int x){}
+    void two(String s,double d){}
+    static void s(int x){}
+    void v(int... x){}
+    void l(long x){}
+    void z(boolean b){}
+    void c(char c){}
+    void i(Integer x){}
+    void o(Object x){}
+    <T> void g(T x){}
+    Integer nul(){
+        return null;
+    }
+    static Integer snul(){
+        return null;
+    }
+}
+class B extends A{
+    B(Integer n){
+        super(n);
+    }
+    void q(Integer n){
+        super.p(n);
+    }
+}
+class D{
+    D(Integer n){
+        this(n,1);
+    }
+    D(int a,int b){}
+}
+record R(int x){}
+enum E1{
+    X;
+    void e(int x){}
+}
+interface I1{
+    void m(int x);
+}
+class H{
+    Integer v;
+    static Integer sv;
+}
+class G<T>{
+    T t;
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A a=new A();
+        Map<String,Integer> m=new HashMap<>();
+        List<Integer> l=new ArrayList<>();
+        l.add(null);
+        Integer[] ar={null};
+        try{
+            a.p(m.get("x"));
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p(l.get(0));
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p(ar[0]);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p(a.nul());
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p(A.snul());
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p((Integer)null);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p(new H().v);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p(new G<Integer>().t);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p(true?ar[0]:ar[0]);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            a.p(H.sv);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\n",
+    },
+    PositiveCase {
+        name: "issue128_traps",
+        source: r#"
+import java.util.*;
+
+import java.io.*;
+
+class H{
+    int f;
+    Integer b;
+    static int st;
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Integer n=null;
+        Map<String,Integer> m=new HashMap<>();
+        try{
+            Integer r=true?n:0;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int c=m.get("k")+1;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            m.put("a",m.get("a")+1);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            if(m.get("x")>0){}
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            for(int i=0;i<n;i++){}
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Integer k=null;
+            k+=1;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Integer k=null;
+            ++k;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Long g=null;
+            g++;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Double g=null;
+            g+=1.5;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            switch(n){
+                case 1 -> {}
+                default -> {}
+            }
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            String s=switch(n){
+                case 1 -> "a";
+                default -> "b";
+            };
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int[] z=new int[3];
+            z[1]=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            double[] z={1.0};
+            Double d=null;
+            z[0]=d;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            boolean x=n>1||true;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int x=n<<1;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            long y=(int)n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            char ch="abc".charAt(m.get("p"));
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            H h=new H();
+            h.f+=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            H h=new H();
+            h.b++;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            H.st+=n;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            boolean e=n.equals(1);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            int e=n.intValue();
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            boolean e=1==m.get("u");
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            boolean e=n!=2;
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Integer p=1;
+            boolean e=p.equals(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        try{
+            Integer p=1;
+            int e=p.compareTo(n);
+            System.out.println("no");
+        } catch(NullPointerException e){
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "npe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nnpe\nno\nnpe\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -14198,6 +15482,64 @@ class Main {
     public static void main(String[] args) throws Exception {
 
         List<Integer> l=new LS();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue128_null_ctor",
+        source: r#"
+import java.io.*;
+
+class A{
+    A(int x){}
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        new A(null);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue128_null_int",
+        source: r#"
+import java.io.*;
+
+class Main {
+
+    static void t(int x){}
+
+    public static void main(String[] args) throws Exception {
+
+        t(null);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue128_null_varargs",
+        source: r#"
+import java.io.*;
+
+class A{
+    static void v(int... x){}
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A.v(1,null,"x");
 
     }
 

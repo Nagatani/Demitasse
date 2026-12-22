@@ -283,6 +283,7 @@ impl Compiler {
                 }
             }
             TypedStmtKind::ForEach {
+                unboxes_item,
                 iterable,
                 is_list,
                 iter_slot,
@@ -327,6 +328,9 @@ impl Compiler {
                     self.emit(OpCode::CallBuiltin(BuiltinId::ListGet, 2), line);
                 } else {
                     self.emit(OpCode::ArrayGet, line);
+                }
+                if *unboxes_item {
+                    self.emit(OpCode::UnboxCheck, line);
                 }
                 self.emit(OpCode::StoreLocal(*item_slot), line);
 
