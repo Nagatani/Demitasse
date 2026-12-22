@@ -17,11 +17,31 @@ pub(crate) fn dispatch_util_extra(
             match args.first() {
                 Some(Value::Array(rc)) => {
                     let arr = rc.borrow();
+                    let slice: &[Value] = if args.len() >= 3 {
+                        let offset = args[1].as_int().unwrap_or(0);
+                        let count = args[2].as_int().unwrap_or(0);
+                        if offset < 0 || count < 0 || (offset as usize).saturating_add(count as usize) > arr.len() {
+                            let len = arr.len();
+                            drop(arr);
+                            if let Some(o) = vm.raise_exception_jdk(
+                                "StringIndexOutOfBoundsException",
+                                Some(format!("Range [{}, {}) out of bounds for length {}", offset, offset.saturating_add(count), len)),
+                                format!("new String(array, {}, {}) の範囲が配列の長さ（{}）を超えています", offset, count, len),
+                                line,
+                            ) {
+                                return Some(Err(o));
+                            }
+                            return Some(Ok(Value::str(String::new())));
+                        }
+                        &arr[offset as usize..(offset as usize + count as usize)]
+                    } else {
+                        &arr[..]
+                    };
                     if arr.first().is_some_and(|v| matches!(v, Value::Char(_))) {
-                        let units: Vec<u16> = arr.iter().filter_map(|v| v.as_char_u16()).collect();
+                        let units: Vec<u16> = slice.iter().filter_map(|v| v.as_char_u16()).collect();
                         return Some(Ok(Value::str(String::from_utf16_lossy(&units))));
                     }
-                    let bytes: Vec<u8> = arr.iter().map(|v| v.as_int().unwrap_or(0) as u8).collect();
+                    let bytes: Vec<u8> = slice.iter().map(|v| v.as_int().unwrap_or(0) as u8).collect();
                     return Some(Ok(Value::str(String::from_utf8_lossy(&bytes).into_owned())));
                 }
                 Some(Value::Str(s)) => return Some(Ok(Value::str((**s).clone()))),

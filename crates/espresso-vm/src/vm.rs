@@ -2303,13 +2303,23 @@ impl Vm {
             }
             BuiltinId::ArraysToString => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::str(val.array_to_string(false)));
-                None
+                match self.format_array_to_string(&val, false, line) {
+                    Ok(s) => {
+                        self.stack.push(Value::str(s));
+                        None
+                    }
+                    Err(e) => Some(e),
+                }
             }
             BuiltinId::ArraysDeepToString => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
-                self.stack.push(Value::str(val.array_to_string(true)));
-                None
+                match self.format_array_to_string(&val, true, line) {
+                    Ok(s) => {
+                        self.stack.push(Value::str(s));
+                        None
+                    }
+                    Err(e) => Some(e),
+                }
             }
             BuiltinId::ArraysSort => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
@@ -4567,6 +4577,43 @@ impl Vm {
             .map(|(_, id)| *id)
     }
 
+    fn format_element_with_tostring(&mut self, val: &Value, line: u32) -> Result<String, VmOutcome> {
+        if let Value::Object { class_id, .. } = val {
+            if let Some(fid) = self.find_vtable_method(*class_id, "toString()") {
+                let closure = ClosureValue::Function {
+                    func_id: fid,
+                    captures: Vec::new(),
+                };
+                let res = self.call_closure_sync(&closure, vec![val.clone()], line)?;
+                return Ok(self.format_value(&res));
+            }
+        }
+        Ok(self.format_value(val))
+    }
+
+    fn format_array_to_string(&mut self, val: &Value, deep: bool, line: u32) -> Result<String, VmOutcome> {
+        match val {
+            Value::Null => Ok("null".to_string()),
+            Value::Array(rc) => {
+                let elems = rc.borrow().clone();
+                let mut out = String::from("[");
+                for (i, el) in elems.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    if deep && matches!(el, Value::Array(_)) {
+                        out.push_str(&self.format_array_to_string(el, true, line)?);
+                    } else {
+                        out.push_str(&self.format_element_with_tostring(el, line)?);
+                    }
+                }
+                out.push(']');
+                Ok(out)
+            }
+            other => self.format_element_with_tostring(other, line),
+        }
+    }
+
     pub(crate) fn format_value(&self, val: &Value) -> String {
         match val {
             Value::Exception { ex_type, message } => {
@@ -4581,24 +4628,39 @@ impl Vm {
                     return format!("java.lang.Object@{:x}", Rc::as_ptr(fields) as usize);
                 }
                 if let Some(meta) = self.program.classes.get(*class_id as usize) {
-                    let borrow = fields.borrow();
-                    let mut out = String::new();
-                    out.push_str(&meta.name);
-                    out.push(if meta.is_record { '[' } else { '{' });
-                    for (i, fname) in meta.field_names.iter().enumerate() {
-                        if i > 0 {
-                            out.push_str(", ");
+                    if meta.is_record {
+                        let borrow = fields.borrow();
+                        let mut out = String::new();
+                        out.push_str(&meta.name);
+                        out.push('[');
+                        for (i, fname) in meta.field_names.iter().enumerate() {
+                            if i > 0 {
+                                out.push_str(", ");
+                            }
+                            out.push_str(fname);
+                            out.push('=');
+                            if let Some(fv) = borrow.get(i) {
+                                out.push_str(&self.format_value(fv));
+                            } else {
+                                out.push_str("null");
+                            }
                         }
-                        out.push_str(fname);
-                        out.push('=');
-                        if let Some(fv) = borrow.get(i) {
-                            out.push_str(&self.format_value(fv));
+                        out.push(']');
+                        out
+                    } else {
+                        let is_compact = self
+                            .program
+                            .functions
+                            .get(self.program.entry_function as usize)
+                            .map(|f| f.name == "main")
+                            .unwrap_or(false);
+                        let cname = if is_compact && !meta.name.contains('$') {
+                            format!("Main${}", meta.name)
                         } else {
-                            out.push_str("null");
-                        }
+                            meta.name.clone()
+                        };
+                        format!("{}@{:x}", cname, Rc::as_ptr(fields) as usize)
                     }
-                    out.push(if meta.is_record { ']' } else { '}' });
-                    out
                 } else {
                     val.to_java_string()
                 }
