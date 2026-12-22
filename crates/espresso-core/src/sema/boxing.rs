@@ -35,6 +35,13 @@ fn returns_primitive(interface: &str) -> bool {
         })
 }
 
+/// `IntConsumer` のように、ラムダ式の引数がすべて基本型になる、標準の関数型インターフェースか
+pub(super) fn takes_primitive(ty: &TypeRef) -> bool {
+    let TypeAnn::Named(name) = &ty.base else { return false };
+    ["Int", "Long", "Double"].iter().any(|p| name.strip_prefix(p).is_some_and(|rest| rest.starts_with(char::is_uppercase)))
+        && ["Consumer", "Function", "Predicate", "UnaryOperator", "BinaryOperator"].iter().any(|s| name.ends_with(s))
+}
+
 /// 渡したラムダ式の結果を、基本型として使うメソッドか
 fn uses_primitive_result(method: &str) -> bool {
     let kinds = ["Int", "Long", "Double"];
@@ -163,6 +170,13 @@ impl Analyzer {
             }
             _ => false,
         }
+    }
+
+    /// 自作のインターフェースで、`index` 番目の引数が `int` などの基本型か
+    pub(super) fn takes_primitive_param(&self, target: Type, index: usize) -> bool {
+        let Type::Class(cid) = target else { return false };
+        let mut methods = self.classes[cid as usize].methods.values().flatten();
+        methods.find(|m| m.is_abstract).is_some_and(|m| self.primitive_params.contains(&(m.func_id, index)))
     }
 
     /// ラムダ式が返す値を基本型として扱い、`null` なら `NullPointerException` にする

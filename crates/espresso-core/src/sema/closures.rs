@@ -1,6 +1,7 @@
 //! ラムダ・匿名クラス・関数型インターフェースの引数の解析
 
 use super::*;
+use std::cell::Cell;
 
 /// ジェネリックメソッドの宣言。呼び出しごとに型引数を推論するために、消去前の型を持つ
 #[derive(Debug)]
@@ -125,14 +126,20 @@ pub(super) struct AnonClass {
     decl: ClassDecl,
     methods: Vec<ClassMethodInfo>,
     /// 捕捉用のフィールドを除いたフィールド数
-    field_count: usize,
+    field_count: Cell<usize>,
+}
+
+impl AnonClass {
+    pub(super) fn field_count(&self) -> usize {
+        self.field_count.get()
+    }
 }
 
 pub(super) fn is_anon_class_name(name: &str) -> bool {
     name.starts_with("__Anon_")
 }
 
-fn is_lambda_like(e: &Expr) -> bool {
+pub(super) fn is_lambda_like(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Lambda { .. } | ExprKind::MethodRef { .. })
 }
 
@@ -175,7 +182,7 @@ impl Analyzer {
     pub(super) fn register_anon_class(&mut self, cid: u16, decl: &ClassDecl, methods: Vec<ClassMethodInfo>) {
         let field_count = self.classes[cid as usize].fields.len();
         self.anon_classes
-            .insert(cid, Rc::new(AnonClass { decl: decl.clone(), methods, field_count }));
+            .insert(cid, Rc::new(AnonClass { decl: decl.clone(), methods, field_count: Cell::new(field_count) }));
     }
 
     /// `new Base(args) { ... }`。本体をここで解析し、使われた外側の変数をフィールドとして持たせる
@@ -213,8 +220,9 @@ impl Analyzer {
             );
         }
 
+        self.inherit_captures(cid, &anon);
         let ci = &mut self.classes[cid as usize];
-        ci.fields.truncate(anon.field_count);
+        ci.fields.truncate(anon.field_count());
         ci.constructors[0].params = super_ctor.as_ref().map(|c| c.params.clone()).unwrap_or_default();
         let ctor_func_id = ci.constructors[0].func_id;
 
@@ -238,6 +246,9 @@ impl Analyzer {
         self.pop_type_params();
         let mut frame = self.anon_stack.pop().expect("匿名クラスの解析状態");
         self.swap_env(&mut frame.outer);
+        if let Some(parent) = self.classes[cid as usize].parent {
+            frame.captures.extend(self.local_capture_values(parent, span));
+        }
         TypedExpr {
             kind: TypedExprKind::NewObject {
                 class_id: cid,
@@ -257,12 +268,26 @@ impl Analyzer {
         if let Some(host) = self.current_nest_host.clone() {
             self.classes[cid as usize].nest_host = host;
         }
+        self.inherit_captures(cid, &local);
         let diagnostics = self.diagnostics.len();
         if self.analyze_local_body(cid, &local) {
             // 自分自身を new する式にも、捕捉した変数を渡せるように、もう一度解析する
             self.diagnostics.truncate(diagnostics);
             self.analyze_local_body(cid, &local);
         }
+    }
+
+    /// 親もローカルクラスなら、親が捕捉した変数のフィールドの分だけ、自分のフィールドの番号をずらす
+    fn inherit_captures(&mut self, cid: u16, class: &AnonClass) {
+        let Some(parent) = self.classes[cid as usize].parent.filter(|p| self.local_captures.contains_key(p)) else { return };
+        let own = &self.classes[cid as usize].fields[..class.field_count()];
+        let mut fields = self.classes[parent as usize].fields.clone();
+        fields.extend(own.iter().filter(|f| f.owner == cid).cloned());
+        for (idx, field) in fields.iter_mut().enumerate() {
+            field.idx = idx as u16;
+        }
+        class.field_count.set(fields.len());
+        self.classes[cid as usize].fields = fields;
     }
 
     /// 新しく捕捉した変数があれば true
@@ -285,7 +310,10 @@ impl Analyzer {
         self.pop_type_params();
         let mut frame = self.anon_stack.pop().expect("ローカルクラスの解析状態");
         self.swap_env(&mut frame.outer);
-        let captured = self.classes[cid as usize].fields[local.field_count..].iter().map(|f| (f.idx, f.name.clone())).collect();
+        let class = &self.classes[cid as usize];
+        let inherited = class.parent.and_then(|p| self.local_captures.get(&p)).cloned().unwrap_or_default();
+        let own = class.fields[local.field_count()..].iter().map(|f| (f.idx, f.name.clone()));
+        let captured = inherited.into_iter().chain(own).collect();
         self.local_captures.insert(cid, captured);
         !frame.captures.is_empty()
     }
@@ -509,7 +537,7 @@ impl Analyzer {
     }
 
     fn is_anon_capture(&self, cid: u16, field_idx: u16) -> bool {
-        self.anon_classes.get(&cid).is_some_and(|a| field_idx as usize >= a.field_count)
+        self.anon_classes.get(&cid).is_some_and(|a| field_idx as usize >= a.field_count())
     }
 
     /// 匿名クラスの中から、捕捉した変数へ代入しようとしていたらエラーにする

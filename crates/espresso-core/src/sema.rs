@@ -535,6 +535,8 @@ pub struct Analyzer {
     /// 解析中のラムダを囲む関数のスコープと、そこから捕捉した変数（外側から順に積む）
     capture_stack: Vec<CaptureFrame>,
     next_lambda_is_class: bool,
+    /// 次に解析するラムダ式の引数は、`Integer` ではなく `int` などの基本型
+    next_lambda_takes_primitive: bool,
     classes: Vec<ClassInfo>,
     class_name_to_id: HashMap<String, u16>,
     active_type_params: Vec<HashMap<String, Type>>,
@@ -630,6 +632,7 @@ impl Analyzer {
             lambda_functions: Vec::new(),
             capture_stack: Vec::new(),
             next_lambda_is_class: false,
+            next_lambda_takes_primitive: false,
             classes: Vec::new(),
             class_name_to_id: HashMap::new(),
             active_type_params: Vec::new(),
@@ -974,6 +977,8 @@ impl Analyzer {
         // Register top-level global variables (Compact Source Files)
         let mut global_init_list: Vec<(u16, Type, Option<Expr>, Span, String, bool)> = Vec::new();
         let mut global_owner_class: Vec<Option<u16>> = Vec::new();
+        let mut constant_inits = Vec::new();
+        let mut constant_owners: HashMap<u16, u16> = HashMap::new();
         let mut class_static_inits: Vec<Vec<(u16, Type, Option<Expr>, Span, String)>> =
             vec![Vec::new(); program.classes.len()];
         for g in &program.globals {
@@ -1046,6 +1051,7 @@ impl Analyzer {
                 own_fields_all[i].push(("__cause".to_string(), Type::Exception, 0, false, false, false));
                 own_fields_all[i].push(("__suppressed".to_string(), Type::List(ElemType::Object), 0, false, false, false));
             }
+            let mut constant_names: Vec<String> = Vec::new();
             for f in &cls.fields {
                 let fty = self.resolve_type_ref(&f.ty, f.span, false, false);
                 if f.is_static {
@@ -1082,7 +1088,16 @@ impl Analyzer {
                     if f.is_final && f.init.is_none() {
                         self.blank_statics.insert(slot, (i as u16, false));
                     }
-                    if cls.is_enum {
+                    let is_constant = f.is_final
+                        && is_constant_type
+                        && f.init.as_ref().is_some_and(|e| is_constant_expr(e, &constant_names));
+                    if is_constant {
+                        // 定数を読むだけでは、クラスの static 初期化は動かない（JLS 12.4.1）
+                        constant_names.push(f.name.clone());
+                        global_owner_class.push(None);
+                        constant_inits.push((slot, fty, f.init.clone(), f.span, f.name.clone(), true));
+                        constant_owners.insert(slot, i as u16);
+                    } else if cls.is_enum {
                         global_owner_class.push(None);
                         global_init_list.push((slot, fty, f.init.clone(), f.span, f.name.clone(), true));
                     } else {
@@ -1462,6 +1477,7 @@ impl Analyzer {
         typed_functions.extend(std::mem::take(&mut self.lambda_functions));
 
         // 5. Build <clinit> function if any global/static fields or static initializer blocks exist
+        global_init_list.splice(0..0, constant_inits);
         let init_function = if !global_init_list.is_empty() || !program.static_inits.is_empty() {
             let init_id = typed_functions.len() as u16;
             self.next_func_id = init_id + 1;
@@ -1473,6 +1489,7 @@ impl Analyzer {
             let mut init_body = Vec::new();
             for (slot, gty, init_opt, span, name, is_static) in global_init_list {
                 self.in_static_method = is_static;
+                self.current_class = constant_owners.get(&slot).copied();
                 let val_expr = if let Some(expr) = init_opt {
                     self.literal_kind = self.global_arrays.get(&slot).copied();
                     let te = self.analyze_expr_with_expected(&expr, Some(gty));
@@ -1733,7 +1750,10 @@ impl Analyzer {
 
         // Field initializers for this class's own instance fields
         let instance_fields: Vec<&FieldDecl> = cls.fields.iter().filter(|f| !f.is_static).collect();
-        let own_field_offset = self.classes[cid as usize].fields.len() - instance_fields.len();
+        // ローカルクラスでは、宣言したフィールドのあとに、捕捉した変数のフィールドが並んでいる
+        let declared_count = self.anon_classes.get(&cid).map(|a| a.field_count());
+        let field_count = declared_count.unwrap_or(self.classes[cid as usize].fields.len());
+        let own_field_offset = field_count - instance_fields.len();
         let mut field_init_stmts = Vec::new();
         // `super(16, 0.75f, true)` で作った Map を、フィールドの初期化で上書きしない
         let sets_backing = ctor_opt.and_then(|c| c.body.first()).is_some_and(|s| {
@@ -1749,6 +1769,7 @@ impl Analyzer {
                 let queue_elem = self.queue_fields.get(&(cid, f.name.clone())).map(|e| e.to_type());
                 let saved = std::mem::replace(&mut self.comparator_lambda_param, queue_elem);
                 self.literal_kind = ArrayKind::of(&f.ty);
+                self.next_lambda_takes_primitive = closures::is_lambda_like(init_expr) && boxing::takes_primitive(&f.ty);
                 let te = self.analyze_expr_with_expected(init_expr, Some(fty));
                 self.check_declared_lambda(&f.ty, &te);
                 self.comparator_lambda_param = saved;
@@ -2222,6 +2243,7 @@ impl Analyzer {
                     };
                     self.literal_kind = ArrayKind::of(ty);
                     let typed_init = init.as_ref().map(|expr| {
+                        self.next_lambda_takes_primitive = closures::is_lambda_like(expr) && boxing::takes_primitive(ty);
                         let te = if is_boxed_array {
                             if let ExprKind::ArrayLiteral { elem_ty: None, elements } = &expr.kind {
                                 let elem_expected = declared.array_element_type();
@@ -7186,14 +7208,19 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(tt.ty, Type::Int | Type::Double | Type::Any | Type::Object)
-                && matches!(name, "doubleValue" | "intValue" | "longValue")
-            {
-                let tt = self.unbox(tt);
-                let (native, ret_ty) = if name == "doubleValue" {
-                    ("Number::doubleValue", Type::Double)
+            let to_number = match name {
+                "doubleValue" => Some(("Number::doubleValue", Type::Double)),
+                "floatValue" => Some(("Number::floatValue", Type::Float)),
+                "longValue" => Some(("Number::longValue", Type::Long)),
+                "intValue" => Some(("Number::intValue", Type::Int)),
+                _ => None,
+            };
+            let is_number = tt.ty.is_numeric() || matches!(tt.ty, Type::Any | Type::Object);
+            if let Some((native, ret_ty)) = to_number.filter(|_| is_number) {
+                let tt = if tt.ty.is_numeric() {
+                    self.unbox(tt)
                 } else {
-                    ("Number::intValue", Type::Int)
+                    TypedExpr { ty: tt.ty, line, kind: TypedExprKind::UnboxCheck(Box::new(tt)) }
                 };
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
@@ -8891,6 +8918,8 @@ impl Analyzer {
                 receiver.kind = TypedExprKind::TakeStream(slot);
             }
         }
+        self.next_lambda_takes_primitive =
+            name != "collect" && raw_args.first().is_some_and(closures::is_lambda_like) && is_primitive_stream(&receiver);
         match name {
             "filter" => {
                 if raw_args.len() != 1 {
@@ -12808,6 +12837,7 @@ impl Analyzer {
         let saved_switch = self.switch_depth;
 
         let is_class = std::mem::take(&mut self.next_lambda_is_class);
+        let takes_primitive = std::mem::take(&mut self.next_lambda_takes_primitive);
         self.capture_stack.push(CaptureFrame {
             is_class,
             scopes: saved_scopes,
@@ -12825,7 +12855,8 @@ impl Analyzer {
         for (i, pname) in params.iter().enumerate() {
             let pty = param_types.get(i).copied().unwrap_or(Type::Object);
             self.declare_var(pname, pty, false, true, span);
-            if pty.is_numeric() || pty == Type::Boolean || pty == Type::Char {
+            let is_primitive = takes_primitive || self.takes_primitive_param(lambda_ty, i);
+            if !is_primitive && (pty.is_numeric() || pty == Type::Boolean || pty == Type::Char) {
                 if let Some(scope) = self.scopes.last_mut() {
                     if let Some(lv) = scope.get_mut(pname) {
                         lv.is_boxed = true;
@@ -14547,6 +14578,34 @@ fn unify_numeric(left: TypedExpr, right: TypedExpr) -> (Type, TypedExpr, TypedEx
 
 /// `IntStream` / `LongStream` / `DoubleStream` に当たる式なら true。
 /// 型の上では `Stream<Integer>` などと区別しないため、式の形から判断する
+/// コンパイル時に決まる定数式か（JLS 15.29）。`names` は、同じクラスで先に宣言した定数
+fn is_constant_expr(expr: &Expr, names: &[String]) -> bool {
+    let is_constant = |e: &Expr| is_constant_expr(e, names);
+    match &expr.kind {
+        ExprKind::IntLit(_)
+        | ExprKind::LongLit(_)
+        | ExprKind::FloatLit(_)
+        | ExprKind::DoubleLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::BoolLit(_)
+        | ExprKind::StringLit(_) => true,
+        ExprKind::Ident(name) => names.contains(name),
+        ExprKind::Unary { operand, .. } => is_constant(operand),
+        // 0 で割る式は定数ではない
+        ExprKind::Binary { op: BinaryOp::Div | BinaryOp::Mod, left, right } => {
+            is_constant(left) && matches!(right.kind, ExprKind::IntLit(1..) | ExprKind::DoubleLit(_))
+        }
+        ExprKind::Binary { left, right, .. } => is_constant(left) && is_constant(right),
+        ExprKind::Ternary { cond, then_expr, else_expr } => {
+            is_constant(cond) && is_constant(then_expr) && is_constant(else_expr)
+        }
+        ExprKind::Cast { target_ty, expr } => {
+            (target_ty.is_primitive() || matches!(target_ty, TypeAnn::String)) && is_constant(expr)
+        }
+        _ => false,
+    }
+}
+
 fn is_primitive_stream(expr: &TypedExpr) -> bool {
     match &expr.kind {
         TypedExprKind::CallNative { name, args } => match name.as_str() {
