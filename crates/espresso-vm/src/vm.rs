@@ -574,66 +574,254 @@ impl Vm {
                             }
                         }
                         OpCode::AddInt => {
-                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
-                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
-                            stack.push(Value::Int(a.wrapping_add(b)));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Int(x)), Some(Value::Int(y))) => stack.push(Value::Int(x.wrapping_add(y))),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_int()).unwrap_or(0);
+                                    let bv = b.and_then(|v| v.as_int()).unwrap_or(0);
+                                    stack.push(Value::Int(av.wrapping_add(bv)));
+                                }
+                            }
                         }
                         OpCode::SubInt => {
-                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
-                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
-                            stack.push(Value::Int(a.wrapping_sub(b)));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Int(x)), Some(Value::Int(y))) => stack.push(Value::Int(x.wrapping_sub(y))),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_int()).unwrap_or(0);
+                                    let bv = b.and_then(|v| v.as_int()).unwrap_or(0);
+                                    stack.push(Value::Int(av.wrapping_sub(bv)));
+                                }
+                            }
                         }
                         OpCode::MulInt => {
-                            let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
-                            let a = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
-                            stack.push(Value::Int(a.wrapping_mul(b)));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Int(x)), Some(Value::Int(y))) => stack.push(Value::Int(x.wrapping_mul(y))),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_int()).unwrap_or(0);
+                                    let bv = b.and_then(|v| v.as_int()).unwrap_or(0);
+                                    stack.push(Value::Int(av.wrapping_mul(bv)));
+                                }
+                            }
                         }
                         OpCode::AddLong => {
-                            let b = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
-                            let a = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
-                            stack.push(Value::Long(a.wrapping_add(b)));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Long(x)), Some(Value::Long(y))) => stack.push(Value::Long(x.wrapping_add(y))),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_long()).unwrap_or(0);
+                                    let bv = b.and_then(|v| v.as_long()).unwrap_or(0);
+                                    stack.push(Value::Long(av.wrapping_add(bv)));
+                                }
+                            }
                         }
                         OpCode::SubLong => {
-                            let b = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
-                            let a = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
-                            stack.push(Value::Long(a.wrapping_sub(b)));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Long(x)), Some(Value::Long(y))) => stack.push(Value::Long(x.wrapping_sub(y))),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_long()).unwrap_or(0);
+                                    let bv = b.and_then(|v| v.as_long()).unwrap_or(0);
+                                    stack.push(Value::Long(av.wrapping_sub(bv)));
+                                }
+                            }
                         }
                         OpCode::MulLong => {
-                            let b = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
-                            let a = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
-                            stack.push(Value::Long(a.wrapping_mul(b)));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Long(x)), Some(Value::Long(y))) => stack.push(Value::Long(x.wrapping_mul(y))),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_long()).unwrap_or(0);
+                                    let bv = b.and_then(|v| v.as_long()).unwrap_or(0);
+                                    stack.push(Value::Long(av.wrapping_mul(bv)));
+                                }
+                            }
                         }
                         OpCode::AddDouble => {
-                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
-                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
-                            stack.push(Value::Double(a + b));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Double(x)), Some(Value::Double(y))) => stack.push(Value::Double(x + y)),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_double()).unwrap_or(0.0);
+                                    let bv = b.and_then(|v| v.as_double()).unwrap_or(0.0);
+                                    stack.push(Value::Double(av + bv));
+                                }
+                            }
                         }
                         OpCode::SubDouble => {
-                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
-                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
-                            stack.push(Value::Double(a - b));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Double(x)), Some(Value::Double(y))) => stack.push(Value::Double(x - y)),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_double()).unwrap_or(0.0);
+                                    let bv = b.and_then(|v| v.as_double()).unwrap_or(0.0);
+                                    stack.push(Value::Double(av - bv));
+                                }
+                            }
                         }
                         OpCode::MulDouble => {
-                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
-                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
-                            stack.push(Value::Double(a * b));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Double(x)), Some(Value::Double(y))) => stack.push(Value::Double(x * y)),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_double()).unwrap_or(0.0);
+                                    let bv = b.and_then(|v| v.as_double()).unwrap_or(0.0);
+                                    stack.push(Value::Double(av * bv));
+                                }
+                            }
                         }
                         OpCode::DivDouble => {
-                            let b = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
-                            let a = match stack.pop() { Some(Value::Double(d)) => d, Some(v) => v.as_double().unwrap_or(0.0), None => 0.0 };
-                            stack.push(Value::Double(a / b));
+                            let b = stack.pop();
+                            let a = stack.pop();
+                            match (a, b) {
+                                (Some(Value::Double(x)), Some(Value::Double(y))) => stack.push(Value::Double(x / y)),
+                                (Some(Value::Null), b) => {
+                                    stack.push(Value::Null);
+                                    if let Some(bv) = b { stack.push(bv); }
+                                    break Some((op, op_ip));
+                                }
+                                (a, Some(Value::Null)) => {
+                                    if let Some(av) = a { stack.push(av); }
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                (a, b) => {
+                                    let av = a.and_then(|v| v.as_double()).unwrap_or(0.0);
+                                    let bv = b.and_then(|v| v.as_double()).unwrap_or(0.0);
+                                    stack.push(Value::Double(av / bv));
+                                }
+                            }
                         }
                         OpCode::IntToLong => {
-                            let n = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
-                            stack.push(Value::Long(n as i64));
+                            match stack.pop() {
+                                Some(Value::Int(n)) => stack.push(Value::Long(n as i64)),
+                                Some(Value::Null) => {
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                v => stack.push(Value::Long(v.and_then(|x| x.as_int()).unwrap_or(0) as i64)),
+                            }
                         }
                         OpCode::IntToDouble => {
-                            let n = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
-                            stack.push(Value::Double(n as f64));
+                            match stack.pop() {
+                                Some(Value::Int(n)) => stack.push(Value::Double(n as f64)),
+                                Some(Value::Null) => {
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                v => stack.push(Value::Double(v.and_then(|x| x.as_int()).unwrap_or(0) as f64)),
+                            }
                         }
                         OpCode::LongToDouble => {
-                            let n = match stack.pop() { Some(Value::Long(n)) => n, Some(v) => v.as_long().unwrap_or(0), None => 0 };
-                            stack.push(Value::Double(n as f64));
+                            match stack.pop() {
+                                Some(Value::Long(n)) => stack.push(Value::Double(n as f64)),
+                                Some(Value::Null) => {
+                                    stack.push(Value::Null);
+                                    break Some((op, op_ip));
+                                }
+                                v => stack.push(Value::Double(v.and_then(|x| x.as_long()).unwrap_or(0) as f64)),
+                            }
                         }
                         OpCode::LtInt => {
                             let b = match stack.pop() { Some(Value::Int(n)) => n, Some(v) => v.as_int().unwrap_or(0), None => 0 };
@@ -820,23 +1008,23 @@ impl Vm {
                 self.globals[slot as usize] = val;
             }
             OpCode::AddInt => {
-                let b = self.pop_int();
-                let a = self.pop_int();
+                let b = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Int(a.wrapping_add(b)));
             }
             OpCode::SubInt => {
-                let b = self.pop_int();
-                let a = self.pop_int();
+                let b = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Int(a.wrapping_sub(b)));
             }
             OpCode::MulInt => {
-                let b = self.pop_int();
-                let a = self.pop_int();
+                let b = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Int(a.wrapping_mul(b)));
             }
             OpCode::DivInt => {
-                let b = self.pop_int();
-                let a = self.pop_int();
+                let b = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 if b == 0 {
                     return self.raise_exception(
                         "ArithmeticException",
@@ -847,8 +1035,8 @@ impl Vm {
                 self.stack.push(Value::Int(a.wrapping_div(b)));
             }
             OpCode::ModInt => {
-                let b = self.pop_int();
-                let a = self.pop_int();
+                let b = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 if b == 0 {
                     return self.raise_exception(
                         "ArithmeticException",
@@ -859,7 +1047,7 @@ impl Vm {
                 self.stack.push(Value::Int(a.wrapping_rem(b)));
             }
             OpCode::NegInt => {
-                let a = self.pop_int();
+                let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Int(a.wrapping_neg()));
             }
             OpCode::BitAnd => {
@@ -906,23 +1094,23 @@ impl Vm {
                 self.stack.push(Value::Int(((a as u32).wrapping_shr(b as u32)) as i32));
             }
             OpCode::AddLong => {
-                let b = self.pop_long();
-                let a = self.pop_long();
+                let b = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Long(a.wrapping_add(b)));
             }
             OpCode::SubLong => {
-                let b = self.pop_long();
-                let a = self.pop_long();
+                let b = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Long(a.wrapping_sub(b)));
             }
             OpCode::MulLong => {
-                let b = self.pop_long();
-                let a = self.pop_long();
+                let b = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Long(a.wrapping_mul(b)));
             }
             OpCode::DivLong => {
-                let b = self.pop_long();
-                let a = self.pop_long();
+                let b = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 if b == 0 {
                     return self.raise_exception(
                         "ArithmeticException",
@@ -933,8 +1121,8 @@ impl Vm {
                 self.stack.push(Value::Long(a.wrapping_div(b)));
             }
             OpCode::ModLong => {
-                let b = self.pop_long();
-                let a = self.pop_long();
+                let b = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 if b == 0 {
                     return self.raise_exception(
                         "ArithmeticException",
@@ -945,7 +1133,7 @@ impl Vm {
                 self.stack.push(Value::Long(a.wrapping_rem(b)));
             }
             OpCode::NegLong => {
-                let a = self.pop_long();
+                let a = match self.pop_long_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Long(a.wrapping_neg()));
             }
             OpCode::BitAndLong => {
@@ -1012,7 +1200,7 @@ impl Vm {
                 self.stack.push(Value::Float(-a));
             }
             OpCode::IntToLong => {
-                let a = self.pop_int();
+                let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Long(a as i64));
             }
             OpCode::LongToInt => {
@@ -1092,36 +1280,36 @@ impl Vm {
                 self.stack.push(Value::Bool(a >= b));
             }
             OpCode::AddDouble => {
-                let b = self.pop_double();
-                let a = self.pop_double();
+                let b = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Double(a + b));
             }
             OpCode::SubDouble => {
-                let b = self.pop_double();
-                let a = self.pop_double();
+                let b = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Double(a - b));
             }
             OpCode::MulDouble => {
-                let b = self.pop_double();
-                let a = self.pop_double();
+                let b = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Double(a * b));
             }
             OpCode::DivDouble => {
-                let b = self.pop_double();
-                let a = self.pop_double();
+                let b = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Double(a / b));
             }
             OpCode::ModDouble => {
-                let b = self.pop_double();
-                let a = self.pop_double();
+                let b = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
+                let a = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Double(a % b));
             }
             OpCode::NegDouble => {
-                let a = self.pop_double();
+                let a = match self.pop_double_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Double(-a));
             }
             OpCode::IntToDouble => {
-                let a = self.pop_int();
+                let a = match self.pop_int_unbox(line) { Ok(v) => v, Err(o) => return o };
                 self.stack.push(Value::Double(a as f64));
             }
             OpCode::DoubleToInt => {
@@ -1284,6 +1472,16 @@ impl Vm {
                     );
                 }
             }
+            OpCode::UnboxCheck => {
+                if matches!(self.stack.last(), Some(Value::Null)) {
+                    self.stack.pop();
+                    return self.raise_exception(
+                        "NullPointerException",
+                        "null を基本型にアンボクシングできません（NullPointerException）".to_string(),
+                        line,
+                    );
+                }
+            }
             OpCode::Call(target_id, argc) => {
                 if let Some(err) = self.invoke_function(target_id, argc, line) {
                     return Some(err);
@@ -1361,17 +1559,14 @@ impl Vm {
                         }
                     }
                     Value::Null => {
-                        self.finished = true;
-                        return Some(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                format!(
-                                    "null に対してメソッド '{}' を呼び出しました（NullPointerException）",
-                                    method_name
-                                ),
-                                line,
-                            )
-                            .with_exception("NullPointerException"),
-                        ));
+                        return self.raise_exception(
+                            "NullPointerException",
+                            format!(
+                                "null に対してメソッド '{}' を呼び出しました（NullPointerException）",
+                                method_name
+                            ),
+                            line,
+                        );
                     }
                     _ => {
                         self.finished = true;
@@ -1402,14 +1597,11 @@ impl Vm {
                         self.stack.push(val);
                     }
                     Value::Null => {
-                        self.finished = true;
-                        return Some(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                "null のオブジェクトのフィールドを参照しました（NullPointerException）",
-                                line,
-                            )
-                            .with_exception("NullPointerException"),
-                        ));
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null のオブジェクトのフィールドを参照しました（NullPointerException）".to_string(),
+                            line,
+                        );
                     }
                     _ => {
                         self.finished = true;
@@ -1432,14 +1624,11 @@ impl Vm {
                         self.stack.push(val);
                     }
                     Value::Null => {
-                        self.finished = true;
-                        return Some(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                "null のオブジェクトのフィールドに代入しました（NullPointerException）",
-                                line,
-                            )
-                            .with_exception("NullPointerException"),
-                        ));
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null のオブジェクトのフィールドに代入しました（NullPointerException）".to_string(),
+                            line,
+                        );
                     }
                     _ => {
                         self.finished = true;
@@ -1476,14 +1665,11 @@ impl Vm {
             OpCode::NewArray(elem) => {
                 let len = self.pop_int();
                 if len < 0 {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            format!("配列のサイズに負の数（{}）は指定できません（NegativeArraySizeException）", len),
-                            line,
-                        )
-                        .with_exception("NegativeArraySizeException"),
-                    ));
+                    return self.raise_exception(
+                        "NegativeArraySizeException",
+                        format!("配列のサイズに負の数（{}）は指定できません（NegativeArraySizeException）", len),
+                        line,
+                    );
                 }
                 if len as usize > self.config.max_array_length {
                     self.finished = true;
@@ -1502,14 +1688,11 @@ impl Vm {
                 let cols = self.pop_int();
                 let rows = self.pop_int();
                 if rows < 0 || cols < 0 {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            "2次元配列のサイズに負の数は指定できません（NegativeArraySizeException）",
-                            line,
-                        )
-                        .with_exception("NegativeArraySizeException"),
-                    ));
+                    return self.raise_exception(
+                        "NegativeArraySizeException",
+                        "2次元配列のサイズに負の数は指定できません（NegativeArraySizeException）".to_string(),
+                        line,
+                    );
                 }
                 if (rows as usize).saturating_mul(cols as usize) > self.config.max_array_length {
                     self.finished = true;
@@ -1614,31 +1797,26 @@ impl Vm {
                     Value::Array(rc) => {
                         let mut borrow = rc.borrow_mut();
                         if idx < 0 || (idx as usize) >= borrow.len() {
-                            self.finished = true;
-                            return Some(VmOutcome::RuntimeError(
-                                Diagnostic::runtime(
-                                    format!(
-                                        "配列のインデックス {} が範囲外です（配列の長さ: {}）",
-                                        idx,
-                                        borrow.len()
-                                    ),
-                                    line,
-                                )
-                                .with_exception("ArrayIndexOutOfBoundsException"),
-                            ));
+                            let len = borrow.len();
+                            drop(borrow);
+                            return self.raise_exception(
+                                "ArrayIndexOutOfBoundsException",
+                                format!(
+                                    "配列のインデックス {} が範囲外です（配列の長さ: {}）",
+                                    idx, len
+                                ),
+                                line,
+                            );
                         }
                         borrow[idx as usize] = val.clone();
                         self.stack.push(val);
                     }
                     Value::Null => {
-                        self.finished = true;
-                        return Some(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                "null の配列に代入しようとしました（NullPointerException）",
-                                line,
-                            )
-                            .with_exception("NullPointerException"),
-                        ));
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null の配列に代入しようとしました（NullPointerException）".to_string(),
+                            line,
+                        );
                     }
                     _ => {
                         self.finished = true;
@@ -1656,14 +1834,11 @@ impl Vm {
                         self.stack.push(Value::Int(rc.borrow().len() as i32));
                     }
                     Value::Null => {
-                        self.finished = true;
-                        return Some(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                "null の配列の length を参照しました（NullPointerException）",
-                                line,
-                            )
-                            .with_exception("NullPointerException"),
-                        ));
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null の配列の length を参照しました（NullPointerException）".to_string(),
+                            line,
+                        );
                     }
                     _ => {
                         self.finished = true;
@@ -1765,26 +1940,22 @@ impl Vm {
                     Value::Array(rc) => {
                         let borrow = rc.borrow();
                         if idx < 0 || (idx as usize) >= borrow.len() {
-                            self.finished = true;
-                            return Some(VmOutcome::RuntimeError(
-                                Diagnostic::runtime(
-                                    format!("配列のインデックス {} が範囲外です（配列の長さ: {}）", idx, borrow.len()),
-                                    line,
-                                )
-                                .with_exception("ArrayIndexOutOfBoundsException"),
-                            ));
+                            let len = borrow.len();
+                            drop(borrow);
+                            return self.raise_exception(
+                                "ArrayIndexOutOfBoundsException",
+                                format!("配列のインデックス {} が範囲外です（配列の長さ: {}）", idx, len),
+                                line,
+                            );
                         }
                         self.stack.push(borrow[idx as usize].clone());
                     }
                     Value::Null => {
-                        self.finished = true;
-                        return Some(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                "null の配列を参照しました（NullPointerException）",
-                                line,
-                            )
-                            .with_exception("NullPointerException"),
-                        ));
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null の配列を参照しました（NullPointerException）".to_string(),
+                            line,
+                        );
                     }
                     _ => {
                         self.finished = true;
@@ -1803,26 +1974,22 @@ impl Vm {
                     Value::Array(rc) => {
                         let mut borrow = rc.borrow_mut();
                         if idx < 0 || (idx as usize) >= borrow.len() {
-                            self.finished = true;
-                            return Some(VmOutcome::RuntimeError(
-                                Diagnostic::runtime(
-                                    format!("配列のインデックス {} が範囲外です（配列の長さ: {}）", idx, borrow.len()),
-                                    line,
-                                )
-                                .with_exception("ArrayIndexOutOfBoundsException"),
-                            ));
+                            let len = borrow.len();
+                            drop(borrow);
+                            return self.raise_exception(
+                                "ArrayIndexOutOfBoundsException",
+                                format!("配列のインデックス {} が範囲外です（配列の長さ: {}）", idx, len),
+                                line,
+                            );
                         }
                         borrow[idx as usize] = val;
                     }
                     Value::Null => {
-                        self.finished = true;
-                        return Some(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                "null の配列に代入しようとしました（NullPointerException）",
-                                line,
-                            )
-                            .with_exception("NullPointerException"),
-                        ));
+                        return self.raise_exception(
+                            "NullPointerException",
+                            "null の配列に代入しようとしました（NullPointerException）".to_string(),
+                            line,
+                        );
                     }
                     _ => {
                         self.finished = true;
@@ -2030,23 +2197,18 @@ impl Vm {
                         borrow.sort_by(|a, b| compare_sortable_values(a, b));
                         None
                     }
-                    Value::Null => {
-                        self.finished = true;
-                        Some(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                "null に対して Arrays.sort を呼び出しました（NullPointerException）",
-                                line,
-                            )
-                            .with_exception("NullPointerException"),
-                        ))
-                    }
+                    Value::Null => self.raise_exception(
+                        "NullPointerException",
+                        "null に対して Arrays.sort を呼び出しました（NullPointerException）".to_string(),
+                        line,
+                    ),
                     _ => None,
                 }
             }
             BuiltinId::StrLength => {
                 let s = match self.pop_non_null_string(line, "length") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Int(utf16_len(&s) as i32));
                 None
@@ -2054,7 +2216,7 @@ impl Vm {
             BuiltinId::StrIsEmpty => {
                 let s = match self.pop_non_null_string(line, "isEmpty") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Bool(s.is_empty()));
                 None
@@ -2062,7 +2224,7 @@ impl Vm {
             BuiltinId::StrToUpperCase => {
                 let s = match self.pop_non_null_string(line, "toUpperCase") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::str(s.to_uppercase()));
                 None
@@ -2070,7 +2232,7 @@ impl Vm {
             BuiltinId::StrToLowerCase => {
                 let s = match self.pop_non_null_string(line, "toLowerCase") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::str(s.to_lowercase()));
                 None
@@ -2078,7 +2240,7 @@ impl Vm {
             BuiltinId::StrTrim => {
                 let s = match self.pop_non_null_string(line, "trim") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::str(s.trim().to_string()));
                 None
@@ -2087,18 +2249,15 @@ impl Vm {
                 let idx = self.pop_int();
                 let s = match self.pop_non_null_string(line, "charAt") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let ulen = utf16_len(&s);
                 if idx < 0 || (idx as usize) >= ulen {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            format!("charAt({}) が文字列の範囲外です（長さ: {}）", idx, ulen),
-                            line,
-                        )
-                        .with_exception("StringIndexOutOfBoundsException"),
-                    ));
+                    return self.raise_exception(
+                        "StringIndexOutOfBoundsException",
+                        format!("charAt({}) が文字列の範囲外です（長さ: {}）", idx, ulen),
+                        line,
+                    );
                 }
                 let ch = utf16_char_at(&s, idx as usize).unwrap_or(0);
                 self.stack.push(Value::Char(ch));
@@ -2108,18 +2267,15 @@ impl Vm {
                 let begin = self.pop_int();
                 let s = match self.pop_non_null_string(line, "substring") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let ulen = utf16_len(&s);
                 if begin < 0 || (begin as usize) > ulen {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            format!("substring({}) が文字列の範囲外です（長さ: {}）", begin, ulen),
-                            line,
-                        )
-                        .with_exception("StringIndexOutOfBoundsException"),
-                    ));
+                    return self.raise_exception(
+                        "StringIndexOutOfBoundsException",
+                        format!("substring({}) が文字列の範囲外です（長さ: {}）", begin, ulen),
+                        line,
+                    );
                 }
                 let sub = utf16_substring(&s, begin as usize, ulen).unwrap_or_default();
                 self.stack.push(Value::str(sub));
@@ -2130,21 +2286,18 @@ impl Vm {
                 let begin = self.pop_int();
                 let s = match self.pop_non_null_string(line, "substring") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let ulen = utf16_len(&s);
                 if begin < 0 || end < begin || (end as usize) > ulen {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            format!(
-                                "substring({}, {}) が文字列の範囲外です（長さ: {}）",
-                                begin, end, ulen
-                            ),
-                            line,
-                        )
-                        .with_exception("StringIndexOutOfBoundsException"),
-                    ));
+                    return self.raise_exception(
+                        "StringIndexOutOfBoundsException",
+                        format!(
+                            "substring({}, {}) が文字列の範囲外です（長さ: {}）",
+                            begin, end, ulen
+                        ),
+                        line,
+                    );
                 }
                 let sub = utf16_substring(&s, begin as usize, end as usize).unwrap_or_default();
                 self.stack.push(Value::str(sub));
@@ -2154,7 +2307,7 @@ impl Vm {
                 let other = self.stack.pop().unwrap_or(Value::Null);
                 let s = match self.pop_non_null_string(line, "equals") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let res = matches!(other, Value::Str(ref o) if **o == s);
                 self.stack.push(Value::Bool(res));
@@ -2164,7 +2317,7 @@ impl Vm {
                 let other = self.stack.pop().unwrap_or(Value::Null);
                 let s = match self.pop_non_null_string(line, "equalsIgnoreCase") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let res = matches!(other, Value::Str(ref o) if o.to_lowercase() == s.to_lowercase());
                 self.stack.push(Value::Bool(res));
@@ -2173,11 +2326,11 @@ impl Vm {
             BuiltinId::StrContains => {
                 let sub = match self.pop_non_null_string(line, "contains の引数") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let s = match self.pop_non_null_string(line, "contains") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Bool(s.contains(&sub)));
                 None
@@ -2185,11 +2338,11 @@ impl Vm {
             BuiltinId::StrIndexOf => {
                 let sub = match self.pop_non_null_string(line, "indexOf の引数") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let s = match self.pop_non_null_string(line, "indexOf") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let idx = utf16_index_of(&s, &sub, 0);
                 self.stack.push(Value::Int(idx));
@@ -2198,15 +2351,15 @@ impl Vm {
             BuiltinId::StrReplace => {
                 let replacement = match self.pop_non_null_string(line, "replace の第2引数") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let target = match self.pop_non_null_string(line, "replace の第1引数") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let s = match self.pop_non_null_string(line, "replace") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::str(s.replace(&target, &replacement)));
                 None
@@ -2214,11 +2367,11 @@ impl Vm {
             BuiltinId::StrSplit => {
                 let sep = match self.pop_non_null_string(line, "split の引数") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let s = match self.pop_non_null_string(line, "split") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let parts: Vec<Value> = crate::stdlib_regex::regex_split_limit(&sep, 0, &s, 0)
                     .into_iter()
@@ -2243,7 +2396,7 @@ impl Vm {
             BuiltinId::StrStrip => {
                 let s = match self.pop_non_null_string(line, "strip") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::str(s.trim().to_string()));
                 None
@@ -2251,7 +2404,7 @@ impl Vm {
             BuiltinId::StrStripLeading => {
                 let s = match self.pop_non_null_string(line, "stripLeading") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::str(s.trim_start().to_string()));
                 None
@@ -2259,7 +2412,7 @@ impl Vm {
             BuiltinId::StrStripTrailing => {
                 let s = match self.pop_non_null_string(line, "stripTrailing") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::str(s.trim_end().to_string()));
                 None
@@ -2267,7 +2420,7 @@ impl Vm {
             BuiltinId::StrIsBlank => {
                 let s = match self.pop_non_null_string(line, "isBlank") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Bool(s.trim().is_empty()));
                 None
@@ -2275,11 +2428,11 @@ impl Vm {
             BuiltinId::StrStartsWith => {
                 let prefix = match self.pop_non_null_string(line, "startsWith の引数") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let s = match self.pop_non_null_string(line, "startsWith") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Bool(s.starts_with(&prefix)));
                 None
@@ -2287,11 +2440,11 @@ impl Vm {
             BuiltinId::StrEndsWith => {
                 let suffix = match self.pop_non_null_string(line, "endsWith の引数") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let s = match self.pop_non_null_string(line, "endsWith") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Bool(s.ends_with(&suffix)));
                 None
@@ -2300,7 +2453,7 @@ impl Vm {
                 let count = self.pop_int();
                 let s = match self.pop_non_null_string(line, "repeat") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 if count < 0 {
                     return self.raise_exception(
@@ -2319,7 +2472,7 @@ impl Vm {
             BuiltinId::ListCopy => {
                 let src = match self.pop_non_null_list(line, "ArrayList コンストラクタ") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let cloned = src.borrow().clone();
                 self.stack.push(Value::new_list(cloned));
@@ -2329,7 +2482,7 @@ impl Vm {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 let list = match self.pop_non_null_list(line, "add") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 list.borrow_mut().push(val);
                 self.stack.push(Value::Bool(true));
@@ -2340,18 +2493,17 @@ impl Vm {
                 let idx = self.pop_int();
                 let list = match self.pop_non_null_list(line, "add") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) > borrow.len() {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            format!("List.add({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
-                            line,
-                        )
-                        .with_exception("IndexOutOfBoundsException"),
-                    ));
+                    let len = borrow.len();
+                    drop(borrow);
+                    return self.raise_exception(
+                        "IndexOutOfBoundsException",
+                        format!("List.add({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
+                        line,
+                    );
                 }
                 borrow.insert(idx as usize, val);
                 None
@@ -2360,18 +2512,17 @@ impl Vm {
                 let idx = self.pop_int();
                 let list = match self.pop_non_null_list(line, "get") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let borrow = list.borrow();
                 if idx < 0 || (idx as usize) >= borrow.len() {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            format!("List.get({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
-                            line,
-                        )
-                        .with_exception("IndexOutOfBoundsException"),
-                    ));
+                    let len = borrow.len();
+                    drop(borrow);
+                    return self.raise_exception(
+                        "IndexOutOfBoundsException",
+                        format!("List.get({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
+                        line,
+                    );
                 }
                 self.stack.push(borrow[idx as usize].clone());
                 None
@@ -2381,18 +2532,17 @@ impl Vm {
                 let idx = self.pop_int();
                 let list = match self.pop_non_null_list(line, "set") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) >= borrow.len() {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            format!("List.set({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
-                            line,
-                        )
-                        .with_exception("IndexOutOfBoundsException"),
-                    ));
+                    let len = borrow.len();
+                    drop(borrow);
+                    return self.raise_exception(
+                        "IndexOutOfBoundsException",
+                        format!("List.set({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
+                        line,
+                    );
                 }
                 let old = std::mem::replace(&mut borrow[idx as usize], val);
                 self.stack.push(old);
@@ -2402,18 +2552,17 @@ impl Vm {
                 let idx = self.pop_int();
                 let list = match self.pop_non_null_list(line, "remove") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let mut borrow = list.borrow_mut();
                 if idx < 0 || (idx as usize) >= borrow.len() {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(
-                        Diagnostic::runtime(
-                            format!("List.remove({}) のインデックスが範囲外です（サイズ: {}）", idx, borrow.len()),
-                            line,
-                        )
-                        .with_exception("IndexOutOfBoundsException"),
-                    ));
+                    let len = borrow.len();
+                    drop(borrow);
+                    return self.raise_exception(
+                        "IndexOutOfBoundsException",
+                        format!("List.remove({}) のインデックスが範囲外です（サイズ: {}）", idx, len),
+                        line,
+                    );
                 }
                 let removed = borrow.remove(idx as usize);
                 self.stack.push(removed);
@@ -2423,7 +2572,7 @@ impl Vm {
                 let target = self.stack.pop().unwrap_or(Value::Null);
                 let list = match self.pop_non_null_list(line, "remove") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let mut borrow = list.borrow_mut();
                 if let Some(pos) = borrow.iter().position(|v| self.values_equal(v, &target)) {
@@ -2437,7 +2586,7 @@ impl Vm {
             BuiltinId::ListSize => {
                 let list = match self.pop_non_null_list(line, "size") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Int(list.borrow().len() as i32));
                 None
@@ -2445,7 +2594,7 @@ impl Vm {
             BuiltinId::ListIsEmpty => {
                 let list = match self.pop_non_null_list(line, "isEmpty") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Bool(list.borrow().is_empty()));
                 None
@@ -2454,7 +2603,7 @@ impl Vm {
                 let target = self.stack.pop().unwrap_or(Value::Null);
                 let list = match self.pop_non_null_list(line, "contains") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let found = list.borrow().iter().any(|v| v.equals(&target));
                 self.stack.push(Value::Bool(found));
@@ -2463,7 +2612,7 @@ impl Vm {
             BuiltinId::ListClear => {
                 let list = match self.pop_non_null_list(line, "clear") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 list.borrow_mut().clear();
                 None
@@ -2496,7 +2645,7 @@ impl Vm {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 let set = match self.pop_non_null_set(line, "add") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let added = set.borrow_mut().add_with(val, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(added));
@@ -2506,7 +2655,7 @@ impl Vm {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 let set = match self.pop_non_null_set(line, "remove") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let removed = set.borrow_mut().remove_with(&val, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(removed));
@@ -2516,7 +2665,7 @@ impl Vm {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 let set = match self.pop_non_null_set(line, "contains") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let found = set.borrow().contains_with(&val, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(found));
@@ -2525,7 +2674,7 @@ impl Vm {
             BuiltinId::SetSize => {
                 let set = match self.pop_non_null_set(line, "size") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Int(set.borrow().len() as i32));
                 None
@@ -2533,7 +2682,7 @@ impl Vm {
             BuiltinId::SetIsEmpty => {
                 let set = match self.pop_non_null_set(line, "isEmpty") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Bool(set.borrow().is_empty()));
                 None
@@ -2541,7 +2690,7 @@ impl Vm {
             BuiltinId::SetClear => {
                 let set = match self.pop_non_null_set(line, "clear") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 set.borrow_mut().clear();
                 None
@@ -2549,7 +2698,7 @@ impl Vm {
             BuiltinId::SetToList => {
                 let set = match self.pop_non_null_set(line, "iterator") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let cloned = set.borrow().to_vec();
                 self.stack.push(Value::new_list(cloned));
@@ -2564,7 +2713,7 @@ impl Vm {
                 let key = self.stack.pop().unwrap_or(Value::Null);
                 let map = match self.pop_non_null_map(line, "put") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let old = map
                     .borrow_mut()
@@ -2577,7 +2726,7 @@ impl Vm {
                 let key = self.stack.pop().unwrap_or(Value::Null);
                 let map = match self.pop_non_null_map(line, "get") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let res = map
                     .borrow()
@@ -2592,7 +2741,7 @@ impl Vm {
                 let key = self.stack.pop().unwrap_or(Value::Null);
                 let map = match self.pop_non_null_map(line, "getOrDefault") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let res = map
                     .borrow()
@@ -2606,7 +2755,7 @@ impl Vm {
                 let key = self.stack.pop().unwrap_or(Value::Null);
                 let map = match self.pop_non_null_map(line, "containsKey") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let found = map.borrow().contains_key_with(&key, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(found));
@@ -2616,7 +2765,7 @@ impl Vm {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 let map = match self.pop_non_null_map(line, "containsValue") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let found = map.borrow().contains_value_with(&val, |a, b| self.values_equal(a, b));
                 self.stack.push(Value::Bool(found));
@@ -2626,7 +2775,7 @@ impl Vm {
                 let key = self.stack.pop().unwrap_or(Value::Null);
                 let map = match self.pop_non_null_map(line, "remove") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let old = map
                     .borrow_mut()
@@ -2638,7 +2787,7 @@ impl Vm {
             BuiltinId::MapSize => {
                 let map = match self.pop_non_null_map(line, "size") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Int(map.borrow().len() as i32));
                 None
@@ -2646,7 +2795,7 @@ impl Vm {
             BuiltinId::MapIsEmpty => {
                 let map = match self.pop_non_null_map(line, "isEmpty") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::Bool(map.borrow().is_empty()));
                 None
@@ -2654,7 +2803,7 @@ impl Vm {
             BuiltinId::MapClear => {
                 let map = match self.pop_non_null_map(line, "clear") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 map.borrow_mut().clear();
                 None
@@ -2662,7 +2811,7 @@ impl Vm {
             BuiltinId::MapKeySet => {
                 let map = match self.pop_non_null_map(line, "keySet") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let keys: Vec<Value> = map.borrow().iter().map(|(k, _)| k.clone()).collect();
                 self.stack.push(Value::Set(std::rc::Rc::new(std::cell::RefCell::new(
@@ -2673,7 +2822,7 @@ impl Vm {
             BuiltinId::MapValues => {
                 let map = match self.pop_non_null_map(line, "values") {
                     Ok(m) => m,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let vals: Vec<Value> = map.borrow().iter().map(|(_, v)| v.clone()).collect();
                 self.stack.push(Value::new_list(vals));
@@ -2686,7 +2835,7 @@ impl Vm {
             BuiltinId::SbNewFromStr => {
                 let s = match self.pop_non_null_string(line, "StringBuilder") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 self.stack.push(Value::new_sb(s));
                 None
@@ -3126,7 +3275,7 @@ impl Vm {
             BuiltinId::StreamJoining => {
                 let delim = match self.pop_non_null_string(line, "Collectors.joining") {
                     Ok(s) => s,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let st = self.pop_stream();
                 let parts: Vec<String> = st.iter().map(|v| self.format_value(v)).collect();
@@ -3292,7 +3441,7 @@ impl Vm {
                 let cons = self.stack.pop().unwrap_or(Value::Null);
                 let list = match self.pop_non_null_list(line, "forEach") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let elems = list.borrow().clone();
                 if let Value::Closure(c) = cons {
@@ -3308,7 +3457,7 @@ impl Vm {
                 let pred = self.stack.pop().unwrap_or(Value::Null);
                 let list = match self.pop_non_null_list(line, "removeIf") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let elems = list.borrow().clone();
                 let mut kept = Vec::new();
@@ -3330,7 +3479,7 @@ impl Vm {
                 let comp = self.stack.pop().unwrap_or(Value::Null);
                 let list = match self.pop_non_null_list(line, "sort") {
                     Ok(l) => l,
-                    Err(e) => return Some(e),
+                    Err(e) => return e,
                 };
                 let mut elems = list.borrow().clone();
                 if let Err(e) = self.sort_values_with_comparator_value(&mut elems, &comp, line) {
@@ -3516,11 +3665,35 @@ impl Vm {
             .unwrap_or(0)
     }
 
+    fn pop_int_unbox(&mut self, line: u32) -> Result<i32, Option<VmOutcome>> {
+        match self.stack.pop() {
+            Some(Value::Null) => Err(self.raise_exception(
+                "NullPointerException",
+                "null を int にアンボクシングできません（NullPointerException）".to_string(),
+                line,
+            )),
+            Some(v) => Ok(v.as_int().unwrap_or(0)),
+            None => Ok(0),
+        }
+    }
+
     fn pop_long(&mut self) -> i64 {
         self.stack
             .pop()
             .and_then(|v| v.as_long())
             .unwrap_or(0)
+    }
+
+    fn pop_long_unbox(&mut self, line: u32) -> Result<i64, Option<VmOutcome>> {
+        match self.stack.pop() {
+            Some(Value::Null) => Err(self.raise_exception(
+                "NullPointerException",
+                "null を long にアンボクシングできません（NullPointerException）".to_string(),
+                line,
+            )),
+            Some(v) => Ok(v.as_long().unwrap_or(0)),
+            None => Ok(0),
+        }
     }
 
     fn pop_float(&mut self) -> f32 {
@@ -3535,6 +3708,18 @@ impl Vm {
             .pop()
             .and_then(|v| v.as_double())
             .unwrap_or(0.0)
+    }
+
+    fn pop_double_unbox(&mut self, line: u32) -> Result<f64, Option<VmOutcome>> {
+        match self.stack.pop() {
+            Some(Value::Null) => Err(self.raise_exception(
+                "NullPointerException",
+                "null を double にアンボクシングできません（NullPointerException）".to_string(),
+                line,
+            )),
+            Some(v) => Ok(v.as_double().unwrap_or(0.0)),
+            None => Ok(0.0),
+        }
     }
 
     fn pop_stream(&mut self) -> Vec<Value> {
@@ -3610,19 +3795,14 @@ impl Vm {
         &mut self,
         line: u32,
         ctx: &str,
-    ) -> Result<std::rc::Rc<std::cell::RefCell<crate::hash_table::JavaHashSet>>, VmOutcome> {
+    ) -> Result<std::rc::Rc<std::cell::RefCell<crate::hash_table::JavaHashSet>>, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Set(rc) => Ok(rc),
-            _ => {
-                self.finished = true;
-                Err(VmOutcome::RuntimeError(
-                    Diagnostic::runtime(
-                        format!("null に対して Set.{} を呼び出しました（NullPointerException）", ctx),
-                        line,
-                    )
-                    .with_exception("NullPointerException"),
-                ))
-            }
+            _ => Err(self.raise_exception(
+                "NullPointerException",
+                format!("null に対して Set.{} を呼び出しました（NullPointerException）", ctx),
+                line,
+            )),
         }
     }
 
@@ -3630,19 +3810,14 @@ impl Vm {
         &mut self,
         line: u32,
         ctx: &str,
-    ) -> Result<std::rc::Rc<std::cell::RefCell<crate::hash_table::JavaHashMap>>, VmOutcome> {
+    ) -> Result<std::rc::Rc<std::cell::RefCell<crate::hash_table::JavaHashMap>>, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Map(rc) => Ok(rc),
-            _ => {
-                self.finished = true;
-                Err(VmOutcome::RuntimeError(
-                    Diagnostic::runtime(
-                        format!("null に対して Map.{} を呼び出しました（NullPointerException）", ctx),
-                        line,
-                    )
-                    .with_exception("NullPointerException"),
-                ))
-            }
+            _ => Err(self.raise_exception(
+                "NullPointerException",
+                format!("null に対して Map.{} を呼び出しました（NullPointerException）", ctx),
+                line,
+            )),
         }
     }
 
@@ -3650,35 +3825,25 @@ impl Vm {
         &mut self,
         line: u32,
         ctx: &str,
-    ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<Value>>>, VmOutcome> {
+    ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<Value>>>, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::List(rc) => Ok(rc),
-            _ => {
-                self.finished = true;
-                Err(VmOutcome::RuntimeError(
-                    Diagnostic::runtime(
-                        format!("null に対して List.{} を呼び出しました（NullPointerException）", ctx),
-                        line,
-                    )
-                    .with_exception("NullPointerException"),
-                ))
-            }
+            _ => Err(self.raise_exception(
+                "NullPointerException",
+                format!("null に対して List.{} を呼び出しました（NullPointerException）", ctx),
+                line,
+            )),
         }
     }
 
-    fn pop_non_null_string(&mut self, line: u32, ctx: &str) -> Result<String, VmOutcome> {
+    fn pop_non_null_string(&mut self, line: u32, ctx: &str) -> Result<String, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::Str(s) => Ok((*s).clone()),
-            _ => {
-                self.finished = true;
-                Err(VmOutcome::RuntimeError(
-                    Diagnostic::runtime(
-                        format!("null に対して {} を呼び出しました（NullPointerException）", ctx),
-                        line,
-                    )
-                    .with_exception("NullPointerException"),
-                ))
-            }
+            _ => Err(self.raise_exception(
+                "NullPointerException",
+                format!("null に対して {} を呼び出しました（NullPointerException）", ctx),
+                line,
+            )),
         }
     }
 

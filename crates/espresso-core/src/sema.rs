@@ -179,6 +179,7 @@ pub enum TypedExprKind {
         expr: Box<TypedExpr>,
         tag: TypeTag,
     },
+    UnboxCheck(Box<TypedExpr>),
     InstanceOf {
         expr: Box<TypedExpr>,
         tag: TypeTag,
@@ -364,6 +365,7 @@ struct LocalVar {
     is_final: bool,
     initialized: bool,
     boxed_int_group: Option<u32>,
+    is_boxed: bool,
 }
 
 pub struct Analyzer {
@@ -1121,6 +1123,13 @@ impl Analyzer {
                 if let Some(scope) = self.scopes.last_mut() {
                     if let Some(lv) = scope.get_mut(&p.name) {
                         lv.boxed_int_group = Some(g);
+                        lv.is_boxed = true;
+                    }
+                }
+            } else if p.ty.base.is_boxed_primitive() && p.ty.dims == 0 {
+                if let Some(scope) = self.scopes.last_mut() {
+                    if let Some(lv) = scope.get_mut(&p.name) {
+                        lv.is_boxed = true;
                     }
                 }
             }
@@ -1301,9 +1310,26 @@ impl Analyzer {
                     }
                 } else {
                     let declared = self.resolve_type_ref(ty, stmt.span, false, false);
+                    let is_boxed_decl = ty.dims == 0 && ty.base.is_boxed_primitive();
+                    let is_prim_decl = ty.dims == 0 && ty.base.is_primitive();
                     let typed_init = init.as_ref().map(|expr| {
                         let te = self.analyze_expr_with_expected(expr, Some(declared));
-                        self.coerce_for_assignment(te, declared, expr.span, &format!("変数 '{}'", name))
+                        if is_boxed_decl && te.ty == Type::Null {
+                            te
+                        } else {
+                            let coerced = self.coerce_for_assignment(te, declared, expr.span, &format!("変数 '{}'", name));
+                            if is_prim_decl && self.may_be_null_boxed(&coerced) {
+                                let l = coerced.line;
+                                let cty = coerced.ty;
+                                TypedExpr {
+                                    kind: TypedExprKind::UnboxCheck(Box::new(coerced)),
+                                    ty: cty,
+                                    line: l,
+                                }
+                            } else {
+                                coerced
+                            }
+                        }
                     });
                     (declared, typed_init)
                 };
@@ -1323,6 +1349,13 @@ impl Analyzer {
                     if let Some(scope) = self.scopes.last_mut() {
                         if let Some(lv) = scope.get_mut(name) {
                             lv.boxed_int_group = Some(group);
+                            lv.is_boxed = true;
+                        }
+                    }
+                } else if ty.base.is_boxed_primitive() && ty.dims == 0 {
+                    if let Some(scope) = self.scopes.last_mut() {
+                        if let Some(lv) = scope.get_mut(name) {
+                            lv.is_boxed = true;
                         }
                     }
                 }
@@ -1549,6 +1582,7 @@ impl Analyzer {
                                             is_final: false,
                                             initialized: true,
                                             boxed_int_group: None,
+                                            is_boxed: false,
                                         },
                                     );
                                 }
@@ -2016,6 +2050,7 @@ impl Analyzer {
                                     is_final: false,
                                     initialized: true,
                                     boxed_int_group: None,
+                                    is_boxed: false,
                                 },
                             );
                         }
@@ -2280,7 +2315,28 @@ impl Analyzer {
                         if let Some(v) = self.lookup_var_mut(name) {
                             v.initialized = true;
                         }
-                        self.coerce_for_assignment(tv, var.ty, value.span, &format!("変数 '{}'", name))
+                        if var.is_boxed && tv.ty == Type::Null {
+                            tv
+                        } else {
+                            let coerced = self.coerce_for_assignment(tv, var.ty, value.span, &format!("変数 '{}'", name));
+                            if !var.is_boxed
+                                && matches!(
+                                    var.ty,
+                                    Type::Int | Type::Long | Type::Float | Type::Double | Type::Char | Type::Boolean
+                                )
+                                && self.may_be_null_boxed(&coerced)
+                            {
+                                let l = coerced.line;
+                                let cty = coerced.ty;
+                                TypedExpr {
+                                    kind: TypedExprKind::UnboxCheck(Box::new(coerced)),
+                                    ty: cty,
+                                    line: l,
+                                }
+                            } else {
+                                coerced
+                            }
+                        }
                     }
                     AssignOp::AddAssign if var.ty == Type::String => {
                         if tv.ty == Type::Void {
@@ -3202,6 +3258,7 @@ impl Analyzer {
                                             is_final: false,
                                             initialized: true,
                                             boxed_int_group: None,
+                                            is_boxed: false,
                                         },
                                     );
                                 }
@@ -3655,8 +3712,8 @@ impl Analyzer {
                             call
                         }
                     }
-                } else if (boxed_l.is_some() && tr.ty == Type::Null)
-                    || (boxed_r.is_some() && tl.ty == Type::Null)
+                } else if ((boxed_l.is_some() || self.is_boxed_var_expr(&tl)) && tr.ty == Type::Null)
+                    || ((boxed_r.is_some() || self.is_boxed_var_expr(&tr)) && tl.ty == Type::Null)
                 {
                     TypedExpr {
                         kind: TypedExprKind::Binary {
@@ -8311,6 +8368,45 @@ impl Analyzer {
         }
     }
 
+    fn is_boxed_var_expr(&self, expr: &TypedExpr) -> bool {
+        if let TypedExprKind::LocalGet(slot) = &expr.kind {
+            for scope in self.scopes.iter().rev() {
+                for lv in scope.values() {
+                    if lv.slot == *slot {
+                        return lv.is_boxed;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn may_be_null_boxed(&self, expr: &TypedExpr) -> bool {
+        match &expr.kind {
+            TypedExprKind::IntLit(_)
+            | TypedExprKind::LongLit(_)
+            | TypedExprKind::FloatLit(_)
+            | TypedExprKind::DoubleLit(_)
+            | TypedExprKind::CharLit(_)
+            | TypedExprKind::BoolLit(_)
+            | TypedExprKind::Unary { .. }
+            | TypedExprKind::Binary { .. }
+            | TypedExprKind::ArrayLen(_)
+            | TypedExprKind::Update { .. }
+            | TypedExprKind::GlobalUpdate { .. }
+            | TypedExprKind::IntToDouble(_)
+            | TypedExprKind::DoubleToInt(_)
+            | TypedExprKind::ConvertNum { .. }
+            | TypedExprKind::IntToByte(_)
+            | TypedExprKind::IntToShort(_)
+            | TypedExprKind::CharToInt(_)
+            | TypedExprKind::IntToChar(_)
+            | TypedExprKind::UnboxCheck(_) => false,
+            TypedExprKind::LocalGet(_) => self.is_boxed_var_expr(expr),
+            _ => true,
+        }
+    }
+
     fn format_array_simple_name(&self, elem: ElemType, dims: u8) -> String {
         let mut s = match elem {
             ElemType::Int => "int".to_string(),
@@ -8336,12 +8432,12 @@ impl Analyzer {
 
     fn resolve_elem_type(&mut self, ann: &TypeAnn, span: Span) -> Option<ElemType> {
         match ann {
-            TypeAnn::Int | TypeAnn::BoxedInt | TypeAnn::Short | TypeAnn::Byte => Some(ElemType::Int),
-            TypeAnn::Long => Some(ElemType::Long),
-            TypeAnn::Float => Some(ElemType::Float),
-            TypeAnn::Double => Some(ElemType::Double),
-            TypeAnn::Char => Some(ElemType::Char),
-            TypeAnn::Boolean => Some(ElemType::Boolean),
+            TypeAnn::Int | TypeAnn::BoxedInt | TypeAnn::Short | TypeAnn::BoxedShort | TypeAnn::Byte | TypeAnn::BoxedByte => Some(ElemType::Int),
+            TypeAnn::Long | TypeAnn::BoxedLong => Some(ElemType::Long),
+            TypeAnn::Float | TypeAnn::BoxedFloat => Some(ElemType::Float),
+            TypeAnn::Double | TypeAnn::BoxedDouble => Some(ElemType::Double),
+            TypeAnn::Char | TypeAnn::BoxedChar => Some(ElemType::Char),
+            TypeAnn::Boolean | TypeAnn::BoxedBoolean => Some(ElemType::Boolean),
             TypeAnn::String => Some(ElemType::String),
             TypeAnn::Object
             | TypeAnn::List
@@ -8507,18 +8603,19 @@ impl Analyzer {
         allow_var: bool,
     ) -> Type {
         match ann {
-            TypeAnn::Int | TypeAnn::BoxedInt | TypeAnn::Short | TypeAnn::Byte => Type::Int,
-            TypeAnn::Long => Type::Long,
-            TypeAnn::Float => Type::Float,
-            TypeAnn::Double => Type::Double,
-            TypeAnn::Char => {
+            TypeAnn::Int | TypeAnn::BoxedInt | TypeAnn::Short | TypeAnn::BoxedShort | TypeAnn::Byte | TypeAnn::BoxedByte => Type::Int,
+            TypeAnn::Long | TypeAnn::BoxedLong => Type::Long,
+            TypeAnn::Float | TypeAnn::BoxedFloat => Type::Float,
+            TypeAnn::Double | TypeAnn::BoxedDouble => Type::Double,
+            TypeAnn::Char => Type::Char,
+            TypeAnn::BoxedChar => {
                 if let Some(&cid) = self.class_name_to_id.get("Character") {
                     Type::Class(cid)
                 } else {
                     Type::Char
                 }
             }
-            TypeAnn::Boolean => Type::Boolean,
+            TypeAnn::Boolean | TypeAnn::BoxedBoolean => Type::Boolean,
             TypeAnn::String => Type::String,
             TypeAnn::StringBuilder => Type::StringBuilder,
             TypeAnn::Object => Type::Object,
@@ -8626,6 +8723,7 @@ impl Analyzer {
                     is_final,
                     initialized,
                     boxed_int_group: None,
+                    is_boxed: false,
                 },
             );
         }
@@ -9760,6 +9858,7 @@ impl Analyzer {
                                 is_final: false,
                                 initialized: true,
                                 boxed_int_group: None,
+                                is_boxed: false,
                             },
                         );
                     }

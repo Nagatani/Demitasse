@@ -286,6 +286,8 @@ pub enum OpCode {
     InstanceOf(TypeTag),
     /// 参照型キャストの実行時チェック（失敗時 ClassCastException）
     CheckCast(TypeTag),
+    /// 基本型へのアンボクシング時の null チェック（null なら NullPointerException）
+    UnboxCheck,
 
     Call(u16, u8),
     /// 動的ディスパッチ（method_name の定数プールインデックス, 引数数（this 含む））
