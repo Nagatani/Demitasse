@@ -45,3 +45,6 @@ jobs:
 
       - name: Check Wasm binary size
         run: ls -lh web/pkg/espresso_wasm_bg.wasm
+
+      - name: Smoke-test the JDK / Wasm comparison tool
+        run: node tools/jdk-diff/compare.mjs tools/jdk-diff/samples

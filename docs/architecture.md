@@ -14,6 +14,7 @@ Espresso/
 │   ├── espresso-wasm/   # wasm-bindgen によるブラウザ向け公開ラッパー
 │   └── espresso-cli/    # ローカル実行・検証用 CLI
 ├── web/                 # 付属プレイグラウンド（HTML / CSS / ES Modules JS）
+├── tools/jdk-diff/      # JDK 25 と Wasm の比較ツール（Node.js）
 └── docs/                # ドキュメント
 ```
 
@@ -64,3 +65,11 @@ python3 -m http.server 8080 --directory web
 ```
 
 ブラウザで `http://localhost:8080` を開くと付属プレイグラウンドで動作確認できます。
+
+### JDK 25 と Wasm の比較
+
+手元の Java ファイルを JDK 25 と Wasm の両方にかけて違いを探せます。詳しくは [tools/jdk-diff/README.md](../tools/jdk-diff/README.md) を参照してください。
+
+```bash
+node tools/jdk-diff/compare.mjs path/to/cases/
+```
