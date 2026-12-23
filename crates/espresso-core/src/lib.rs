@@ -31,6 +31,26 @@ pub fn compile_files(files: &[(&str, &str)]) -> Result<BytecodeProgram, Vec<Diag
     compile_sources(&items)
 }
 
+/// ファイルの一番外側で宣言されたクラスの名前
+fn top_level_types(tokens: &[lexer::Token]) -> Vec<String> {
+    use lexer::TokenKind;
+    let mut depth = 0;
+    let mut names = Vec::new();
+    for (i, token) in tokens.iter().enumerate() {
+        match token.kind {
+            TokenKind::LBrace => depth += 1,
+            TokenKind::RBrace => depth -= 1,
+            TokenKind::KwClass | TokenKind::KwInterface | TokenKind::KwRecord | TokenKind::KwEnum if depth == 0 => {
+                if let Some(TokenKind::Ident(name)) = tokens.get(i + 1).map(|t| &t.kind) {
+                    names.push(name.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
 /// `Iterable` や `Iterator` を自作のクラスで実装するプログラムか。
 /// そうでなければ、`Iterator<String> it = list.iterator();` などは組み込みの型のまま扱う。
 fn uses_prelude(tokens: &[lexer::Token]) -> bool {
@@ -50,12 +70,24 @@ fn uses_prelude(tokens: &[lexer::Token]) -> bool {
 }
 
 /// Java で書いた標準ライブラリ（宣言するクラス、ソース）。使うプログラムにだけ加える
-const JAVA_LIBRARIES: [(&[&str], &str); 4] = [
+const JAVA_LIBRARIES: [(&[&str], &str); 5] = [
     (&["AtomicInteger", "AtomicLong", "AtomicBoolean"], include_str!("atomic.java")),
     (&["AutoCloseable", "Closeable"], include_str!("closeable.java")),
     (&["MathContext"], include_str!("math_context.java")),
     (&["TemporalAdjuster", "TemporalAdjusters"], include_str!("temporal_adjusters.java")),
+    (&["Logger", "Level", "Handler", "LogRecord", "ConsoleHandler"], include_str!("logging.java")),
 ];
+
+/// `Logger` や `Level` は自作のクラスにも多い名前なので、`java.util.logging` の import があるときだけ加える
+fn uses_library(tokens: &[lexer::Token], names: &[&str]) -> bool {
+    use lexer::TokenKind;
+    let is_logging = |t: &lexer::Token| matches!(&t.kind, TokenKind::Ident(s) if s == "logging");
+    if !names.contains(&"Logger") {
+        return uses_any(tokens, names);
+    }
+    let mut statements = tokens.split(|t| t.kind == TokenKind::Semicolon);
+    statements.any(|s| s.iter().any(|t| t.kind == TokenKind::KwImport) && s.iter().any(is_logging))
+}
 
 /// `names` のどれかを使っているか（import 文に書いただけのものは数えない）
 fn uses_any(tokens: &[lexer::Token], names: &[&str]) -> bool {
@@ -89,6 +121,12 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
     let mut private_types = parser::PrivateTypes::default();
     let mut all_errors = Vec::new();
     let multi = files.len() > 1;
+    let mut package_types = std::collections::HashSet::new();
+    for (_, source) in files.iter().filter(|_| multi) {
+        if let Ok(tokens) = Lexer::new(source).tokenize() {
+            package_types.extend(top_level_types(&tokens));
+        }
+    }
 
     for (index, &(filename_opt, source)) in files.iter().enumerate() {
         let tokens = match Lexer::new(source).tokenize() {
@@ -107,11 +145,11 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         merged.uses_callable |=
             tokens.iter().any(|t| matches!(&t.kind, lexer::TokenKind::Ident(name) if name == "Callable"));
         for (is_used, (names, _)) in used_libraries.iter_mut().zip(JAVA_LIBRARIES) {
-            *is_used |= uses_any(&tokens, names);
+            *is_used |= uses_library(&tokens, names);
         }
         let mut names = parser::PrivateTypes::default();
         names.add_file(index, &tokens);
-        match Parser::new(tokens).with_file_index(index).parse_program() {
+        match Parser::new(tokens).with_package_types(&package_types).with_file_index(index).parse_program() {
             Ok(prog) => {
                 // compact source file では、すべての型が同じクラスの中にある
                 if !prog.is_compact_source {

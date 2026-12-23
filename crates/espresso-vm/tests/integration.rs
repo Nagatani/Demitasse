@@ -4568,3 +4568,43 @@ fn test_issue114_interactive_system_in() {
     );
     assert!(matches!(outcome, VmOutcome::RuntimeError(d) if d.message.contains("対話入力を待てません")));
 }
+
+#[test]
+fn types_in_other_files_win_over_library_types() {
+    let run = |files: &[(&str, &str)]| {
+        let program = compile_files(files).unwrap_or_else(|e| panic!("コンパイルに失敗しました: {e:?}"));
+        let mut vm = Vm::new(program, VmConfig::default());
+        assert!(matches!(vm.run_with_inputs(&[]), VmOutcome::Finished { .. }));
+        vm.take_output()
+    };
+    let main = r#"
+        public class Main {
+            public static void main(String[] args) {
+                System.out.println(DayOfWeek.SUN.label() + " " + DayOfWeek.values().length);
+                Character[] party = { new Character("A"), new Character("B") };
+                Character[] copy = new Character[] { party[1] };
+                System.out.println(copy[0].name() + party.length);
+            }
+        }
+    "#;
+    let day = "public enum DayOfWeek { SUN, MON; public String label() { return name() + \"!\"; } }";
+    let character = "public record Character(String name) {}";
+    let output = run(&[("Main.java", main), ("DayOfWeek.java", day), ("Character.java", character)]);
+    assert_eq!(output, "SUN! 2\nB2\n");
+
+    // import したものは、ほかのファイルのクラスより優先する
+    let main = r#"
+        import java.time.DayOfWeek;
+        public class Main {
+            public static void main(String[] args) {
+                DayOfWeek day = DayOfWeek.MONDAY;
+                System.out.println(day.getValue());
+            }
+        }
+    "#;
+    assert!(matches!(compile_files(&[("Main.java", main)]), Ok(_)));
+
+    // 宣言も import もなければ、今までどおりエラーにする
+    let main = "public class Main { public static void main(String[] args) { DayOfWeek day = null; } }";
+    assert!(compile_files(&[("Main.java", main), ("A.java", "class A {}")]).is_err());
+}

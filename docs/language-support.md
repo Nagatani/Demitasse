@@ -38,6 +38,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 | `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ動作）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
+| `java.util.logging` | `Logger`, `Level`, `Handler`, `ConsoleHandler`, `LogRecord`（標準エラー出力には、日時を付けず `WARNING: メッセージ` の形で表示） |
 | `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
 | `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
@@ -48,6 +49,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 
 ## 3. 非対応（スコープ外）
 
+何に対応するかは、[対応範囲の決め方](support-policy.md)に書いてあります。
 軽量・安全なブラウザ実行環境を維持するため、以下は意図的にスコープ外としています。
 
 - **マルチスレッド / 並行処理**: `Thread`, `ExecutorService`, Virtual Threads 等。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません（`strictfp` も、JDK 17 以降と同じく何もしません）
@@ -56,6 +58,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等
 - **リフレクション・アノテーション処理**: `java.lang.reflect.*`, `Class.forName`, カスタムアノテーションの実行時取得
 - **GUI**: Swing, AWT, JavaFX
+- **古い日付のクラス**: `Date`, `Calendar`, `SimpleDateFormat`（`java.time` を使います）
 - **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `ChronoField`, `Runtime`, `Character.getName`、ラムダ式や匿名クラスを `Runnable` などの型の変数に入れたときの `getClass`
 
 次の細かな動作は、学習用途では影響が小さいため、JDK と違うままにしています。

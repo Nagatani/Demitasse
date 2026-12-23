@@ -83,10 +83,20 @@ pub(crate) fn dispatch_time(
         // ===== DateTimeFormatter =====
         "DateTimeFormatter::ofPattern" => {
             let pat = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::Native(NativeValue::DateTimeFormatter(pat))))
+            let mark = args.get(1).map_or("", |v| locale_mark(&vm.format_value(v)));
+            Some(Ok(Value::Native(NativeValue::DateTimeFormatter(format!("{mark}{pat}")))))
         }
         "DateTimeFormatter::withResolverStyle" | "DateTimeFormatter::withLocale" => {
-            Some(Ok(args.first().cloned().unwrap_or(Value::Null)))
+            let Some(Value::Native(NativeValue::DateTimeFormatter(pat))) = args.first() else {
+                return Some(Ok(Value::Null));
+            };
+            let option = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            let pat = if name.ends_with("withLocale") {
+                format!("{}{}", locale_mark(&option), pat.replace(JAPANESE, ""))
+            } else {
+                format!("{}{}", if option == "STRICT" { STRICT } else { "" }, pat.replace(STRICT, ""))
+            };
+            Some(Ok(Value::Native(NativeValue::DateTimeFormatter(pat))))
         }
         "DateTimeFormatter::format" => {
             if let (Some(Value::Native(NativeValue::DateTimeFormatter(pat))), Some(temporal)) =
@@ -935,6 +945,14 @@ fn chrono_between(unit: &str, a: Option<&Value>, b: Option<&Value>) -> i64 {
     }
 }
 
+/// `DateTimeFormatter` の設定。書式の文字列の先頭に付けて持ち運ぶ
+const JAPANESE: &str = "\u{1}";
+const STRICT: &str = "\u{2}";
+
+fn locale_mark(locale: &str) -> &'static str {
+    if matches!(locale, "JAPAN" | "JAPANESE") || locale.starts_with("ja") { JAPANESE } else { "" }
+}
+
 /// 書式の文字列に沿って読み取った値（年・月・日・時・分・秒・ナノ秒）
 struct ParsedTemporal {
     date: (i32, u8, u8),
@@ -943,8 +961,13 @@ struct ParsedTemporal {
 
 /// `text` を `pattern` に沿って読み取る。`uuuu-MM-dd` のように文字を重ねた部分は、桁数も一致する必要がある
 fn parse_temporal(text: &str, pattern: &str) -> Option<ParsedTemporal> {
+    let is_strict = pattern.contains(STRICT);
     let chars: Vec<char> = text.chars().collect();
-    let pat: Vec<char> = pattern.chars().collect();
+    let pat: Vec<char> = pattern.chars().filter(|c| !c.is_control()).collect();
+    // STRICT では、紀元のない年（y）から日付を決められない
+    if is_strict && pat.contains(&'y') {
+        return None;
+    }
     let mut parsed = ParsedTemporal {
         date: (1970, 1, 1),
         time: (0, 0, 0, 0),
@@ -1007,6 +1030,10 @@ fn parse_temporal(text: &str, pattern: &str) -> Option<ParsedTemporal> {
     if let Some(pm) = pm {
         parsed.time.0 = parsed.time.0 % 12 + if pm { 12 } else { 0 };
     }
+    // 既定（SMART）では、2月30日のような日を月末に丸める
+    if !is_strict && (1..=12).contains(&parsed.date.1) && (29..=31).contains(&parsed.date.2) {
+        parsed.date.2 = parsed.date.2.min(days_in_month(parsed.date.0, parsed.date.1));
+    }
     let (y, m, d) = parsed.date;
     let (h, mi, s, _) = parsed.time;
     let valid = i == chars.len()
@@ -1029,7 +1056,7 @@ fn iso_time_pattern(text: &str) -> String {
 }
 
 fn parse_local_date(s: &str, pat: Option<&str>) -> Result<(i32, u8, u8), String> {
-    parse_temporal(s, pat.unwrap_or("uuuu-MM-dd"))
+    parse_temporal(s, pat.unwrap_or(&format!("{STRICT}uuuu-MM-dd")))
         .map(|p| p.date)
         .ok_or_else(|| format!("日付を解析できません: '{}'", s))
 }
@@ -1041,13 +1068,19 @@ fn parse_local_time(s: &str, pat: Option<&str>) -> Result<(u8, u8, u8, u32), Str
 }
 
 fn parse_local_datetime(s: &str, pat: Option<&str>) -> Result<(i32, u8, u8, u8, u8, u8, u32), String> {
-    let iso = format!("uuuu-MM-dd'T'{}", iso_time_pattern(s));
+    let iso = format!("{STRICT}uuuu-MM-dd'T'{}", iso_time_pattern(s));
     parse_temporal(s, pat.unwrap_or(&iso))
         .map(|p| {
             let ((y, mo, d), (h, mi, sec, nano)) = (p.date, p.time);
             (y, mo, d, h, mi, sec, nano)
         })
         .ok_or_else(|| format!("日時を解析できません: '{}'", s))
+}
+
+/// `MONDAY` を `Monday` にする
+fn title_case(name: &str) -> String {
+    let (first, rest) = name.split_at(1);
+    format!("{first}{}", rest.to_lowercase())
 }
 
 fn format_temporal(v: &Value, pattern: &str) -> String {
@@ -1063,7 +1096,8 @@ fn format_temporal(v: &Value, pattern: &str) -> String {
     };
 
     let mut out = String::new();
-    let chars: Vec<char> = pattern.chars().collect();
+    let is_japanese = pattern.contains(JAPANESE);
+    let chars: Vec<char> = pattern.chars().filter(|c| !c.is_control()).collect();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -1089,7 +1123,14 @@ fn format_temporal(v: &Value, pattern: &str) -> String {
                 }
             }
             'M' => {
-                if count >= 2 {
+                if count >= 3 {
+                    let name = title_case(month_name(month));
+                    out.push_str(&match (is_japanese, count) {
+                        (true, _) => format!("{month}月"),
+                        (_, 3) => name[..3].to_string(),
+                        _ => name,
+                    });
+                } else if count == 2 {
                     out.push_str(&format!("{:02}", month));
                 } else {
                     out.push_str(&format!("{}", month));
@@ -1117,6 +1158,7 @@ fn format_temporal(v: &Value, pattern: &str) -> String {
                     out.push_str(&format!("{}", hour12));
                 }
             }
+            'a' if is_japanese => out.push_str(if hour < 12 { "午前" } else { "午後" }),
             'a' => out.push_str(if hour < 12 { "AM" } else { "PM" }),
             'm' => {
                 if count >= 2 {
@@ -1133,9 +1175,13 @@ fn format_temporal(v: &Value, pattern: &str) -> String {
                 }
             }
             'E' => {
-                let dow = day_of_week_name(day_of_week_from_ymd(year, month, day));
-                if count >= 4 {
-                    out.push_str(dow);
+                let dow = title_case(day_of_week_name(day_of_week_from_ymd(year, month, day)));
+                if is_japanese {
+                    let index = usize::from(day_of_week_from_ymd(year, month, day)) - 1;
+                    out.extend("月火水木金土日".chars().nth(index));
+                    out.push_str(if count >= 4 { "曜日" } else { "" });
+                } else if count >= 4 {
+                    out.push_str(&dow);
                 } else {
                     out.push_str(&dow[..3]);
                 }
