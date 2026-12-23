@@ -23848,6 +23848,1102 @@ class Main {
 "#,
         expected_output: "1 2 5 8 3truefalse\n1 2 5 8 \n",
     },
+    PositiveCase {
+        name: "issue181_abstract_class",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+abstract class Handler<T extends Animal> {
+    final void run(T t) {
+        before(t);
+        handle(t);
+    }
+    void before(T t) {
+        System.out.println("before " + t.name());
+    }
+    abstract void handle(T t);
+}
+
+class DogHandler extends Handler<Dog> {
+    @Override void handle(Dog d) {
+        System.out.println(d.cry());
+    }
+}
+
+class LoudDogHandler extends DogHandler {
+    @Override void before(Dog d) {
+        super.before(d);
+        System.out.println("loud");
+    }
+    @Override void handle(Dog d) {
+        super.handle(d);
+        super.handle(d);
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Handler<Dog> h = new DogHandler();
+        h.run(new Dog("x"));
+        h = new LoudDogHandler();
+        h.run(new Dog("y"));
+        new Handler<Cat>() {
+            @Override void handle(Cat c) {
+                System.out.println("anon " + c.cry());
+            }
+        }.run(new Cat("z"));
+    }
+}
+"#,
+        expected_output: "before x\nwan\nbefore y\nloud\nwan\nwan\nbefore z\nanon nya\n",
+    },
+    PositiveCase {
+        name: "issue181_base_impl",
+        source: r#"
+import java.util.*;
+
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Feeder<T extends Animal> {
+    void feed(T t);
+}
+
+class DogBase {
+    public void feed(Dog d) {
+        System.out.println("feed " + d.name());
+    }
+}
+
+class DogFeeder extends DogBase implements Feeder<Dog> {
+}
+
+class Group<T extends Animal> implements Feeder<T> {
+    List<T> l = new ArrayList<>();
+    public void feed(T t) {
+        l.add(t);
+    }
+}
+
+class Puppy extends Dog {
+    Puppy() {
+        super("p");
+    }
+}
+
+class PuppyGroup<T extends Dog> implements Feeder<T> {
+    public void feed(T t) {
+        System.out.println(t.cry() + t.name());
+    }
+}
+
+enum Kind implements Feeder<Cat> {
+    A {
+        public void feed(Cat c) {
+            System.out.println("A" + c.name());
+        }
+    }, B;
+    public void feed(Cat c) {
+        System.out.println("B" + c.name());
+    }
+}
+
+record Rec(String p) implements Feeder<Dog> {
+    public void feed(Dog d) {
+        System.out.println(p + d.name());
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Feeder<Dog> f = new DogFeeder();
+        f.feed(new Dog("a"));
+        Group<Dog> g = new Group<>();
+        g.feed(new Dog("b"));
+        System.out.println(g.l.size());
+        Feeder<Puppy> pf = new PuppyGroup<>();
+        pf.feed(new Puppy());
+        for (Feeder<Cat> k : Kind.values()) k.feed(new Cat("c"));
+        f = new Rec("r");
+        f.feed(new Dog("d"));
+        f = d -> System.out.println("l" + d.name());
+        f.feed(new Dog("e"));
+        f = new Feeder<>() {
+            public void feed(Dog d) {
+                System.out.println("n" + d.cry());
+            }
+        };
+        f.feed(new Dog("f"));
+    }
+}
+"#,
+        expected_output: "feed a\n1\nwanp\nAc\nBc\nrd\nle\nnwan\n",
+    },
+    PositiveCase {
+        name: "issue181_intersection",
+        source: r#"
+import java.util.*;
+
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Walker {
+    int legs();
+    default String walk() {
+        return "walk" + legs();
+    }
+}
+
+class Horse extends Animal implements Walker, Comparable<Horse> {
+    int age;
+    Horse(String n, int age) {
+        super(n);
+        this.age = age;
+    }
+    String cry() {
+        return "hin";
+    }
+    public int legs() {
+        return 4;
+    }
+    public int compareTo(Horse o) {
+        return Integer.compare(age, o.age);
+    }
+}
+
+class Stable<T extends Animal & Walker> {
+    private final List<T> l = new ArrayList<>();
+    void add(T t) {
+        l.add(t);
+    }
+    String all() {
+        StringBuilder sb = new StringBuilder();
+        for (T t : l) sb.append(t.name()).append(t.legs()).append(t.walk());
+        return sb.toString();
+    }
+    T first() {
+        return l.get(0);
+    }
+}
+
+interface Race<T extends Animal & Walker> {
+    T winner(T a, T b);
+}
+
+class AgeRace implements Race<Horse> {
+    @Override public Horse winner(Horse a, Horse b) {
+        return a.age < b.age ? a : b;
+    }
+}
+
+class Main {
+    static <T extends Animal & Walker> String show(T t) {
+        return t.cry() + t.legs();
+    }
+
+    static <T extends Animal & Comparable<T>> T oldest(List<T> l) {
+        T best = l.get(0);
+        for (T t : l) if (t.compareTo(best) > 0) best = t;
+        return best;
+    }
+
+    static <T extends Number & Comparable<T>> T maxOf(T a, T b) {
+        return a.compareTo(b) > 0 ? a : b;
+    }
+    public static void main(String[] args) {
+        Stable<Horse> s = new Stable<>();
+        s.add(new Horse("h", 3));
+        System.out.println(s.all() + s.first().age);
+        System.out.println(show(new Horse("i", 5)) + oldest(List.of(new Horse("j", 1), new Horse("k", 9), new Horse("m", 4))).name());
+        Race<Horse> r = new AgeRace();
+        System.out.println(r.winner(new Horse("n", 2), new Horse("o", 1)).name());
+        System.out.println(maxOf(3, 7) + " " + maxOf(2.5, 1.5));
+    }
+}
+"#,
+        expected_output: "h4walk43\nhin4k\no\n7 2.5\n",
+    },
+    PositiveCase {
+        name: "issue181_shelter",
+        source: r#"
+import java.util.*;
+
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Shelter<T extends Animal> {
+    void add(T a);
+    int count();
+    T find(String n);
+    default void addAll(List<T> l) {
+        for (T t : l) add(t);
+    }
+}
+
+class DogShelter implements Shelter<Dog> {
+    private final List<Dog> l = new ArrayList<>();
+    public void add(Dog d) {
+        l.add(d);
+    }
+    public int count() {
+        return l.size();
+    }
+    @Override public Dog find(String n) {
+        for (Dog d : l) if (d.name().equals(n)) return d;
+        return null;
+    }
+}
+
+class CatShelter implements Shelter<Cat> {
+    private final Map<String, Cat> m = new HashMap<>();
+    @Override public void add(Cat c) {
+        m.put(c.name(), c);
+    }
+    @Override public int count() {
+        return m.size();
+    }
+    @Override public Cat find(String n) {
+        return m.get(n);
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Shelter<Dog> s = new DogShelter();
+        s.add(new Dog("a"));
+        s.addAll(List.of(new Dog("b"), new Dog("c")));
+        System.out.println(s.count() + s.find("b").cry());
+        CatShelter c = new CatShelter();
+        c.add(new Cat("t"));
+        System.out.println(c.count() + c.find("t").cry());
+        Shelter<? extends Animal> any = c;
+        System.out.println(any.find("t").name());
+    }
+}
+"#,
+        expected_output: "3wan\n1nya\nt\n",
+    },
+    PositiveCase {
+        name: "issue181_through_middle",
+        source: r#"
+import java.util.*;
+
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Repo<T extends Animal, K> {
+    void save(T t, K key);
+    T load(K key);
+}
+
+abstract class MemoryRepo<E extends Animal> implements Repo<E, String> {
+    protected Map<String, E> m = new TreeMap<>();
+    @Override public void save(E e, String key) {
+        m.put(key, e);
+    }
+    @Override public E load(String key) {
+        return m.get(key);
+    }
+}
+
+class DogRepo extends MemoryRepo<Dog> {
+    @Override public void save(Dog d, String key) {
+        System.out.println("save " + key);
+        super.save(d, key);
+    }
+    void save(Cat c, String key) {
+        System.out.println("cat");
+    }
+}
+
+class PlainRepo extends MemoryRepo<Cat> {
+}
+
+interface DogOnly extends Repo<Dog, Integer> {
+}
+
+class DogList implements DogOnly {
+    List<Dog> l = new ArrayList<>();
+    public void save(Dog d, Integer i) {
+        l.add(i, d);
+    }
+    public Dog load(Integer i) {
+        return l.get(i);
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Repo<Dog, String> r = new DogRepo();
+        r.save(new Dog("d"), "k");
+        System.out.println(r.load("k").cry());
+        new DogRepo().save(new Cat("c"), "q");
+        Repo<Cat, String> p = new PlainRepo();
+        p.save(new Cat("c"), "k");
+        System.out.println(p.load("k").name());
+        DogOnly o = new DogList();
+        o.save(new Dog("i"), 0);
+        Repo<Dog, Integer> ri = o;
+        System.out.println(ri.load(0).name());
+    }
+}
+"#,
+        expected_output: "save k\nwan\ncat\nc\ni\n",
+    },
+    PositiveCase {
+        name: "issue182_arrays_and_lists",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        int[] a = {5, 3, 9, 1};
+        int[][] g = {{1, 2}, {3}};
+        String[] s = {"b", "a"};
+        Integer[] w = {3, 1, 2};
+        double[] d = new double[2];
+
+        int[] b = Arrays.copyOf(a, 5);
+        Arrays.fill(b, 4, 5, 7);
+        Arrays.fill(d, 1);
+        System.out.println(Arrays.toString(b) + Arrays.toString(d) + Arrays.equals(a, a.clone()) + Arrays.deepToString(g) + Arrays.toString(Arrays.copyOfRange(a, 1, 3)) + Arrays.hashCode(a) + Arrays.stream(a).sum() + Arrays.stream(a, 1, 3).sum());
+
+        Arrays.sort(a);
+        Arrays.sort(s);
+        Arrays.sort(w, Collections.reverseOrder());
+        Arrays.sort(b, 0, 3);
+        System.out.println(Arrays.binarySearch(a, 9) + Arrays.toString(s) + Arrays.toString(w) + Arrays.toString(b) + Arrays.asList(1, 2) + Arrays.asList(s) + Arrays.asList());
+
+        List<Integer> l = new ArrayList<>(List.of(4, 2, 8));
+        l.add(1);
+        l.add(0, 9);
+        l.addAll(List.of(7));
+        l.addAll(1, List.of(6));
+        l.remove(0);
+        l.remove(Integer.valueOf(8));
+        l.set(0, 5);
+        l.sort(null);
+        l.sort(Comparator.reverseOrder());
+        System.out.println(l + " " + l.indexOf(7) + l.subList(0, 2) + l.toArray(new Integer[0]).length + l.toArray().length + l.equals(List.of()) + l.getFirst());
+
+        Collections.sort(l);
+        Collections.sort(l, Comparator.reverseOrder());
+        Collections.swap(l, 0, 1);
+        Collections.reverse(l);
+        Collections.addAll(l, 10, 11);
+        System.out.println(l + " " + Collections.max(l) + Collections.max(l, Comparator.reverseOrder()) + Collections.min(l) + Collections.frequency(l, 1) + Collections.nCopies(2, "x") + Collections.emptyList() + Collections.unmodifiableList(l).size());
+        Collections.shuffle(l);
+        Collections.shuffle(l, new Random(1));
+
+        Map<String, Integer> m = new TreeMap<>();
+        m.put("a", 1);
+        m.putIfAbsent("b", 2);
+        m.merge("a", 5, Integer::sum);
+        m.remove("b", 3);
+        m.replace("b", 4);
+        System.out.println(m + " " + m.getOrDefault("z", 0) + m.get(3 > 2 ? "a" : "b") + m.containsValue(4) + m.computeIfAbsent("q", k -> 8));
+        Set<Integer> st = new HashSet<>(l);
+        System.out.println(st.contains(1) + " " + st.removeAll(List.of(1)) + st.retainAll(Set.of(2, 4)) + st);
+
+        Deque<String> q = new ArrayDeque<>();
+        q.push("a");
+        q.addLast("b");
+        q.offerFirst("c");
+        System.out.println(q.peekFirst() + q.pollLast() + q.pop() + q.size());
+        Stack<Integer> k = new Stack<>();
+        k.push(1);
+        System.out.println(k.search(1) + " " + k.peek());
+        ArrayList<Integer> al = new ArrayList<>();
+        al.ensureCapacity(10);
+        System.out.println(al.isEmpty());
+        Random r = new Random(3);
+        System.out.println(r.nextInt() + " " + r.nextInt(5) + " " + r.nextInt(3, 9));
+
+    }
+
+}
+"#,
+        expected_output: "[5, 3, 9, 1, 7][1.0, 1.0]true[[1, 2], [3]][3, 9]10756391812\n3[a, b][3, 2, 1][3, 5, 9, 1, 7][1, 2][a, b][]\n[7, 5, 4, 2, 1] 0[7, 5]55false7\n[1, 2, 4, 7, 5, 10, 11] 11111[x, x][]7\n{a=6, b=4} 06true8\ntrue truetrue[2, 4]\ncbc1\n1 1\ntrue\n-1155099828 0 3\n",
+    },
+    PositiveCase {
+        name: "issue182_dates_and_decimals",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        LocalDate d = LocalDate.of(2025, 1, 31);
+        LocalDate e = LocalDate.of(2025, Month.MARCH, 1);
+        LocalTime t = LocalTime.of(9, 5);
+        long n = 3;
+        int i = 2;
+
+        System.out.println(d.plusDays(i).plusDays(n).minusMonths(1).plusYears(1) + " " + d.isBefore(e) + d.isAfter(e) + d.isEqual(d) + d.equals(e) + d.compareTo(e) + " " + d.withDayOfMonth(3) + " " + d.until(e) + d.until(e, ChronoUnit.DAYS) + d.format(DateTimeFormatter.ofPattern("yyyy/MM/dd")) + d.atStartOfDay() + d.atTime(1, 2) + d.atTime(t) + d.atTime(1, 2, 3) + d.getDayOfWeek() + d.lengthOfMonth());
+
+        System.out.println(t + " " + LocalTime.of(1, 2, 3) + " " + LocalTime.of(1, 2, 3, 4) + " " + t.plusHours(n).plusMinutes(i) + t.isBefore(LocalTime.NOON) + LocalDate.parse("2025-02-03") + LocalDate.parse("03/02/2025", DateTimeFormatter.ofPattern("dd/MM/yyyy")) + LocalDateTime.of(2025, 1, 2, 3, 4) + LocalDateTime.of(2025, 1, 2, 3, 4, 5) + LocalDateTime.of(d, t) + LocalDateTime.of(2025, Month.MAY, 2, 3, 4) + LocalDateTime.of(d, t).isBefore(LocalDateTime.of(e, t)) + LocalDateTime.of(d, t).toLocalDate());
+
+        System.out.println(Duration.ofMinutes(90) + " " + Duration.between(t, LocalTime.NOON).toMinutes() + " " + Period.of(1, 2, 3) + Period.between(d, e) + " " + ChronoUnit.DAYS.between(d, e) + " " + DayOfWeek.of(1).plus(2) + Month.of(2).length(true) + LocalDate.ofEpochDay(0));
+
+        BigDecimal a = new BigDecimal("10.25"), b = BigDecimal.valueOf(3);
+        BigInteger x = BigInteger.valueOf(12), y = BigInteger.TWO;
+
+        System.out.println(a.add(b) + " " + a.subtract(b) + " " + a.multiply(b) + " " + a.divide(b, 2, RoundingMode.HALF_UP) + " " + a.divide(b, RoundingMode.DOWN) + " " + a.divide(BigDecimal.TWO) + " " + a.setScale(1, RoundingMode.HALF_EVEN) + " " + a.setScale(3) + " " + a.compareTo(b) + " " + a.max(b) + " " + a.pow(i) + " " + a.negate() + a.equals("x") + " " + BigDecimal.valueOf(2.5) + BigDecimal.valueOf(25, 1) + a.movePointLeft(1) + a.toBigInteger());
+
+        System.out.println(x.add(y) + " " + x.mod(BigInteger.TEN) + " " + x.pow(3) + " " + x.gcd(y) + " " + x.modPow(y, BigInteger.TEN) + " " + x.shiftLeft(2) + x.testBit(2) + " " + x.toString(2) + " " + x.compareTo(y) + x.signum() + x.isProbablePrime(5));
+
+    }
+
+}
+"#,
+        expected_output: "2026-01-05 truefalsetruefalse-2 2025-01-03 P1M1D292025/01/312025-01-31T00:002025-01-31T01:022025-01-31T09:052025-01-31T01:02:03FRIDAY31\n09:05 01:02:03 01:02:03.000000004 12:07true2025-02-032025-02-032025-01-02T03:042025-01-02T03:04:052025-01-31T09:052025-05-02T03:04true2025-01-31\nPT1H30M 175 P1Y2M3DP1M1D 29 WEDNESDAY291970-01-01\n13.25 7.25 30.75 3.42 3.41 5.125 10.2 10.250 1 10.25 105.0625 -10.25false 2.52.51.02510\n14 2 1728 2 4 48true 1100 11false\n",
+    },
+    PositiveCase {
+        name: "issue182_exceptions",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class App extends RuntimeException {
+    App(String m) {
+        super(m, null);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        RuntimeException cause = new RuntimeException();
+        Object o = 5;
+        String none = null;
+
+        Throwable[] all = { new Exception(), new Exception("a"), new Exception("a", cause), new Exception(cause), new IllegalArgumentException("b", new App("x")), new IllegalStateException(new App("y")), new RuntimeException(none), new RuntimeException("c", null), new ArrayIndexOutOfBoundsException(3), new IndexOutOfBoundsException(4), new AssertionError(o), new AssertionError("d", cause), new AssertionError(1.5), new NullPointerException("e"), new NumberFormatException("f"), new java.io.IOException("g", cause), new java.io.UncheckedIOException("h", new java.io.IOException("i")), new NoSuchElementException("j"), new UnsupportedOperationException("k"), new ArithmeticException("l"), new InputMismatchException("m"), new Error("n"), new StackOverflowError() };
+
+        for (Throwable t : all) System.out.println(t + " / " + t.getCause());
+
+    }
+
+}
+"#,
+        expected_output: "java.lang.Exception / null\njava.lang.Exception: a / null\njava.lang.Exception: a / java.lang.RuntimeException\njava.lang.Exception: java.lang.RuntimeException / java.lang.RuntimeException\njava.lang.IllegalArgumentException: b / App: x\njava.lang.IllegalStateException: App: y / App: y\njava.lang.RuntimeException / null\njava.lang.RuntimeException: c / null\njava.lang.ArrayIndexOutOfBoundsException: Array index out of range: 3 / null\njava.lang.IndexOutOfBoundsException: Index out of range: 4 / null\njava.lang.AssertionError: 5 / null\njava.lang.AssertionError: d / java.lang.RuntimeException\njava.lang.AssertionError: 1.5 / null\njava.lang.NullPointerException: e / null\njava.lang.NumberFormatException: f / null\njava.io.IOException: g / java.lang.RuntimeException\njava.io.UncheckedIOException: h / java.io.IOException: i\njava.util.NoSuchElementException: j / null\njava.lang.UnsupportedOperationException: k / null\njava.lang.ArithmeticException: l / null\njava.util.InputMismatchException: m / null\njava.lang.Error: n / null\njava.lang.StackOverflowError / null\n",
+    },
+    PositiveCase {
+        name: "issue182_locale",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(String.format(Locale.US, "%.1f", 2.0) + String.format(Locale.ROOT, "%d", 2) + String.format(Locale.JAPAN, "%,d", 1234) + String.format(Locale.US, "x"));
+        System.out.printf(Locale.US, "%5.2f|%s%n", 1.234, "z");
+
+        System.out.println(Math.log(5L) + " " + Math.log10(1000L) + " " + Math.cos(0f) + " " + Math.exp('a' - 97) + " " + Math.log('a'));
+
+    }
+
+}
+"#,
+        expected_output: "2.021,234x\n 1.23|z\n1.6094379124341003 3.0 1.0 1.0 4.574710978503383\n",
+    },
+    PositiveCase {
+        name: "issue182_numbers",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        char c = 'a';
+        long big = 5L;
+        short sh = 3;
+        byte by = 2;
+        Integer boxed = 7;
+        float f = 1.5f;
+
+        System.out.println(Math.max(c, 1) + " " + Math.max(big, 2) + " " + Math.max(1, 2.5) + " " + Math.max(sh, by) + " " + Math.abs(f) + " " + Math.sqrt(c) + " " + Math.pow(boxed, 2) + " " + Math.floorMod(-7L, 3) + " " + Math.round(f) + " " + Math.log(big) + " " + Math.hypot(3, 4) + " " + Math.clamp(12L, 1, 10));
+
+        System.out.println(Integer.compare(c, boxed) + " " + Integer.parseInt("ff", 16) + " " + Integer.toBinaryString(c) + " " + Integer.toString(10, 2) + " " + Integer.valueOf("12") + " " + Integer.valueOf(3) + " " + Integer.sum(sh, by) + " " + Integer.toHexString(255) + " " + Integer.bitCount(7) + " " + Long.parseLong("9") + " " + Long.compare(1, big) + " " + Double.compare(1, 2.5) + " " + Double.parseDouble("2.5") + " " + Double.isNaN(0.0 / 0) + " " + Double.toString(3) + " " + Boolean.parseBoolean("true"));
+
+        System.out.println(Character.isDigit(c) + " " + Character.isLetter(65) + " " + Character.getNumericValue('7') + " " + Character.toUpperCase(c) + " " + Character.toString(97) + " " + Character.toString(c) + " " + Character.isUpperCase("Ab".charAt(0)) + " " + Character.forDigit(11, 16) + " " + Character.digit('f', 16));
+
+        Object o = 3;
+        Comparable<Integer> cmp = 4;
+        System.out.println(Objects.equals(1, null) + " " + Objects.hash() + " " + Objects.hash(1, "a", 2.0) + " " + Objects.requireNonNull(o) + " " + Objects.requireNonNull(o, "msg") + " " + Objects.requireNonNullElse(null, 5) + " " + Objects.toString(null, "none") + " " + cmp.compareTo(3) + " " + boxed.compareTo(9) + " " + boxed.equals(7));
+
+    }
+
+}
+"#,
+        expected_output: "97 5 2.5 3 1.5 9.848857801796104 49.0 2 2 1.6094379124341003 5.0 10\n1 255 1100001 1010 12 3 5 ff 3 9 -1 -1 2.5 true 3.0 true\nfalse true 7 A a a true b 15\nfalse 1 1073775583 3 3 5 none 1 -1 true\n",
+    },
+    PositiveCase {
+        name: "issue182_text",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        StringBuilder sb = new StringBuilder("hello");
+        char[] cs = {'x', 'y'};
+        char c = 'l';
+        String n = null;
+
+        sb.append(1).append('c').append(2.5).append(true).append(cs).append(n).append("abcdef", 1, 3).append(new StringBuilder("sb")).insert(0, 'a').insert(1, 12).insert(2, "zz").insert(0, 1.5).insert(0, true);
+
+        System.out.println(sb);
+        sb.setCharAt(0, 'Q');
+        sb.deleteCharAt(1).delete(0, 2).replace(0, 1, "R").reverse();
+        sb.setLength(5);
+        System.out.println(sb + " " + sb.indexOf("e") + " " + sb.indexOf("e", 1) + " " + sb.length() + " " + sb.charAt(c - 'l') + " " + sb.substring(1) + " " + sb.substring(1, 2));
+
+        String s = "Hello, World";
+        System.out.println(s.indexOf('o') + " " + s.indexOf("o", 5) + " " + " " + s.lastIndexOf('o', 6) + " " + s.replace('l', 'L') + " " + s.contentEquals(sb) + " " + s.split(",").length + " " + s.split(",", 2).length + " " + s.startsWith("World", 7) + " " + s.repeat(1) + " " + s.toUpperCase() + " " + s.substring('b' - 'a') + " " + s.charAt(c - 'j') + " " + s.regionMatches(true, 0, "HELLO", 0, 5) + " " + s.compareTo("Hello") + " " + s.concat("!") + " " + s.formatted());
+
+        System.out.println(String.join("-", "a", "b", "c") + String.join("-", List.of("d", "e")) + String.join("-") + String.join("/", new String[]{"f", "g"}) + String.valueOf(cs) + String.valueOf(3) + String.valueOf('c') + String.valueOf(o()) + String.format("%d%s", 1, "x") + String.format("plain") + String.format(Locale.US, "%.1f", 2.0) + "%s-%d".formatted("z", 3) + String.valueOf(cs, 0, 1));
+
+    }
+
+    static Object o() {
+        return "obj";
+    }
+
+}
+"#,
+        expected_output: "true1.5a1zz2hello1c2.5truexynullbcsb\nbscbl -1 -1 5 b scbl s\n4 8  4 HeLLo, WorLd false 2 2 true Hello, World HELLO, WORLD ello, World l true 7 Hello, World! Hello, World\na-b-cd-ef/gxy3cobj1xplain2.0z-3x\n",
+    },
+    PositiveCase {
+        name: "issue183_callable_catch",
+        source: r#"
+import java.io.IOException;
+
+import java.util.concurrent.Callable;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Callable<String> c = () -> "x";
+
+        try {
+            System.out.println(c.call());
+        } catch (IOException e) {
+            System.out.println("io");
+        } catch (Exception e) {
+            System.out.println("ex");
+        }
+
+        Callable<Integer> f = () -> {
+            throw new IOException("bad");
+        };
+
+        try {
+            System.out.println(f.call());
+        } catch (IOException e) {
+            System.out.println("io " + e.getMessage());
+        } catch (Exception e) {
+            System.out.println("ex");
+        }
+
+        try {
+            run(c);
+            run(f);
+        } catch (Exception e) {
+            System.out.println(e);
+        }
+
+    }
+
+    static <T> void run(Callable<T> c) throws Exception {
+        System.out.println(c.call());
+    }
+
+}
+"#,
+        expected_output: "x\nio bad\nx\njava.io.IOException: bad\n",
+    },
+    PositiveCase {
+        name: "issue183_compact_fields",
+        source: r#"
+String a = "x";
+
+int b = 1;
+
+void main() {
+    int a = 2;
+    IO.println(a + b);
+    f();
+}
+
+void f() {
+    String b = a;
+    IO.println(b);
+}
+"#,
+        expected_output: "3\nx\n",
+    },
+    PositiveCase {
+        name: "issue183_constructor_modifiers",
+        source: r#"
+class A {
+    public A() {
+        System.out.print("a");
+    }
+}
+
+class B {
+    protected B() {
+        System.out.print("b");
+    }
+    private B(int x) {
+        System.out.print(x);
+    }
+    static B of() {
+        return new B(3);
+    }
+}
+
+class C {
+    C() {
+        System.out.println("c");
+    }
+    final void f() {
+    }
+    static final int N = 1;
+}
+
+enum E {
+    X;
+    private E() {
+    }
+}
+
+record R(int x) {
+    public R {
+        if (x < 0) x = 0;
+    }
+    public R(String s) {
+        this(s.length());
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        new A();
+        new B();
+        B.of();
+        new C().f();
+        System.out.println(E.X + " " + new R(-1) + new R("abc") + C.N);
+
+    }
+
+}
+"#,
+        expected_output: "ab3c\nX R[x=0]R[x=3]1\n",
+    },
+    PositiveCase {
+        name: "issue183_enum_constants",
+        source: r#"
+enum A {
+    X, Y }
+
+enum B {
+    X, Y, }
+
+enum C {
+    X, Y;
+}
+
+enum D {
+    X(1), Y(2) {
+        @Override int f() {
+            return 9;
+        }
+    };
+    private final int v;
+    private D(int v) {
+        this.v = v;
+    }
+    int f() {
+        return v;
+    }
+}
+
+enum E {
+    ;
+    static int f() {
+        return 3;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(A.Y + " " + B.X + " " + C.values().length + " " + D.X.f() + D.Y.f() + " " + E.f());
+
+    }
+
+}
+"#,
+        expected_output: "Y X 2 19 3\n",
+    },
+    PositiveCase {
+        name: "issue183_other_static_methods",
+        source: r#"
+import java.util.*;
+
+import java.util.regex.Pattern;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = "a1";
+        List<Integer> l = List.of(1, 2);
+        System.out.println(Pattern.matches("[a-z]\\d", s) + " " + Pattern.compile(Pattern.quote(s)).matcher("xa1").find());
+
+        System.out.println(Stream.of(s, "b").collect(Collectors.joining(",", "<", ">")) + IntStream.range(0, 3).sum() + Stream.iterate(1, x -> x * 2).limit(4).toList() + Map.of("k", 1) + Map.entry("a", 2) + Set.of(3) + List.copyOf(l) + Optional.ofNullable(s).orElse("z"));
+
+    }
+
+}
+"#,
+        expected_output: "true true\n<a1,b>3[1, 2, 4, 8]{k=1}a=2[3][1, 2]a1\n",
+    },
+    PositiveCase {
+        name: "issue183_override_standard",
+        source: r#"
+import java.io.*;
+
+import java.util.*;
+
+abstract class Base implements AutoCloseable, Comparable<Base> {
+    int v;
+    Base(int v) {
+        this.v = v;
+    }
+}
+
+class A extends Base {
+    A(int v) {
+        super(v);
+    }
+    @Override public void close() {
+        System.out.println("close " + v);
+    }
+    @Override public int compareTo(Base o) {
+        return Integer.compare(v, o.v);
+    }
+}
+
+interface Res extends Closeable {
+    @Override void close();
+}
+
+class B implements Res {
+    @Override public void close() {
+        System.out.println("B");
+    }
+}
+
+record R(int x) implements Comparable<R> {
+    @Override public int compareTo(R o) {
+        return o.x - x;
+    }
+}
+
+class C {
+    public void close() {
+        System.out.println("C");
+    }
+    public int compareTo(C o) {
+        return 7;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        try (A a = new A(1); B b = new B()) {
+            System.out.println(a.compareTo(new A(2)));
+        }
+
+        List<R> l = new ArrayList<>(List.of(new R(1), new R(2)));
+        Collections.sort(l);
+        System.out.println(l);
+
+        new C().close();
+        System.out.println(new C().compareTo(new C()));
+
+        try (AutoCloseable c = new AutoCloseable() {
+            @Override public void close() {
+                System.out.println("anon");
+            }
+        }) {
+            System.out.println("in");
+        } catch (Exception e) {
+        }
+
+    }
+
+}
+"#,
+        expected_output: "-1\nB\nclose 1\n[R[x=2], R[x=1]]\nC\n7\nin\nanon\n",
+    },
+    PositiveCase {
+        name: "issue183_strip_indent",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = """
+                a
+                  b
+                c
+                """.stripIndent();
+
+        System.out.print("[" + s + "]");
+
+        String[] all = {"  a\n    b\n  c\n", "  a\n b", "  a\n  b\n  ", "", "   ", "\n", "  a  \n\n    b", "    a\n  ", "\u3000\u3000あ\n\u3000い"};
+
+        for (String t : all) System.out.println("[" + t.stripIndent().replace("\n", "|") + "]");
+
+    }
+
+}
+"#,
+        expected_output: "[a\n  b\nc\n][  a|    b|  c|]\n[ a|b]\n[a|b|]\n[]\n[]\n[|]\n[a||  b]\n[  a|]\n[　あ|い]\n",
+    },
+    PositiveCase {
+        name: "issue183_time_imports",
+        source: r#"
+import java.time.*;
+
+import java.time.format.ResolverStyle;
+
+import java.time.temporal.ChronoUnit;
+
+import java.util.OptionalLong;
+
+import java.util.OptionalInt;
+
+import java.util.concurrent.Callable;
+
+import java.io.Closeable;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Instant i = Instant.ofEpochSecond(0);
+        System.out.println(i + " " + Year.of(2024).isLeap() + " " + YearMonth.of(2024, 2) + " " + ResolverStyle.STRICT + " " + ChronoUnit.DAYS.between(java.time.LocalDate.of(2025, 1, 1), java.time.LocalDate.of(2025, 1, 5)));
+
+        OptionalLong l = java.util.stream.LongStream.of(3, 1).max();
+        OptionalInt n = OptionalInt.empty();
+        System.out.println(l.getAsLong() + " " + n.isPresent());
+
+        Closeable c = () -> System.out.println("closed");
+        Callable<String> s = () -> "s";
+        c.close();
+        System.out.println(s.call());
+
+    }
+
+}
+"#,
+        expected_output: "1970-01-01T00:00:00Z true 2024-02 STRICT 4\n3 false\nclosed\ns\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -35462,6 +36558,1295 @@ class T {
 class Main {
     public static void main(String[] a) {
     }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_bound_missing_one",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Walker {
+    int legs();
+}
+
+class Stable<T extends Animal & Walker> {
+}
+
+class Main {
+    public static void main(String[] args) {
+        Stable<Dog> s = new Stable<>();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_method_bound",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Walker {
+    int legs();
+}
+
+class Main {
+    static <T extends Animal & Walker> void show(T t) {
+    }
+    public static void main(String[] args) {
+        show(new Dog("d"));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_unknown_member",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Walker {
+    int legs();
+}
+
+class Stable<T extends Animal & Walker> {
+    void f(T t) {
+        t.fly();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_weaker_access",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Shelter<T extends Animal> {
+    void add(T a);
+}
+
+class DogShelter implements Shelter<Dog> {
+    void add(Dog d) {
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_wrong_arg",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Shelter<T extends Animal> {
+    void add(T a);
+}
+
+class DogShelter implements Shelter<Dog> {
+    public void add(Dog d) {
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Shelter<Dog> s = new DogShelter();
+        s.add(new Cat("c"));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_wrong_override",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Shelter<T extends Animal> {
+    void add(T a);
+}
+
+class DogShelter implements Shelter<Dog> {
+    public void add(Dog d) {
+    }
+    @Override public void add(Cat c) {
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_array_equals",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        boolean b = Arrays.equals(new int[1]);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_array_fill",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        int[] a = new int[2];
+        Arrays.fill(a);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_compare_count",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        int c = Integer.compare(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_date_before",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        boolean b = LocalDate.now().isBefore("2025-01-01");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_date_of",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        LocalDate d = LocalDate.of(2025, 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_date_plus",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        LocalDate d = LocalDate.now().plusDays("1");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_date_text",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        LocalDate d = LocalDate.of("2025", 1, 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_date_time_of",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        LocalTime t = LocalTime.of(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_decimal_int",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        BigDecimal d = BigDecimal.ONE.add(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_decimal_scale",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        BigDecimal d = BigDecimal.ONE.setScale("2", RoundingMode.UP);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_ensure",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        ArrayList<Integer> l = new ArrayList<>();
+        l.ensureCapacity("1");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_equals_count",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        boolean b = Objects.equals(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_exception_count",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        throw new RuntimeException("a", null, 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_exception_int",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        throw new IllegalStateException(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_exception_no_cause",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        throw new ArithmeticException("a", new Exception());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_exception_two",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        throw new IllegalArgumentException("a", 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_integer_int",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        BigInteger d = BigInteger.ONE.add(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_is_digit",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        boolean b = Character.isDigit("5");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_join",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = String.join("-", 1, 2);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_list_sublist",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<Integer> l = List.of(1).subList(0);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_math_count",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        double d = Math.log(1, 2);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_math_type",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        int d = Math.floorMod("7", 2);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_max_count",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        int m = Collections.max();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_remove_all",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Set<Integer> s = new HashSet<>();
+        s.removeAll(s, 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_require",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Object o = Objects.requireNonNull();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_sb_delete",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        StringBuilder s = new StringBuilder("abc").delete(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_sb_insert",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        StringBuilder s = new StringBuilder().insert("0", "a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_sb_reverse",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        StringBuilder s = new StringBuilder("abc").reverse(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_to_binary",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = Integer.toBinaryString("5");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue182_upper",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        char c = Character.toUpperCase("a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_callable_import",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Callable<String> c = () -> "x";
+        System.out.println(c != null);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_callable_unhandled",
+        source: r#"
+import java.util.concurrent.Callable;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Callable<String> c = () -> "x";
+        System.out.println(c.call());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_closeable_import",
+        source: r#"
+class A implements Closeable {
+    public void close() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_compact_duplicate",
+        source: r#"
+int a = 1;
+
+String a = "b";
+
+void main() {
+    IO.println("x");
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_comparator_import",
+        source: r#"
+class A implements Comparator<String> {
+    public int compare(String a, String b) {
+        return 0;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_abstract",
+        source: r#"
+class A {
+    abstract A() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_enum_static",
+        source: r#"
+enum E {
+    X;
+    static E() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_final",
+        source: r#"
+class A {
+    final A() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_record_final",
+        source: r#"
+record R(int x) {
+    final R {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_static",
+        source: r#"
+class A {
+    static A() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_enum_semicolon_field",
+        source: r#"
+enum E {
+    A(1), B(2)
+    private final int x;
+    E(int x) {
+        this.x = x;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_enum_semicolon_method",
+        source: r#"
+enum E {
+    A, B
+    int f() {
+        return 0;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_instant_import",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Instant i = null;
+        System.out.println(i);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_optional_import",
+        source: r#"
+import java.time.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        OptionalLong l = OptionalLong.of(3);
+        System.out.println(l);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_override_close",
+        source: r#"
+class A {
+    @Override public void close() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_override_close_args",
+        source: r#"
+class A implements AutoCloseable {
+    public void close() {
+    }
+    @Override public void close(int x) {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_override_compare",
+        source: r#"
+class A {
+    @Override public int compareTo(A o) {
+        return 0;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_resolver_import",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(ResolverStyle.STRICT);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_supplier_catch",
+        source: r#"
+import java.io.IOException;
+
+import java.util.function.Supplier;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Supplier<String> c = () -> "x";
+        try {
+            System.out.println(c.get());
+        } catch (IOException e) {
+        }
+
+    }
+
 }
 "#,
     },

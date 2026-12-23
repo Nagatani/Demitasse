@@ -33,7 +33,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 - **`enum`**: フィールド・コンストラクタ・メソッド・`abstract` メソッド、定数ごとのクラス本体、`implements`、`values()` / `valueOf()` / `name()` / `ordinal()` / `compareTo()`
 - **`sealed` 型**: `sealed class` / `sealed interface`、`permits`、`non-sealed`
 - **パターンマッチング**: `instanceof Type v`、`switch` 型パターン、`when` ガード、`case null`、`record` 分解パターン（`Point(int x, int y)`、ネスト、`var`、無名変数 `_`）
-- **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
+- **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限付きの型パラメータ（`<T extends A>`、`<T extends A & B>`）、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
 - **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）。自作のインターフェースで `extends Comparator<T>` のように継承することもできます
 - **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`、`catch (java.io.IOException e)` も可）、`try`-with-resources（`AutoCloseable`、`try (r)`、`close()` の例外は `getSuppressed()` で取得できる）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
 - **配列・コレクション継承**: 1次元・多次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等。`List` などの型の変数に代入でき、オーバーライドしたメソッドが呼ばれる）

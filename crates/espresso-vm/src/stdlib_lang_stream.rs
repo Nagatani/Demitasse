@@ -529,38 +529,38 @@ pub(crate) fn dispatch_lang_stream(
             _ => Some(Ok(Value::Double(0.0))),
         },
         "Double::toString" => Some(Ok(Value::str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
-        "Double::isNaN" => Some(Ok(Value::Bool(arg_f64(args.first()).is_nan()))),
-        "Double::isInfinite" => Some(Ok(Value::Bool(arg_f64(args.first()).is_infinite()))),
-        "Double::isFinite" => Some(Ok(Value::Bool(arg_f64(args.first()).is_finite()))),
+        "Double::isNaN" => Some(Ok(Value::Bool(number_f64(args.first()).is_nan()))),
+        "Double::isInfinite" => Some(Ok(Value::Bool(number_f64(args.first()).is_infinite()))),
+        "Double::isFinite" => Some(Ok(Value::Bool(number_f64(args.first()).is_finite()))),
         "Double::compare" => {
-            let a = arg_f64(args.first());
-            let b = arg_f64(args.get(1));
+            let a = number_f64(args.first());
+            let b = number_f64(args.get(1));
             Some(Ok(Value::Int(a.total_cmp(&b) as i32)))
         }
-        "Double::max" => Some(Ok(Value::Double(arg_f64(args.first()).max(arg_f64(args.get(1)))))),
-        "Double::min" => Some(Ok(Value::Double(arg_f64(args.first()).min(arg_f64(args.get(1)))))),
-        "Double::sum" => Some(Ok(Value::Double(arg_f64(args.first()) + arg_f64(args.get(1))))),
+        "Double::max" => Some(Ok(Value::Double(number_f64(args.first()).max(number_f64(args.get(1)))))),
+        "Double::min" => Some(Ok(Value::Double(number_f64(args.first()).min(number_f64(args.get(1)))))),
+        "Double::sum" => Some(Ok(Value::Double(number_f64(args.first()) + number_f64(args.get(1))))),
 
         // ===== java.lang.Math extras =====
-        "Math::sin" => Some(Ok(Value::Double(arg_f64(args.first()).sin()))),
-        "Math::cos" => Some(Ok(Value::Double(arg_f64(args.first()).cos()))),
-        "Math::tan" => Some(Ok(Value::Double(arg_f64(args.first()).tan()))),
-        "Math::asin" => Some(Ok(Value::Double(arg_f64(args.first()).asin()))),
-        "Math::acos" => Some(Ok(Value::Double(arg_f64(args.first()).acos()))),
-        "Math::atan" => Some(Ok(Value::Double(arg_f64(args.first()).atan()))),
-        "Math::atan2" => Some(Ok(Value::Double(arg_f64(args.first()).atan2(arg_f64(args.get(1)))))),
-        "Math::log" => Some(Ok(Value::Double(arg_f64(args.first()).ln()))),
-        "Math::log10" => Some(Ok(Value::Double(arg_f64(args.first()).log10()))),
-        "Math::exp" => Some(Ok(Value::Double(arg_f64(args.first()).exp()))),
-        "Math::cbrt" => Some(Ok(Value::Double(arg_f64(args.first()).cbrt()))),
-        "Math::hypot" => Some(Ok(Value::Double(arg_f64(args.first()).hypot(arg_f64(args.get(1)))))),
+        "Math::sin" => Some(Ok(Value::Double(number_f64(args.first()).sin()))),
+        "Math::cos" => Some(Ok(Value::Double(number_f64(args.first()).cos()))),
+        "Math::tan" => Some(Ok(Value::Double(number_f64(args.first()).tan()))),
+        "Math::asin" => Some(Ok(Value::Double(number_f64(args.first()).asin()))),
+        "Math::acos" => Some(Ok(Value::Double(number_f64(args.first()).acos()))),
+        "Math::atan" => Some(Ok(Value::Double(number_f64(args.first()).atan()))),
+        "Math::atan2" => Some(Ok(Value::Double(number_f64(args.first()).atan2(number_f64(args.get(1)))))),
+        "Math::log" => Some(Ok(Value::Double(number_f64(args.first()).ln()))),
+        "Math::log10" => Some(Ok(Value::Double(number_f64(args.first()).log10()))),
+        "Math::exp" => Some(Ok(Value::Double(number_f64(args.first()).exp()))),
+        "Math::cbrt" => Some(Ok(Value::Double(number_f64(args.first()).cbrt()))),
+        "Math::hypot" => Some(Ok(Value::Double(number_f64(args.first()).hypot(number_f64(args.get(1)))))),
         "Math::signum" => {
-            let d = arg_f64(args.first());
+            let d = number_f64(args.first());
             let r = if d == 0.0 || d.is_nan() { d } else { d.signum() };
             Some(Ok(Value::Double(r)))
         }
-        "Math::toRadians" => Some(Ok(Value::Double(arg_f64(args.first()).to_radians()))),
-        "Math::toDegrees" => Some(Ok(Value::Double(arg_f64(args.first()).to_degrees()))),
+        "Math::toRadians" => Some(Ok(Value::Double(number_f64(args.first()).to_radians()))),
+        "Math::toDegrees" => Some(Ok(Value::Double(number_f64(args.first()).to_degrees()))),
         "Math::clampInt" | "Math::clampLong" => {
             let v = arg_i64(args.first());
             let lo = arg_i64(args.get(1));
@@ -573,9 +573,9 @@ pub(crate) fn dispatch_lang_stream(
             }))
         }
         "Math::clampDouble" => {
-            let v = arg_f64(args.first());
-            let lo = arg_f64(args.get(1));
-            let hi = arg_f64(args.get(2));
+            let v = number_f64(args.first());
+            let lo = number_f64(args.get(1));
+            let hi = number_f64(args.get(2));
             Some(Ok(Value::Double(v.clamp(lo, hi))))
         }
 
@@ -1016,23 +1016,13 @@ pub(crate) fn dispatch_lang_stream(
         }
         "String::stripIndent" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let lines: Vec<&str> = s.lines().collect();
-            let min_indent = lines
-                .iter()
-                .filter(|l| !l.trim().is_empty())
-                .map(|l| l.len() - l.trim_start().len())
-                .min()
-                .unwrap_or(0);
-            let stripped: Vec<&str> = lines
-                .iter()
-                .map(|l| {
-                    if l.len() >= min_indent {
-                        l[min_indent..].trim_end()
-                    } else {
-                        l.trim_end()
-                    }
-                })
-                .collect();
+            // 最後の行は、空白だけでも字下げの幅に数える（改行で終わる文字列の最後は、空の行）
+            let lines: Vec<&str> = s.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+            let indent = |l: &str| l.chars().take_while(|c| c.is_whitespace()).count();
+            let counted = lines.iter().enumerate().filter(|(i, l)| i + 1 == lines.len() || !l.trim().is_empty());
+            let min_indent = counted.map(|(_, l)| indent(l)).min().unwrap_or(0);
+            let strip = |l: &&str| l.chars().skip(min_indent).collect::<String>().trim_end().to_string();
+            let stripped: Vec<String> = lines.iter().map(strip).collect();
             Some(Ok(Value::str(stripped.join("\n"))))
         }
         "Number::doubleValue" => Some(Ok(Value::Double(number_f64(args.first())))),
@@ -1204,7 +1194,7 @@ pub(crate) fn dispatch_lang_stream(
             Some(Ok(Value::Int(if b { 1231 } else { 1237 })))
         }
         "Double::hashCode" => {
-            let bits = arg_f64(args.first()).to_bits();
+            let bits = number_f64(args.first()).to_bits();
             Some(Ok(Value::Int((bits ^ (bits >> 32)) as i32)))
         }
         "Math::toIntExact" => {
@@ -1355,16 +1345,11 @@ fn arg_char(v: Option<&Value>) -> char {
 /// `Number` として扱う `Integer`・`Long`・`Float`・`Double` の値
 fn number_f64(v: Option<&Value>) -> f64 {
     match v {
-        Some(Value::Long(n)) => *n as f64,
-        Some(Value::Float(n)) => f64::from(*n),
-        other => arg_f64(other),
-    }
-}
-
-fn arg_f64(v: Option<&Value>) -> f64 {
-    match v {
         Some(Value::Double(d)) => *d,
-        Some(Value::Int(n)) => *n as f64,
+        Some(Value::Float(n)) => f64::from(*n),
+        Some(Value::Long(n)) => *n as f64,
+        Some(Value::Int(n)) => f64::from(*n),
+        Some(Value::Char(c)) => f64::from(*c),
         _ => 0.0,
     }
 }

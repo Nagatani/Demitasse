@@ -1,0 +1,1060 @@
+@Math
+#equals *
+#hashCode
+#toString
+.abs d|f|i|j
+.acos d
+.addExact i,i|j,j
+.asin d
+.atan d
+.atan2 d,d
+.cbrt d
+.ceil d
+.ceilDiv i,i|j,i|j,j
+.ceilMod i,i|j,i|j,j
+.clamp d,d,d|f,f,f|j,i,i|j,j,j
+.cos d
+.exp d
+.floor d
+.floorDiv i,i|j,i|j,j
+.floorMod i,i|j,i|j,j
+.fma d,d,d|f,f,f
+.hypot d,d
+.log d
+.log10 d
+.max d,d|f,f|i,i|j,j
+.min d,d|f,f|i,i|j,j
+.multiplyExact i,i|j,i|j,j
+.pow d,d
+.random
+.rint d
+.round d|f
+.signum d|f
+.sin d
+.sqrt d
+.tan d
+.toDegrees d
+.toIntExact j
+.toRadians d
+@Objects
+#equals *
+#hashCode
+#toString
+.compare *,*,R
+.deepEquals *,*
+.equals *,*
+.hash +*
+.hashCode *
+.isNull *
+.nonNull *
+.requireNonNull *|*,R|*,S
+.requireNonNullElse *,*
+.toString *|*,S
+@Integer
+#compareTo R
+#doubleValue
+#equals *
+#floatValue
+#hashCode
+#intValue
+#longValue
+#toString
+.bitCount i
+.compare i,i
+.compareUnsigned i,i
+.decode S
+.divideUnsigned i,i
+.hashCode i
+.highestOneBit i
+.lowestOneBit i
+.max i,i
+.min i,i
+.numberOfLeadingZeros i
+.numberOfTrailingZeros i
+.parseInt Q,i,i,i|S|S,i
+.remainderUnsigned i,i
+.reverse i
+.reverseBytes i
+.rotateLeft i,i
+.rotateRight i,i
+.signum i
+.sum i,i
+.toBinaryString i
+.toHexString i
+.toOctalString i
+.toString i|i,i
+.toUnsignedString i|i,i
+.valueOf S|S,i|i
+@Long
+#compareTo R
+#doubleValue
+#equals *
+#floatValue
+#hashCode
+#intValue
+#longValue
+#toString
+.bitCount j
+.compare j,j
+.compareUnsigned j,j
+.decode S
+.divideUnsigned j,j
+.hashCode j
+.highestOneBit j
+.lowestOneBit j
+.max j,j
+.min j,j
+.numberOfLeadingZeros j
+.numberOfTrailingZeros j
+.parseLong Q,i,i,i|S|S,i
+.remainderUnsigned j,j
+.reverse j
+.reverseBytes j
+.rotateLeft j,i
+.rotateRight j,i
+.signum j
+.sum j,j
+.toBinaryString j
+.toHexString j
+.toOctalString j
+.toString j|j,i
+.toUnsignedString j|j,i
+.valueOf S|S,i|j
+@Double
+#compareTo R
+#doubleValue
+#equals *
+#floatValue
+#hashCode
+#intValue
+#isInfinite
+#isNaN
+#longValue
+#toString
+.compare d,d
+.hashCode d
+.isFinite d
+.isInfinite d
+.isNaN d
+.max d,d
+.min d,d
+.parseDouble S
+.sum d,d
+.toHexString d
+.toString d
+.valueOf S|d
+@Float
+#compareTo R
+#doubleValue
+#equals *
+#floatValue
+#hashCode
+#intValue
+#isInfinite
+#isNaN
+#longValue
+#toString
+.compare f,f
+.hashCode f
+.isFinite f
+.isInfinite f
+.isNaN f
+.max f,f
+.min f,f
+.parseFloat S
+.sum f,f
+.toHexString f
+.toString f
+.valueOf S|f
+@Character
+#charValue
+#compareTo R
+#equals *
+#hashCode
+#toString
+.codePointAt A,i|A,i,i|Q,i
+.codePointCount A,i,i|Q,i,i
+.compare c,c
+.digit c,i|i,i
+.forDigit i,i
+.getName i
+.getNumericValue c|i
+.hashCode c
+.isAlphabetic i
+.isDigit c|i
+.isLetter c|i
+.isLetterOrDigit c|i
+.isLowerCase c|i
+.isUpperCase c|i
+.isWhitespace c|i
+.reverseBytes c
+.toChars i|i,A,i
+.toLowerCase c|i
+.toString c|i
+.toUpperCase c|i
+.valueOf c
+@Boolean
+#booleanValue
+#compareTo R
+#equals *
+#hashCode
+#toString
+.compare z,z
+.hashCode z
+.logicalAnd z,z
+.logicalOr z,z
+.logicalXor z,z
+.parseBoolean S
+.toString z
+.valueOf S|z
+@Short
+#compareTo R
+#doubleValue
+#equals *
+#floatValue
+#hashCode
+#intValue
+#longValue
+#toString
+.compare s,s
+.compareUnsigned s,s
+.decode S
+.hashCode s
+.parseShort S|S,i
+.reverseBytes s
+.toString s
+.toUnsignedInt s
+.valueOf S|S,i|s
+@Byte
+#compareTo R
+#doubleValue
+#equals *
+#floatValue
+#hashCode
+#intValue
+#longValue
+#toString
+.compare b,b
+.compareUnsigned b,b
+.decode S
+.hashCode b
+.parseByte S|S,i
+.toString b
+.toUnsignedInt b
+.valueOf S|S,i|b
+@String
+#charAt i
+#chars
+#codePointAt i
+#codePointCount i,i
+#compareTo S
+#compareToIgnoreCase S
+#concat S
+#contains Q
+#contentEquals Q|R
+#endsWith S
+#equals *
+#equalsIgnoreCase S
+#formatted +*
+#getBytes |R|S|i,i,A,i
+#hashCode
+#indent i
+#indexOf S|S,i|S,i,i|i|i,i|i,i,i
+#intern
+#isBlank
+#isEmpty
+#lastIndexOf S|S,i|i|i,i
+#length
+#lines
+#matches S
+#regionMatches i,S,i,i|z,i,S,i,i
+#repeat i
+#replace Q,Q|c,c
+#replaceAll S,S
+#replaceFirst S,S
+#split S|S,i
+#startsWith S|S,i
+#strip
+#stripIndent
+#stripLeading
+#stripTrailing
+#subSequence i,i
+#substring i|i,i
+#toCharArray
+#toLowerCase |R
+#toString
+#toUpperCase |R
+#transform R
+#translateEscapes
+#trim
+.copyValueOf A|A,i,i
+.format R,S,+*|S,+*
+.join Q,+Q|Q,R
+.valueOf *|A|A,i,i|c|d|f|i|j|z
+@StringBuilder
+#append *|A|A,i,i|Q|Q,i,i|R|S|c|d|f|i|j|z
+#appendCodePoint i
+#charAt i
+#chars
+#codePointAt i
+#codePointCount i,i
+#compareTo *|R
+#delete i,i
+#deleteCharAt i
+#ensureCapacity i
+#equals *
+#hashCode
+#indexOf S|S,i
+#insert i,*|i,A|i,A,i,i|i,Q|i,Q,i,i|i,S|i,c|i,d|i,f|i,i|i,j|i,z
+#isEmpty
+#lastIndexOf S|S,i
+#length
+#repeat Q,i|i,i
+#replace i,i,S
+#reverse
+#setCharAt i,c
+#setLength i
+#subSequence i,i
+#substring i|i,i
+#toString
+@Arrays
+#equals *
+#hashCode
+#toString
+.asList +*
+.binarySearch A,*|A,*,R|A,b|A,c|A,d|A,f|A,i|A,i,i,*|A,i,i,*,R|A,i,i,b|A,i,i,c|A,i,i,d|A,i,i,f|A,i,i,i|A,i,i,j|A,i,i,s|A,j|A,s
+.compare A,A|A,A,R|A,i,i,A,i,i|A,i,i,A,i,i,R
+.compareUnsigned A,A|A,i,i,A,i,i
+.copyOf A,i|A,i,R
+.copyOfRange A,i,i|A,i,i,R
+.deepEquals A,A
+.deepToString A
+.equals A,A|A,A,R|A,i,i,A,i,i|A,i,i,A,i,i,R
+.fill A,*|A,b|A,c|A,d|A,f|A,i|A,i,i,*|A,i,i,b|A,i,i,c|A,i,i,d|A,i,i,f|A,i,i,i|A,i,i,j|A,i,i,s|A,i,i,z|A,j|A,s|A,z
+.hashCode A
+.mismatch A,A|A,A,R|A,i,i,A,i,i|A,i,i,A,i,i,R
+.parallelPrefix A,R|A,i,i,R
+.parallelSort A|A,R|A,i,i|A,i,i,R
+.setAll A,R
+.sort A|A,R|A,i,i|A,i,i,R
+.stream A|A,i,i
+.toString A
+@Collections
+#equals *
+#hashCode
+#toString
+.addAll R,+*
+.binarySearch R,*|R,*,R
+.copy R,R
+.disjoint R,R
+.emptyList
+.emptyMap
+.emptySet
+.fill R,*
+.frequency R,*
+.indexOfSubList R,R
+.lastIndexOfSubList R,R
+.max R|R,R
+.min R|R,R
+.nCopies i,*
+.replaceAll R,*,*
+.reverse R
+.reverseOrder |R
+.rotate R,i
+.shuffle R|R,R
+.singleton *
+.singletonList *
+.singletonMap *,*
+.sort R|R,R
+.swap R,i,i
+.synchronizedCollection R
+.synchronizedList R
+.synchronizedMap R
+.synchronizedSet R
+.unmodifiableList R
+.unmodifiableMap R
+.unmodifiableSet R
+@LocalDate
+#adjustInto R
+#atStartOfDay |R
+#atTime LocalTime|R|i,i|i,i,i|i,i,i,i
+#compareTo LocalDate
+#equals *
+#format R
+#get R
+#getDayOfMonth
+#getDayOfWeek
+#getDayOfYear
+#getMonth
+#getMonthValue
+#getYear
+#hashCode
+#isAfter LocalDate
+#isBefore LocalDate
+#isEqual LocalDate
+#isLeapYear
+#lengthOfMonth
+#lengthOfYear
+#minus R|j,R
+#minusDays j
+#minusMonths j
+#minusWeeks j
+#minusYears j
+#plus R|j,R
+#plusDays j
+#plusMonths j
+#plusWeeks j
+#plusYears j
+#range R
+#toEpochDay
+#toString
+#until LocalDate|R,R
+#with R|R,j
+#withDayOfMonth i
+#withMonth i
+#withYear i
+.now |R
+.of i,Month,i|i,i,i
+.ofEpochDay j
+.parse Q|Q,R
+@LocalTime
+#adjustInto R
+#compareTo LocalTime
+#equals *
+#format R
+#get R
+#getHour
+#getMinute
+#getNano
+#getSecond
+#hashCode
+#isAfter LocalTime
+#isBefore LocalTime
+#minus R|j,R
+#minusHours j
+#minusMinutes j
+#minusSeconds j
+#plus R|j,R
+#plusHours j
+#plusMinutes j
+#plusSeconds j
+#range R
+#toSecondOfDay
+#toString
+#until R,R
+#with R|R,j
+.now |R
+.of i,i|i,i,i|i,i,i,i
+.parse Q|Q,R
+@LocalDateTime
+#adjustInto R
+#compareTo LocalDateTime
+#equals *
+#format R
+#get R
+#getDayOfMonth
+#getDayOfWeek
+#getDayOfYear
+#getHour
+#getMinute
+#getMonth
+#getMonthValue
+#getNano
+#getSecond
+#getYear
+#hashCode
+#isAfter LocalDateTime
+#isBefore LocalDateTime
+#isEqual LocalDateTime
+#minus R|j,R
+#minusDays j
+#minusHours j
+#minusMinutes j
+#minusMonths j
+#minusSeconds j
+#minusWeeks j
+#minusYears j
+#plus R|j,R
+#plusDays j
+#plusHours j
+#plusMinutes j
+#plusMonths j
+#plusSeconds j
+#plusWeeks j
+#plusYears j
+#range R
+#toLocalDate
+#toLocalTime
+#toString
+#until R,R
+#with R|R,j
+#withDayOfMonth i
+#withMonth i
+#withYear i
+.now |R
+.of LocalDate,LocalTime|i,Month,i,i,i|i,Month,i,i,i,i|i,Month,i,i,i,i,i|i,i,i,i,i|i,i,i,i,i,i|i,i,i,i,i,i,i
+.ofEpochSecond j,i,R
+.parse Q|Q,R
+@Duration
+#abs
+#compareTo R
+#equals *
+#get R
+#getNano
+#getSeconds
+#hashCode
+#isNegative
+#isZero
+#minus R|j,R
+#minusDays j
+#minusHours j
+#minusMillis j
+#minusMinutes j
+#minusSeconds j
+#plus R|j,R
+#plusDays j
+#plusHours j
+#plusMillis j
+#plusMinutes j
+#plusSeconds j
+#toDays
+#toHours
+#toMillis
+#toMinutes
+#toSeconds
+#toString
+.between R,R
+.of j,R
+.ofDays j
+.ofHours j
+.ofMillis j
+.ofMinutes j
+.ofNanos j
+.ofSeconds j|j,j
+.parse Q
+@Period
+#equals *
+#get R
+#getDays
+#getMonths
+#getYears
+#hashCode
+#isNegative
+#isZero
+#minus R
+#minusDays j
+#minusMonths j
+#minusYears j
+#plus R
+#plusDays j
+#plusMonths j
+#plusYears j
+#toString
+.between LocalDate,LocalDate
+.of i,i,i
+.ofDays i
+.ofMonths i
+.ofWeeks i
+.ofYears i
+.parse Q
+@Instant
+#adjustInto R
+#compareTo R
+#equals *
+#get R
+#getEpochSecond
+#getNano
+#hashCode
+#isAfter R
+#isBefore R
+#minus R|j,R
+#minusMillis j
+#minusSeconds j
+#plus R|j,R
+#plusMillis j
+#plusSeconds j
+#range R
+#toEpochMilli
+#toString
+#until R|R,R
+#with R|R,j
+.now |R
+.ofEpochMilli j
+.ofEpochSecond j|j,j
+.parse Q
+@DayOfWeek
+#adjustInto R
+#compareTo R
+#equals *
+#get R
+#getDeclaringClass
+#getValue
+#hashCode
+#minus j
+#name
+#plus j
+#range R
+#toString
+.of i
+.valueOf R,S|S
+.values
+@Month
+#adjustInto R
+#compareTo R
+#equals *
+#get R
+#getDeclaringClass
+#getValue
+#hashCode
+#length z
+#minus j
+#name
+#plus j
+#range R
+#toString
+.of i
+.valueOf R,S|S
+.values
+@Year
+#adjustInto R
+#atDay i
+#compareTo R
+#equals *
+#format R
+#get R
+#getValue
+#hashCode
+#isAfter R
+#isBefore R
+#isLeap
+#length
+#minus R|j,R
+#minusYears j
+#plus R|j,R
+#plusYears j
+#range R
+#toString
+#until R,R
+#with R|R,j
+.isLeap j
+.now |R
+.of i
+.parse Q|Q,R
+@YearMonth
+#adjustInto R
+#atDay i
+#atEndOfMonth
+#compareTo R
+#equals *
+#format R
+#get R
+#getMonth
+#getMonthValue
+#getYear
+#hashCode
+#isAfter R
+#isBefore R
+#isLeapYear
+#lengthOfMonth
+#lengthOfYear
+#minus R|j,R
+#minusMonths j
+#minusYears j
+#plus R|j,R
+#plusMonths j
+#plusYears j
+#range R
+#toString
+#until R,R
+#with R|R,j
+#withMonth i
+#withYear i
+.now |R
+.of i,Month|i,i
+.parse Q|Q,R
+@DateTimeFormatter
+#equals *
+#format R
+#getZone
+#hashCode
+#parse Q|Q,R
+#toString
+#withLocale R
+#withResolverStyle R
+.ofPattern S|S,R
+@ChronoUnit
+#between R,R
+#compareTo R
+#equals *
+#getDeclaringClass
+#hashCode
+#name
+#toString
+.valueOf R,S|S
+.values
+@BigDecimal
+#abs |R
+#add BigDecimal|BigDecimal,R
+#compareTo BigDecimal
+#divide BigDecimal|BigDecimal,R|BigDecimal,i|BigDecimal,i,R|BigDecimal,i,i
+#divideAndRemainder BigDecimal|BigDecimal,R
+#doubleValue
+#equals *
+#floatValue
+#hashCode
+#intValue
+#longValue
+#max BigDecimal
+#min BigDecimal
+#movePointLeft i
+#movePointRight i
+#multiply BigDecimal|BigDecimal,R
+#negate |R
+#plus |R
+#pow i|i,R
+#precision
+#remainder BigDecimal|BigDecimal,R
+#round R
+#scale
+#setScale i|i,R|i,i
+#signum
+#sqrt R
+#stripTrailingZeros
+#subtract BigDecimal|BigDecimal,R
+#toBigInteger
+#toPlainString
+#toString
+#unscaledValue
+.valueOf d|j|j,i
+@BigInteger
+#abs
+#add BigInteger
+#and BigInteger
+#andNot BigInteger
+#bitCount
+#bitLength
+#compareTo BigInteger
+#divide BigInteger
+#divideAndRemainder BigInteger
+#doubleValue
+#equals *
+#floatValue
+#gcd BigInteger
+#hashCode
+#intValue
+#isProbablePrime i
+#longValue
+#max BigInteger
+#min BigInteger
+#mod BigInteger
+#modInverse BigInteger
+#modPow BigInteger,BigInteger
+#multiply BigInteger
+#negate
+#nextProbablePrime
+#not
+#or BigInteger
+#pow i
+#remainder BigInteger
+#shiftLeft i
+#shiftRight i
+#signum
+#sqrt
+#subtract BigInteger
+#testBit i
+#toByteArray
+#toString |i
+#xor BigInteger
+.valueOf j
+@Random
+#doubles |d,d|j|j,d,d
+#equals *
+#hashCode
+#ints |i,i|j|j,i,i
+#longs |j|j,j|j,j,j
+#nextBoolean
+#nextDouble |d|d,d
+#nextFloat |f|f,f
+#nextGaussian |d,d
+#nextInt |i|i,i
+#nextLong |j|j,j
+#setSeed j
+#toString
+@Optional
+#equals *
+#filter R
+#flatMap R
+#get
+#hashCode
+#ifPresent R
+#ifPresentOrElse R,R
+#isEmpty
+#isPresent
+#map R
+#or R
+#orElse *
+#orElseGet R
+#orElseThrow |R
+#stream
+#toString
+.empty
+.of *
+.ofNullable *
+@PriorityQueue
+#add *
+#addAll R
+#clear
+#contains *
+#containsAll R
+#element
+#equals *
+#forEach R
+#hashCode
+#isEmpty
+#iterator
+#offer *
+#parallelStream
+#peek
+#poll
+#remove |*
+#removeAll R
+#removeIf R
+#retainAll R
+#size
+#stream
+#toArray |A|R
+#toString
+@List
+#add *|i,*
+#addAll R|i,R
+#addElement *
+#addFirst *
+#addLast *
+#clear
+#clone
+#contains *
+#containsAll R
+#descendingIterator
+#element
+#elementAt i
+#empty
+#ensureCapacity i
+#equals *
+#firstElement
+#forEach R
+#get i
+#getFirst
+#getLast
+#hashCode
+#indexOf *|*,i
+#isEmpty
+#iterator
+#lastElement
+#lastIndexOf *|*,i
+#listIterator |i
+#offer *
+#offerFirst *
+#offerLast *
+#parallelStream
+#peek
+#peekFirst
+#peekLast
+#poll
+#pollFirst
+#pollLast
+#pop
+#push *
+#remove |*|i
+#removeAll R
+#removeAllElements
+#removeFirst
+#removeIf R
+#removeLast
+#replaceAll R
+#retainAll R
+#reversed
+#search *
+#set i,*
+#size
+#sort R
+#stream
+#subList i,i
+#toArray |A|R
+#toString
+.copyOf R
+.of |*|*,*|*,*,*|*,*,*,*|*,*,*,*,*|*,*,*,*,*,*|*,*,*,*,*,*,*|*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*,*|+*
+@Set
+#add *
+#addAll R
+#addFirst *
+#addLast *
+#ceiling *
+#clear
+#clone
+#contains *
+#containsAll R
+#descendingIterator
+#descendingSet
+#equals *
+#first
+#floor *
+#forEach R
+#getFirst
+#getLast
+#hashCode
+#headSet *|*,z
+#higher *
+#isEmpty
+#iterator
+#last
+#lower *
+#parallelStream
+#pollFirst
+#pollLast
+#remove *
+#removeAll R
+#removeFirst
+#removeIf R
+#removeLast
+#retainAll R
+#reversed
+#size
+#stream
+#subSet *,*|*,z,*,z
+#tailSet *|*,z
+#toArray |A|R
+#toString
+.copyOf R
+.of |*|*,*|*,*,*|*,*,*,*|*,*,*,*,*|*,*,*,*,*,*|*,*,*,*,*,*,*|*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*,*|+*
+@Map
+#ceilingEntry *
+#ceilingKey *
+#clear
+#clone
+#compute *,R
+#computeIfAbsent *,R
+#computeIfPresent *,R
+#contains *
+#containsKey *
+#containsValue *
+#descendingKeySet
+#descendingMap
+#entrySet
+#equals *
+#firstEntry
+#firstKey
+#floorEntry *
+#floorKey *
+#forEach R
+#get *
+#getOrDefault *,*
+#hashCode
+#headMap *|*,z
+#higherEntry *
+#higherKey *
+#isEmpty
+#keySet
+#lastEntry
+#lastKey
+#lowerEntry *
+#lowerKey *
+#merge *,*,R
+#navigableKeySet
+#pollFirstEntry
+#pollLastEntry
+#put *,*
+#putAll R
+#putFirst *,*
+#putIfAbsent *,*
+#putLast *,*
+#remove *|*,*
+#replace *,*|*,*,*
+#replaceAll R
+#reversed
+#size
+#subMap *,*|*,z,*,z
+#tailMap *|*,z
+#toString
+#values
+.copyOf R
+.entry *,*
+.of |*,*|*,*,*,*|*,*,*,*,*,*|*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*|*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*,*
+.ofEntries +R
+@Throwable
+.new |S|S,T|T
+@Exception
+.new |S|S,T|T
+@Error
+.new |S|S,T|T
+@AssertionError
+.new |*|S,T|c|d|f|i|j|z
+@VirtualMachineError
+.new |S|S,T|T
+@StackOverflowError
+.new |S
+@OutOfMemoryError
+.new |S
+@RuntimeException
+.new |S|S,T|T
+@InterruptedException
+.new |S
+@CloneNotSupportedException
+.new |S
+@IOException
+.new |S|S,T|T
+@FileNotFoundException
+.new |S
+@EOFException
+.new |S
+@ArithmeticException
+.new |S
+@ArrayStoreException
+.new |S
+@ClassCastException
+.new |S
+@IllegalArgumentException
+.new |S|S,T|T
+@IllegalStateException
+.new |S|S,T|T
+@IllegalMonitorStateException
+.new |S
+@IndexOutOfBoundsException
+.new |S|i|j
+@NegativeArraySizeException
+.new |S
+@NullPointerException
+.new |S
+@SecurityException
+.new |S|S,T|T
+@UnsupportedOperationException
+.new |S|S,T|T
+@NumberFormatException
+.new |S
+@ArrayIndexOutOfBoundsException
+.new |S|i
+@StringIndexOutOfBoundsException
+.new |S|i
+@NoSuchElementException
+.new |S|S,T|T
+@ConcurrentModificationException
+.new |S|S,T|T
+@EmptyStackException
+.new
+@InputMismatchException
+.new |S
+@IllegalFormatException
+.new
+@IllegalFormatConversionException
+.new c,R
+@MissingFormatArgumentException
+.new S
+@UnknownFormatConversionException
+.new S
+@PatternSyntaxException
+.new S,S,i
+@UncheckedIOException
+.new S,T|T
+@DateTimeException
+.new S|S,T
+@DateTimeParseException
+.new S,Q,i|S,Q,i,T

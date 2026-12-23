@@ -4829,6 +4829,26 @@ impl Vm {
             };
             return Ok(Value::Exception { ex_type, message, cause, state: Default::default() });
         }
+        if name == "Exception::newFromIndex" {
+            let ex_type = args.first().map(|v| v.to_java_string()).unwrap_or_default();
+            let index = match args.get(1) {
+                Some(Value::Char(c)) => i64::from(*c),
+                Some(Value::Long(n)) => *n,
+                Some(Value::Int(n)) => i64::from(*n),
+                _ => 0,
+            };
+            let what = match ex_type.as_str() {
+                "ArrayIndexOutOfBoundsException" => "Array index",
+                "StringIndexOutOfBoundsException" => "String index",
+                _ => "Index",
+            };
+            return Ok(Value::Exception {
+                ex_type,
+                message: Some(format!("{what} out of range: {index}")),
+                cause: None,
+                state: Default::default(),
+            });
+        }
         if name == "Exception::newFromCause" {
             // `new X(cause)` のメッセージは cause.toString() になる
             let ex_type = args.first().map(|v| v.to_java_string()).unwrap_or_default();

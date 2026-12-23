@@ -18,6 +18,7 @@ mod checks;
 mod collections;
 mod generics;
 mod library;
+mod signatures;
 use boxing::{is_value_type, ArrayKind};
 use checks::int_width;
 use flow::{pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
@@ -625,6 +626,8 @@ pub struct Analyzer {
     generic_decls: HashMap<u16, Rc<GenericDecl>>,
     /// `extends` / `implements` に型引数を書いているクラスの、その内容
     super_args: HashMap<u16, Rc<SuperArgs>>,
+    /// メソッドの番号ごとの、宣言したクラスと、その中での位置
+    method_decls: HashMap<u16, (u16, usize)>,
     /// 型引数を当てはめたクラス
     instances: HashMap<(u16, Vec<Type>), u16>,
     /// メンバーをまだ当てはめていないクラス（宣言の登録が終わるまでの間だけ使う）
@@ -723,6 +726,7 @@ impl Analyzer {
             has_prelude: false,
             generic_decls: HashMap::new(),
             super_args: HashMap::new(),
+            method_decls: HashMap::new(),
             instances: HashMap::new(),
             pending_instances: Some(Vec::new()),
             pending_bounds: Some(Vec::new()),
@@ -1068,7 +1072,10 @@ impl Analyzer {
         let mut constant_owners: HashMap<u16, u16> = HashMap::new();
         let mut class_static_inits: Vec<Vec<(u16, Type, Option<Expr>, Span, String)>> =
             vec![Vec::new(); program.classes.len()];
-        for g in &program.globals {
+        for (n, g) in program.globals.iter().enumerate() {
+            if program.globals[..n].iter().any(|o| o.name == g.name) {
+                self.error(format!("フィールド '{}' が重複して宣言されています", g.name), g.span);
+            }
             let gty = self.resolve_type_ref(&g.ty, g.span, false, false);
             let slot = self.next_global_slot;
             self.next_global_slot += 1;
@@ -1222,6 +1229,7 @@ impl Analyzer {
             for m in &cls.methods {
                 let mid = next_func_id;
                 next_func_id += 1;
+                self.method_decls.insert(mid, (i as u16, class_method_func_ids[i].len()));
                 class_method_func_ids[i].push(mid);
                 self.push_type_params(&m.type_params);
                 let rty = self.resolve_type_ref(&m.return_type, m.span, true, false);
@@ -1344,8 +1352,9 @@ impl Analyzer {
                         .filter(|(_, (pn, pinfo))| {
                             pn == mname
                                 && pinfo.params.len() == minfo.params.len()
-                                && pinfo.params.iter().any(|&t| t == Type::Any)
                                 && self.same_boxing(pinfo, minfo)
+                                && (pinfo.params.iter().any(|&t| t == Type::Any)
+                                    || self.overrides_with_type_args(program, i as u16, pinfo.func_id, minfo.func_id))
                         })
                         .map(|(k, _)| k.clone())
                         .collect();
@@ -1360,13 +1369,14 @@ impl Analyzer {
                             "equals" => matches!(minfo.params[..], [Type::Object | Type::Any]),
                             _ => false,
                         }
-                        && mname != "close"
                         && !chain.iter().any(|&c| {
                             self.classes[c].builtin_interfaces.iter().any(|b| {
                                 functional::method_of(b) == Some((mname.as_str(), minfo.params.len()))
                             })
                         })
-                        && mname != "compareTo"
+                        && !self.ancestors(cid as u16).iter().any(|&a| {
+                            checks::standard_method(&program.classes[a as usize], mname, &minfo.params).is_some()
+                        })
                         && !(matches!(mname.as_str(), "getMessage" | "getLocalizedMessage" | "getCause" | "printStackTrace")
                             && minfo.params.is_empty()
                             && self.exception_root(cid as u16).is_some())
@@ -1948,7 +1958,7 @@ impl Analyzer {
                     let ctors = self.classes[pid as usize].constructors.clone();
                     let Some(ctor) = self.resolve_ctor_overload(&ctors, &outer_ty, &[]) else {
                         let needs_outer = self.lookup_class_field(pid, "__outer").is_some() && outer_ty.is_empty();
-                        if !needs_outer && !cls.is_enum {
+                        if !needs_outer && !cls.is_enum && !cls.name.contains(INTERSECTION) {
                             let name = &self.classes[pid as usize].name;
                             let message = format!(
                                 "親クラス '{name}' に引数なしのコンストラクタがないため、コンストラクタの最初で super(...) を呼び出す必要があります"
@@ -3199,7 +3209,11 @@ impl Analyzer {
         let te = match &expr.kind {
             ExprKind::MethodCall { name, args, .. } if name == LOCK_CHECK => self.analyze_lock(&args[0]),
             ExprKind::MethodCall { target, name, args } => {
+                let reported = self.diagnostics.len();
                 let call = self.analyze_method_call(target.as_deref(), name, args, expected, expr.span);
+                if self.diagnostics.len() == reported {
+                    self.check_library_args(target.as_deref(), name, args.len(), &call, expr.span);
+                }
                 self.check_ambiguous(args, expr.span);
                 self.check_lambda_args(name, &call);
                 call
@@ -4804,17 +4818,22 @@ impl Analyzer {
                     };
                 }
                 if let Some(ty) = Type::exception(class_name) {
+                    let mut typed: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                    self.check_exception_args(class_name, &typed, expr.span);
                     let (msg, cause) = match args.len() {
                         0 => (
                             TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
                             TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
                         ),
                         1 => {
-                            let te = self.analyze_expr(&args[0]);
-                            if self.is_throwable_type(te.ty) {
+                            let te = typed.swap_remove(0);
+                            let is_index = matches!(te.ty, Type::Int | Type::Long | Type::Char)
+                                && class_name.ends_with("IndexOutOfBoundsException");
+                            if is_index || self.is_throwable_type(te.ty) {
+                                let native = if is_index { "Exception::newFromIndex" } else { "Exception::newFromCause" };
                                 return TypedExpr {
                                     kind: TypedExprKind::CallNative {
-                                        name: "Exception::newFromCause".to_string(),
+                                        name: native.to_string(),
                                         args: vec![
                                             TypedExpr {
                                                 kind: TypedExprKind::StringLit(class_name.clone()),
@@ -4835,9 +4854,8 @@ impl Analyzer {
                             }
                         }
                         _ => {
-                            let m = to_string_if_needed(self.analyze_expr(&args[0]));
-                            let c = self.analyze_expr(&args[1]);
-                            (m, c)
+                            let c = typed.swap_remove(1);
+                            (to_string_if_needed(typed.swap_remove(0)), c)
                         }
                     };
                     return TypedExpr {
@@ -6184,6 +6202,15 @@ impl Analyzer {
     ) -> TypedExpr {
         let line = span.line;
         let target = target.filter(|t| !self.is_compact_this(t));
+        // `String.format(Locale.US, "%.1f", x)` の書式は、どの地域でも同じ
+        let is_locale = |a: &Expr| {
+            matches!(&a.kind, ExprKind::FieldAccess { target, .. }
+                if matches!(&target.kind, ExprKind::Ident(n) if n == "Locale" && !self.class_name_to_id.contains_key(n)))
+        };
+        let args = match args {
+            [locale, rest @ ..] if matches!(name, "format" | "printf") && !rest.is_empty() && is_locale(locale) => rest,
+            _ => args,
+        };
 
         // Check `System.out.println` / `print` / `printf` and `System.err.*`
         if let Some(Expr {
@@ -8246,6 +8273,13 @@ impl Analyzer {
             }
         }
 
+        // `compareTo` を宣言していない抽象クラスや、`<T extends A & Comparable<T>>` の値の比較
+        if name == "compareTo" && typed_args.len() == 1 && self.classes[cid as usize].is_comparable {
+            let mut args = vec![receiver];
+            args.extend(typed_args);
+            return TypedExpr { kind: TypedExprKind::CallNative { name: "Dynamic::compareTo".to_string(), args }, ty: Type::Int, line };
+        }
+
         // Built-in fallback for Object.toString(), Object.equals(other), Object.hashCode()
         if name == "toString" && typed_args.is_empty() {
             return TypedExpr {
@@ -9250,7 +9284,7 @@ impl Analyzer {
             "ensureCapacity" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "List::ensureCapacity".to_string(),
-                    args: vec![receiver],
+                    args: std::iter::once(receiver).chain(typed_args).collect(),
                 },
                 ty: Type::Void,
                 line,
@@ -11991,6 +12025,10 @@ impl Analyzer {
 
     fn is_subclass(&self, sub: u16, sup: u16) -> bool {
         let (sub, sup) = (self.origin(sub), self.origin(sup));
+        let target = &self.classes[sup as usize];
+        if sub != sup && target.name.contains(crate::ast::INTERSECTION) {
+            return target.parent.iter().chain(&target.interfaces).all(|&s| self.is_subclass(sub, s));
+        }
         let mut stack = vec![sub];
         let mut visited = Vec::new();
         while let Some(c) = stack.pop() {
@@ -13758,6 +13796,10 @@ impl Analyzer {
         span: Span,
     ) -> Option<TypedExpr> {
         let line = span.line;
+        // `Callable` の `call()` は `throws Exception`
+        if matches!(receiver.ty, Type::Supplier(_)) && name == "call" {
+            self.check_thrown_exception("Exception", span);
+        }
         match (receiver.ty, name) {
             (Type::Predicate(t), "test") => {
                 let arg = typed_args.first()?.clone();

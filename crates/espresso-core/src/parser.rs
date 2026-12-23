@@ -66,6 +66,8 @@ pub struct Parser {
     pos: usize,
     diagnostics: Vec<Diagnostic>,
     anon_classes: Vec<ClassDecl>,
+    /// `<T extends A & B>` の上限として使う、`A` と `B` を継承した型
+    intersections: Vec<ClassDecl>,
     static_inits: Vec<Vec<Stmt>>,
     user_defined_types: std::collections::HashSet<String>,
     /// 一緒にコンパイルするほかのファイルで宣言されたクラス
@@ -184,6 +186,7 @@ impl Parser {
             class_visible_from: 0,
             declared_args: Vec::new(),
             anon_classes: Vec::new(),
+            intersections: Vec::new(),
             static_inits: Vec::new(),
             user_defined_types,
             package_types: std::collections::HashSet::new(),
@@ -353,6 +356,7 @@ impl Parser {
             }
         }
         classes.extend(self.anon_classes);
+        classes.extend(self.intersections);
 
         // In class-based (non-compact) source files, require explicit imports for non-java.lang stdlib classes
         if !has_compact_member && !top_level_types.is_empty() {
@@ -811,6 +815,7 @@ impl Parser {
             else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
                 && self.peek_kind_at(1) == &TokenKind::LBrace
             {
+                self.check_constructor_modifiers(&mods);
                 self.check_canonical_access(&mods, record_access);
                 self.advance(); // record name
                 self.check_compact_assign(&ctor_params);
@@ -825,6 +830,7 @@ impl Parser {
             {
                 // Auxiliary or explicit canonical constructor: `public RecordName(args...) { ... }`
                 let ctor_span = self.current_span();
+                self.check_constructor_modifiers(&mods);
                 if let Some(ctor) = self.parse_constructor() {
                     if is_canonical(&ctor, &ctor_params) {
                         self.check_canonical_access(&mods, record_access);
@@ -1239,6 +1245,8 @@ impl Parser {
         }
         if self.peek_kind() == &TokenKind::Semicolon {
             self.advance();
+        } else if self.peek_kind() != &TokenKind::RBrace {
+            self.error("enum の定数の後にフィールドやメソッドを書くときは、定数の最後に ';' が必要です", self.prev_span());
         }
 
         // Hidden fields: `__name`, `__ordinal`
@@ -1316,6 +1324,7 @@ impl Parser {
                 if mods.is_public || mods.is_protected {
                     self.error("enum のコンストラクタに public や protected は付けられません", self.current_span());
                 }
+                self.check_constructor_modifiers(&mods);
                 if let Some(ctor) = self.parse_constructor() {
                     user_ctors.push(ctor);
                 } else {
@@ -2023,6 +2032,7 @@ impl Parser {
             else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &class_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
+                self.check_constructor_modifiers(&mods);
                 if let Some(mut ctor) = self.parse_constructor() {
                     ctor.is_private = mods.is_private;
                     constructors.push(ctor);
@@ -2200,6 +2210,20 @@ impl Parser {
             }
         }
         permits
+    }
+
+    /// コンストラクタに付けられるのは、アクセス修飾子だけ
+    fn check_constructor_modifiers(&mut self, mods: &Modifiers) {
+        let wrong = [
+            (mods.is_static, "static"),
+            (mods.is_final, "final"),
+            (mods.is_abstract, "abstract"),
+            (mods.is_default, "default"),
+            (mods.is_override, "@Override"),
+        ];
+        if let Some((_, name)) = wrong.into_iter().find(|w| w.0) {
+            self.error(format!("コンストラクタに {name} は付けられません"), self.current_span());
+        }
     }
 
     fn parse_constructor(&mut self) -> Option<ConstructorDecl> {
@@ -5494,6 +5518,51 @@ impl Parser {
         result
     }
 
+    /// 型パラメータの上限として使う型。自作の型を含む2つ以上の上限には、それらを継承した型を作る
+    fn type_param_bound(&mut self, bounds: Vec<(String, Span)>) -> Option<String> {
+        let span = bounds.first()?.1;
+        let mut names: Vec<String> = bounds.into_iter().map(|(name, _)| name).collect();
+        let is_user = |n: &String| self.user_defined_types.contains(n);
+        if names.len() < 2 || !names.iter().any(is_user) {
+            return Some(names.swap_remove(0));
+        }
+        names.retain(|n| is_user(n) || n == "Comparable");
+        if names.len() == 1 {
+            return names.pop();
+        }
+        let first = names.iter().position(is_user)?;
+        let name = names.join(INTERSECTION);
+        if !self.intersections.iter().any(|c| c.name == name) {
+            let super_class = names.remove(first);
+            self.intersections.push(ClassDecl {
+                name: name.clone(),
+                type_params: Vec::new(),
+                super_class: Some(super_class),
+                interfaces: names,
+                super_args: Vec::new(),
+                is_record: false,
+                is_enum: false,
+                is_interface: false,
+                is_abstract: true,
+                is_final: false,
+                is_static_nested: true,
+                is_sealed: false,
+                is_non_sealed: true,
+                permits: Vec::new(),
+                fields: Vec::new(),
+                constructors: Vec::new(),
+                methods: Vec::new(),
+                static_inits: Vec::new(),
+                instance_inits: Vec::new(),
+                private_fields: Vec::new(),
+                enclosing_class: None,
+                outer_type_params: Vec::new(),
+                span,
+            });
+        }
+        Some(name)
+    }
+
     fn parse_type_params(&mut self) -> Vec<(String, Option<String>)> {
         let mut params = Vec::new();
         if self.peek_kind() != &TokenKind::Lt {
@@ -5505,12 +5574,18 @@ impl Parser {
                 self.advance();
                 let mut bound = None;
                 if self.peek_kind() == &TokenKind::KwExtends {
-                    self.advance();
-                    if let TokenKind::Ident(bname) = self.peek_kind().clone() {
-                        bound = Some(bname);
-                        self.advance();
+                    let mut bounds = Vec::new();
+                    loop {
+                        self.advance(); // 'extends' または '&'
+                        let start = self.current_span();
+                        let Some(name) = self.parse_supertype_name("上限の型") else { break };
                         self.skip_type_args();
+                        bounds.push((name, start));
+                        if self.peek_kind() != &TokenKind::Amp {
+                            break;
+                        }
                     }
+                    bound = self.type_param_bound(bounds);
                 }
                 params.push((tp, bound));
             } else {
@@ -5555,7 +5630,10 @@ impl Parser {
 
     /// `extends` / `implements` に書く型の名前。`java.util.Comparator` や `Outer.Inner` では、最後の名前を使う
     fn parse_supertype_name(&mut self, label: &str) -> Option<String> {
-        let (mut name, _) = self.expect_ident(label)?;
+        let (mut name, span) = self.expect_ident(label)?;
+        if self.peek_kind() != &TokenKind::Dot && stdlib_package_for(&name).is_some() {
+            self.unqualified_stdlib_refs.push((name.clone(), span));
+        }
         while self.peek_kind() == &TokenKind::Dot {
             self.advance();
             name = self.expect_ident(label)?.0;
@@ -6234,6 +6312,10 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "HexFormat"
         | "IntSummaryStatistics"
         | "LongSummaryStatistics"
+        | "DoubleSummaryStatistics"
+        | "OptionalInt"
+        | "OptionalLong"
+        | "OptionalDouble"
         | "Iterator"
         | "ListIterator"
         | "NoSuchElementException"
@@ -6269,10 +6351,11 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "IOException"
         | "FileNotFoundException"
         | "EOFException"
+        | "Closeable"
         | "UncheckedIOException" => Some("java.io"),
-        "ConcurrentHashMap" | "ConcurrentMap" => Some("java.util.concurrent"),
+        "ConcurrentHashMap" | "ConcurrentMap" | "Callable" => Some("java.util.concurrent"),
         "MathContext" => Some("java.math"),
-        "TemporalAdjuster" | "TemporalAdjusters" => Some("java.time.temporal"),
+        "TemporalAdjuster" | "TemporalAdjusters" | "ChronoUnit" => Some("java.time.temporal"),
         "AtomicInteger" | "AtomicLong" | "AtomicBoolean" => Some("java.util.concurrent.atomic"),
         "StandardCharsets" | "Charset" => Some("java.nio.charset"),
         "BigDecimal" | "BigInteger" | "RoundingMode" => Some("java.math"),
@@ -6281,11 +6364,16 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "LocalDateTime"
         | "Period"
         | "Duration"
-        | "OptionalLong"
+        | "Instant"
+        | "Year"
+        | "YearMonth"
+        | "MonthDay"
+        | "ZoneId"
+        | "ZonedDateTime"
         | "DayOfWeek"
         | "Month"
         | "DateTimeException" => Some("java.time"),
-        "DateTimeFormatter" | "DateTimeParseException" => Some("java.time.format"),
+        "DateTimeFormatter" | "DateTimeParseException" | "ResolverStyle" => Some("java.time.format"),
         "DecimalFormat" | "NumberFormat" => Some("java.text"),
         _ => None,
     }

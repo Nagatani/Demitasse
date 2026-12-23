@@ -183,6 +183,9 @@ pub enum TypeAnn {
     Var,
 }
 
+/// `<T extends A & B>` のために作った型の名前（`A & B`）の区切り
+pub const INTERSECTION: &str = " & ";
+
 impl TypeAnn {
     /// 引数にラムダ式を渡せる型かもしれないもの
     pub fn is_functional(&self) -> bool {
