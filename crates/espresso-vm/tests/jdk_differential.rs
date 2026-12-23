@@ -17572,6 +17572,720 @@ class Main {
 "#,
         expected_output: "[3]\n[1, 2, null]\n2\nnull\n1\n2\n2.5 true 2\ntrue\n",
     },
+    PositiveCase {
+        name: "issue149_bdstr",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        for(String s:new String[]{"1E+3","0.0000001","0.000001","123E-10","0E+3","-1.50E+5","12345","0.00","1E-7","100"}){
+            BigDecimal b=new BigDecimal(s);
+            System.out.println(b+" "+b.toPlainString()+" "+b.stripTrailingZeros()+" "+b.scale()+" "+b.multiply(b)+" "+b.add(BigDecimal.ONE)+" "+b.setScale(2,RoundingMode.HALF_UP)+" "+b.doubleValue()+" "+b.intValue()+" "+b.negate()+" "+b.precision());
+        }
+        System.out.println(new BigDecimal("1E+3").equals(new BigDecimal("1000"))+" "+new BigDecimal("1000").divide(new BigDecimal("8"))+" "+new BigDecimal("1E+3").divide(new BigDecimal("8"))+" "+String.format("%s %.2f",new BigDecimal("1E+3"),new BigDecimal("1E+3"))+" "+new BigDecimal("1E+2").compareTo(new BigDecimal("100"))+BigDecimal.valueOf(1e10)+" "+new BigDecimal("5E+1").remainder(new BigDecimal("7"))+" "+new BigDecimal("1E+3").max(BigDecimal.ONE));
+    }
+}
+"#,
+        expected_output: "1E+3 1000 1E+3 -3 1E+6 1001 1000.00 1000.0 1000 -1E+3 1\n1E-7 0.0000001 1E-7 7 1E-14 1.0000001 0.00 1.0E-7 0 -1E-7 1\n0.000001 0.000001 0.000001 6 1E-12 1.000001 0.00 1.0E-6 0 -0.000001 1\n1.23E-8 0.0000000123 1.23E-8 10 1.5129E-16 1.0000000123 0.00 1.23E-8 0 -1.23E-8 3\n0E+3 0 0 -3 0E+6 1 0.00 0.0 0 0E+3 1\n-1.50E+5 -150000 -1.5E+5 -3 2.2500E+10 -149999 -150000.00 -150000.0 -150000 1.50E+5 3\n12345 12345 12345 0 152399025 12346 12345.00 12345.0 12345 -12345 5\n0.00 0.00 0 2 0.0000 1.00 0.00 0.0 0 0.00 1\n1E-7 0.0000001 1E-7 7 1E-14 1.0000001 0.00 1.0E-7 0 -1E-7 1\n100 100 1E+2 0 10000 101 100.00 100.0 100 -100 3\nfalse 125 125 1E+3 1000.00 01.0E+10 1 1E+3\n",
+    },
+    PositiveCase {
+        name: "issue149_enumname",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum Op{
+    A{
+        void f(){}
+    }, B, C{
+        void f(){}
+    };
+    void f(){}
+}
+class W{
+    enum In{
+        X{}, Y }
+}
+
+class Main {
+    public static void main(String[] args) {
+        for(Op o:Op.values()) System.out.println(o.getClass().getName()+"|"+o.getClass().getSimpleName()+"|"+o.getDeclaringClass()+"|"+o.getClass());
+        class Lc{}
+        System.out.println(new Lc().getClass().getSimpleName()+new Lc().getClass().getName()+" "+W.In.X.getClass()+new Object(){}
+        .getClass().getSimpleName()+"|"+(Op.A.getClass()==Op.class));
+    }
+}
+"#,
+        expected_output: "Op$1||class Op|class Op$1\nOp|Op|class Op|class Op\nOp$2||class Op|class Op$2\nLcMain$1Lc class W$In$1|false\n",
+    },
+    PositiveCase {
+        name: "issue149_hash_o",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Set<Object> s=new HashSet<>();
+        for(int i=1;i<9;i++){
+            s.add(LocalDate.of(2020,i,i*3));
+            s.add(new BigDecimal("1."+i));
+            s.add(BigInteger.valueOf(i).pow(20));
+            s.add(LocalTime.of(i,i*2));
+            s.add(Duration.ofSeconds(i*77));
+            s.add(LocalDateTime.of(2021,i,1,i,0,5));
+            s.add(BigInteger.valueOf(-i));
+            s.add(new BigDecimal("-99999999999999999999."+i));
+            s.add(YearMonth.of(2020,i));
+        }
+        System.out.println(s);
+        System.out.println(List.of(LocalDate.of(2020,1,2),new BigDecimal("-1.5"),BigInteger.TEN).hashCode());
+        System.out.println(Objects.hash(LocalDate.of(2020,1,2),LocalTime.NOON));
+    }
+}
+"#,
+        expected_output: "[-1, 1099511627776, 2021-07-01T07:00:05, 1152921504606846976, 1, -2, PT6M25S, 2021-03-01T03:00:05, -3, -4, -5, -6, -7, 2021-01-01T01:00:05, -8, 05:10, 1048576, 1.7, 1.3, 04:08, -99999999999999999999.2, 95367431640625, PT2M34S, PT8M59S, -99999999999999999999.6, 01:02, 2020-08-24, 08:16, 2020-06-18, 1.8, 2020-04-12, 1.4, PT5M8S, 2020-02-06, -99999999999999999999.3, -99999999999999999999.7, 2021-05-01T05:00:05, 2021-06-01T06:00:05, -99999999999999999999.8, 2021-02-01T02:00:05, 3486784401, 2021-08-01T08:00:05, 02:04, PT1M17S, PT7M42S, 2021-04-01T04:00:05, 1.5, 1.1, 07:14, -99999999999999999999.4, 2020-01, 2020-02, 2020-03, 2020-04, 2020-05, 2020-06, 2020-07, 2020-08, PT3M51S, 06:12, PT10M16S, 2020-07-21, 79792266297612001, 2020-05-15, 1.6, 03:06, 1.2, 2020-03-09, -99999999999999999999.1, 2020-01-03, 3656158440062976, -99999999999999999999.5]\n-319269893\n1347195657\n",
+    },
+    PositiveCase {
+        name: "issue149_k_ops",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,Integer> m=new HashMap<>(Map.of("a",1,"b",2));
+        Set<String> k=m.keySet();
+        Set<Map.Entry<String,Integer>> es=m.entrySet();
+        m.put("c",3);
+        System.out.println(k+" "+es+k.size()+es.size());
+        k.remove("a");
+        System.out.println(m+" "+es+k);
+        m.put("b",7);
+        System.out.println(es);
+        k.retainAll(Set.of("b"));
+        System.out.println(m+""+es);
+        Iterator<String> i=k.iterator();
+        i.next();
+        i.remove();
+        System.out.println(m+""+k+es.isEmpty());
+        m.put("q",1);
+        for(var e:es) e.setValue(5);
+        System.out.println(m+""+k.contains("q")+k.equals(Set.of("q"))+k.hashCode());
+        es.removeIf(e->e.getValue()==5);
+        System.out.println(m);
+        System.out.println(k.stream().count());
+    }
+}
+"#,
+        expected_output: "[a, b, c] [a=1, b=2, c=3]33\n{b=2, c=3} [b=2, c=3][b, c]\n[b=7, c=3]\n{b=7}[b=7]\n{}[]true\n{q=5}truetrue113\n{}\n0\n",
+    },
+    PositiveCase {
+        name: "issue149_perf",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static List<Integer> ms(List<Integer> l){
+        if(l.size()<2) return l;
+        int h=l.size()/2;
+        List<Integer> a=ms(l.subList(0,h)),b=ms(l.subList(h,l.size())),r=new ArrayList<>();
+        int i=0,j=0;
+        while(i<a.size()&&j<b.size()) r.add(a.get(i)<=b.get(j)?a.get(i++):b.get(j++));
+        while(i<a.size()) r.add(a.get(i++));
+        while(j<b.size()) r.add(b.get(j++));
+        return r;
+    }
+    public static void main(String[] args) {
+        List<Integer> l=new ArrayList<>();
+        for(int i=0;i<4000;i++) l.add(i);
+        List<Integer> s=l.subList(100,3900);
+        long t=0;
+        for(int i=0;i<s.size();i++){
+            t+=s.get(i);
+            s.set(i,i);
+        }
+        for(int x:s) t+=x;
+        System.out.println(t);
+        Map<Integer,Integer> m=new HashMap<>();
+        for(int i=0;i<4000;i++){
+            m.put(i,i);
+        }
+        for(int v:m.values()){
+            t+=v;
+        }
+        var u=Collections.unmodifiableList(l);
+        for(int i=0;i<4000;i++){
+            t+=u.get(i)+u.size();
+        }
+        for(Integer k:new ArrayList<>(m.keySet())) m.keySet().remove(k);
+        System.out.println(t+""+m);
+        for(int i=0;i<4000;i++) t+=Collections.unmodifiableList(List.of(i,2)).get(0);
+        System.out.println(t);
+        System.out.println(ms(l.subList(0,512)).size());
+    }
+}
+"#,
+        expected_output: "14816200\n46432200{}\n54430200\n512\n",
+    },
+    PositiveCase {
+        name: "issue149_rec_acc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(String s){
+    public String s(){
+        return "<"+s+">";
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        R r=new R("a");
+        if(r instanceof R(String s)) System.out.println(s);
+        System.out.println(r+" "+r.equals(new R("a")));
+    }
+}
+"#,
+        expected_output: "<a>\nR[s=a] true\n",
+    },
+    PositiveCase {
+        name: "issue149_recacc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(String s,Q q){
+    public String s(){
+        System.out.println("acc");
+        return "<"+s+">";
+    }
+}
+record Q(int n){
+    public int n(){
+        return n*10;
+    }
+}
+record G<T>(T t){
+    @Override public T t(){
+        System.out.println("g");
+        return t;
+    }
+}
+record Pl(int x){
+    int dbl(){
+        return x*2;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        R r=new R("a",new Q(3));
+        if(r instanceof R(String s,Q(int n))) System.out.println(s+n);
+        System.out.println(switch((Object)r){
+            case R(var q,var z) when q.length()>2->q+z;
+            default->"no";
+        });
+        G<String> g=new G<>("k");
+        if(g instanceof G<String>(var t)) System.out.println(t.length()+t);
+        if(new Pl(1) instanceof Pl(int x)) System.out.println(x);
+    }
+}
+"#,
+        expected_output: "acc\n<a>30\nacc\n<a>Q[n=3]\ng\n1k\n1\n",
+    },
+    PositiveCase {
+        name: "issue149_rev",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<Integer> l=new ArrayList<>(List.of(1,2,3));
+        List<Integer> r=l.reversed();
+        l.add(4);
+        System.out.println(r);
+        r.add(0);
+        r.set(0,40);
+        System.out.println(l+""+r);
+        r.removeFirst();
+        r.addFirst(7);
+        System.out.println(l+""+r.getFirst()+r.reversed());
+        try{
+            List.of(1).reversed().add(1);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        LinkedHashSet<Integer> h=new LinkedHashSet<>(List.of(1,2));
+        var hr=h.reversed();
+        h.add(3);
+        System.out.println(hr);
+        LinkedHashMap<Integer,Integer> lm=new LinkedHashMap<>();
+        lm.put(1,1);
+        var mr=lm.reversed();
+        lm.put(2,2);
+        System.out.println(mr);
+    }
+}
+"#,
+        expected_output: "[4, 3, 2, 1]\n[0, 1, 2, 3, 40][40, 3, 2, 1, 0]\n[0, 1, 2, 3, 7]7[0, 1, 2, 3, 7]\nUnsupportedOperationException null\n[3, 2, 1]\n{2=2, 1=1}\n",
+    },
+    PositiveCase {
+        name: "issue149_sub_iter",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<Integer> l=new ArrayList<>(List.of(4,3,2,1));
+        List<Integer> s=l.subList(1,4);
+        ListIterator<Integer> i=s.listIterator();
+        while(i.hasNext()){
+            int x=i.next();
+            if(x==2) i.remove();
+            else i.set(x*10);
+        }
+        System.out.println(l+""+s);
+        s.sort(null);
+        System.out.println(l);
+        for(int x:s) System.out.print(x+" ");
+        System.out.println(s.indexOf(30)+" "+s.contains(4)+s.equals(List.of(10,30))+l.subList(0,0)+s.stream().map(x->x+1).toList());
+        List<Integer> a=Arrays.asList(5,4,3);
+        a.subList(0,2).sort(null);
+        System.out.println(a);
+        try{
+            a.subList(0,1).add(1);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        try{
+            List.of(1,2).subList(0,1).set(0,1);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "[4, 30, 10][30, 10]\n[4, 10, 30]\n10 30 1 falsetrue[][11, 31]\n[4, 5, 3]\nUnsupportedOperationException null\nUnsupportedOperationException null\n",
+    },
+    PositiveCase {
+        name: "issue149_sub_ops",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<Integer> l=new ArrayList<>(List.of(1,2,3,4,5,6));
+        List<Integer> s=l.subList(1,5);
+        s.set(0,9);
+        System.out.println(l);
+        l.set(2,8);
+        System.out.println(s);
+        s.add(7);
+        System.out.println(l+""+s);
+        s.remove(Integer.valueOf(8));
+        s.remove(0);
+        System.out.println(l+""+s);
+        Collections.sort(s,Collections.reverseOrder());
+        System.out.println(l);
+        List<Integer> t=s.subList(0,2);
+        t.set(0,100);
+        t.add(200);
+        System.out.println(l+""+s+t);
+        t.clear();
+        System.out.println(l+""+s+t);
+        s.replaceAll(x->x*2);
+        s.removeIf(x->x>10);
+        System.out.println(l+""+s);
+        Collections.swap(s.subList(0,1),0,0);
+        l.add(1);
+        try{
+            System.out.println(s);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        try{
+            s.size();
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        l.subList(0,2).clear();
+        System.out.println(l);
+    }
+}
+"#,
+        expected_output: "[1, 9, 3, 4, 5, 6]\n[9, 8, 4, 5]\n[1, 9, 8, 4, 5, 7, 6][9, 8, 4, 5, 7]\n[1, 4, 5, 7, 6][4, 5, 7]\n[1, 7, 5, 4, 6]\n[1, 100, 5, 200, 4, 6][100, 5, 200, 4][100, 5, 200]\n[1, 4, 6][4][]\n[1, 8, 6][8]\nConcurrentModificationException null\nConcurrentModificationException null\n[6, 1]\n",
+    },
+    PositiveCase {
+        name: "issue149_tree",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        TreeMap<Integer,String> t=new TreeMap<>(Map.of(1,"a",2,"b",3,"c",5,"e"));
+        var h=t.headMap(3);
+        var tl=t.tailMap(3);
+        var d=t.descendingMap();
+        var sm=t.subMap(2,true,3,true);
+        t.put(4,"d");
+        t.put(0,"z");
+        System.out.println(h+""+tl+d+sm);
+        h.put(-1,"y");
+        System.out.println(t+""+d);
+        try{
+            h.put(9,"q");
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        System.out.println(t);
+        h.remove(1);
+        tl.clear();
+        System.out.println(t+""+h+tl+d+sm);
+        d.put(8,"h");
+        System.out.println(t+""+tl+d.firstKey());
+        h.keySet().remove(0);
+        h.values().remove("b");
+        System.out.println(t+""+h);
+        d.descendingMap().put(6,"f");
+        System.out.println(t);
+        var dk=t.descendingKeySet();
+        t.put(7,"g");
+        System.out.println(dk);
+        t.headMap(7).headMap(6).clear();
+        System.out.println(t);
+        h.merge(-5,"m",String::concat);
+        System.out.println(t+""+h.size()+h.isEmpty());
+    }
+}
+"#,
+        expected_output: "{0=z, 1=a, 2=b}{3=c, 4=d, 5=e}{5=e, 4=d, 3=c, 2=b, 1=a, 0=z}{2=b, 3=c}\n{-1=y, 0=z, 1=a, 2=b, 3=c, 4=d, 5=e}{5=e, 4=d, 3=c, 2=b, 1=a, 0=z, -1=y}\nIllegalArgumentException key out of range\n{-1=y, 0=z, 1=a, 2=b, 3=c, 4=d, 5=e}\n{-1=y, 0=z, 2=b}{-1=y, 0=z, 2=b}{}{2=b, 0=z, -1=y}{2=b}\n{-1=y, 0=z, 2=b, 8=h}{8=h}8\n{-1=y, 8=h}{-1=y}\n{-1=y, 6=f, 8=h}\n[8, 7, 6, -1]\n{6=f, 7=g, 8=h}\n{-5=m, 6=f, 7=g, 8=h}1false\n",
+    },
+    PositiveCase {
+        name: "issue149_tset",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        TreeSet<Integer> t=new TreeSet<>(List.of(1,3,5,7));
+        SortedSet<Integer> h=t.headSet(5);
+        var tl=t.tailSet(5);
+        var d=t.descendingSet();
+        t.add(4);
+        t.add(9);
+        System.out.println(h+""+tl+d);
+        h.add(2);
+        tl.remove(7);
+        System.out.println(t+""+d);
+        try{
+            h.add(8);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        d.pollFirst();
+        h.clear();
+        System.out.println(t+""+h+tl+d);
+        t.subSet(4,6).removeIf(x->x==5);
+        System.out.println(t+""+tl);
+        d.addAll(List.of(1,2));
+        System.out.println(t+""+h+h.last());
+        Iterator<Integer> i=h.iterator();
+        i.next();
+        i.remove();
+        System.out.println(t);
+        System.out.println(new TreeSet<>(h)+""+h.equals(Set.of(2)));
+    }
+}
+"#,
+        expected_output: "[1, 3, 4][5, 7, 9][9, 7, 5, 4, 3, 1]\n[1, 2, 3, 4, 5, 9][9, 5, 4, 3, 2, 1]\nIllegalArgumentException key out of range\n[5][][5][5]\n[][]\n[1, 2][1, 2]2\n[2]\n[2]true\n",
+    },
+    PositiveCase {
+        name: "issue149_unm",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Bag{
+    private final List<String> xs=new ArrayList<>();
+    List<String> items(){
+        return Collections.unmodifiableList(xs);
+    }
+    void add(String s){
+        xs.add(s);
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        List<Integer> l=new ArrayList<>();
+        List<Integer> u=Collections.unmodifiableList(l);
+        for(int i=0;i<3;i++) l.add(i);
+        System.out.println(u+""+u.size()+u.get(1));
+        try{
+            u.add(1);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        try{
+            u.set(0,1);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        Map<String,Integer> m=new HashMap<>();
+        Map<String,Integer> um=Collections.unmodifiableMap(m);
+        m.put("a",1);
+        System.out.println(um+""+um.get("a")+um.keySet()+um.containsKey("a")+um.size());
+        try{
+            um.put("a",1);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        Set<Integer> s=new TreeSet<>();
+        Set<Integer> us=Collections.unmodifiableSet(s);
+        s.add(3);
+        System.out.println(us+""+us.contains(3));
+        try{
+            us.add(1);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        Bag b=new Bag();
+        List<String> it=b.items();
+        b.add("x");
+        System.out.println(it+" "+b.items().size());
+        l.clear();
+        System.out.println(u.isEmpty());
+        for(int x:u) System.out.println(x);
+        l.add(1);
+        u.forEach(System.out::println);
+        System.out.println(u.stream().count()+u.toString()+u.equals(l)+l.equals(u));
+    }
+}
+"#,
+        expected_output: "[0, 1, 2]31\nUnsupportedOperationException null\nUnsupportedOperationException null\n{a=1}1[a]true1\nUnsupportedOperationException null\n[3]true\nUnsupportedOperationException null\n[x] 1\ntrue\n1\n1[1]truetrue\n",
+    },
+    PositiveCase {
+        name: "issue149_v_cme",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,Integer> m=new HashMap<>(Map.of("a",1,"b",2,"c",3));
+        try{
+            for(int x:m.values()) m.remove("b");
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        try{
+            for(String x:m.keySet()) m.put(x+"1",1);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        for(String x:m.keySet()) m.put(x,0);
+        System.out.println(m);
+        try{
+            for(var e:m.entrySet()) m.clear();
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "ConcurrentModificationException null\nConcurrentModificationException null\n{a1=0, a=0, c=0}\nConcurrentModificationException null\n",
+    },
+    PositiveCase {
+        name: "issue149_v_iter",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,Integer> m=new TreeMap<>(Map.of("a",1,"b",2,"c",2,"d",4));
+        Iterator<Integer> i=m.values().iterator();
+        while(i.hasNext()) if(i.next()==2) i.remove();
+        System.out.println(m);
+        for(int x:m.values()) System.out.print(x);
+        System.out.println();
+        m.values().forEach(System.out::println);
+        int[] s={0};
+        for(Integer x:m.values()) s[0]+=x;
+        System.out.println(s[0]);
+        System.out.println(Collections.max(m.values())+" "+new ArrayList<>(m.values())+m.values().toArray().length);
+        System.out.println(new ArrayList<>(m.values()).equals(List.of(1,4))+" "+String.valueOf(m.values()));
+        List<Integer> l=new ArrayList<>(m.values());
+        l.add(5);
+        l.addAll(m.values());
+        l.removeAll(m.values());
+        System.out.println(l+" "+m);
+        System.out.println(m.values().stream().sorted(Comparator.reverseOrder()).toList());
+        System.out.println(m.values().containsAll(List.of(1,4)));
+    }
+}
+"#,
+        expected_output: "{a=1, d=4}\n14\n1\n4\n5\n4 [1, 4]2\ntrue [1, 4]\n[5] {a=1, d=4}\n[4, 1]\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue149_v_obj",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class A{
+    int v;
+    A(int v){
+        this.v=v;
+    }
+    public boolean equals(Object o){
+        return o instanceof A a && a.v==v;
+    }
+    public int hashCode(){
+        return v;
+    }
+    public String toString(){
+        return "A"+v;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        A x=new A(1),y=new A(1);
+        Map<Integer,A> m=new TreeMap<>();
+        m.put(1,x);
+        m.put(2,y);
+        m.put(3,x);
+        System.out.println(m.values().remove(new A(1))+" "+m);
+        m.values().remove(y);
+        System.out.println(m);
+        for(A a:m.values()) a.v++;
+        System.out.println(m);
+    }
+}
+"#,
+        expected_output: "true {2=A1, 3=A1}\n{3=A1}\n{3=A2}\n",
+    },
+    PositiveCase {
+        name: "issue149_v_ops",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,Integer> m=new TreeMap<>(Map.of("a",1,"b",2,"c",2,"d",4));
+        System.out.println(m.values().remove(2)+" "+m);
+        m.values().removeIf(x->x>3);
+        System.out.println(m);
+        m.values().retainAll(List.of(1));
+        System.out.println(m);
+        Collection<Integer> v=m.values();
+        m.put("z",9);
+        System.out.println(v+" "+v.size()+v.contains(9));
+        m.put("z",10);
+        System.out.println(v+""+v.stream().mapToInt(x->x).sum());
+        try{
+            v.add(3);
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        try{
+            m.keySet().add("q");
+        }catch(RuntimeException e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        System.out.println(m);
+        v.clear();
+        System.out.println(m+""+v+v.isEmpty());
+    }
+}
+"#,
+        expected_output: "true {a=1, c=2, d=4}\n{a=1, c=2}\n{a=1}\n[1, 9] 2true\n[1, 10]11\nUnsupportedOperationException null\nUnsupportedOperationException null\n{a=1, z=10}\n{}[]true\n",
+    },
+    PositiveCase {
+        name: "issue149_view_mod_self",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<Integer> l=new ArrayList<>(List.of(1,2,3,4));
+        l.addAll(l.subList(0,2));
+        System.out.println(l);
+        l.removeAll(new ArrayList<>(l.subList(0,1)));
+        System.out.println(l);
+        Map<Integer,Integer> m=new HashMap<>(Map.of(1,2,2,3));
+        m.keySet().removeAll(m.values());
+        System.out.println(m);
+        List<List<Integer>> parts=new ArrayList<>();
+        for(int i=0;i<l.size();i+=2) parts.add(l.subList(i,Math.min(i+2,l.size())));
+        System.out.println(parts);
+        l.set(0,99);
+        System.out.println(parts.get(0));
+        System.out.println(parts);
+    }
+}
+"#,
+        expected_output: "[1, 2, 3, 4, 1, 2]\n[2, 3, 4, 2]\n{1=2}\n[[2, 3], [4, 2]]\n[99, 3]\n[[99, 3], [4, 2]]\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -26086,6 +26800,58 @@ class Main {
     public static void main(String[] a){
         var v=g();
         v.add(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue149_values_get",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,Integer> m=new HashMap<>();
+        m.put("a",1);
+        System.out.println(m.values().get(0));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue149_values_list",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,Integer> m=new HashMap<>();
+        List<Integer> l=m.values();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue149_values_set",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,Integer> m=new HashMap<>();
+        Set<Integer> l=m.values();
     }
 }
 "#,

@@ -1076,7 +1076,7 @@ pub(crate) fn dispatch_util(
                 };
                 let sub = Value::new_list(slice.2);
                 if let Value::List(ref sub_rc) = sub {
-                    vm.register_sublist_view(sub_rc, rc.clone(), slice.0, slice.1);
+                    vm.copy_list_mutability(rc, sub_rc);
                 }
                 return Some(Ok(sub));
             }

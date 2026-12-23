@@ -130,8 +130,18 @@ pub enum TypedPattern {
     },
     Record {
         tag: TypeTag,
-        components: Vec<(u16, u16, TypedPattern)>,
+        components: Vec<TypedComponent>,
     },
+}
+
+/// `record` パターンの、1つの要素
+#[derive(Debug, Clone)]
+pub struct TypedComponent {
+    pub field: u16,
+    pub temp_slot: u16,
+    /// 自分で書いたアクセサ。値はこれを呼んで取り出す
+    pub accessor: Option<u16>,
+    pub pattern: TypedPattern,
 }
 
 #[derive(Debug, Clone)]
@@ -369,6 +379,12 @@ struct FieldInfo {
     has_init: bool,
 }
 
+/// 自動で作られるアクセサと同じ、`return this.x;` だけのメソッドか
+fn returns_own_field(m: &MethodDecl) -> bool {
+    let [Stmt { kind: StmtKind::Return(Some(value)), .. }] = m.body.as_slice() else { return false };
+    matches!(&value.kind, ExprKind::FieldAccess { target, name } if *name == m.name && matches!(target.kind, ExprKind::This))
+}
+
 #[derive(Debug, Clone)]
 struct ClassMethodInfo {
     func_id: u16,
@@ -559,6 +575,8 @@ pub struct Analyzer {
     catch_params: Vec<String>,
     /// `Callable` を使っている（`Supplier` と同じ型として扱うので、ラムダ式の中で投げてよい例外が決まらない）
     uses_callable: bool,
+    /// `record` の、自分で書いた引数のないメソッド
+    custom_accessors: HashSet<u16>,
     /// コンストラクタから、その中の `this(...)` が呼ぶコンストラクタへの対応
     ctor_calls: HashMap<u16, (u16, Span)>,
     current_ctor: u16,
@@ -671,6 +689,7 @@ impl Analyzer {
             read_only_funcs: HashSet::new(),
             catch_params: Vec::new(),
             uses_callable: false,
+            custom_accessors: HashSet::new(),
             ctor_calls: HashMap::new(),
             current_ctor: 0,
             prologue_of: None,
@@ -822,6 +841,25 @@ impl Analyzer {
             } else {
                 cls.name.clone()
             };
+
+            // 匿名クラスは、囲むクラスごとに書いた順の番号で呼ばれる
+            if cls.name.starts_with("__Anon_") {
+                let place = |c: &ClassDecl| c.span.start;
+                let is_before =
+                    |c: &&ClassDecl| c.name.starts_with("__Anon_") && c.enclosing_class == cls.enclosing_class && place(c) <= place(cls);
+                let number = program.classes.iter().filter(is_before).count();
+                let host = cls.enclosing_class.as_ref().and_then(|e| program.classes.iter().position(|c| c.name == *e));
+                let host = host.map_or("Main".to_string(), |h| self.classes[h].jvm_name.clone());
+                self.classes[i].jvm_name = format!("{host}${number}");
+            }
+            // 本体を持つ enum 定数のクラスは、`Op$1` のように番号で呼ばれる
+            if let Some(owner) = cls.super_class.as_ref().filter(|s| cls.name.strip_prefix(*s).is_some_and(|r| r.starts_with('$'))) {
+                if let Some(e) = program.classes.iter().position(|c| c.name == *owner && c.is_enum) {
+                    let is_body = |c: &&ClassDecl| c.super_class.as_ref() == Some(owner);
+                    let number = program.classes[..=i].iter().filter(is_body).count();
+                    self.classes[i].jvm_name = format!("{}${number}", self.classes[e].jvm_name);
+                }
+            }
 
             if let Some(ref sup_name) = cls.super_class {
                 match self.class_name_to_id.get(sup_name).copied() {
@@ -1189,6 +1227,9 @@ impl Analyzer {
                 self.pop_type_params();
                 if m.return_type.dims == 0 && m.return_type.base.is_primitive() {
                     self.primitive_funcs.insert(mid);
+                }
+                if cls.is_record && m.params.is_empty() && !returns_own_field(m) {
+                    self.custom_accessors.insert(mid);
                 }
                 let minfo = ClassMethodInfo {
                     func_id: mid,
@@ -8615,7 +8656,7 @@ impl Analyzer {
                     builtin: BuiltinId::MapValues,
                     args: vec![receiver],
                 },
-                ty: Type::List(v),
+                ty: Type::Collection(v),
                 line,
             },
             "descendingMap" => TypedExpr {
@@ -14715,7 +14756,11 @@ impl Analyzer {
                         self.max_slot = self.next_slot;
                     }
                     let sub = self.analyze_pattern(comp_pat, Some(field.ty), span);
-                    typed_comps.push((field.idx, temp_slot, sub));
+                    let accessor = self.classes[cid as usize].methods.get(&field.name).and_then(|methods| {
+                        let custom = |m: &&ClassMethodInfo| m.params.is_empty() && self.custom_accessors.contains(&m.func_id);
+                        methods.iter().find(custom).map(|m| m.func_id)
+                    });
+                    typed_comps.push(TypedComponent { field: field.idx, temp_slot, accessor, pattern: sub });
                 }
                 TypedPattern::Record {
                     tag: TypeTag::Class(self.origin(cid)),

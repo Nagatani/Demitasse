@@ -569,7 +569,7 @@ impl Parser {
                 ("isEmpty", vec![], bool_ty.clone(), false),
                 ("clear", vec![], void_ty.clone(), true),
                 ("keySet", vec![], TypeRef { base: TypeAnn::Set, dims: 0, type_args: vec![k_ty.base.clone()] }, false),
-                ("values", vec![], TypeRef { base: TypeAnn::List, dims: 0, type_args: vec![v_ty.base.clone()] }, false),
+                ("values", vec![], TypeRef { base: TypeAnn::Collection, dims: 0, type_args: vec![v_ty.base.clone()] }, false),
                 ("toString", vec![], str_ty.clone(), false),
             ];
             let is_bounded = methods.iter().any(|m| m.name == "removeEldestEntry" && m.params.len() == 1);

@@ -236,7 +236,7 @@ pub(crate) fn dispatch_math(
                 a.1 = 0;
                 a.2 = false;
             } else {
-                while a.0.len() > 1 && a.0.ends_with('0') && a.1 > 0 {
+                while a.0.len() > 1 && a.0.ends_with('0') {
                     a.0.pop();
                     a.1 -= 1;
                 }
@@ -502,6 +502,17 @@ pub(crate) fn compare_big_numbers(a: &NativeValue, b: &NativeValue) -> Option<Or
 }
 
 /// `%.2f` の書式。小数点以下を `places` 桁に四捨五入する
+/// `BigInteger.hashCode()`
+pub(crate) fn big_integer_hash(digits: &str, negative: bool) -> i32 {
+    let hash = to_words(digits).iter().rev().fold(0i32, |h, w| h.wrapping_mul(31).wrapping_add(*w as i32));
+    if negative { hash.wrapping_neg() } else { hash }
+}
+
+/// `BigDecimal.hashCode()`
+pub(crate) fn big_decimal_hash(digits: &str, scale: i32, negative: bool) -> i32 {
+    big_integer_hash(digits, negative).wrapping_mul(31).wrapping_add(scale)
+}
+
 pub(crate) fn format_big_decimal_fixed(digits: &str, scale: i32, negative: bool, places: usize) -> String {
     let (digits, negative) = bd_rescale(digits, scale, negative, places as i32, "HALF_UP");
     crate::value::format_big_decimal(&digits, places as i32, negative)

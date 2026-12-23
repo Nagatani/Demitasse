@@ -102,9 +102,13 @@ pub struct Vm {
     interned_constants: Vec<Value>,
     list_mutability: HashMap<usize, ListMutability>,
     list_mod_count: HashMap<usize, u64>,
-    list_backing_map: HashMap<usize, Rc<RefCell<crate::hash_table::JavaHashMap>>>,
+    /// ビューになっているリスト
+    pub(crate) list_views: HashMap<usize, Rc<crate::views::ListView>>,
+    /// `list_views` がこの数になったら、使われなくなったものを捨てる
+    pub(crate) list_views_limit: usize,
+    /// ビューの元になっているリストの版。変更するたびに増える
+    pub(crate) list_versions: HashMap<usize, u64>,
     list_backing_set: HashMap<usize, Rc<RefCell<crate::hash_table::JavaHashSet>>>,
-    list_sublist_views: HashMap<usize, (Rc<RefCell<Vec<Value>>>, usize, usize)>,
     initialized_classes: Vec<bool>,
     /// 実行中の `call_closure_sync` を呼んだ時点の、フレームの深さ
     sync_bases: Vec<usize>,
@@ -200,29 +204,28 @@ impl Vm {
             interned_constants,
             list_mutability: HashMap::new(),
             list_mod_count: HashMap::new(),
-            list_backing_map: HashMap::new(),
+            list_views: HashMap::new(),
+            list_views_limit: 64,
+            list_versions: HashMap::new(),
             list_backing_set: HashMap::new(),
-            list_sublist_views: HashMap::new(),
             initialized_classes: vec![false; class_count],
             sync_bases: Vec::new(),
             unwinding: false,
         }
     }
 
-    pub(crate) fn register_sublist_view(
-        &mut self,
-        sub: &Rc<RefCell<Vec<Value>>>,
-        parent: Rc<RefCell<Vec<Value>>>,
-        from: usize,
-        to: usize,
-    ) {
-        let parent_mut = self.list_mutability.get(&(Rc::as_ptr(&parent) as usize)).copied();
-        self.mark_list_mutable(sub);
-        if let Some(m) = parent_mut {
-            self.list_mutability.insert(Rc::as_ptr(sub) as usize, m);
+    /// `subList` や `reversed` の結果が変更できるかどうかは、元のリストと同じ
+    pub(crate) fn copy_list_mutability(&mut self, source: &Rc<RefCell<Vec<Value>>>, view: &Rc<RefCell<Vec<Value>>>) {
+        let mutability = self.list_mutability.get(&(Rc::as_ptr(source) as usize)).copied();
+        self.mark_list_mutable(view);
+        if let Some(m) = mutability {
+            self.list_mutability.insert(Rc::as_ptr(view) as usize, m);
         }
-        self.list_sublist_views
-            .insert(Rc::as_ptr(sub) as usize, (parent, from, to));
+    }
+
+    /// 要素の数が変わったことを、反復中の検査のために数える
+    pub(crate) fn note_structural_change(&mut self, rc: &Rc<RefCell<Vec<Value>>>) {
+        *self.list_mod_count.entry(Rc::as_ptr(rc) as usize).or_insert(0) += 1;
     }
 
     fn ensure_class_initialized(&mut self, cid: u16, line: u32) -> Option<VmOutcome> {
@@ -252,7 +255,6 @@ impl Vm {
         let ptr = Rc::as_ptr(rc) as usize;
         self.list_mutability.remove(&ptr);
         self.list_mod_count.remove(&ptr);
-        self.list_backing_map.remove(&ptr);
         self.list_backing_set.remove(&ptr);
     }
 
@@ -262,9 +264,6 @@ impl Vm {
 
     fn current_list_mod_count(&self, rc: &Rc<RefCell<Vec<Value>>>) -> u64 {
         let ptr = Rc::as_ptr(rc) as usize;
-        if let Some(map) = self.list_backing_map.get(&ptr) {
-            return map.borrow().mod_count;
-        }
         if let Some(set) = self.list_backing_set.get(&ptr) {
             return set.borrow().current_mod_count();
         }
@@ -1632,6 +1631,9 @@ impl Vm {
             }
             OpCode::ToString => {
                 let v = self.stack.pop().unwrap_or(Value::Null);
+                if let Err(outcome) = self.refresh_view(&v, line) {
+                    return Some(outcome);
+                }
                 if let Value::Object { class_id, .. } = &v {
                     if let Some(to_str_fid) = self.find_vtable_method(*class_id, "toString()") {
                         self.stack.push(v);
@@ -1910,7 +1912,7 @@ impl Vm {
                         };
                         let method = method_name.split('(').next().unwrap_or_default();
                         let handlers = self.handlers.len();
-                        match self.exec_native(&format!("{owner}::{method}"), &args, line) {
+                        match self.call_native(&format!("{owner}::{method}"), &args, line) {
                             Ok(val) if self.handlers.len() == handlers => self.stack.push(val),
                             Ok(_) => {}
                             Err(outcome) => return Some(outcome),
@@ -2004,7 +2006,19 @@ impl Vm {
                 }
             }
             OpCode::CallBuiltin(builtin, argc) => {
+                let start = self.stack.len().saturating_sub(argc as usize);
+                if !self.stack[start..].iter().any(|v| self.may_be_view(v)) {
+                    return self.exec_builtin(builtin, argc, line);
+                }
+                let args = self.stack[start..].to_vec();
+                let target = match self.before_call(&args, line) {
+                    Ok(target) => target,
+                    Err(outcome) => return Some(outcome),
+                };
                 if let Some(outcome) = self.exec_builtin(builtin, argc, line) {
+                    return Some(outcome);
+                }
+                if let Err(outcome) = self.after_builtin(builtin, target, line) {
                     return Some(outcome);
                 }
             }
@@ -2028,7 +2042,7 @@ impl Vm {
                 }
                 let args: Vec<Value> = self.stack.drain(start..).collect();
                 let prev_handlers_len = self.handlers.len();
-                match self.exec_native(&name, &args, line) {
+                match self.call_native(&name, &args, line) {
                     Ok(val) => {
                         if self.handlers.len() == prev_handlers_len {
                             self.stack.push(val);
@@ -3193,14 +3207,6 @@ impl Vm {
                     return e;
                 }
                 list.borrow_mut().clear();
-                let key = Rc::as_ptr(&list) as usize;
-                if let Some((parent, from, to)) = self.list_sublist_views.get_mut(&key) {
-                    let mut pb = parent.borrow_mut();
-                    let end = (*to).min(pb.len());
-                    let start = (*from).min(end);
-                    pb.drain(start..end);
-                    *to = start;
-                }
                 None
             }
             BuiltinId::ListModCount => {
@@ -3280,14 +3286,7 @@ impl Vm {
                         line,
                     );
                 }
-                let h = match self.set_key_hash(&set, &val, line) {
-                    Ok(h) => h,
-                    Err(e) => return Some(e),
-                };
-                let added = match set
-                    .borrow_mut()
-                    .add_with_hash(h, val, |a, b| self.values_equal_vm(a, b, line))
-                {
+                let added = match self.set_add(&set, val, line) {
                     Ok(b) => b,
                     Err(e) => return Some(e),
                 };
@@ -3562,9 +3561,7 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
-                let keys: Vec<Value> = map.borrow().iter().map(|(k, _)| k.clone()).collect();
-                let mut set = crate::hash_table::JavaHashSet::from_ordered_elems(keys);
-                set.backing_map = Some(map);
+                let set = crate::hash_table::JavaHashSet::from_map_keys(map);
                 self.stack.push(Value::Set(std::rc::Rc::new(std::cell::RefCell::new(set))));
                 None
             }
@@ -3577,7 +3574,7 @@ impl Vm {
                 let list = Value::new_list(vals);
                 if let Value::List(ref rc) = list {
                     self.mark_list_mutable(rc);
-                    self.list_backing_map.insert(Rc::as_ptr(rc) as usize, map);
+                    self.register_values_view(rc, map);
                 }
                 self.stack.push(list);
                 None
@@ -4234,26 +4231,6 @@ impl Vm {
                     }
                 }
                 *list.borrow_mut() = kept;
-                if removed_any {
-                    if let Some(map) = self.list_backing_map.get(&(Rc::as_ptr(&list) as usize)).cloned() {
-                        if let Value::Closure(ref c) = pred {
-                            let entries = map.borrow().entries();
-                            let mut keys_to_remove = Vec::new();
-                            for (k, v) in entries {
-                                match self.call_closure_sync(c, vec![v], line) {
-                                    Ok(Value::Bool(true)) => keys_to_remove.push(k),
-                                    Ok(_) => {}
-                                    Err(e) => return Some(e),
-                                }
-                            }
-                            for k in keys_to_remove {
-                                if let Err(e) = self.map_remove(&map, &k, line) {
-                                    return Some(e);
-                                }
-                            }
-                        }
-                    }
-                }
                 self.stack.push(Value::Bool(removed_any));
                 None
             }
@@ -5189,6 +5166,10 @@ impl Vm {
         item: Value,
         line: u32,
     ) -> Result<bool, VmOutcome> {
+        if set.borrow().backing_map.is_some() {
+            let message = "keySet() や entrySet() に要素は追加できません（UnsupportedOperationException）".to_string();
+            return Err(self.raise_and_stop("UnsupportedOperationException", None, message, line));
+        }
         let h = self.set_key_hash(set, &item, line)?;
         let mut set = set.borrow_mut();
         set.add_with_hash(h, item, |a, b| self.values_equal_vm(a, b, line))
@@ -5212,6 +5193,7 @@ impl Vm {
                 other => other,
             };
             self.map_remove(&map, key, line)?;
+            set.borrow_mut().mark_synced();
         }
         Ok(removed)
     }
@@ -6656,7 +6638,8 @@ fn simple_class_name(name: &str) -> String {
         "S" => "short",
         other => other.trim_start_matches('L').trim_end_matches(';'),
     };
-    let simple = base.rsplit(['$', '.']).next().unwrap_or(base);
+    // ローカルクラスは `Main$1Local`、匿名クラスは `Main$1`（名前なし）
+    let simple = base.rsplit(['$', '.']).next().unwrap_or(base).trim_start_matches(|c: char| c.is_ascii_digit());
     format!("{simple}{}", "[]".repeat(dims))
 }
 
