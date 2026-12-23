@@ -57,6 +57,21 @@ impl Diagnostic {
         self
     }
 
+    /// 行番号に入れておいた番号（[`crate::span::mark_file`]）を、ファイル名に戻す
+    pub fn resolve_file(mut self, files: &[String]) -> Self {
+        let (number, line) = crate::span::split_line(self.span.line);
+        self.span.line = line;
+        match number {
+            0 => self,
+            n if n <= files.len() => self.with_file(files[n - 1].clone()),
+            // Java で書いた標準ライブラリの中の行番号は、見せても意味がない
+            _ => {
+                self.span.line = 0;
+                self
+            }
+        }
+    }
+
     pub fn with_exception(mut self, exception: impl Into<String>) -> Self {
         if self.exception.is_none() {
             self.exception = Some(exception.into());

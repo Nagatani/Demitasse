@@ -104,6 +104,15 @@ fn uses_any(tokens: &[lexer::Token], names: &[&str]) -> bool {
 }
 
 fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec<Diagnostic>> {
+    let names: Vec<String> = files.iter().filter(|_| files.len() > 1).filter_map(|(name, _)| name.map(String::from)).collect();
+    match compile_marked(files) {
+        Ok(program) => Ok(BytecodeProgram { files: names, ..program }),
+        Err(errors) => Err(errors.into_iter().map(|e| e.resolve_file(&names)).collect()),
+    }
+}
+
+/// 複数ファイルのときは、行番号にファイルの番号を入れたままコンパイルする
+fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec<Diagnostic>> {
     let mut merged = Program {
         globals: Vec::new(),
         static_inits: Vec::new(),
@@ -129,7 +138,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
     }
 
     for (index, &(filename_opt, source)) in files.iter().enumerate() {
-        let tokens = match Lexer::new(source).tokenize() {
+        let mut tokens = match Lexer::new(source).tokenize() {
             Ok(t) => t,
             Err(errs) => {
                 for e in errs {
@@ -141,6 +150,9 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
                 continue;
             }
         };
+        if multi {
+            span::mark_file(&mut tokens, index + 1);
+        }
         merged.has_prelude |= uses_prelude(&tokens);
         merged.uses_callable |=
             tokens.iter().any(|t| matches!(&t.kind, lexer::TokenKind::Ident(name) if name == "Callable"));
@@ -204,7 +216,10 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
     let prelude = merged.has_prelude.then_some(include_str!("prelude.java"));
     let used = used_libraries.iter().zip(JAVA_LIBRARIES).filter(|(is_used, _)| **is_used).map(|(_, (_, source))| source);
     for source in prelude.into_iter().chain(used) {
-        let tokens = Lexer::new(source).tokenize()?;
+        let mut tokens = Lexer::new(source).tokenize()?;
+        if multi {
+            span::mark_file(&mut tokens, files.len() + 1);
+        }
         let prelude = Parser::new(tokens).parse_program()?;
         for class in prelude.classes {
             if !merged.classes.iter().any(|c| c.name == class.name) {

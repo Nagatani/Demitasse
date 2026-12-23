@@ -565,6 +565,14 @@ impl Vm {
 
     /// 終了・入力待ち・実行時エラーのいずれかになるまで実行する
     pub fn run(&mut self) -> VmOutcome {
+        match self.run_marked() {
+            VmOutcome::RuntimeError(error) => VmOutcome::RuntimeError(error.resolve_file(&self.program.files)),
+            outcome => outcome,
+        }
+    }
+
+    /// 複数ファイルのとき、エラーの行番号にはファイルの番号が入っている
+    fn run_marked(&mut self) -> VmOutcome {
         if self.finished {
             return VmOutcome::Finished {
                 steps: self.steps,
