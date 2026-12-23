@@ -466,21 +466,18 @@ void main() {
         id: "logger",
         status: "ok",
         title: "Logger（独自の Handler）",
-        note: "クラスを書かない main（void main() だけの形）では、まだ使えません",
         code: String.raw`import java.util.logging.*;
 
-public class Main {
-    public static void main(String[] args) {
-        Logger logger = Logger.getLogger("app");
-        logger.setUseParentHandlers(false);
-        logger.addHandler(new Handler() {
-            @Override public void publish(LogRecord r) { System.out.println(r.getLevel() + " " + r.getMessage()); }
-            @Override public void flush() {}
-            @Override public void close() {}
-        });
-        logger.info("開始");
-        logger.fine("表示されない");
-    }
+void main() {
+    Logger logger = Logger.getLogger("app");
+    logger.setUseParentHandlers(false);
+    logger.addHandler(new Handler() {
+        @Override public void publish(LogRecord r) { IO.println(r.getLevel() + " " + r.getMessage()); }
+        @Override public void flush() {}
+        @Override public void close() {}
+    });
+    logger.info("開始");
+    logger.fine("表示されない");
 }
 `,
       },
