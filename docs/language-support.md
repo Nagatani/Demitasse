@@ -1,6 +1,16 @@
 # サポート言語仕様・標準ライブラリ一覧
 
-Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文と標準 API を広くカバーしています。
+Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは **v0.3.0 時点の仕様**です。
+
+| 知りたいこと | 場所 |
+| --- | --- |
+| 使える構文 | [1. 言語仕様](#1-言語仕様) |
+| 使えるクラス | [2. 標準ライブラリ](#2-標準ライブラリ) |
+| 使えないもの | [3. 非対応（スコープ外）](#3-非対応スコープ外) |
+| 動くが、JDK と結果が違うもの | [4. JDK との違い](#4-jdk-との違い) |
+| 実行の上限 | [5. 実行の上限](#5-実行の上限) |
+
+どこまで対応するかの基準と、JDK 25 と比べた結果は、[対応範囲の決め方](support-policy.md)に書いてあります。
 
 ---
 
@@ -49,21 +59,61 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 
 ## 3. 非対応（スコープ外）
 
-何に対応するかは、[対応範囲の決め方](support-policy.md)に書いてあります。
-軽量・安全なブラウザ実行環境を維持するため、以下は意図的にスコープ外としています。
+使うと、コンパイルエラーになります。
 
-- **マルチスレッド / 並行処理**: `Thread`, `ExecutorService`, Virtual Threads 等。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません（`strictfp` も、JDK 17 以降と同じく何もしません）
-- **一部の Stream API**: `gather` / `Gatherers`, `mapMulti`。`parallelStream` / `parallel` は書けますが、順番に処理します
-- **スタックトレースの取得**: `getStackTrace`（`printStackTrace` は、例外の名前とメッセージだけを表示します）
-- **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等
-- **リフレクション・アノテーション処理**: `java.lang.reflect.*`, `Class.forName`, カスタムアノテーションの実行時取得
+- **スレッド・並行処理**: `Thread`（`Thread.sleep` を除く）, `ExecutorService`, `CompletableFuture`, `CopyOnWriteArrayList` など。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません（`strictfp` も、JDK 17 以降と同じく何もしません）
+- **ファイル・ネットワーク**: `File`, `Files`, `Path`, `FileReader`, `FileWriter`, `FileInputStream`, ソケット, HTTP 通信など
 - **GUI**: Swing, AWT, JavaFX
-- **古い日付のクラス**: `Date`, `Calendar`, `SimpleDateFormat`（`java.time` を使います）
-- **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `ChronoField`, `Runtime`, `Character.getName`、ラムダ式や匿名クラスを `Runnable` などの型の変数に入れたときの `getClass`
+- **リフレクション**: `java.lang.reflect.*`, `Class.forName`, アノテーションの実行時取得
+- **古いクラス**: `Date`, `Calendar`, `SimpleDateFormat`（`java.time` を使います）, `Enumeration`（`Iterator` を使います）
+- **一部の Stream API**: `gather` / `Gatherers`, `mapMulti`
+- **スタックトレースの取得**: `getStackTrace`
+- **抽象コレクションの継承**: `AbstractList` など
+- **`Object`・`CharSequence` 型の変数に入れた `StringBuilder` の扱い**: `instanceof StringBuilder`、`(StringBuilder) obj`、`CharSequence cs = new StringBuilder()`
+- **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `ChronoField`, `Runtime`, `Character.getName` など。`Runnable` などの標準の関数型インターフェースの変数に対する `getClass`
 
-次の細かな動作は、学習用途では影響が小さいため、JDK と違うままにしています。
+---
 
-- **`ArrayStoreException`**: `Object[] o = new String[1]; o[0] = 1;` のような代入は、例外にならず成功します（すべての配列への代入が遅くなるため、調べていません）。
-- **`StringBuffer`**: `StringBuilder` と同じものとして扱います。`StringBuilder` 型の変数に代入してもエラーにならず、`getClass()` では `StringBuilder` と表示します。
-- **`HashMap` の `loadFactor`**: 無視します。0.75 以外を指定すると、表示の順序が JDK と違うことがあります。
-- **ラムダ式の中での対話入力**: Stream や `forEach` に渡したラムダ式の中では、`Scanner` などで入力を待てません。先に変数へ読み込んでください。
+## 4. JDK との違い
+
+学習用途では影響が小さいため、JDK と違うままにしています。
+
+### 結果が違うもの
+
+エラーにならずに JDK と違う結果になるので、注意してください。
+
+| 内容 | Espresso の動作 |
+| --- | --- |
+| `BitSet` の範囲指定（`set(5, 8)`・`set(0, 4, true)`・`flip(1, 3)`） | 2つ目以降の引数を無視し、1ビットだけ変えます |
+| `ArrayDeque`・`PriorityQueue` への `null` の追加 | `NullPointerException` にならず、追加できます |
+| `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
+| `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
+| `ZonedDateTime` の表示 | `+09:00` のような時差を表示しません |
+| `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
+| `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
+| `printStackTrace()` | 例外の名前とメッセージだけを表示します |
+| `parallelStream` / `parallel` | 順番に処理します |
+
+### `javac` ではエラーになるが、Espresso では通るもの
+
+- 型パラメータの上限に合わない引数（`<T extends Number>` のメソッドに文字列を渡すなど）
+- 型の合わない型推論（`Optional<String> o = Optional.of(1);`、`List<String> s = Arrays.asList(1, 2);`）
+- 後ろで宣言したフィールドを、フィールドの初期化で使うこと（`int a = b; int b = 1;`）
+- `StringBuilder` 型の変数への `StringBuffer` の代入
+
+### 入力待ち
+
+- Stream や `forEach` に渡したラムダ式の中では、`Scanner` などで入力を待てません。先に変数へ読み込んでください
+
+---
+
+## 5. 実行の上限
+
+無限ループなどでブラウザが止まらないように、上限を設けています。[`set_limits`](wasm-api.md#sessionset_limitsmax_steps-max_call_depth-max_array_length-max_output_bytes--void) で変更できます。
+
+| 対象 | 既定値 | 超えたとき |
+| --- | --- | --- |
+| 実行ステップ数 | 1,000,000 | 停止（`StepLimitExceeded`）。正しいプログラムでも、100万回を超えるような繰り返しでは上限に達します |
+| メソッド呼び出しの深さ | 8,192 | `StackOverflowError` |
+| 配列の要素数 | 10,000,000 | `OutOfMemoryError` |
+| 出力の大きさ | 16 MiB | 停止（`OutputLimitExceeded`） |

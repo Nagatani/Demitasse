@@ -20,7 +20,7 @@ Rust 環境がない場合でも、[GitHub Releases](https://github.com/Nagatani
 `.tar.gz` は npm パッケージ形式（`package/` ルート）になっているため、Node.js / Vite プロジェクトから直接インストールできます。
 
 ```bash
-npm install https://github.com/Nagatani/Espresso/releases/download/v0.2.6/espresso-wasm-web-v0.2.6.tar.gz
+npm install https://github.com/Nagatani/Espresso/releases/download/v0.3.0/espresso-wasm-web-v0.3.0.tar.gz
 ```
 
 静的サイトに配置する場合は `.zip` を展開し、`espresso_wasm.js` と `espresso_wasm_bg.wasm` を公開ディレクトリへコピーしてください。
@@ -53,7 +53,7 @@ wasm-pack build crates/espresso-wasm --target nodejs --out-dir ../../dist/espres
 
 | ファイル | 役割 |
 | --- | --- |
-| `espresso_wasm_bg.wasm` | Wasm バイナリ本体（約 850 KB） |
+| `espresso_wasm_bg.wasm` | Wasm バイナリ本体（約 1.9 MB、gzip 圧縮時 約 720 KB） |
 | `espresso_wasm.js` | JavaScript グルーコード |
 | `espresso_wasm.d.ts` | TypeScript 型定義 |
 | `package.json` | npm パッケージメタデータ（ローカル依存として参照可能） |
@@ -206,7 +206,7 @@ try {
 }
 ```
 
-コンパイルエラーが発生した場合、各エラーの `file` フィールドに該当ファイル名（例: `"Student.java"`）が入るため、エディタのタブや行番号ハイライトにそのまま紐付けられます。
+字句エラーと構文エラーでは、`file` フィールドに該当ファイル名（例: `"Student.java"`）が入ります。型エラーと実行時エラーでは `null` になり、`line` はエラーが起きたファイルの中での行番号です。`null` のときは、ファイルを特定できないものとして表示してください。
 
 ---
 

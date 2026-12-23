@@ -14,7 +14,9 @@ Espresso/
 │   ├── espresso-wasm/   # wasm-bindgen によるブラウザ向け公開ラッパー
 │   └── espresso-cli/    # ローカル実行・検証用 CLI
 ├── web/                 # 付属プレイグラウンド（HTML / CSS / ES Modules JS）
-├── tools/jdk-diff/      # JDK 25 と Wasm の比較ツール（Node.js）
+├── tools/
+│   ├── jdk-diff/        # JDK 25 と Wasm の比較ツール（Node.js）
+│   └── textbook-check/  # 入門書のコードを JDK 25 と比べるスクリプト（Python）
 └── docs/                # ドキュメント
 ```
 
@@ -73,3 +75,23 @@ python3 -m http.server 8080 --directory web
 ```bash
 node tools/jdk-diff/compare.mjs path/to/cases/
 ```
+
+### 入門書のコードでの確認
+
+対応範囲の基準にしている入門書のコードを、JDK 25 と比べます。詳しくは[対応範囲の決め方](support-policy.md)を参照してください。
+
+```bash
+python3 tools/textbook-check/check.py path/to/techbook-java-primer
+```
+
+---
+
+## リリース手順
+
+1. [サポート言語仕様](language-support.md)などの文書を、今の動作に合わせる
+2. `Cargo.toml` と `crates/espresso-wasm/Cargo.toml` の `version` と、[Wasm 組み込みガイド](wasm-integration.md)のインストール例のバージョンを上げ、`cargo check` で `Cargo.lock` を更新する
+3. `RUSTFLAGS="-D warnings" ESPRESSO_REQUIRE_JDK=1 cargo test` と、入門書のコードでの確認を通す
+4. `main` にマージし、CI の通過を確認する
+5. `vX.Y.Z` のタグを付けて push する
+
+タグを push すると、[release.yml](../.github/workflows/release.yml) がテストとビルドを行い、GitHub Releases にパッケージを公開します。
