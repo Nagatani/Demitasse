@@ -625,6 +625,8 @@ pub struct Analyzer {
     generic_decls: HashMap<u16, Rc<GenericDecl>>,
     /// `extends` / `implements` に型引数を書いているクラスの、その内容
     super_args: HashMap<u16, Rc<SuperArgs>>,
+    /// メソッドの番号ごとの、宣言したクラスと、その中での位置
+    method_decls: HashMap<u16, (u16, usize)>,
     /// 型引数を当てはめたクラス
     instances: HashMap<(u16, Vec<Type>), u16>,
     /// メンバーをまだ当てはめていないクラス（宣言の登録が終わるまでの間だけ使う）
@@ -723,6 +725,7 @@ impl Analyzer {
             has_prelude: false,
             generic_decls: HashMap::new(),
             super_args: HashMap::new(),
+            method_decls: HashMap::new(),
             instances: HashMap::new(),
             pending_instances: Some(Vec::new()),
             pending_bounds: Some(Vec::new()),
@@ -1222,6 +1225,7 @@ impl Analyzer {
             for m in &cls.methods {
                 let mid = next_func_id;
                 next_func_id += 1;
+                self.method_decls.insert(mid, (i as u16, class_method_func_ids[i].len()));
                 class_method_func_ids[i].push(mid);
                 self.push_type_params(&m.type_params);
                 let rty = self.resolve_type_ref(&m.return_type, m.span, true, false);
@@ -1344,8 +1348,9 @@ impl Analyzer {
                         .filter(|(_, (pn, pinfo))| {
                             pn == mname
                                 && pinfo.params.len() == minfo.params.len()
-                                && pinfo.params.iter().any(|&t| t == Type::Any)
                                 && self.same_boxing(pinfo, minfo)
+                                && (pinfo.params.iter().any(|&t| t == Type::Any)
+                                    || self.overrides_with_type_args(program, i as u16, pinfo.func_id, minfo.func_id))
                         })
                         .map(|(k, _)| k.clone())
                         .collect();
@@ -1948,7 +1953,7 @@ impl Analyzer {
                     let ctors = self.classes[pid as usize].constructors.clone();
                     let Some(ctor) = self.resolve_ctor_overload(&ctors, &outer_ty, &[]) else {
                         let needs_outer = self.lookup_class_field(pid, "__outer").is_some() && outer_ty.is_empty();
-                        if !needs_outer && !cls.is_enum {
+                        if !needs_outer && !cls.is_enum && !cls.name.contains(INTERSECTION) {
                             let name = &self.classes[pid as usize].name;
                             let message = format!(
                                 "親クラス '{name}' に引数なしのコンストラクタがないため、コンストラクタの最初で super(...) を呼び出す必要があります"
@@ -8246,6 +8251,13 @@ impl Analyzer {
             }
         }
 
+        // `compareTo` を宣言していない抽象クラスや、`<T extends A & Comparable<T>>` の値の比較
+        if name == "compareTo" && typed_args.len() == 1 && self.classes[cid as usize].is_comparable {
+            let mut args = vec![receiver];
+            args.extend(typed_args);
+            return TypedExpr { kind: TypedExprKind::CallNative { name: "Dynamic::compareTo".to_string(), args }, ty: Type::Int, line };
+        }
+
         // Built-in fallback for Object.toString(), Object.equals(other), Object.hashCode()
         if name == "toString" && typed_args.is_empty() {
             return TypedExpr {
@@ -11991,6 +12003,10 @@ impl Analyzer {
 
     fn is_subclass(&self, sub: u16, sup: u16) -> bool {
         let (sub, sup) = (self.origin(sub), self.origin(sup));
+        let target = &self.classes[sup as usize];
+        if sub != sup && target.name.contains(crate::ast::INTERSECTION) {
+            return target.parent.iter().chain(&target.interfaces).all(|&s| self.is_subclass(sub, s));
+        }
         let mut stack = vec![sub];
         let mut visited = Vec::new();
         while let Some(c) = stack.pop() {

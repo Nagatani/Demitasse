@@ -23848,6 +23848,479 @@ class Main {
 "#,
         expected_output: "1 2 5 8 3truefalse\n1 2 5 8 \n",
     },
+    PositiveCase {
+        name: "issue181_abstract_class",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+abstract class Handler<T extends Animal> {
+    final void run(T t) {
+        before(t);
+        handle(t);
+    }
+    void before(T t) {
+        System.out.println("before " + t.name());
+    }
+    abstract void handle(T t);
+}
+
+class DogHandler extends Handler<Dog> {
+    @Override void handle(Dog d) {
+        System.out.println(d.cry());
+    }
+}
+
+class LoudDogHandler extends DogHandler {
+    @Override void before(Dog d) {
+        super.before(d);
+        System.out.println("loud");
+    }
+    @Override void handle(Dog d) {
+        super.handle(d);
+        super.handle(d);
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Handler<Dog> h = new DogHandler();
+        h.run(new Dog("x"));
+        h = new LoudDogHandler();
+        h.run(new Dog("y"));
+        new Handler<Cat>() {
+            @Override void handle(Cat c) {
+                System.out.println("anon " + c.cry());
+            }
+        }.run(new Cat("z"));
+    }
+}
+"#,
+        expected_output: "before x\nwan\nbefore y\nloud\nwan\nwan\nbefore z\nanon nya\n",
+    },
+    PositiveCase {
+        name: "issue181_base_impl",
+        source: r#"
+import java.util.*;
+
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Feeder<T extends Animal> {
+    void feed(T t);
+}
+
+class DogBase {
+    public void feed(Dog d) {
+        System.out.println("feed " + d.name());
+    }
+}
+
+class DogFeeder extends DogBase implements Feeder<Dog> {
+}
+
+class Group<T extends Animal> implements Feeder<T> {
+    List<T> l = new ArrayList<>();
+    public void feed(T t) {
+        l.add(t);
+    }
+}
+
+class Puppy extends Dog {
+    Puppy() {
+        super("p");
+    }
+}
+
+class PuppyGroup<T extends Dog> implements Feeder<T> {
+    public void feed(T t) {
+        System.out.println(t.cry() + t.name());
+    }
+}
+
+enum Kind implements Feeder<Cat> {
+    A {
+        public void feed(Cat c) {
+            System.out.println("A" + c.name());
+        }
+    }, B;
+    public void feed(Cat c) {
+        System.out.println("B" + c.name());
+    }
+}
+
+record Rec(String p) implements Feeder<Dog> {
+    public void feed(Dog d) {
+        System.out.println(p + d.name());
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Feeder<Dog> f = new DogFeeder();
+        f.feed(new Dog("a"));
+        Group<Dog> g = new Group<>();
+        g.feed(new Dog("b"));
+        System.out.println(g.l.size());
+        Feeder<Puppy> pf = new PuppyGroup<>();
+        pf.feed(new Puppy());
+        for (Feeder<Cat> k : Kind.values()) k.feed(new Cat("c"));
+        f = new Rec("r");
+        f.feed(new Dog("d"));
+        f = d -> System.out.println("l" + d.name());
+        f.feed(new Dog("e"));
+        f = new Feeder<>() {
+            public void feed(Dog d) {
+                System.out.println("n" + d.cry());
+            }
+        };
+        f.feed(new Dog("f"));
+    }
+}
+"#,
+        expected_output: "feed a\n1\nwanp\nAc\nBc\nrd\nle\nnwan\n",
+    },
+    PositiveCase {
+        name: "issue181_intersection",
+        source: r#"
+import java.util.*;
+
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Walker {
+    int legs();
+    default String walk() {
+        return "walk" + legs();
+    }
+}
+
+class Horse extends Animal implements Walker, Comparable<Horse> {
+    int age;
+    Horse(String n, int age) {
+        super(n);
+        this.age = age;
+    }
+    String cry() {
+        return "hin";
+    }
+    public int legs() {
+        return 4;
+    }
+    public int compareTo(Horse o) {
+        return Integer.compare(age, o.age);
+    }
+}
+
+class Stable<T extends Animal & Walker> {
+    private final List<T> l = new ArrayList<>();
+    void add(T t) {
+        l.add(t);
+    }
+    String all() {
+        StringBuilder sb = new StringBuilder();
+        for (T t : l) sb.append(t.name()).append(t.legs()).append(t.walk());
+        return sb.toString();
+    }
+    T first() {
+        return l.get(0);
+    }
+}
+
+interface Race<T extends Animal & Walker> {
+    T winner(T a, T b);
+}
+
+class AgeRace implements Race<Horse> {
+    @Override public Horse winner(Horse a, Horse b) {
+        return a.age < b.age ? a : b;
+    }
+}
+
+class Main {
+    static <T extends Animal & Walker> String show(T t) {
+        return t.cry() + t.legs();
+    }
+
+    static <T extends Animal & Comparable<T>> T oldest(List<T> l) {
+        T best = l.get(0);
+        for (T t : l) if (t.compareTo(best) > 0) best = t;
+        return best;
+    }
+
+    static <T extends Number & Comparable<T>> T maxOf(T a, T b) {
+        return a.compareTo(b) > 0 ? a : b;
+    }
+    public static void main(String[] args) {
+        Stable<Horse> s = new Stable<>();
+        s.add(new Horse("h", 3));
+        System.out.println(s.all() + s.first().age);
+        System.out.println(show(new Horse("i", 5)) + oldest(List.of(new Horse("j", 1), new Horse("k", 9), new Horse("m", 4))).name());
+        Race<Horse> r = new AgeRace();
+        System.out.println(r.winner(new Horse("n", 2), new Horse("o", 1)).name());
+        System.out.println(maxOf(3, 7) + " " + maxOf(2.5, 1.5));
+    }
+}
+"#,
+        expected_output: "h4walk43\nhin4k\no\n7 2.5\n",
+    },
+    PositiveCase {
+        name: "issue181_shelter",
+        source: r#"
+import java.util.*;
+
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Shelter<T extends Animal> {
+    void add(T a);
+    int count();
+    T find(String n);
+    default void addAll(List<T> l) {
+        for (T t : l) add(t);
+    }
+}
+
+class DogShelter implements Shelter<Dog> {
+    private final List<Dog> l = new ArrayList<>();
+    public void add(Dog d) {
+        l.add(d);
+    }
+    public int count() {
+        return l.size();
+    }
+    @Override public Dog find(String n) {
+        for (Dog d : l) if (d.name().equals(n)) return d;
+        return null;
+    }
+}
+
+class CatShelter implements Shelter<Cat> {
+    private final Map<String, Cat> m = new HashMap<>();
+    @Override public void add(Cat c) {
+        m.put(c.name(), c);
+    }
+    @Override public int count() {
+        return m.size();
+    }
+    @Override public Cat find(String n) {
+        return m.get(n);
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Shelter<Dog> s = new DogShelter();
+        s.add(new Dog("a"));
+        s.addAll(List.of(new Dog("b"), new Dog("c")));
+        System.out.println(s.count() + s.find("b").cry());
+        CatShelter c = new CatShelter();
+        c.add(new Cat("t"));
+        System.out.println(c.count() + c.find("t").cry());
+        Shelter<? extends Animal> any = c;
+        System.out.println(any.find("t").name());
+    }
+}
+"#,
+        expected_output: "3wan\n1nya\nt\n",
+    },
+    PositiveCase {
+        name: "issue181_through_middle",
+        source: r#"
+import java.util.*;
+
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Repo<T extends Animal, K> {
+    void save(T t, K key);
+    T load(K key);
+}
+
+abstract class MemoryRepo<E extends Animal> implements Repo<E, String> {
+    protected Map<String, E> m = new TreeMap<>();
+    @Override public void save(E e, String key) {
+        m.put(key, e);
+    }
+    @Override public E load(String key) {
+        return m.get(key);
+    }
+}
+
+class DogRepo extends MemoryRepo<Dog> {
+    @Override public void save(Dog d, String key) {
+        System.out.println("save " + key);
+        super.save(d, key);
+    }
+    void save(Cat c, String key) {
+        System.out.println("cat");
+    }
+}
+
+class PlainRepo extends MemoryRepo<Cat> {
+}
+
+interface DogOnly extends Repo<Dog, Integer> {
+}
+
+class DogList implements DogOnly {
+    List<Dog> l = new ArrayList<>();
+    public void save(Dog d, Integer i) {
+        l.add(i, d);
+    }
+    public Dog load(Integer i) {
+        return l.get(i);
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Repo<Dog, String> r = new DogRepo();
+        r.save(new Dog("d"), "k");
+        System.out.println(r.load("k").cry());
+        new DogRepo().save(new Cat("c"), "q");
+        Repo<Cat, String> p = new PlainRepo();
+        p.save(new Cat("c"), "k");
+        System.out.println(p.load("k").name());
+        DogOnly o = new DogList();
+        o.save(new Dog("i"), 0);
+        Repo<Dog, Integer> ri = o;
+        System.out.println(ri.load(0).name());
+    }
+}
+"#,
+        expected_output: "save k\nwan\ncat\nc\ni\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -35461,6 +35934,290 @@ class T {
 
 class Main {
     public static void main(String[] a) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_bound_missing_one",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Walker {
+    int legs();
+}
+
+class Stable<T extends Animal & Walker> {
+}
+
+class Main {
+    public static void main(String[] args) {
+        Stable<Dog> s = new Stable<>();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_method_bound",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Walker {
+    int legs();
+}
+
+class Main {
+    static <T extends Animal & Walker> void show(T t) {
+    }
+    public static void main(String[] args) {
+        show(new Dog("d"));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_unknown_member",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Walker {
+    int legs();
+}
+
+class Stable<T extends Animal & Walker> {
+    void f(T t) {
+        t.fly();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_weaker_access",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Shelter<T extends Animal> {
+    void add(T a);
+}
+
+class DogShelter implements Shelter<Dog> {
+    void add(Dog d) {
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_wrong_arg",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Shelter<T extends Animal> {
+    void add(T a);
+}
+
+class DogShelter implements Shelter<Dog> {
+    public void add(Dog d) {
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Shelter<Dog> s = new DogShelter();
+        s.add(new Cat("c"));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue181_wrong_override",
+        source: r#"
+abstract class Animal {
+    private final String name;
+    Animal(String name) {
+        this.name = name;
+    }
+    String name() {
+        return name;
+    }
+    abstract String cry();
+}
+
+class Dog extends Animal {
+    Dog(String n) {
+        super(n);
+    }
+    String cry() {
+        return "wan";
+    }
+}
+
+class Cat extends Animal {
+    Cat(String n) {
+        super(n);
+    }
+    String cry() {
+        return "nya";
+    }
+}
+
+interface Shelter<T extends Animal> {
+    void add(T a);
+}
+
+class DogShelter implements Shelter<Dog> {
+    public void add(Dog d) {
+    }
+    @Override public void add(Cat c) {
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
     }
 }
 "#,

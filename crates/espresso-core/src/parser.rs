@@ -66,6 +66,8 @@ pub struct Parser {
     pos: usize,
     diagnostics: Vec<Diagnostic>,
     anon_classes: Vec<ClassDecl>,
+    /// `<T extends A & B>` の上限として使う、`A` と `B` を継承した型
+    intersections: Vec<ClassDecl>,
     static_inits: Vec<Vec<Stmt>>,
     user_defined_types: std::collections::HashSet<String>,
     /// 一緒にコンパイルするほかのファイルで宣言されたクラス
@@ -184,6 +186,7 @@ impl Parser {
             class_visible_from: 0,
             declared_args: Vec::new(),
             anon_classes: Vec::new(),
+            intersections: Vec::new(),
             static_inits: Vec::new(),
             user_defined_types,
             package_types: std::collections::HashSet::new(),
@@ -353,6 +356,7 @@ impl Parser {
             }
         }
         classes.extend(self.anon_classes);
+        classes.extend(self.intersections);
 
         // In class-based (non-compact) source files, require explicit imports for non-java.lang stdlib classes
         if !has_compact_member && !top_level_types.is_empty() {
@@ -5494,6 +5498,51 @@ impl Parser {
         result
     }
 
+    /// 型パラメータの上限として使う型。自作の型を含む2つ以上の上限には、それらを継承した型を作る
+    fn type_param_bound(&mut self, bounds: Vec<(String, Span)>) -> Option<String> {
+        let span = bounds.first()?.1;
+        let mut names: Vec<String> = bounds.into_iter().map(|(name, _)| name).collect();
+        let is_user = |n: &String| self.user_defined_types.contains(n);
+        if names.len() < 2 || !names.iter().any(is_user) {
+            return Some(names.swap_remove(0));
+        }
+        names.retain(|n| is_user(n) || n == "Comparable");
+        if names.len() == 1 {
+            return names.pop();
+        }
+        let first = names.iter().position(is_user)?;
+        let name = names.join(INTERSECTION);
+        if !self.intersections.iter().any(|c| c.name == name) {
+            let super_class = names.remove(first);
+            self.intersections.push(ClassDecl {
+                name: name.clone(),
+                type_params: Vec::new(),
+                super_class: Some(super_class),
+                interfaces: names,
+                super_args: Vec::new(),
+                is_record: false,
+                is_enum: false,
+                is_interface: false,
+                is_abstract: true,
+                is_final: false,
+                is_static_nested: true,
+                is_sealed: false,
+                is_non_sealed: true,
+                permits: Vec::new(),
+                fields: Vec::new(),
+                constructors: Vec::new(),
+                methods: Vec::new(),
+                static_inits: Vec::new(),
+                instance_inits: Vec::new(),
+                private_fields: Vec::new(),
+                enclosing_class: None,
+                outer_type_params: Vec::new(),
+                span,
+            });
+        }
+        Some(name)
+    }
+
     fn parse_type_params(&mut self) -> Vec<(String, Option<String>)> {
         let mut params = Vec::new();
         if self.peek_kind() != &TokenKind::Lt {
@@ -5505,12 +5554,18 @@ impl Parser {
                 self.advance();
                 let mut bound = None;
                 if self.peek_kind() == &TokenKind::KwExtends {
-                    self.advance();
-                    if let TokenKind::Ident(bname) = self.peek_kind().clone() {
-                        bound = Some(bname);
-                        self.advance();
+                    let mut bounds = Vec::new();
+                    loop {
+                        self.advance(); // 'extends' または '&'
+                        let start = self.current_span();
+                        let Some(name) = self.parse_supertype_name("上限の型") else { break };
                         self.skip_type_args();
+                        bounds.push((name, start));
+                        if self.peek_kind() != &TokenKind::Amp {
+                            break;
+                        }
                     }
+                    bound = self.type_param_bound(bounds);
                 }
                 params.push((tp, bound));
             } else {

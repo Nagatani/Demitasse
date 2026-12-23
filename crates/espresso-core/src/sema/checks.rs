@@ -100,7 +100,7 @@ impl Analyzer {
             for c in &cls.constructors {
                 self.check_throws(&c.throws, c.span);
             }
-            if is_anon_class_name(&cls.name) {
+            if is_anon_class_name(&cls.name) || cls.name.contains(crate::ast::INTERSECTION) {
                 continue;
             }
             self.check_supertypes(program, cls);
@@ -398,7 +398,8 @@ impl Analyzer {
                         && !(info.is_interface && *o_static)
                         && o.params.len() == m.params.len()
                         && self.same_boxing(o, m)
-                        && (o.key == m.key || o.params.iter().zip(&m.params).all(|(&p, &q)| p == q || p == Type::Any))
+                        && (o.key == m.key || o.params.iter().zip(&m.params).all(|(&p, &q)| p == q || p == Type::Any)
+                            || self.overrides_with_type_args(program, cid, o.func_id, m.func_id))
                 });
                 let Some((_, o, o_static, ..)) = overridden else { continue };
                 let owner = info.name.clone();

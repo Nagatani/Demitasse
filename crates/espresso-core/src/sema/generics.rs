@@ -308,6 +308,69 @@ impl Analyzer {
         format!("{}({})", name, shown.join(","))
     }
 
+    /// クラス `view` から見て、`child` が `parent` をオーバーライドしているか。
+    /// `Repo<T extends Animal>` の `add(T)` は、`Repo<Dog>` を実装したクラスでは `add(Dog)` になる
+    pub(super) fn overrides_with_type_args(&self, program: &Program, view: u16, parent: u16, child: u16) -> bool {
+        let find = |id: u16| {
+            let &(class, index) = self.method_decls.get(&id)?;
+            Some((class, program.classes[class as usize].methods.get(index)?))
+        };
+        let (Some((a, parent)), Some((b, child))) = (find(parent), find(child)) else { return false };
+        let shown = |class: u16, m: &MethodDecl, p: &Param| {
+            let index = match &p.ty.base {
+                TypeAnn::Named(n) if !m.type_params.iter().any(|(t, _)| t == n) => {
+                    program.classes[class as usize].type_params.iter().position(|(t, _)| t == n)
+                }
+                _ => None,
+            };
+            let base = match index {
+                Some(i) => self.type_arg_seen_from(program, view, class, i, 0)?,
+                None => p.ty.base.clone(),
+            };
+            Some(if let TypeAnn::Parameterized(head, _) = base { *head } else { base })
+        };
+        parent.params.len() == child.params.len()
+            && parent.params.iter().zip(&child.params).all(|(p, q)| {
+                p.ty.dims == q.ty.dims
+                    && match shown(a, parent, p) {
+                        Some(ty) => shown(b, child, q) == Some(ty),
+                        // `new Repo<>() { … }` の型引数は、ここではまだ決まっていない
+                        None => is_anon_class_name(&program.classes[view as usize].name) && self.within_bound(program, a, p, q),
+                    }
+            })
+    }
+
+    /// 引数 `q` の型が、クラス `class` の型パラメータを書いた引数 `p` の上限に合うか
+    fn within_bound(&self, program: &Program, class: u16, p: &Param, q: &Param) -> bool {
+        let (TypeAnn::Named(param), TypeAnn::Named(actual)) = (&p.ty.base, &q.ty.base) else { return false };
+        let bound = program.classes[class as usize].type_params.iter().find(|(n, _)| n == param).and_then(|(_, b)| b.as_ref());
+        match (bound.and_then(|b| self.class_name_to_id.get(b)), self.class_name_to_id.get(actual)) {
+            (Some(&bound), Some(&actual)) => self.is_subclass(actual, bound),
+            _ => false,
+        }
+    }
+
+    /// クラス `view` から見た、親クラスやインターフェース `target` の `index` 番目の型引数
+    fn type_arg_seen_from(&self, program: &Program, view: u16, target: u16, index: usize, depth: usize) -> Option<TypeAnn> {
+        let class = &program.classes[view as usize];
+        if view == target {
+            return Some(TypeAnn::Named(class.type_params.get(index)?.0.clone()));
+        }
+        if depth > 32 {
+            return None;
+        }
+        class.super_class.iter().chain(&class.interfaces).find_map(|name| {
+            let &sup = self.class_name_to_id.get(name)?;
+            let found = self.type_arg_seen_from(program, sup, target, index, depth + 1)?;
+            let params = &program.classes[sup as usize].type_params;
+            let position = params.iter().position(|(t, _)| matches!(&found, TypeAnn::Named(n) if n == t));
+            match position {
+                Some(i) => class.super_args.iter().find(|(n, _)| n == name)?.1.get(i).cloned(),
+                None => Some(found),
+            }
+        })
+    }
+
     fn erase(&self, ty: Type) -> Type {
         let any = ElemType::Object;
         match ty {

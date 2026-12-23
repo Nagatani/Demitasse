@@ -226,7 +226,11 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
                 merged.globals.extend(prog.globals);
                 merged.static_inits.extend(prog.static_inits);
                 merged.methods.extend(prog.methods);
-                merged.classes.extend(prog.classes);
+                let is_new = |c: &ast::ClassDecl| {
+                    !c.name.contains(ast::INTERSECTION) || !merged.classes.iter().any(|m| m.name == c.name)
+                };
+                let classes: Vec<_> = prog.classes.into_iter().filter(is_new).collect();
+                merged.classes.extend(classes);
                 merged.is_compact_source |= prog.is_compact_source;
                 merged.local_classes.extend(prog.local_classes);
                 merged.read_only_vars.extend(prog.read_only_vars);
