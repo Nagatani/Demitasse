@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""入門書のコードを JDK 25 と Espresso で実行し、結果を比べる。
+"""入門書のコードを JDK 25 と Demitasse で実行し、結果を比べる。
 
 使い方:
-    cargo build --release -p espresso-cli
+    cargo build --release -p demitasse-cli
     python3 tools/textbook-check/check.py path/to/techbook-java-primer
 """
 import os
@@ -13,7 +13,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CLI = os.path.join(ROOT, "target", "release", "espresso-cli")
+CLI = os.path.join(ROOT, "target", "release", "demitasse-cli")
 LAST_CHAPTER = 13
 # `Scanner` や `IO.readln` に渡す入力
 STDIN = "5\n3\n太郎\n20\n1\n2\n4\n10\nabc\n7\n0\n" * 3
@@ -62,7 +62,7 @@ def main_class(path):
     return f"{package.group(1)}.{name}" if package else name
 
 
-def run_espresso(files, main):
+def run_demitasse(files, main):
     """`main` を持つファイルが複数あれば、`main` のほかは名前を変えて実行する"""
     with tempfile.TemporaryDirectory() as tmp:
         copies = []
@@ -83,18 +83,18 @@ def check(unit):
         code, _, _ = run(["javac", "-encoding", "UTF-8", "-d", tmp] + files)
         mains = [(f, c) for f in files if (c := main_class(f))]
         if code != 0 or not mains:
-            exit_code, _, err = run_espresso(files, None)
+            exit_code, _, err = run_demitasse(files, None)
             only_main_missing = err.count("エラー]") == 1 and "エントリポイント" in err
             is_accepted = exit_code == 0 or only_main_missing
             return [(name, "（コンパイル）", is_accepted == (code == 0), err)]
         for path, cls in mains:
             expected = run(["java", "-Dstdout.encoding=UTF-8", "-Dstdin.encoding=UTF-8", "-cp", tmp, cls], cwd=tmp, stdin=STDIN)
-            actual = run_espresso(files, path)
+            actual = run_demitasse(files, path)
             is_same = expected[1] == actual[1] and (expected[0] == 0) == (actual[0] == 0)
             detail = actual[2]
             if not detail and not is_same:
                 pairs = zip(expected[1].splitlines(), actual[1].splitlines())
-                detail = next((f"JDK: {a} / Espresso: {b}" for a, b in pairs if a != b), "出力の行数が違います")
+                detail = next((f"JDK: {a} / Demitasse: {b}" for a, b in pairs if a != b), "出力の行数が違います")
             results.append((name, os.path.basename(path), is_same, detail))
     return results
 
@@ -103,7 +103,7 @@ def main():
     if len(sys.argv) != 2 or not os.path.isdir(sys.argv[1]):
         sys.exit(__doc__)
     if not os.path.exists(CLI):
-        sys.exit("先に cargo build --release -p espresso-cli を実行してください")
+        sys.exit("先に cargo build --release -p demitasse-cli を実行してください")
     book, units, skipped = os.path.abspath(sys.argv[1]), [], []
     for top in ("sample-code", "exercises"):
         for chapter in range(1, LAST_CHAPTER + 1):

@@ -50,7 +50,7 @@ jobs:
       - name: Run cargo test (warnings as errors + JDK 25 differential tests)
         env:
           RUSTFLAGS: "-D warnings"
-          ESPRESSO_REQUIRE_JDK: "1"
+          DEMITASSE_REQUIRE_JDK: "1"
         run: cargo test
 
       - name: Install wasm-pack
@@ -66,14 +66,14 @@ jobs:
           for TARGET in web bundler nodejs; do
             OUT_DIR="dist/${TARGET}"
             STAGE_DIR="stage/${TARGET}"
-            wasm-pack build crates/espresso-wasm --release --target "${TARGET}" --out-dir "../../${OUT_DIR}"
+            wasm-pack build crates/demitasse-wasm --release --target "${TARGET}" --out-dir "../../${OUT_DIR}"
             rm -f "${OUT_DIR}/.gitignore"
-            cp LICENSE README.md "${OUT_DIR}/"
+            cp LICENSE THIRD-PARTY-LICENSES.txt README.md "${OUT_DIR}/"
             rm -rf "${STAGE_DIR}"
             mkdir -p "${STAGE_DIR}/package"
             cp -r "${OUT_DIR}/." "${STAGE_DIR}/package/"
-            tar -czf "release-assets/espresso-wasm-${TARGET}-${TAG}.tar.gz" -C "${STAGE_DIR}" package
-            (cd "${OUT_DIR}" && zip -rq "../../release-assets/espresso-wasm-${TARGET}-${TAG}.zip" .)
+            tar -czf "release-assets/demitasse-wasm-${TARGET}-${TAG}.tar.gz" -C "${STAGE_DIR}" package
+            (cd "${OUT_DIR}" && zip -rq "../../release-assets/demitasse-wasm-${TARGET}-${TAG}.zip" .)
           done
           (cd release-assets && sha256sum *.tar.gz *.zip > SHA256SUMS.txt)
           ls -lh release-assets/

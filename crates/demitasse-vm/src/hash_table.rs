@@ -88,7 +88,6 @@ fn native_hash_code(native: &NativeValue) -> Option<i32> {
     })
 }
 
-/// OpenJDK `HashMap.hash(Object key)`: `(h = key.hashCode()) ^ (h >>> 16)`.
 #[inline]
 fn first_cap(initial_cap: usize) -> usize {
     if initial_cap == 0 { 16 } else { initial_cap }
@@ -157,8 +156,8 @@ impl<V> TreeEntries<V> {
     }
 }
 
-/// O(1) hash table reproducing OpenJDK `HashMap` bucket sizing, spreading, and iteration order,
-/// with optional insertion-order preservation for `LinkedHashMap`.
+/// 独自に実装したハッシュ表。表示の順序が `HashMap` と同じになるように、表の大きさとキーの置き場所の決め方を合わせてある。
+/// `LinkedHashMap` のように、追加した順に並べることもできる。
 #[derive(Debug, Clone)]
 pub struct JavaHashMap {
     buckets: Vec<Vec<(u32, Value, Value, u64)>>,
@@ -639,7 +638,7 @@ impl JavaHashMap {
     }
 }
 
-/// O(1) hash set reproducing OpenJDK `HashSet` bucket sizing, spreading, and iteration order,
+/// 独自に実装したハッシュ集合。表示の順序が `HashSet` と同じになるように、表の大きさと要素の置き場所の決め方を合わせてある。
 /// with optional insertion-order preservation (`LinkedHashSet` / `Map.entrySet()` / `Map.keySet()`).
 #[derive(Debug, Clone)]
 pub struct JavaHashSet {

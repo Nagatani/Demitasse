@@ -1,18 +1,18 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/espresso-core",
-    "crates/espresso-vm",
-    "crates/espresso-cli",
-    "crates/espresso-wasm",
+    "crates/demitasse-core",
+    "crates/demitasse-vm",
+    "crates/demitasse-cli",
+    "crates/demitasse-wasm",
 ]
 
 [workspace.package]
-version = "0.3.7"
+version = "0.4.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/Nagatani/Espresso"
-homepage = "https://nagatani.github.io/Espresso/"
+repository = "https://github.com/Nagatani/Demitasse"
+homepage = "https://nagatani.github.io/Demitasse/"
 
 [profile.release]
 opt-level = "s"

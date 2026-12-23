@@ -2,12 +2,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use espresso_core::bytecode::{
+use demitasse_core::bytecode::{
     BuiltinId, BytecodeProgram, Constant, OpCode, TypeTag, NO_DEFAULT_METHOD,
 };
-use espresso_core::diagnostic::Diagnostic;
-use espresso_core::exceptions;
-use espresso_core::types::{qualified_name, BuiltinClass, ElemType};
+use demitasse_core::diagnostic::Diagnostic;
+use demitasse_core::exceptions;
+use demitasse_core::types::{qualified_name, BuiltinClass, ElemType};
 
 use crate::stdlib_stream::{LazyStream, StreamNumber, StreamOp, StreamSource};
 use crate::value::{ClosureValue, Value};
@@ -6102,11 +6102,11 @@ impl Vm {
         let mut queue = Vec::new();
         match value {
             Value::Object { class_id, .. } => queue.push(*class_id),
-            Value::Exception { ex_type, .. } => return espresso_core::exceptions::is_subtype(ex_type, &simple),
+            Value::Exception { ex_type, .. } => return demitasse_core::exceptions::is_subtype(ex_type, &simple),
             _ => {}
         }
         while let Some(meta) = queue.pop().and_then(|id| self.program.classes.get(id as usize)) {
-            let inherits = |root: &String| espresso_core::exceptions::is_subtype(root, &simple);
+            let inherits = |root: &String| demitasse_core::exceptions::is_subtype(root, &simple);
             if meta.jvm_name == target || meta.super_exception.as_ref().is_some_and(inherits) {
                 return true;
             }

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 同じ Java ソースを JDK 25（javac / java）と Espresso の Wasm の両方にかけ、
+// 同じ Java ソースを JDK 25（javac / java）と Demitasse の Wasm の両方にかけ、
 // コンパイル可否・実行結果の違いを一覧にするツール。使い方は README.md を参照。
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -15,8 +15,8 @@ const MAX_STEPS = 50_000_000;
 
 const LABELS = {
   same: "一致",
-  jdk_only: "JDK では通るのに Espresso でコンパイルエラー",
-  wasm_only: "JDK ではコンパイルエラーなのに Espresso で通る",
+  jdk_only: "JDK では通るのに Demitasse でコンパイルエラー",
+  wasm_only: "JDK ではコンパイルエラーなのに Demitasse で通る",
   runtime: "実行結果（出力・例外・終了コード）が違う",
   crash: "Wasm の異常終了またはタイムアウト",
   jdk_timeout: "JDK 側のタイムアウト（比較できず）",
@@ -53,7 +53,7 @@ function exec(cmd, args, { cwd, input = "" } = {}) {
 }
 
 async function runJdk(source, input) {
-  const dir = await mkdtemp(join(tmpdir(), "espresso-jdk-diff-"));
+  const dir = await mkdtemp(join(tmpdir(), "demitasse-jdk-diff-"));
   try {
     await writeFile(join(dir, "Main.java"), source);
     const javac = await exec(
@@ -121,11 +121,11 @@ async function runWasm(file, inputFile) {
 }
 
 async function worker(file, inputFile) {
-  const { initSync, EspressoSession } = await import(join(PKG, "espresso_wasm.js"));
-  initSync({ module: await readFile(join(PKG, "espresso_wasm_bg.wasm")) });
+  const { initSync, DemitasseSession } = await import(join(PKG, "demitasse_wasm.js"));
+  initSync({ module: await readFile(join(PKG, "demitasse_wasm_bg.wasm")) });
   const source = await readFile(file, "utf8");
   const input = inputFile ? await readFile(inputFile, "utf8") : "";
-  const session = new EspressoSession(source, MAX_STEPS, null);
+  const session = new DemitasseSession(source, MAX_STEPS, null);
   process.stdout.write(session.run_with_stdin(input));
 }
 
@@ -173,10 +173,10 @@ async function main(args) {
     console.error("使い方: node tools/jdk-diff/compare.mjs [--json] <.java ファイルまたはディレクトリ>...");
     return 2;
   }
-  if (!existsSync(join(PKG, "espresso_wasm_bg.wasm"))) {
+  if (!existsSync(join(PKG, "demitasse_wasm_bg.wasm"))) {
     console.error(
       "web/pkg がありません。先に次を実行してください:\n" +
-        "  wasm-pack build crates/espresso-wasm --target web --out-dir ../../web/pkg",
+        "  wasm-pack build crates/demitasse-wasm --target web --out-dir ../../web/pkg",
     );
     return 2;
   }

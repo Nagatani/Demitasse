@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>対応状況 — Espresso</title>
-  <meta name="description" content="同じ Java のコードを、JDK 25 と Espresso で動かした結果の比較です。" />
+  <title>対応状況 — Demitasse</title>
+  <meta name="description" content="同じ Java のコードを、JDK 25 と Demitasse で動かした結果の比較です。" />
   <link rel="icon" href="./favicon.svg" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="./index.html">Espresso</a>
+    <a class="brand" href="./index.html">Demitasse</a>
     <nav>
       <a href="./index.html">プレイグラウンド</a>
       <a href="./features.html" aria-current="page">対応状況</a>
-      <a href="https://github.com/Nagatani/Espresso">GitHub</a>
+      <a href="https://github.com/Nagatani/Demitasse">GitHub</a>
     </nav>
     <span id="version" class="meta"></span>
   </header>
@@ -22,14 +22,19 @@
   <main class="features">
     <h1>対応状況</h1>
     <p>
-      同じコードを JDK 25 と Espresso で動かした結果です。JDK 25 の結果は前もって記録したもので、Espresso の結果は、このページを開いたときにブラウザで実行したものです。
-      すべての一覧は<a href="https://github.com/Nagatani/Espresso/blob/main/docs/language-support.md">サポート言語仕様</a>にあります。
+      同じコードを JDK 25 と Demitasse で動かした結果です。JDK 25 の結果は前もって記録したもので、Demitasse の結果は、このページを開いたときにブラウザで実行したものです。
+      すべての一覧は<a href="https://github.com/Nagatani/Demitasse/blob/main/docs/language-support.md">サポート言語仕様</a>にあります。
     </p>
     <div id="filters" class="filters" role="group" aria-label="表示する項目"></div>
     <nav id="contents" class="contents" aria-label="目次"></nav>
     <p id="load-error" class="console-line-error" hidden></p>
     <div id="feature-list"></div>
   </main>
+
+  <footer class="legal">
+    <a href="./THIRD-PARTY-LICENSES.txt">ライセンス</a>
+    「Java」と「OpenJDK」は Oracle およびその関連会社の商標または登録商標です。Demitasse は Oracle とは関係のない、独立したプロジェクトです。
+  </footer>
 
   <script type="module" src="./features-page.js"></script>
 </body>

@@ -1,4 +1,4 @@
-// Espresso の結果を、JDK 25 で記録した結果と比べる。画面と tools/site-check/check.mjs の両方で使う。
+// Demitasse の結果を、JDK 25 で記録した結果と比べる。画面と tools/site-check/check.mjs の両方で使う。
 
 /** `session.run()` などが返した JSON を、JDK の記録と同じ形にする */
 export function toOutcome(result) {
@@ -23,11 +23,11 @@ export function formatDiagnostic(diag) {
 }
 
 /** "ok"（同じ） / "diff"（違う） / "ng"（JDK では動くが、コンパイルできない） */
-export function compareOutcomes(jdk, espresso) {
-  if (espresso.status === "compile_error") {
+export function compareOutcomes(jdk, demitasse) {
+  if (demitasse.status === "compile_error") {
     return jdk.status === "compile_error" ? "ok" : "ng";
   }
   const isSame =
-    jdk.status === espresso.status && jdk.output === espresso.output && jdk.exception === espresso.exception;
+    jdk.status === demitasse.status && jdk.output === demitasse.output && jdk.exception === demitasse.exception;
   return isSame ? "ok" : "diff";
 }

@@ -1,7 +1,9 @@
-use espresso_core::diagnostic::escape_json;
-use espresso_core::{compile, compile_files};
-use espresso_vm::{Vm, VmConfig, VmOutcome};
+use demitasse_core::diagnostic::escape_json;
+use demitasse_core::{compile, compile_files};
+use demitasse_vm::{Vm, VmConfig, VmOutcome};
 use wasm_bindgen::prelude::*;
+
+mod old_name;
 
 #[wasm_bindgen]
 extern "C" {
@@ -16,18 +18,18 @@ fn host_now_ms() -> f64 {
     TIME_ORIGIN.with(|origin| *origin) + performance_now()
 }
 
-/// ブラウザから Espresso VM を制御するためのセッション
+/// ブラウザから Demitasse VM を制御するためのセッション
 #[wasm_bindgen]
-pub struct EspressoSession {
+pub struct DemitasseSession {
     vm: Option<Vm>,
     compile_errors_json: Option<String>,
 }
 
 #[wasm_bindgen]
-impl EspressoSession {
+impl DemitasseSession {
     /// 単一ソースコードをコンパイルしてセッションを作成する
     #[wasm_bindgen(constructor)]
-    pub fn new(source: &str, max_steps: u32, rng_seed: Option<u32>) -> EspressoSession {
+    pub fn new(source: &str, max_steps: u32, rng_seed: Option<u32>) -> DemitasseSession {
         Self::from_compile_result(compile(source), max_steps, rng_seed)
     }
 
@@ -38,7 +40,7 @@ impl EspressoSession {
         sources: Vec<String>,
         max_steps: u32,
         rng_seed: Option<u32>,
-    ) -> EspressoSession {
+    ) -> DemitasseSession {
         let pairs: Vec<(&str, &str)> = names
             .iter()
             .zip(sources.iter())
@@ -48,11 +50,11 @@ impl EspressoSession {
     }
 
     fn from_compile_result(
-        result: Result<espresso_core::bytecode::BytecodeProgram, Vec<espresso_core::diagnostic::Diagnostic>>,
+        result: Result<demitasse_core::bytecode::BytecodeProgram, Vec<demitasse_core::diagnostic::Diagnostic>>,
         max_steps: u32,
         rng_seed: Option<u32>,
-    ) -> EspressoSession {
-        espresso_vm::clock::set_host_clock(host_now_ms);
+    ) -> DemitasseSession {
+        demitasse_vm::clock::set_host_clock(host_now_ms);
         match result {
             Ok(program) => {
                 let config = VmConfig {
@@ -64,7 +66,7 @@ impl EspressoSession {
                     rng_seed: rng_seed.map(|s| s as u64).unwrap_or(0),
                     ..VmConfig::default()
                 };
-                EspressoSession {
+                DemitasseSession {
                     vm: Some(Vm::new(program, config)),
                     compile_errors_json: None,
                 }
@@ -72,7 +74,7 @@ impl EspressoSession {
             Err(diags) => {
                 let items: Vec<String> = diags.iter().map(|d| d.to_json()).collect();
                 let json = format!(r#"{{"status":"compile_error","errors":[{}]}}"#, items.join(","));
-                EspressoSession {
+                DemitasseSession {
                     vm: None,
                     compile_errors_json: Some(json),
                 }

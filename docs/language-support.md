@@ -1,6 +1,6 @@
 # サポート言語仕様・標準ライブラリ一覧
 
-Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは**最新版（v0.3.7）の仕様**です。以前のバージョンの仕様は、そのバージョンのタグで見られます。
+Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは**最新版（v0.4.0）の仕様**です。以前のバージョンの仕様は、そのバージョンのタグで見られます。
 
 | 知りたいこと | 場所 |
 | --- | --- |
@@ -82,7 +82,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 
 エラーにならずに JDK と違う結果になるので、注意してください。
 
-| 内容 | Espresso の動作 |
+| 内容 | Demitasse の動作 |
 | --- | --- |
 | `ArrayDeque`・`PriorityQueue` への `null` の追加 | `NullPointerException` にならず、追加できます |
 | `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
@@ -97,7 +97,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | `LinkedList` を `Iterator` でたどっている途中で、要素を減らしたとき | `hasNext()` が `true` になり、続く `next()` で `ConcurrentModificationException` になることがあります（`ArrayList` と同じ動作） |
 | `parallelStream` / `parallel` | 順番に処理します |
 
-### `javac` ではエラーになるが、Espresso では通るもの
+### `javac` ではエラーになるが、Demitasse では通るもの
 
 - 型パラメータの上限に合わない引数（`<T extends Number>` のメソッドに文字列を渡すなど）
 - 型の合わない型推論（`Optional<String> o = Optional.of(1);`、`List<String> s = Arrays.asList(1, 2);`）

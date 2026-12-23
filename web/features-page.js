@@ -1,4 +1,4 @@
-import init, { EspressoSession } from "./pkg/espresso_wasm.js";
+import init, { DemitasseSession } from "./pkg/demitasse_wasm.js";
 import { compareOutcomes, toOutcome } from "./compare.js";
 import { EXPECTED } from "./data/expected.js";
 import { FEATURE_GROUPS } from "./data/features.js";
@@ -19,8 +19,8 @@ function element(tag, className, text) {
   return el;
 }
 
-function runEspresso(feature) {
-  const session = new EspressoSession(feature.code, MAX_STEPS, null);
+function runDemitasse(feature) {
+  const session = new DemitasseSession(feature.code, MAX_STEPS, null);
   try {
     return toOutcome(JSON.parse(session.run_with_stdin(feature.stdin ?? "")));
   } finally {
@@ -42,7 +42,7 @@ function renderOutcome(title, outcome) {
 }
 
 function renderFeature(feature) {
-  const actual = runEspresso(feature);
+  const actual = runDemitasse(feature);
   const status = compareOutcomes(EXPECTED[feature.id], actual);
   const article = element("article", "feature");
   article.id = feature.id;
@@ -60,7 +60,7 @@ function renderFeature(feature) {
 
   const body = element("div", "feature-body");
   const outcomes = element("div", "outcomes");
-  outcomes.append(renderOutcome("JDK 25", EXPECTED[feature.id]), renderOutcome("Espresso", actual));
+  outcomes.append(renderOutcome("JDK 25", EXPECTED[feature.id]), renderOutcome("Demitasse", actual));
   body.append(element("pre", "code", feature.code.trimEnd()), outcomes);
   article.append(body);
   return article;
@@ -110,6 +110,6 @@ try {
   renderFilters();
   if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 } catch (error) {
-  loadError.textContent = `Espresso を読み込めませんでした。${error}`;
+  loadError.textContent = `Demitasse を読み込めませんでした。${error}`;
   loadError.hidden = false;
 }

@@ -1,4 +1,4 @@
-use espresso_core::types::BuiltinClass;
+use demitasse_core::types::BuiltinClass;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -467,7 +467,7 @@ impl NativeValue {
             NativeValue::UsedStream | NativeValue::SharedStream(_) => "<Stream>".to_string(),
             NativeValue::Month(m) => month_name(*m).to_string(),
             NativeValue::ChronoUnit(u) => crate::stdlib_time::unit_display_name(u),
-            NativeValue::TextStyle(s) => espresso_core::types::TEXT_STYLES[usize::from(*s)].to_string(),
+            NativeValue::TextStyle(s) => demitasse_core::types::TEXT_STYLES[usize::from(*s)].to_string(),
             NativeValue::Locale(tag) => tag.clone(),
             NativeValue::Pattern { pattern, .. } => pattern.clone(),
             NativeValue::Matcher(rc) => format!("Matcher[pattern={}]", rc.borrow().pattern),

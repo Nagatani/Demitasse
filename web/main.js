@@ -1,4 +1,4 @@
-import init, { EspressoSession } from "./pkg/espresso_wasm.js";
+import init, { DemitasseSession } from "./pkg/demitasse_wasm.js";
 import { formatDiagnostic } from "./compare.js";
 import { FEATURE_GROUPS } from "./data/features.js";
 import { SAMPLE_GROUPS } from "./data/samples.js";
@@ -246,11 +246,11 @@ function runProgram() {
   startTime = performance.now();
   const seed = Math.floor(Math.random() * 0xffffffff) >>> 0;
   if (files.length === 1) {
-    activeSession = new EspressoSession(files[0].code, maxSteps, seed);
+    activeSession = new DemitasseSession(files[0].code, maxSteps, seed);
   } else {
     const names = files.map((f) => f.name);
     const sources = files.map((f) => f.code);
-    activeSession = EspressoSession.from_files(names, sources, maxSteps, seed);
+    activeSession = DemitasseSession.from_files(names, sources, maxSteps, seed);
   }
   handleResult(activeSession.run());
 }
@@ -297,7 +297,7 @@ async function boot() {
       line: 0,
       column: 0,
       message:
-        "Wasm モジュール (./pkg/espresso_wasm.js) を読み込めませんでした。`wasm-pack build crates/espresso-wasm --target web --out-dir ../../web/pkg` を実行し、ローカル HTTP サーバ経由で開いてください。\n詳細: " +
+        "Wasm モジュール (./pkg/demitasse_wasm.js) を読み込めませんでした。`wasm-pack build crates/demitasse-wasm --target web --out-dir ../../web/pkg` を実行し、ローカル HTTP サーバ経由で開いてください。\n詳細: " +
         String(err),
     });
   }
