@@ -5406,6 +5406,14 @@ impl Vm {
         b: &Value,
         line: u32,
     ) -> Result<std::cmp::Ordering, VmOutcome> {
+        Ok(match self.call_compare_to(a, b, line)? {
+            Some(result) => result.cmp(&0),
+            None => compare_sortable_values(a, b),
+        })
+    }
+
+    /// 自作の `compareTo` があれば、その戻り値
+    fn call_compare_to(&mut self, a: &Value, b: &Value, line: u32) -> Result<Option<i32>, VmOutcome> {
         if let Value::Object { class_id, .. } = a {
             if !matches!(b, Value::Null) {
                 let cid = *class_id as usize;
@@ -5425,11 +5433,11 @@ impl Vm {
                         captures: Vec::new(),
                     };
                     let res = self.call_closure_sync(&closure, vec![a.clone(), b.clone()], line)?;
-                    return Ok(res.as_int().unwrap_or(0).cmp(&0));
+                    return Ok(Some(res.as_int().unwrap_or(0)));
                 }
             }
         }
-        Ok(compare_sortable_values(a, b))
+        Ok(None)
     }
 
     /// `compareTo` の戻り値
@@ -5437,7 +5445,10 @@ impl Vm {
         if let (Value::Str(a), Value::Str(b)) = (a, b) {
             return Ok(compare_strings(a, b));
         }
-        Ok(self.compare_values_natural(a, b, line)? as i32)
+        match self.call_compare_to(a, b, line)? {
+            Some(result) => Ok(result),
+            None => Ok(compare_sortable_values(a, b) as i32),
+        }
     }
 
     pub(crate) fn sort_values_natural(

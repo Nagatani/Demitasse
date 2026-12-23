@@ -16333,6 +16333,1245 @@ class Main {
 "#,
         expected_output: "0.3333333333333333\n0.30000000000000004\n",
     },
+    PositiveCase {
+        name: "issue146_dia_ok",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface Box<T>{
+    T get();
+}
+
+abstract class Ab<T>{
+    abstract T v();
+    protected int w(){
+        return 1;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Box<String> b=new Box<>(){
+            int n=1;
+            public String get(){
+                return h()+n;
+            }
+            private String h(){
+                return "h";
+            }
+            public String toString(){
+                return "T";
+            }
+        };
+        System.out.println(b.get()+b);
+        Box<String> c=new Box<String>(){
+            public String get(){
+                return e();
+            }
+            String e(){
+                return "e";
+            }
+        };
+        System.out.println(c.get());
+        Comparator<String> k=new Comparator<>(){
+            public int compare(String x,String y){
+                return y.compareTo(x);
+            }
+        };
+        System.out.println(k.compare("a","b"));
+        Ab<Integer> q=new Ab<>(){
+            Integer v(){
+                return 5;
+            }
+            protected int w(){
+                return 6;
+            }
+        };
+        System.out.println(q.v()+q.w());
+    }
+}
+"#,
+        expected_output: "h1T\ne\n1\n11\n",
+    },
+    PositiveCase {
+        name: "issue146_fin_ok",
+        source: r#"
+import java.math.*;
+
+class Main {
+    static int find(int n){
+        final int r;
+        for(int i=0;i<10;i++){
+            if(i==n){
+                r=i*2;
+                return r;
+            }
+        }
+        return -1;
+    }
+    public static void main(String[] args) {
+        final int x;
+        int i=0;
+        while(true){
+            i++;
+            if(i==3){
+                x=i;
+                break;
+            }
+        }
+        System.out.println(x);
+
+        for(int k=0;k<2;k++){
+            final int y;
+            if(k==0) y=1;
+            else y=2;
+            System.out.println(y);
+        }
+
+        final int z;
+        for(;;){
+            if(i>2){
+                z=9;
+                break;
+            }
+            i++;
+        }
+        System.out.println(z);
+
+        final int w;
+        o: while(true){
+            for(int j=0;j<3;j++){
+                if(j==1){
+                    w=j;
+                    break o;
+                }
+            }
+        }
+        System.out.println(w);
+
+        final int v;
+        do{
+            v=4;
+            break;
+        }while(true);
+        System.out.println(v);
+
+        for(int s:new int[]{1,2}){
+            final int u;
+            if(s==1){
+                u=3;
+                System.out.println(u);
+            }
+        }
+
+        System.out.println(find(5));
+        Runnable r=()->{
+            final int q;
+            q=1;
+            System.out.println(q);
+        };
+        for(int n=0;n<2;n++) r.run();
+    }
+}
+"#,
+        expected_output: "3\n1\n2\n9\n1\n4\n3\n10\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue146_fin_ok2",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        int i=0;
+        while(i<5){
+            i++;
+            if(i==2){
+                x=i;
+                System.out.println(x);
+                break;
+            }
+        }
+
+        final String s;
+        try{
+            int k=0;
+            while(true){
+                if(k++>3){
+                    s="d";
+                    throw new RuntimeException(s);
+                }
+            }
+        }catch(RuntimeException e){
+            System.out.println(e.getMessage());
+        }
+
+        final int t;
+        for(int j=0;j<3;j++){
+            switch(j){
+                case 0: continue;
+                default: }
+            t=j;
+            System.out.println(t);
+            break;
+        }
+    }
+}
+"#,
+        expected_output: "2\nd\n1\n",
+    },
+    PositiveCase {
+        name: "issue146_lambda_throws",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.util.concurrent.*;
+
+interface Rd{
+    int read(int n) throws java.io.IOException;
+}
+interface Bd{
+    void run() throws Exception;
+}
+
+class Main {
+    static void bad() throws Exception {
+        throw new Exception("bad");
+    }
+    static void tryIt(Bd b){
+        try{
+            b.run();
+        }catch(Exception e){
+            System.out.println("try "+e.getMessage());
+        }
+    }
+    public static void main(String[] args) {
+        Callable<String> c=()->{
+            throw new Exception("e");
+        };
+        try{
+            c.call();
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+        Rd r=n->{
+            if(n>0) throw new java.io.IOException("n"+n);
+            return n;
+        };
+        try{
+            System.out.println(r.read(0));
+            r.read(3);
+        }catch(java.io.IOException e){
+            System.out.println(e.getMessage());
+        }
+        tryIt(()->{
+            throw new Exception("t");
+        });
+        tryIt(Main::bad);
+        Runnable q=()->{
+            try{
+                bad();
+            }catch(Exception e){
+                System.out.println("in");
+            }
+        };
+        q.run();
+        try(var x=new AutoCloseable(){
+            public void close() throws Exception {
+                throw new Exception("cl");
+            }
+        }){
+            System.out.println("b2");
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+
+        try{
+            List.of(1).forEach(i->{
+                throw new IllegalStateException("fe");
+            });
+        }catch(RuntimeException e){
+            System.out.println(e.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "e\n0\nn3\ntry t\ntry bad\nin\nb2\ncl\nfe\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_cmpto",
+        source: r#"
+import java.math.*;
+
+class Foo implements Comparable<Foo> {
+    int v;
+    Foo(int v){
+        this.v=v;
+    }
+    public int compareTo(Foo o){
+        return (v-o.v)*10;
+    }
+}
+
+class Bar implements Comparable<String> {
+    public int compareTo(String o){
+        return 5;
+    }
+}
+
+class Main {
+    public static void main(String[] a){
+        Comparable<Foo> c=new Foo(3);
+        System.out.println(c.compareTo(new Foo(1)));
+        Comparable<String> d=new Bar();
+        System.out.println(d.compareTo("x"));
+        System.out.println(new Bar().compareTo("y"));
+        Comparable<String> s="b";
+        System.out.println(s.compareTo("a"));
+    }
+}
+"#,
+        expected_output: "20\n5\n5\n1\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_compact",
+        source: r#"
+import java.math.*;
+
+class Outer {
+    private static class In {
+        int v = 3;
+    }
+    private enum E {
+        A }
+}
+
+void main() {
+    var x = new Outer.In();
+    System.out.println(x.v);
+    System.out.println(Outer.E.A);
+}
+"#,
+        expected_output: "3\nA\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_dia",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+abstract class Q<T>{
+    T t;
+    Q(T t){
+        this.t=t;
+    }
+    protected abstract T m(T x);
+    T go(){
+        return m(t);
+    }
+    String d(){
+        return "";
+    }
+}
+interface Par<T>{
+    T id(T x);
+    default void z(){}
+}
+interface Kid<T> extends Par<T>{}
+
+class Main {
+    public static void main(String[] args) {
+        Iterator<Integer> it=new Iterator<>(){
+            int i=0;
+            public boolean hasNext(){
+                return i<2;
+            }
+            public Integer next(){
+                return i++;
+            }
+            @Override public String toString(){
+                return "it";
+            }
+        };
+        while(it.hasNext()) System.out.println(it.next());
+        System.out.println(it);
+        Q<String> q=new Q<>("a"){
+            @Override protected String m(String s){
+                return s+hid();
+            }
+            private String hid(){
+                return "!";
+            }
+            public boolean equals(Object o){
+                return true;
+            }
+            public int hashCode(){
+                return 7;
+            }
+            String d(){
+                return "d";
+            }
+        };
+        System.out.println(q.go()+q.hashCode()+q.d()+q.equals(1));
+        Function<String,Integer> f=new Function<>(){
+            private int k=2;
+            public Integer apply(String s){
+                return s.length()*k;
+            }
+        };
+        System.out.println(f.apply("abc"));
+        Comparable<String> c=new Comparable<>(){
+            public int compareTo(String s){
+                return 5;
+            }
+        };
+        System.out.println(c.compareTo(""));
+        Kid<Integer> kd=new Kid<>(){
+            public Integer id(Integer x){
+                return x+1;
+            }
+            public void z(){
+                System.out.println("z");
+            }
+        };
+        System.out.println(kd.id(1));
+        kd.z();
+        Object ob=new Object(){
+            int extra(){
+                return 1;
+            }
+        };
+        var an=new Object(){
+            int extra(){
+                return 8;
+            }
+        };
+        System.out.println(an.extra());
+    }
+}
+"#,
+        expected_output: "0\n1\nit\na!7dtrue\n6\n5\n2\nz\n8\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_do",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x;
+        int i=0;
+        do{
+            x=i;
+            if(i==1) break;
+            i++;
+        }while(i<3);
+        System.out.println(x);
+        int y;
+        do{
+            if(i>5){
+                y=2;
+                break;
+            }
+            i++;
+        }while(true);
+        System.out.println(y);
+        int z;
+        do{
+            i--;
+            if(i>3) continue;
+            z=1;
+        }while(false);
+        int v;
+        do{
+            if(i<100){
+                v=6;
+                break;
+            }
+            return;
+        }while(i>0);
+        System.out.println(v);
+        final String s;
+        do{
+            s="k";
+        }while(false);
+        System.out.println(s);
+    }
+}
+"#,
+        expected_output: "1\n2\n6\nk\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_fin",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class F{
+    final int v;
+    static final int S;
+    static{
+        int t=0;
+        for(int i=0;i<3;i++) t+=i;
+        S=t;
+    }
+    F(int v){
+        this.v=v;
+    }
+    F(){
+        this(5);
+    }
+    F(String s){
+        if(s.isEmpty()){
+            v=1;
+        }else{
+            this.v=2;
+        }
+    }
+}
+enum E{
+    A(1),B(2);
+    final int n;
+    E(int n){
+        this.n=n;
+    }
+}
+class G{
+    final int x;
+    final int w;
+    {
+        w=3;
+    }
+    G(int x){
+        this.x=x+w;
+    }
+    void t(){
+        int v=1;
+        v=2;
+        int x=1;
+        x=2;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        final int a;
+        switch(args.length){
+            case 0: a=1;
+            break;
+            case 1: a=2;
+            break;
+            default: a=3;
+        }
+        System.out.println(a);
+        final int b;
+        switch(args.length){
+            case 0->b=5;
+            default->b=6;
+        }
+        System.out.println(b);
+        final int c=switch(args.length){
+            case 0->{
+                final int t;
+                t=4;
+                yield t;
+            }
+            default->1;
+        };
+        System.out.println(c);
+
+        final int d;
+        boolean f=args.length==0;
+        if(f){
+            d=1;
+        }else{
+            d=2;
+        }
+        System.out.println(d);
+        final int e;
+        if(f && (e=3)>0) System.out.println(e);
+        final int g;
+        if(!f) return;
+        else g=2;
+        System.out.println(g);
+        final int h;
+        lab:{
+            if(f){
+                h=7;
+                break lab;
+            }
+            h=8;
+        }
+        System.out.println(h);
+
+        final int i;
+        try{
+            i=Integer.parseInt("12");
+            System.out.println(i);
+        }catch(NumberFormatException x){
+            System.out.println("bad");
+        }
+        final int j;
+        try{
+            System.out.print("");
+        }finally{
+            j=1;
+        }
+        System.out.println(j);
+        final int k;
+        for(int q=0;;q++){
+            if(q<2) continue;
+            k=q;
+            break;
+        }
+        System.out.println(k);
+
+        {
+            final int z;
+            z=1;
+            System.out.println(z);
+        }
+        {
+            final int z;
+            z=2;
+            System.out.println(z);
+        }
+        final int[] arr;
+        arr=new int[2];
+        arr[0]=1;
+        arr[0]=2;
+        System.out.println(arr[0]);
+        final int o=f?1:2;
+        System.out.println(o);
+        final int p;
+        p=f?1:2;
+        System.out.println(p);
+        for(final String s:List.of("u","v")){
+            final String w;
+            w=s+s;
+            System.out.println(w);
+        }
+
+        System.out.println(new F(1).v+new F().v+new F("s").v+" "+F.S+E.B.n+new G(2).x);
+        final int y;
+        do{
+            if(f){
+                y=9;
+                break;
+            }
+            return;
+        }while(true);
+        System.out.println(y);
+
+        final int m1;
+        if(f) m1=1;
+        else throw new IllegalStateException();
+        System.out.println(m1);
+        final int aa,bb;
+        aa=1;
+        bb=aa+1;
+        System.out.println(aa+bb);
+        final Runnable rr;
+        rr=()->System.out.println("rr");
+        rr.run();
+    }
+}
+"#,
+        expected_output: "1\n5\n4\n1\n3\n2\n7\n12\n1\n2\n1\n2\n2\n1\n1\nuu\nvv\n8 325\n9\n1\n3\nrr\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_opt",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+class My extends Exception{
+    My(String s){
+        super(s);
+    }
+}
+
+class Main {
+    static int g(Optional<Integer> o) throws My {
+        return o.orElseThrow(()->new My("g"));
+    }
+    public static void main(String[] args) {
+        Optional<Integer> e=Optional.empty();
+        try{
+            e.orElseThrow();
+        }catch(NoSuchElementException x){
+            System.out.println("n");
+        }
+        try{
+            e.orElseThrow(IllegalStateException::new);
+        }catch(IllegalStateException x){
+            System.out.println("i");
+        }
+        try{
+            e.orElseThrow(java.io.IOException::new);
+        }catch(java.io.IOException x){
+            System.out.println("io");
+        }
+        try{
+            System.out.println(g(e));
+        }catch(My x){
+            System.out.println("my "+x.getMessage());
+        }
+        Supplier<RuntimeException> s=()->new RuntimeException("s");
+        try{
+            e.orElseThrow(s);
+        }catch(RuntimeException x){
+            System.out.println(x.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "n\ni\nio\nmy g\ns\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_pnc",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{
+        static int v=1;
+    }
+    static class Pub{
+        Outer.In mk(){
+            return new Outer.In();
+        }
+        class Deep{
+            int g(){
+                return Outer.In.v;
+            }
+        }
+    }
+    private interface Sh{
+        int a();
+    }
+    static int run(){
+        Outer.Sh s=()->3;
+        return s.a();
+    }
+    private static class N{
+        Outer.N next;
+    }
+}
+
+class Other{
+    static class In2{
+        static int v=2;
+    }
+    String Outer="f";
+    int n(){
+        return Outer.length();
+    }
+}
+interface I2{
+    class In3{
+        static int v=4;
+    }
+}
+
+class Main {
+    private static class H{
+        private enum C{
+            X}
+    }
+    static class P{
+        int z=1;
+    }
+    public static void main(String[] args){
+        System.out.println(new Outer.Pub().new Deep().g()+Outer.run());
+        System.out.println(Other.In2.v+I2.In3.v+new Other().n());
+        System.out.println(Main.H.C.X+" "+new Main.P().z);
+        Object o=new Outer.Pub().mk();
+        System.out.println(o!=null);
+    }
+}
+"#,
+        expected_output: "4\n7\nX 1\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_thr1",
+        source: r#"
+import java.math.*;
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+class IOAct implements Act<java.io.IOException>{
+    public void run() throws java.io.IOException {
+        throw new java.io.IOException("ioact");
+    }
+}
+
+class X2{
+    @SuppressWarnings("unchecked") static <E extends Throwable> void sn(Throwable t) throws E {
+        throw (E) t;
+    }
+}
+
+class Y<E extends Exception>{
+    void a() throws E {}
+    void b() throws E {
+        a();
+        this.a();
+    }
+    void c(){
+        try{
+            a();
+        }catch(Exception e){}
+    }
+}
+class Z extends Y<RuntimeException>{
+    void d(){
+        a();
+    }
+}
+
+interface Res<T,E extends Exception>{
+    T get() throws E;
+}
+class W{
+    static <E extends Exception> void run2(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    @SuppressWarnings("unchecked") static <E extends Throwable> void sneaky(Throwable t) throws E {
+        throw (E) t;
+    }
+    static <E extends Exception> void wrap(Act<E> a) throws E {
+        a.run();
+    }
+    static <T,E extends Exception> T call(Res<T,E> r) throws E {
+        return r.get();
+    }
+
+    public static void main(String[] args) {
+        try{
+            new IOAct().run();
+        }catch(java.io.IOException e){
+            System.out.println(e.getMessage());
+        }
+        Act<java.io.IOException> a=()->{
+            throw new java.io.IOException("q");
+        };
+        try{
+            a.run();
+        }catch(java.io.IOException e){
+            System.out.println("io "+e.getMessage());
+        }
+
+        try{
+            sneaky(new java.io.IOException("s"));
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            X2.<RuntimeException>sn(new Exception("t"));
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+
+        Y<java.io.IOException> y=new Y<>();
+        try{
+            y.b();
+            y.a();
+        }catch(java.io.IOException e){
+        }
+        y.c();
+        new Y<IllegalStateException>().a();
+        new Z().a();
+        System.out.println("end");
+        wrap(()->System.out.println("w"));
+        try{
+            Integer v=call(()->{
+                if(args.length==0) throw new java.io.IOException("cc");
+                return 1;
+            });
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+        W.run2(()->{
+        });
+    }
+}
+"#,
+        expected_output: "ioact\nio q\ns\nt\nend\nw\ncc\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_thr2",
+        source: r#"
+import java.math.*;
+
+class R implements AutoCloseable{
+    public void close(){
+        System.out.println("close");
+    }
+}
+class A{
+    void g() throws java.io.IOException {
+        throw new java.io.IOException("A.g");
+    }
+}
+class B extends A{
+    @Override void g() throws java.io.IOException {
+        super.g();
+    }
+    void s(){
+        try{
+            super.g();
+        }catch(java.io.IOException e){}
+    }
+}
+
+class Main {
+    static void f(int i) throws Exception {
+        Exception e=new Exception("f"+i);
+        throw e;
+    }
+    static RuntimeException mk(){
+        return new RuntimeException("mk");
+    }
+    static void h(){
+        throw new IllegalArgumentException("h");
+    }
+
+    static void k() throws java.io.IOException {
+        try{
+            throw new java.io.FileNotFoundException("x");
+        }catch(Exception e){
+            throw e;
+        }
+    }
+
+    public static void main(String[] args) {
+        try{
+            f(1);
+        }catch(Exception e){
+            System.out.println("m "+e.getMessage());
+        }
+        try{
+            new B().g();
+        }catch(java.io.IOException e){
+            System.out.println("g "+e.getMessage());
+        }
+        RuntimeException r=new IllegalStateException("rr");
+        try{
+            throw r;
+        }catch(IllegalStateException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            throw mk();
+        }catch(RuntimeException e){
+            System.out.println(e.getMessage());
+        }
+
+        try{
+            try{
+                h();
+            }catch(RuntimeException e){
+                throw e;
+            }finally{
+                System.out.println("fin");
+            }
+        }catch(IllegalArgumentException e){
+            System.out.println(e.getMessage());
+        }
+        try(R x=new R()){
+            throw new IllegalStateException("body");
+        }catch(IllegalStateException e){
+            System.out.println(e.getMessage());
+        }
+        Error er=new AssertionError("ae");
+        try{
+            throw er;
+        }catch(Error e){
+            System.out.println(e.getMessage());
+        }
+
+        try{
+            k();
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            Throwable t=new Exception("w");
+            throw new RuntimeException(t);
+        }catch(RuntimeException e){
+            System.out.println(e.getCause().getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "m f1\ng A.g\nrr\nmk\nfin\nh\nclose\nbody\nae\nFileNotFoundException\nw\n",
+    },
+    PositiveCase {
+        name: "issue146_ok_wild",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+class S{
+    Map<String,? extends Number> m=new HashMap<String,Integer>();
+    List<Integer> n=new ArrayList<>();
+    List<Integer> g(List<?> l){
+        List<Integer> r=new ArrayList<>();
+        r.add(l.size());
+        return r;
+    }
+    static List<? extends Number> all(){
+        return List.of(1,2);
+    }
+    static List<? super Integer> sink(){
+        return new ArrayList<Number>();
+    }
+    static List<Integer> of(){
+        return new ArrayList<>();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,List<?>> a=new HashMap<>();
+        a.put("k",List.of(1));
+        System.out.println(a);
+        Map<String,? super Integer> b=new HashMap<String,Number>();
+        b.put("z",1);
+        System.out.println(b);
+        List<List<? extends Number>> c=new ArrayList<>();
+        c.add(List.of(1,2.0));
+        System.out.println(c);
+        List<? super Integer> d=new ArrayList<Object>();
+        d.add(3);
+        System.out.println(d);
+        S s=new S();
+        s.m.put("q",null);
+        System.out.println(s.m);
+        s.n.add(1);
+        System.out.println(s.n);
+        System.out.println(s.g(List.of("a")).size());
+        List<Number> z=new ArrayList<>(S.all());
+        z.add(9);
+        System.out.println(z);
+        Map<String,Class<?>> t=new TreeMap<>();
+        t.put("i",Integer.class);
+        System.out.println(t);
+        S.sink().add(4);
+        Function<? super String,? extends Number> fn=String::length;
+        System.out.println(fn.apply("abc"));
+        S.of().add(1);
+    }
+}
+"#,
+        expected_output: "{k=[1]}\n{z=1}\n[[1, 2.0]]\n[3]\n{q=null}\n[1]\n1\n[1, 2, 9]\n{i=class java.lang.Integer}\n3\n",
+    },
+    PositiveCase {
+        name: "issue146_pnc_ok",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{
+        private int v=3;
+        static int S=7;
+    }
+    private enum E{
+        A,B}
+    private record R(int a){}
+    static In mk(){
+        return new In();
+    }
+    static int get(In i){
+        return i.v;
+    }
+    static class Sib{
+        int g(){
+            return new Outer.In().v+Outer.In.S;
+        }
+    }
+    static Object e(){
+        return Outer.E.B;
+    }
+    static Object r(){
+        return new Outer.R(4);
+    }
+    protected static class P{}
+    static class Q{
+        int z=1;
+    }
+}
+
+class Main {
+    private static class Node{
+        int v;
+        Node(int v){
+            this.v=v;
+        }
+    }
+    private enum Color{
+        RED}
+    static class U{
+        Main.Node n=new Main.Node(5);
+    }
+    public static void main(String[] args){
+        System.out.println(Outer.get(Outer.mk()));
+        System.out.println(new Outer.Sib().g());
+        System.out.println(Outer.e()+" "+Outer.r());
+        System.out.println(new Main.Node(2).v+" "+Main.Color.RED+" "+new U().n.v);
+        System.out.println(new Outer.Q().z);
+        var h=Outer.mk();
+        System.out.println(h!=null);
+        System.out.println(new Outer.P()!=null);
+    }
+}
+"#,
+        expected_output: "3\n10\nB R[a=4]\n2 RED 5\n1\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue146_thr_ok",
+        source: r#"
+import java.math.*;
+
+class X{
+    static <E extends Exception> void f(E e) throws E {
+        throw e;
+    }
+    static <E extends Exception> void g() throws E {}
+    <E extends Throwable> void h(E e) throws E {
+        throw e;
+    }
+}
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+
+class R{
+    static <E extends Exception> void ex(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        try{
+            X.f(new java.io.IOException("a"));
+        }catch(java.io.IOException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            X.f(new IllegalStateException("b"));
+        }catch(IllegalStateException e){
+            System.out.println(e.getMessage());
+        }
+
+        X.g();
+        X.<RuntimeException>g();
+        Act<RuntimeException> a=()->System.out.println("run");
+        a.run();
+        R.ex(a);
+        R.ex(()->System.out.println("lam"));
+        try{
+            R.ex(()->{
+                if(true) throw new IllegalStateException("c");
+            });
+        }catch(IllegalStateException e){
+            System.out.println(e.getMessage());
+        }
+
+        try{
+            R.ex(()->{
+                throw new Exception("x");
+            });
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+        if(args.length>5) X.f(new RuntimeException());
+        try{
+            new X().h(new Exception("z"));
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "a\nb\nrun\nrun\nlam\nc\nx\nz\n",
+    },
+    PositiveCase {
+        name: "issue146_thr_orelse",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Optional<String> o=Optional.of("v");
+        System.out.println(o.orElseThrow(()->new IllegalStateException("n")));
+        try{
+            Optional.empty().orElseThrow(()->new Exception("chk"));
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "v\nchk\n",
+    },
+    PositiveCase {
+        name: "issue146_wild_ok",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class H{
+    List<? extends Number> l=new ArrayList<Integer>(List.of(1,2));
+    List<? super Integer> s=new ArrayList<Number>();
+}
+
+class Main {
+    static List<? extends Number> g(){
+        return List.of(1,2.5);
+    }
+    public static void main(String[] a){
+        H h=new H();
+        h.s.add(3);
+        System.out.println(h.s);
+        h.l.add(null);
+        System.out.println(h.l);
+        h.l.remove(0);
+        for(Number n:h.l) System.out.println(n);
+        for(Number n:g()) System.out.println(n.intValue());
+        System.out.println(g().get(1)+" "+g().contains(1)+" "+g().size());
+        h.l.clear();
+        System.out.println(h.l.isEmpty());
+    }
+}
+"#,
+        expected_output: "[3]\n[1, 2, null]\n2\nnull\n1\n2\n2.5 true 2\ntrue\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -23603,6 +24842,1250 @@ import java.math.*;
 class Main {
     public static void main(String[] a){
         int strictfp=1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_dia_cmp",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Comparator<String> b=new Comparator<>(){
+            public int compare(String a,String c){
+                return 0;
+            }
+            int extra(){
+                return 1;
+            }
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_dia_new",
+        source: r#"
+import java.math.*;
+
+interface Box<T>{
+    T get();
+}
+
+class Main {
+    public static void main(String[] args) {
+        Box<String> b=new Box<>(){
+            public String get(){
+                return "a";
+            }
+            public void extra(){}
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_dia_ovl",
+        source: r#"
+import java.math.*;
+
+interface Box<T>{
+    T get();
+}
+
+class Main {
+    public static void main(String[] args) {
+        Box<String> b=new Box<>(){
+            public String get(){
+                return "a";
+            }
+            public String get(int i){
+                return "";
+            }
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_dia_pkg",
+        source: r#"
+import java.math.*;
+
+interface Box<T>{
+    T get();
+}
+
+class Main {
+    public static void main(String[] args) {
+        Box<String> b=new Box<>(){
+            public String get(){
+                return "a";
+            }
+            int extra(){
+                return 1;
+            }
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_cond",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        int i=0;
+        while((i++<2) && ((x=i)>0)){
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_cont",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        int i=0;
+        while(i<3){
+            i++;
+            if(i==1){
+                x=1;
+                continue;
+            }
+            break;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_do",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        int i=0;
+        do{
+            if(i==1) x=1;
+            i++;
+        }while(i<3);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_field",
+        source: r#"
+import java.math.*;
+
+class A{
+    final int x;
+    A(){
+        for(int i=0;i<2;i++){
+            if(i==5) x=1;
+        }
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_for",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        for(int i=0;i<2;i++){
+            if(i==1) x=i;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_foreach",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        for(String s:args){
+            if(s.isEmpty()) x=1;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_label",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        o: for(int i=0;i<2;i++){
+            for(int j=0;j<2;j++){
+                if(j==1){
+                    x=1;
+                    continue o;
+                }
+            }
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_nested",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        for(int i=0;i<2;i++){
+            for(int j=0;j<2;j++){
+                if(j==1) x=1;
+            }
+            break;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_switch",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        for(int i=0;i<3;i++){
+            switch(i){
+                case 1: x=2;
+                break;
+                default: break;
+            }
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_try",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        for(int i=0;i<2;i++){
+            try{
+                x=1;
+            }finally{
+            }
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_twice",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        boolean a=args.length==0;
+        final int x;
+        if(a) x=1;
+        x=2;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_upd",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        for(int i=0;i<2;x=i){
+            i++;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_fin_while",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        boolean a=args.length==0;
+        final int x;
+        int i=0;
+        while(i<2){
+            if(a) x=1;
+            i++;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_actsub",
+        source: r#"
+import java.math.*;
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+interface B extends Act<java.io.IOException>{}
+
+class Main {
+    public static void main(String[] args) {
+        B b=()->{};
+        b.run();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_dobreak",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x;
+        int i=0;
+        do{
+            if(i==1) break;
+            x=1;
+            i++;
+        }while(i<3);
+        System.out.println(x);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_finfield2",
+        source: r#"
+import java.math.*;
+
+class A{
+    final int x;
+    A(boolean b){
+        if(b) this.x=1;
+        x=2;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_finfinally",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        try{
+            x=1;
+        }finally{
+            x=2;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_finlam",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Runnable r=()->{
+            final int q;
+            if(args.length==0) q=1;
+            q=2;
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_finstatic",
+        source: r#"
+import java.math.*;
+
+class A{
+    static final int X;
+    static{
+        for(int i=0;i<2;i++) X=i;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_finswitch2",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int a;
+        switch(args.length){
+            case 0: a=1;
+            case 1: a=2;
+            break;
+            default: a=3;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_fintry",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int x;
+        try{
+            x=Integer.parseInt("1");
+        }catch(Exception e){
+            x=2;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_fintryloop",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        final int l;
+        while(true){
+            try{
+                l=Integer.parseInt("3");
+                break;
+            }finally{
+                System.out.println("f");
+            }
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_lameach",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        try{
+            List.of(1).forEach(i->{
+                Thread.sleep(1);
+            });
+        }catch(Exception e){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_lamrun",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        try{
+            Runnable r=()->{
+                throw new Exception("x");
+            };
+            r.run();
+        }catch(Exception e){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_lamsup",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Supplier<String> r=()->{
+            throw new Exception("x");
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_lamwrong",
+        source: r#"
+import java.math.*;
+
+interface Rd{
+    int read() throws java.io.IOException;
+}
+
+class Main {
+    public static void main(String[] args) {
+        try{
+            Rd r=()->{
+                throw new Exception();
+            };
+        }catch(Exception e){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_orelse_my",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class My extends Exception{}
+
+class Main {
+    public static void main(String[] args) {
+        Optional<Integer> e=Optional.empty();
+        e.orElseThrow(()->new My());
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_orelse_ref",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Optional<Integer> e=Optional.empty();
+        e.orElseThrow(java.io.IOException::new);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_super",
+        source: r#"
+import java.math.*;
+
+class A{
+    void g() throws java.io.IOException {}
+}
+class B extends A{
+    void h(){
+        super.g();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_throwcall",
+        source: r#"
+import java.math.*;
+
+class Main {
+    static Exception mk(){
+        return new RuntimeException();
+    }
+    public static void main(String[] args) {
+        throw mk();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_throwcause",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        try{
+            int i=1;
+        }catch(RuntimeException e){
+            throw e.getCause();
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_throwvar",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Exception e=new RuntimeException("x");
+        throw e;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_ng_wildoffer",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    static Queue<? extends Number> q(){
+        return new LinkedList<Integer>();
+    }
+    public static void main(String[] args) {
+        q().offer(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_call",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{
+        static void f(){}
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Outer.In.f();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_deep",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    static class A{
+        private static class B{}
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Outer.A.B x=null;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_enum",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private enum E{
+        A}
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(Outer.E.A);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_ext",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{}
+}
+
+class K extends Outer.In{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_generic",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Outer{
+    private static class In{}
+}
+
+class Main {
+    public static void main(String[] args) {
+        List<Outer.In> l=new ArrayList<>();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_iface",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private interface I{}
+}
+
+class K implements Outer.I{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_inst",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{}
+}
+
+class Main {
+    public static void main(String[] args) {
+        Object o=1;
+        System.out.println(o instanceof Outer.In);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_new",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{}
+}
+
+class Main {
+    public static void main(String[] args) {
+        var x=new Outer.In();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_param",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{}
+}
+
+class Main {
+    static void f(Outer.In x){}
+    public static void main(String[] a){}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_rec",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private record R(int a){}
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new Outer.R(1));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_static",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{
+        static int V=1;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(Outer.In.V);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_pnc_type",
+        source: r#"
+import java.math.*;
+
+class Outer{
+    private static class In{}
+}
+
+class Main {
+    public static void main(String[] args) {
+        Outer.In x=null;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_act",
+        source: r#"
+import java.math.*;
+
+class X{
+    static <E extends Exception> void f(E e) throws E {
+        throw e;
+    }
+    static <E extends Exception> void g() throws E {}
+    <E extends Throwable> void h(E e) throws E {
+        throw e;
+    }
+}
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+
+class R{
+    static <E extends Exception> void ex(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Act<Exception> a=()->{};
+        a.run();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_act2",
+        source: r#"
+import java.math.*;
+
+class X{
+    static <E extends Exception> void f(E e) throws E {
+        throw e;
+    }
+    static <E extends Exception> void g() throws E {}
+    <E extends Throwable> void h(E e) throws E {
+        throw e;
+    }
+}
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+
+class R{
+    static <E extends Exception> void ex(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Act<java.io.IOException> a=()->{
+            throw new java.io.IOException("q");
+        };
+        R.ex(a);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_chk",
+        source: r#"
+import java.math.*;
+
+class X{
+    static <E extends Exception> void f(E e) throws E {
+        throw e;
+    }
+    static <E extends Exception> void g() throws E {}
+    <E extends Throwable> void h(E e) throws E {
+        throw e;
+    }
+}
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+
+class R{
+    static <E extends Exception> void ex(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        X.f(new Exception("a"));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_in",
+        source: r#"
+import java.math.*;
+
+class Y<E extends Exception>{
+    void a() throws E {}
+    void b(){
+        a();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_inst",
+        source: r#"
+import java.math.*;
+
+class X{
+    static <E extends Exception> void f(E e) throws E {
+        throw e;
+    }
+    static <E extends Exception> void g() throws E {}
+    <E extends Throwable> void h(E e) throws E {
+        throw e;
+    }
+}
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+
+class R{
+    static <E extends Exception> void ex(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new X().h(new Throwable());
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_io",
+        source: r#"
+import java.math.*;
+
+class X{
+    static <E extends Exception> void f(E e) throws E {
+        throw e;
+    }
+    static <E extends Exception> void g() throws E {}
+    <E extends Throwable> void h(E e) throws E {
+        throw e;
+    }
+}
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+
+class R{
+    static <E extends Exception> void ex(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        X.f(new java.io.IOException("a"));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_lam",
+        source: r#"
+import java.math.*;
+
+class X{
+    static <E extends Exception> void f(E e) throws E {
+        throw e;
+    }
+    static <E extends Exception> void g() throws E {}
+    <E extends Throwable> void h(E e) throws E {
+        throw e;
+    }
+}
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+
+class R{
+    static <E extends Exception> void ex(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        R.ex(()->{
+            throw new Exception("x");
+        });
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_orelse",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Optional<String> o=Optional.of("v");
+        System.out.println(o.orElseThrow(()->new Exception("n")));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_thr_var",
+        source: r#"
+import java.math.*;
+
+class X{
+    static <E extends Exception> void f(E e) throws E {
+        throw e;
+    }
+    static <E extends Exception> void g() throws E {}
+    <E extends Throwable> void h(E e) throws E {
+        throw e;
+    }
+}
+
+interface Act<E extends Exception>{
+    void run() throws E;
+}
+
+class R{
+    static <E extends Exception> void ex(Act<E> a) throws E {
+        a.run();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Exception e=new RuntimeException();
+        X.f(e);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_wild_field",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class H{
+    List<? extends Number> l=new ArrayList<Integer>();
+}
+
+class Main {
+    public static void main(String[] a){
+        new H().l.add(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_wild_map",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    static Map<String,? extends Number> l=new HashMap<String,Integer>();
+    public static void main(String[] a){
+        l.put("a",1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_wild_ret",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    static List<? extends Number> g(){
+        return new ArrayList<Integer>();
+    }
+    public static void main(String[] a){
+        g().add(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_wild_set",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    static List<? extends Number> g(){
+        return new ArrayList<Integer>();
+    }
+    public static void main(String[] a){
+        g().set(0,1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_wild_this",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    static List<? extends Number> l=new ArrayList<Integer>();
+    public static void main(String[] a){
+        l.add(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_wild_unb",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    List<?> l=new ArrayList<Integer>();
+    void f(){
+        this.l.add("a");
+    }
+    public static void main(String[] a){
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue146_wild_var",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class Main {
+    static List<? extends Number> g(){
+        return new ArrayList<Integer>();
+    }
+    public static void main(String[] a){
+        var v=g();
+        v.add(1);
     }
 }
 "#,
