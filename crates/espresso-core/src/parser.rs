@@ -6355,7 +6355,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "UncheckedIOException" => Some("java.io"),
         "ConcurrentHashMap" | "ConcurrentMap" | "Callable" => Some("java.util.concurrent"),
         "MathContext" => Some("java.math"),
-        "TemporalAdjuster" | "TemporalAdjusters" | "ChronoUnit" => Some("java.time.temporal"),
+        "TemporalAdjuster" | "TemporalAdjusters" | "ChronoUnit" | "UnsupportedTemporalTypeException" => Some("java.time.temporal"),
         "AtomicInteger" | "AtomicLong" | "AtomicBoolean" => Some("java.util.concurrent.atomic"),
         "StandardCharsets" | "Charset" => Some("java.nio.charset"),
         "BigDecimal" | "BigInteger" | "RoundingMode" => Some("java.math"),
@@ -6432,7 +6432,11 @@ fn has_static_member(class: &str, name: &str, is_call: bool) -> bool {
         }
         "ChronoUnit" => {
             !is_call
-                && matches!(name, "DAYS" | "HOURS" | "MINUTES" | "SECONDS" | "MILLIS" | "WEEKS" | "MONTHS" | "YEARS")
+                && matches!(
+                    name,
+                    "NANOS" | "MICROS" | "MILLIS" | "SECONDS" | "MINUTES" | "HOURS" | "HALF_DAYS" | "DAYS" | "WEEKS" | "MONTHS"
+                        | "YEARS" | "DECADES" | "CENTURIES"
+                )
         }
         _ => false,
     }

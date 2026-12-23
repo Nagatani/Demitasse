@@ -51,6 +51,7 @@ pub const BUILTIN_EXCEPTIONS: &[BuiltinException] = &[
     ex("UncheckedIOException", "RuntimeException", "java.io"),
     ex("DateTimeException", "RuntimeException", "java.time"),
     ex("DateTimeParseException", "DateTimeException", "java.time.format"),
+    ex("UnsupportedTemporalTypeException", "DateTimeException", "java.time.temporal"),
 ];
 
 /// `BUILTIN_EXCEPTIONS` での位置
