@@ -66,7 +66,7 @@ VM の各種上限をホスト側から変更します（`0` または省略し�
 
 VM を「正常終了」「入力待ち」「エラー」のいずれかに到達するまで実行し、結果を JSON 文字列で返します。
 
-- `output` には、**前回の `run()` / `provide_input()` 呼び出し以降に新しく出力された文字列**（差分）が入ります。
+- `output` には、**前回の呼び出し以降に新しく出力された文字列**（差分）が入ります。
 - 入力待ちになるのは、`IO.readln()`、`System.in` を読む `Scanner` と `BufferedReader`、`System.in.read()` です。`IO.readln()` 以外では、`prompt` は `null` です。
 - Stream や `forEach` に渡したラムダ式の中では、入力を待てません（実行時エラーになります）。
 
@@ -90,7 +90,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 
 ## レスポンス JSON スキーマ
 
-`run()` および `provide_input()` が返す JSON 文字列を `JSON.parse()` した結果は以下の 4 種類のいずれかです。
+`run()`・`provide_input()`・`provide_eof()`・`run_with_stdin()` が返す JSON 文字列を `JSON.parse()` した結果は以下の 4 種類のいずれかです。
 
 ### 1. 正常終了 (`finished`)
 

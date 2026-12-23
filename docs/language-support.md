@@ -1,6 +1,6 @@
 # サポート言語仕様・標準ライブラリ一覧
 
-Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは**最新の開発版（v0.3.0 以降）の仕様**です。リリース版の仕様は、そのバージョンのタグで見られます。
+Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは**最新版（v0.3.5）の仕様**です。以前のバージョンの仕様は、そのバージョンのタグで見られます。
 
 | 知りたいこと | 場所 |
 | --- | --- |
@@ -30,11 +30,11 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 - **インターフェース**: `interface`, `implements`, `default` メソッド、`static` メソッド、`InterfaceName.super.method()`、匿名クラス（外側のローカル変数の捕捉、親コンストラクタへの引数、囲むクラスやメソッドの型パラメータに対応）。コレクションの匿名クラスは、`new ArrayList<>() {{ add(1); }}` と、`LinkedHashMap` の `removeEldestEntry` の上書きだけに対応
 - **内部・ローカル型**: `static` ネストクラス、非 `static` メンバー内部クラス（`outer.new Inner()`）、ローカル `class` / `record` / `enum` / `interface`（`class` は外側の実質的 final な変数を捕捉できる）
 - **`record`**: コンパクトコンストラクタ、補助コンストラクタ、`static` フィールド、ネスト型、`implements`、値ベースの `equals` / `toString`
-- **`enum`**: フィールド・コンストラクタ・メソッド・`abstract` メソッド、定数ごとのクラス本体、`implements`、`values()` / `valueOf()` / `name()` / `ordinal()` / `compareTo()`
+- **`enum`**: フィールド・コンストラクタ・メソッド・`abstract` メソッド、定数ごとのクラス本体、`implements`、`values()` / `valueOf()` / `name()` / `ordinal()` / `compareTo()`。`IntBinaryOperator` などの標準の関数型インターフェースも実装できる
 - **`sealed` 型**: `sealed class` / `sealed interface`、`permits`、`non-sealed`
 - **パターンマッチング**: `instanceof Type v`、`switch` 型パターン、`when` ガード、`case null`、`record` 分解パターン（`Point(int x, int y)`、ネスト、`var`、無名変数 `_`）
-- **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限付きの型パラメータ（`<T extends A>`、`<T extends A & B>`）、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
-- **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）。自作のインターフェースで `extends Comparator<T>` のように継承することもできます
+- **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限付きの型パラメータ（`<T extends A>`、`<T extends A & B>`）、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）、`Class<T>` の引数（`String.class` を渡すと `T` が決まる。`isInstance` / `cast` も可）
+- **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable` と、`IntPredicate`・`ToIntFunction`・`IntBinaryOperator` などの基本型用のもの）。自作のインターフェースで `extends Comparator<T>` のように継承することもできます
 - **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`、`catch (java.io.IOException e)` も可）、`try`-with-resources（`AutoCloseable`、`try (r)`、`close()` の例外は `getSuppressed()` で取得できる）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
 - **配列・コレクション継承**: 1次元・多次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等。`List` などの型の変数に代入でき、オーバーライドしたメソッドが呼ばれる）
 
@@ -51,7 +51,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | `java.util.logging` | `Logger`, `Level`, `Handler`, `ConsoleHandler`, `LogRecord`（標準エラー出力には、日時を付けず `WARNING: メッセージ` の形で表示） |
 | `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
 | `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
-| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
+| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し）, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
 | `java.text` | `DecimalFormat`, `NumberFormat` |
 | `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
 
@@ -70,13 +70,13 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 - **スタックトレースの取得**: `getStackTrace`
 - **抽象コレクションの継承**: `AbstractList` など
 - **`Object`・`CharSequence` 型の変数に入れた `StringBuilder` の扱い**: `instanceof StringBuilder`、`(StringBuilder) obj`、`CharSequence cs = new StringBuilder()`
-- **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `ChronoField`, `Runtime`, `Character.getName` など。`Runnable` などの標準の関数型インターフェースの変数に対する `getClass`
+- **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `ChronoField`, `Runtime`, `Character.getName` など。`Runnable` などの標準の関数型インターフェースの変数に対する `getClass` と、`instanceof Runnable` のような検査
 
 ---
 
 ## 4. JDK との違い
 
-学習用途では影響が小さいため、JDK と違うままにしています。
+ほとんどは、学習用途では影響が小さいため、JDK と違うままにしているものです。
 
 ### 結果が違うもの
 
@@ -84,6 +84,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 
 | 内容 | Espresso の動作 |
 | --- | --- |
+| `List<Integer>` の `remove` に、`Integer` 型の値を渡したとき | 拡張 for 文の変数、ラムダ式の引数、フィールド、メソッドの戻り値などでは、値ではなく、その番号の要素を取り除きます。`list.remove(Integer.valueOf(n))` と書くと、JDK と同じになります |
 | `ArrayDeque`・`PriorityQueue` への `null` の追加 | `NullPointerException` にならず、追加できます |
 | `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
@@ -91,6 +92,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
+| `ChronoUnit` の表示 | `Days` ではなく、定数名の `DAYS` を表示します |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |
 | `LinkedList` を `Iterator` でたどっている途中で、要素を減らしたとき | `hasNext()` が `true` になり、続く `next()` で `ConcurrentModificationException` になることがあります（`ArrayList` と同じ動作） |
 | `parallelStream` / `parallel` | 順番に処理します |
