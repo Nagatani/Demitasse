@@ -92,7 +92,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
-| `ChronoUnit` の表示 | `Days` ではなく、定数名の `DAYS` を表示します |
+| `ChronoUnit` の表示（v0.3.5 まで。次のバージョンで直ります） | `Days` ではなく、定数名の `DAYS` を表示します。`LocalDateTime`・`YearMonth` などの `YEARS`・`MONTHS` の `between` は、`0` になります |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |
 | `LinkedList` を `Iterator` でたどっている途中で、要素を減らしたとき | `hasNext()` が `true` になり、続く `next()` で `ConcurrentModificationException` になることがあります（`ArrayList` と同じ動作） |
 | `parallelStream` / `parallel` | 順番に処理します |

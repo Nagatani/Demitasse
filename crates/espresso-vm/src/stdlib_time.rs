@@ -97,12 +97,16 @@ pub(crate) fn dispatch_time(
             let u = args.first().map(|v| vm.format_value(v)).unwrap_or_else(|| "DAYS".to_string());
             Some(Ok(Value::Native(NativeValue::ChronoUnit(u))))
         }
+        "ChronoUnit::name" => match args.first() {
+            Some(Value::Native(NativeValue::ChronoUnit(unit))) => Some(Ok(Value::str(unit.clone()))),
+            _ => None,
+        },
         "ChronoUnit::between" => {
-            if let Some(Value::Native(NativeValue::ChronoUnit(unit))) = args.first() {
-                let res = chrono_between(unit, args.get(1), args.get(2));
-                return Some(Ok(Value::Long(res)));
+            let [Value::Native(NativeValue::ChronoUnit(unit)), a, b] = args else { return None };
+            match chrono_between(unit, a, b) {
+                Some(amount) => Some(Ok(Value::Long(amount))),
+                None => unsupported_unit(vm, unit, line),
             }
-            Some(Ok(Value::Int(0)))
         }
 
         // ===== DateTimeFormatter =====
@@ -224,20 +228,30 @@ pub(crate) fn dispatch_time(
             let (y, m, d) = extract_date(args.first()?)?;
             Some(Ok(Value::Long(days_from_civil(y, m, d))))
         }
-        "LocalDate::plus" | "LocalDate::minus" if args.len() == 3 => {
+        "LocalDate::plus" | "LocalDate::minus" | "LocalTime::plus" | "LocalTime::minus" | "LocalDateTime::plus"
+        | "LocalDateTime::minus"
+            if args.len() == 3 =>
+        {
             let Some(Value::Native(NativeValue::ChronoUnit(unit))) = args.get(2) else { return None };
-            let method = match unit.as_str() {
-                "DAYS" => "Days",
-                "WEEKS" => "Weeks",
-                "MONTHS" => "Months",
-                "YEARS" => "Years",
-                _ => {
-                    let message = format!("Unsupported unit: {}{}", &unit[..1], unit[1..].to_lowercase());
-                    let outcome = vm.raise_exception("UnsupportedOperationException", message, line);
-                    return Some(outcome.map_or(Ok(Value::Null), Err));
-                }
+            let (method, times) = match unit.as_str() {
+                "HOURS" => ("Hours", 1),
+                "HALF_DAYS" => ("Hours", 12),
+                "MINUTES" => ("Minutes", 1),
+                "SECONDS" => ("Seconds", 1),
+                "DAYS" => ("Days", 1),
+                "WEEKS" => ("Weeks", 1),
+                "MONTHS" => ("Months", 1),
+                "YEARS" => ("Years", 1),
+                "DECADES" => ("Years", 10),
+                "CENTURIES" => ("Years", 100),
+                _ => return unsupported_unit(vm, unit, line),
             };
-            dispatch_time(vm, &format!("{name}{method}"), &args[..2], line)
+            let is_time_unit = matches!(method, "Hours" | "Minutes" | "Seconds");
+            if name.starts_with("LocalDate::") && is_time_unit || name.starts_with("LocalTime::") && !is_time_unit {
+                return unsupported_unit(vm, unit, line);
+            }
+            let amount = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).wrapping_mul(times);
+            dispatch_time(vm, &format!("{name}{method}"), &[args[0].clone(), Value::Int(amount)], line)
         }
         "LocalDate::plus" | "LocalDate::minus" => {
             let (y, m, d) = extract_date(args.first()?)?;
@@ -1005,53 +1019,100 @@ fn temporal_to_epoch_sec_nano(v: &Value) -> Option<(i64, u32)> {
     }
 }
 
-fn chrono_between(unit: &str, a: Option<&Value>, b: Option<&Value>) -> i64 {
-    let (Some(a), Some(b)) = (a, b) else {
-        return 0;
+/// `ChronoUnit.HALF_DAYS` を表示したときの `HalfDays`
+pub(crate) fn unit_display_name(unit: &str) -> String {
+    let word = |w: &str| format!("{}{}", &w[..1], w[1..].to_lowercase());
+    unit.split('_').map(word).collect()
+}
+
+/// 日付と、その日の0時からのナノ秒。日付を持たない型では `None`
+fn date_and_nanos(v: &Value) -> Option<((i32, u8, u8), i128)> {
+    let nanos = |h: u8, m: u8, s: u8, n: u32| {
+        (i128::from(h) * 3600 + i128::from(m) * 60 + i128::from(s)) * 1_000_000_000 + i128::from(n)
     };
-    match unit {
-        "YEARS" => {
-            if let (Some((y1, m1, d1)), Some((y2, m2, d2))) = (extract_date(a), extract_date(b)) {
-                let mut yrs = (y2 - y1) as i64;
-                if yrs > 0 && (m2, d2) < (m1, d1) {
-                    yrs -= 1;
-                } else if yrs < 0 && (m2, d2) > (m1, d1) {
-                    yrs += 1;
-                }
-                return yrs;
-            }
-            0
-        }
-        "MONTHS" => {
-            if let (Some((y1, m1, d1)), Some((y2, m2, d2))) = (extract_date(a), extract_date(b)) {
-                let mut mos = ((y2 - y1) * 12 + (m2 as i32 - m1 as i32)) as i64;
-                if mos > 0 && d2 < d1 {
-                    mos -= 1;
-                } else if mos < 0 && d2 > d1 {
-                    mos += 1;
-                }
-                return mos;
-            }
-            0
-        }
-        _ => {
-            let (Some((s1, n1)), Some((s2, n2))) =
-                (temporal_to_epoch_sec_nano(a), temporal_to_epoch_sec_nano(b))
-            else {
-                return 0;
-            };
-            let diff_sec = s2 - s1;
-            match unit {
-                "DAYS" => diff_sec / 86400,
-                "WEEKS" => diff_sec / (7 * 86400),
-                "HOURS" => diff_sec / 3600,
-                "MINUTES" => diff_sec / 60,
-                "SECONDS" => diff_sec,
-                "MILLIS" => diff_sec * 1000 + (n2 as i64 - n1 as i64) / 1_000_000,
-                _ => diff_sec,
-            }
-        }
+    match v {
+        Value::Native(NativeValue::LocalDate { year, month, day }) => Some(((*year, *month, *day), 0)),
+        Value::Native(
+            NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano }
+            | NativeValue::ZonedDateTime { year, month, day, hour, minute, second, nano, .. },
+        ) => Some(((*year, *month, *day), nanos(*hour, *minute, *second, *nano))),
+        _ => None,
     }
+}
+
+/// 2つの日時の間の月数。1か月に満たない分は切り捨てる
+fn months_between(a: &Value, b: &Value) -> Option<i64> {
+    let index = |year: i32, month: u8| i64::from(year) * 12 + i64::from(month);
+    if let (
+        Value::Native(NativeValue::YearMonth { year: y1, month: m1 }),
+        Value::Native(NativeValue::YearMonth { year: y2, month: m2 }),
+    ) = (a, b)
+    {
+        return Some(index(*y2, *m2) - index(*y1, *m1));
+    }
+    let (((y1, m1, d1), t1), ((y2, m2, d2), t2)) = (date_and_nanos(a)?, date_and_nanos(b)?);
+    let months = index(y2, m2) - index(y1, m1);
+    Some(if months > 0 && (d2, t2) < (d1, t1) {
+        months - 1
+    } else if months < 0 && (d2, t2) > (d1, t1) {
+        months + 1
+    } else {
+        months
+    })
+}
+
+/// `ChronoUnit.between` の結果。その型で使えない単位では `None`
+fn chrono_between(unit: &str, a: &Value, b: &Value) -> Option<i64> {
+    let months = match unit {
+        "MONTHS" => 1,
+        "YEARS" => 12,
+        "DECADES" => 120,
+        "CENTURIES" => 1200,
+        _ => 0,
+    };
+    if months > 0 {
+        if let (Value::Native(NativeValue::Year(y1)), Value::Native(NativeValue::Year(y2))) = (a, b) {
+            return (months >= 12).then(|| i64::from(y2 - y1) / (months / 12));
+        }
+        return Some(months_between(a, b)? / months);
+    }
+    let seconds: i128 = match unit {
+        "WEEKS" => 7 * 86400,
+        "DAYS" => 86400,
+        "HALF_DAYS" => 12 * 3600,
+        "HOURS" => 3600,
+        "MINUTES" => 60,
+        "SECONDS" => 1,
+        _ => 0,
+    };
+    let unit_nanos = match unit {
+        "MILLIS" => 1_000_000,
+        "MICROS" => 1000,
+        "NANOS" => 1,
+        _ => seconds * 1_000_000_000,
+    };
+    let is_date_unit = matches!(unit, "WEEKS" | "DAYS");
+    let is_supported = match a {
+        Value::Native(NativeValue::LocalDate { .. }) => is_date_unit,
+        Value::Native(NativeValue::LocalTime { .. }) => !is_date_unit,
+        Value::Native(NativeValue::Instant { .. }) => unit != "WEEKS",
+        _ => true,
+    };
+    if !is_supported {
+        return None;
+    }
+    let total = |v: &Value| match date_and_nanos(v) {
+        Some(((y, m, d), nanos)) => Some(i128::from(days_from_civil(y, m, d)) * 86_400_000_000_000 + nanos),
+        None => temporal_to_epoch_sec_nano(v).map(|(s, n)| i128::from(s) * 1_000_000_000 + i128::from(n)),
+    };
+    i64::try_from((total(b)? - total(a)?) / unit_nanos).ok()
+}
+
+/// 使えない単位を渡したときの例外
+fn unsupported_unit(vm: &mut Vm, unit: &str, line: u32) -> Option<Result<Value, VmOutcome>> {
+    let message = format!("Unsupported unit: {}", unit_display_name(unit));
+    let outcome = vm.raise_exception("UnsupportedTemporalTypeException", message, line);
+    Some(outcome.map_or(Ok(Value::Null), Err))
 }
 
 /// `DateTimeFormatter` の設定。書式の文字列の先頭に付けて持ち運ぶ

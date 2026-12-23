@@ -27251,6 +27251,658 @@ class Main {
 "#,
         expected_output: "[2, 1000, 2, true, true, -1]\nInteger\nint\nInteger\nInteger\n[true, 6]\n[null]\n",
     },
+    PositiveCase {
+        name: "issue195_varargs_overload",
+        source: r#"
+class Main {
+
+    static void f(Object o) {
+        System.out.println("Object");
+    }
+
+    static void f(Object... o) {
+        System.out.println("varargs");
+    }
+
+    static void g(int a) {
+        System.out.println("int");
+    }
+
+    static void g(int... a) {
+        System.out.println("ints" + a.length);
+    }
+
+    static void call() {
+        f("a");
+        f("a", "b");
+        f();
+        g(1);
+        g(1, 2);
+        g();
+        g(new int[] {1});
+    }
+
+    public static void main(String[] args) {
+        call();
+    }
+
+}
+"#,
+        expected_output: "Object\nvarargs\nvarargs\nint\nints2\nints0\nints1\n",
+    },
+    PositiveCase {
+        name: "issue195_varargs_places",
+        source: r#"
+import java.util.function.*;
+
+class Util {
+
+    static int max(int first, int... rest) {
+        int m = first;
+        for (int r : rest) m = Math.max(m, r);
+        return m;
+    }
+
+    static int twice(int a) {
+        return max(a) * 2;
+    }
+
+    int instance(int a) {
+        return max(a, 1) + count("x");
+    }
+
+    private int count(String... s) {
+        return s.length;
+    }
+
+    static final int BASE = max(7);
+
+    Util() {
+        System.out.println("new " + max(3) + count("a"));
+    }
+
+}
+
+interface Shape {
+
+    static int total(int... v) {
+        return v.length;
+    }
+
+    static int one() {
+        return total(1);
+    }
+
+    default int two() {
+        return total(1, 2);
+    }
+
+}
+
+record Rec(int a) {
+
+    static Rec of(int... v) {
+        return new Rec(v[0]);
+    }
+
+    static Rec make() {
+        return of(9);
+    }
+
+}
+
+enum Level {
+
+    LOW, HIGH;
+
+    static int size(Level... l) {
+        return l.length;
+    }
+
+    static int check() {
+        return size(LOW);
+    }
+
+}
+
+class Child extends Util {
+
+    static int inherited() {
+        return max(5);
+    }
+
+}
+
+class Main {
+
+    static class Inner {
+        static int go() {
+            return add(1);
+        }
+    }
+
+    static int add(int... v) {
+        return v.length;
+    }
+
+    static int lambda() {
+        Supplier<Integer> s = () -> add(1);
+        return s.get();
+    }
+
+    public static void main(String[] args) {
+
+        System.out.println(Util.twice(4) + " " + new Util().instance(5) + " " + Util.BASE);
+
+        System.out.println(Shape.one() + " " + new Shape() {}
+        .two() + " " + Rec.make() + " " + Level.check());
+
+        System.out.println(Child.inherited() + " " + Inner.go() + " " + lambda());
+
+    }
+
+}
+"#,
+        expected_output: "new 31\n8 6 7\n1 2 Rec[a=9] 1\n5 1 1\n",
+    },
+    PositiveCase {
+        name: "issue195_varargs_static",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static void before() {
+        show("a");
+        show(1, 2);
+        show();
+        sum(1);
+        show((Object) null);
+        show(new Object[] {1, 2});
+    }
+
+    static void show(Object... r) {
+        System.out.println(r.length + Arrays.toString(r));
+    }
+
+    static int sum(int... v) {
+        int s = 0;
+        for (int i : v) s += i;
+        System.out.println(s);
+        return s;
+    }
+
+    static void names(String first, String... rest) {
+        System.out.println(first + rest.length);
+    }
+
+    static <T> List<T> listOf(T... items) {
+        return new ArrayList<>(Arrays.asList(items));
+    }
+
+    static int recurse(int... v) {
+        return v.length == 0 ? 0 : v[0] + recurse(Arrays.copyOfRange(v, 1, v.length));
+    }
+
+    static void after() {
+        show("b");
+        show('c', 2.5, null);
+        sum(1, 2, 3);
+        sum(new int[] {4, 5});
+        System.out.println(listOf("z") + " " + listOf(1, 2));
+        System.out.println(recurse(1, 2, 3));
+    }
+
+    static long wide(long... v) {
+        return v.length;
+    }
+
+    static String mix(String f, Object... a) {
+        return String.format(f, a);
+    }
+
+    static void more() {
+        System.out.println(wide(1) + wide(1, 2L));
+        System.out.println(mix("%s-%d", "k", 3));
+        System.out.println(mix("plain"));
+    }
+
+    public static void main(String[] args) {
+        before();
+        after();
+        more();
+        show("m");
+    }
+
+}
+"#,
+        expected_output: "1[a]\n2[1, 2]\n0[]\n1\n1[null]\n2[1, 2]\n1[b]\n3[c, 2.5, null]\n6\n9\n[z] [1, 2]\n6\n3\nk-3\nplain\n1[m]\n",
+    },
+    PositiveCase {
+        name: "issue195_varargs_super",
+        source: r#"
+interface Logger2 {
+
+    default int log(String f, Object... a) {
+        System.out.println(f + a.length);
+        return a.length;
+    }
+
+}
+
+class Impl implements Logger2 {
+
+    public int log(String f, Object... a) {
+        return Logger2.super.log(f) + Logger2.super.log(f, 1) + Logger2.super.log(f, a);
+    }
+
+}
+
+class Outer {
+
+    static class In {
+
+        static int n(int... v) {
+            return v.length;
+        }
+
+        static <T> T first(T... v) {
+            return v[0];
+        }
+
+    }
+
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(new Impl().log("x", 1, 2, 3));
+
+        System.out.println(Outer.In.n() + Outer.In.n(1) + Outer.In.n(1, 2) + Outer.In.n(new int[] {1, 2, 3}));
+
+        String s = Outer.In.first("a", "b");
+
+        System.out.println(s.length() + Outer.In.first("abc").length());
+
+    }
+
+}
+"#,
+        expected_output: "x0\nx1\nx3\n4\n6\n4\n",
+    },
+    PositiveCase {
+        name: "issue196_chrono_types",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(ChronoUnit.MONTHS.between(YearMonth.of(2024, 1), YearMonth.of(2025, 3)) + " " + ChronoUnit.YEARS.between(YearMonth.of(2024, 3), YearMonth.of(2026, 1)));
+
+        System.out.println(ChronoUnit.YEARS.between(Year.of(2020), Year.of(2025)) + " " + ChronoUnit.DECADES.between(Year.of(2020), Year.of(2001)));
+
+        LocalDateTime a = LocalDateTime.of(2024, 1, 31, 10, 0), b = LocalDateTime.of(2026, 1, 31, 9, 59);
+
+        System.out.println(ChronoUnit.YEARS.between(a, b) + " " + ChronoUnit.MONTHS.between(a, b) + " " + ChronoUnit.MONTHS.between(b, a) + " " + ChronoUnit.DAYS.between(a, b));
+
+        ZoneId z = ZoneId.of("Asia/Tokyo");
+
+        System.out.println(ChronoUnit.MONTHS.between(ZonedDateTime.of(a, z), ZonedDateTime.of(b, z)) + " " + ChronoUnit.HOURS.between(ZonedDateTime.of(a, z), ZonedDateTime.of(b, z)));
+
+        System.out.println(ChronoUnit.MONTHS.between(LocalDate.of(2024, 3, 31), LocalDate.of(2024, 2, 29)) + " " + ChronoUnit.MONTHS.between(LocalDate.of(2024, 1, 31), LocalDate.of(2024, 2, 29)));
+
+        System.out.println(ChronoUnit.MILLIS.between(LocalTime.of(1, 0, 0, 999_999_999), LocalTime.of(1, 0, 2)) + " " + ChronoUnit.DAYS.between(Instant.ofEpochSecond(0), Instant.ofEpochSecond(200000)));
+
+        System.out.println(a.plus(2, ChronoUnit.HOURS) + " " + a.minus(1, ChronoUnit.HALF_DAYS) + " " + a.plus(1, ChronoUnit.MONTHS) + " " + a.plus(3, ChronoUnit.WEEKS));
+
+        System.out.println(LocalTime.of(23, 0).plus(90, ChronoUnit.MINUTES) + " " + LocalTime.of(1, 0).minus(5, ChronoUnit.SECONDS));
+
+        try {
+            ChronoUnit.HOURS.between(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 2));
+        } catch (DateTimeException e) {
+            System.out.println(e.getMessage());
+        }
+
+        try {
+            LocalTime.of(1, 0).plus(1, ChronoUnit.DAYS);
+        } catch (DateTimeException e) {
+            System.out.println(e);
+        }
+
+    }
+
+}
+"#,
+        expected_output: "14 1\n5 -1\n1 23 -23 730\n23 17543\n-1 0\n1000 2\n2024-01-31T12:00 2024-01-30T22:00 2024-02-29T10:00 2024-02-21T10:00\n00:30 00:59:55\nUnsupported unit: Hours\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Days\n",
+    },
+    PositiveCase {
+        name: "issue196_chrono_unit",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.*;
+
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        for (ChronoUnit u : List.of(ChronoUnit.DAYS, ChronoUnit.HOURS, ChronoUnit.MINUTES, ChronoUnit.SECONDS, ChronoUnit.WEEKS, ChronoUnit.MONTHS, ChronoUnit.YEARS)) System.out.println(u + " " + u.name());
+
+        System.out.println("単位: " + ChronoUnit.DAYS + String.format(" %s", ChronoUnit.MILLIS) + String.valueOf(ChronoUnit.DECADES) + ChronoUnit.DAYS.toString() + List.of(ChronoUnit.NANOS));
+
+        LocalDateTime a = LocalDateTime.of(2000, 1, 31, 10, 0), b = LocalDateTime.of(2125, 3, 1, 9, 59, 30, 5000);
+
+        for (ChronoUnit u : new ChronoUnit[] {ChronoUnit.HALF_DAYS, ChronoUnit.DAYS, ChronoUnit.WEEKS, ChronoUnit.HOURS, ChronoUnit.DECADES, ChronoUnit.CENTURIES, ChronoUnit.MICROS}) System.out.println(u + " " + u.between(a, b) + " " + u.between(b, a));
+
+        System.out.println(ChronoUnit.NANOS.between(LocalTime.of(1, 0), LocalTime.of(1, 1)));
+
+        System.out.println(LocalDate.of(2024, 2, 29).plus(1, ChronoUnit.DECADES) + " " + LocalDate.of(2024, 2, 29).minus(1, ChronoUnit.CENTURIES));
+
+        try {
+            LocalDate.of(2024, 1, 1).plus(1, ChronoUnit.HOURS);
+        } catch (UnsupportedTemporalTypeException e) {
+            System.out.println(e.getMessage());
+        }
+
+        Map<ChronoUnit, Integer> m = new HashMap<>();
+        m.put(ChronoUnit.DAYS, 1);
+        System.out.println(m + " " + m.get(ChronoUnit.DAYS) + (ChronoUnit.DAYS == ChronoUnit.HOURS));
+
+    }
+
+}
+"#,
+        expected_output: "Days DAYS\nHours HOURS\nMinutes MINUTES\nSeconds SECONDS\nWeeks WEEKS\nMonths MONTHS\nYears YEARS\n単位: Days MillisDecadesDays[Nanos]\nHalfDays 91369 -91369\nDays 45684 -45684\nWeeks 6526 -6526\nHours 1096439 -1096439\nDecades 12 -12\nCenturies 1 -1\nMicros 3947183970000005 -3947183970000005\n60000000000\n2034-02-28 1924-02-29\nUnsupported unit: Hours\n{Days=1} 1false\n",
+    },
+    PositiveCase {
+        name: "issue195_varargs_overload",
+        source: r#"
+class Main {
+
+    static void f(Object o) {
+        System.out.println("Object");
+    }
+
+    static void f(Object... o) {
+        System.out.println("varargs");
+    }
+
+    static void g(int a) {
+        System.out.println("int");
+    }
+
+    static void g(int... a) {
+        System.out.println("ints" + a.length);
+    }
+
+    static void call() {
+        f("a");
+        f("a", "b");
+        f();
+        g(1);
+        g(1, 2);
+        g();
+        g(new int[] {1});
+    }
+
+    public static void main(String[] args) {
+        call();
+    }
+
+}
+"#,
+        expected_output: "Object\nvarargs\nvarargs\nint\nints2\nints0\nints1\n",
+    },
+    PositiveCase {
+        name: "issue195_varargs_places",
+        source: r#"
+import java.util.function.*;
+
+class Util {
+
+    static int max(int first, int... rest) {
+        int m = first;
+        for (int r : rest) m = Math.max(m, r);
+        return m;
+    }
+
+    static int twice(int a) {
+        return max(a) * 2;
+    }
+
+    int instance(int a) {
+        return max(a, 1) + count("x");
+    }
+
+    private int count(String... s) {
+        return s.length;
+    }
+
+    static final int BASE = max(7);
+
+    Util() {
+        System.out.println("new " + max(3) + count("a"));
+    }
+
+}
+
+interface Shape {
+
+    static int total(int... v) {
+        return v.length;
+    }
+
+    static int one() {
+        return total(1);
+    }
+
+    default int two() {
+        return total(1, 2);
+    }
+
+}
+
+record Rec(int a) {
+
+    static Rec of(int... v) {
+        return new Rec(v[0]);
+    }
+
+    static Rec make() {
+        return of(9);
+    }
+
+}
+
+enum Level {
+
+    LOW, HIGH;
+
+    static int size(Level... l) {
+        return l.length;
+    }
+
+    static int check() {
+        return size(LOW);
+    }
+
+}
+
+class Child extends Util {
+
+    static int inherited() {
+        return max(5);
+    }
+
+}
+
+class Main {
+
+    static class Inner {
+        static int go() {
+            return add(1);
+        }
+    }
+
+    static int add(int... v) {
+        return v.length;
+    }
+
+    static int lambda() {
+        Supplier<Integer> s = () -> add(1);
+        return s.get();
+    }
+
+    public static void main(String[] args) {
+
+        System.out.println(Util.twice(4) + " " + new Util().instance(5) + " " + Util.BASE);
+
+        System.out.println(Shape.one() + " " + new Shape() {}
+        .two() + " " + Rec.make() + " " + Level.check());
+
+        System.out.println(Child.inherited() + " " + Inner.go() + " " + lambda());
+
+    }
+
+}
+"#,
+        expected_output: "new 31\n8 6 7\n1 2 Rec[a=9] 1\n5 1 1\n",
+    },
+    PositiveCase {
+        name: "issue195_varargs_static",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static void before() {
+        show("a");
+        show(1, 2);
+        show();
+        sum(1);
+        show((Object) null);
+        show(new Object[] {1, 2});
+    }
+
+    static void show(Object... r) {
+        System.out.println(r.length + Arrays.toString(r));
+    }
+
+    static int sum(int... v) {
+        int s = 0;
+        for (int i : v) s += i;
+        System.out.println(s);
+        return s;
+    }
+
+    static void names(String first, String... rest) {
+        System.out.println(first + rest.length);
+    }
+
+    static <T> List<T> listOf(T... items) {
+        return new ArrayList<>(Arrays.asList(items));
+    }
+
+    static int recurse(int... v) {
+        return v.length == 0 ? 0 : v[0] + recurse(Arrays.copyOfRange(v, 1, v.length));
+    }
+
+    static void after() {
+        show("b");
+        show('c', 2.5, null);
+        sum(1, 2, 3);
+        sum(new int[] {4, 5});
+        System.out.println(listOf("z") + " " + listOf(1, 2));
+        System.out.println(recurse(1, 2, 3));
+    }
+
+    static long wide(long... v) {
+        return v.length;
+    }
+
+    static String mix(String f, Object... a) {
+        return String.format(f, a);
+    }
+
+    static void more() {
+        System.out.println(wide(1) + wide(1, 2L));
+        System.out.println(mix("%s-%d", "k", 3));
+        System.out.println(mix("plain"));
+    }
+
+    public static void main(String[] args) {
+        before();
+        after();
+        more();
+        show("m");
+    }
+
+}
+"#,
+        expected_output: "1[a]\n2[1, 2]\n0[]\n1\n1[null]\n2[1, 2]\n1[b]\n3[c, 2.5, null]\n6\n9\n[z] [1, 2]\n6\n3\nk-3\nplain\n1[m]\n",
+    },
+    PositiveCase {
+        name: "issue195_varargs_super",
+        source: r#"
+interface Logger2 {
+
+    default int log(String f, Object... a) {
+        System.out.println(f + a.length);
+        return a.length;
+    }
+
+}
+
+class Impl implements Logger2 {
+
+    public int log(String f, Object... a) {
+        return Logger2.super.log(f) + Logger2.super.log(f, 1) + Logger2.super.log(f, a);
+    }
+
+}
+
+class Outer {
+
+    static class In {
+
+        static int n(int... v) {
+            return v.length;
+        }
+
+        static <T> T first(T... v) {
+            return v[0];
+        }
+
+    }
+
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(new Impl().log("x", 1, 2, 3));
+
+        System.out.println(Outer.In.n() + Outer.In.n(1) + Outer.In.n(1, 2) + Outer.In.n(new int[] {1, 2, 3}));
+
+        String s = Outer.In.first("a", "b");
+
+        System.out.println(s.length() + Outer.In.first("abc").length());
+
+    }
+
+}
+"#,
+        expected_output: "x0\nx1\nx3\n4\n6\n4\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -40615,6 +41267,116 @@ class Main {
 
         }
 
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue195_varargs_missing_first",
+        source: r#"
+class Main {
+
+    static void f(String a, int... v) {
+    }
+
+    static void g() {
+        f();
+    }
+
+    public static void main(String[] args) {
+        g();
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue195_varargs_type",
+        source: r#"
+class Main {
+
+    static void f(int... v) {
+    }
+
+    static void g() {
+        f("a");
+    }
+
+    public static void main(String[] args) {
+        g();
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue196_unit_as_string",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        LocalTime t = LocalTime.of(1, 0).plus(1, "HOURS");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue196_unknown_unit",
+        source: r#"
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(ChronoUnit.DAY);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue195_varargs_missing_first",
+        source: r#"
+class Main {
+
+    static void f(String a, int... v) {
+    }
+
+    static void g() {
+        f();
+    }
+
+    public static void main(String[] args) {
+        g();
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue195_varargs_type",
+        source: r#"
+class Main {
+
+    static void f(int... v) {
+    }
+
+    static void g() {
+        f("a");
+    }
+
+    public static void main(String[] args) {
+        g();
     }
 
 }

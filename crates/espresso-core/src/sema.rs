@@ -4469,7 +4469,8 @@ impl Analyzer {
                     if q == "ChronoUnit"
                         && matches!(
                             name.as_str(),
-                            "DAYS" | "HOURS" | "MINUTES" | "SECONDS" | "MILLIS" | "WEEKS" | "MONTHS" | "YEARS"
+                            "NANOS" | "MICROS" | "MILLIS" | "SECONDS" | "MINUTES" | "HOURS" | "HALF_DAYS" | "DAYS" | "WEEKS" | "MONTHS"
+                                | "YEARS" | "DECADES" | "CENTURIES"
                         )
                     {
                         return TypedExpr {
@@ -6250,17 +6251,16 @@ impl Analyzer {
                                     ty: Type::Class(cur_cid),
                                     line,
                                 });
-                                for (i, a) in typed_args.into_iter().enumerate() {
-                                    let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
-                                    let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
-                                    final_args.push(self.coerce_argument(
-                                        a,
-                                        target_ty,
-                                        (minfo.func_id, i),
-                                        arg_span,
-                                        &format!("{}.super.{} の引数", root, name),
-                                    ));
-                                }
+                                let context = format!("{}.super.{} の引数", root, name);
+                                final_args.extend(self.coerce_call_args(
+                                    minfo.func_id,
+                                    typed_args,
+                                    args,
+                                    &minfo.params,
+                                    minfo.is_varargs,
+                                    &context,
+                                    line,
+                                ));
                                 return TypedExpr {
                                     kind: TypedExprKind::CallUser {
                                         func_id: minfo.func_id,
@@ -6299,18 +6299,9 @@ impl Analyzer {
                             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                             if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
                                 self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
-                    let mut final_args = Vec::with_capacity(typed_args.len());
-                                for (i, a) in typed_args.into_iter().enumerate() {
-                                    let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
-                                    let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
-                                    final_args.push(self.coerce_argument(
-                                        a,
-                                        target_ty,
-                                        (minfo.func_id, i),
-                                        arg_span,
-                                        &format!("{}.{} の引数", self.classes[cid as usize].name, name),
-                                    ));
-                                }
+                                let context = format!("{}.{} の引数", self.classes[cid as usize].name, name);
+                                let final_args =
+                                    self.coerce_call_args(minfo.func_id, typed_args, args, &minfo.params, minfo.is_varargs, &context, line);
                                 return TypedExpr {
                                     kind: TypedExprKind::CallUser {
                                         func_id: minfo.func_id,
@@ -8116,18 +8107,9 @@ impl Analyzer {
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                 if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
                     self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
-                    let mut final_args = Vec::with_capacity(typed_args.len());
-                    for (i, a) in typed_args.into_iter().enumerate() {
-                        let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
-                        let arg_span = args.get(i).map(|e| e.span).unwrap_or(span);
-                        final_args.push(self.coerce_argument(
-                            a,
-                            target_ty,
-                            (minfo.func_id, i),
-                            arg_span,
-                            &format!("{}.{} の引数", self.classes[cid as usize].name, name),
-                        ));
-                    }
+                    let context = format!("{}.{} の引数", self.classes[cid as usize].name, name);
+                    let final_args =
+                        self.coerce_call_args(minfo.func_id, typed_args, args, &minfo.params, minfo.is_varargs, &context, line);
                     let ret_ty = if minfo.return_type == Type::Any {
                         minfo
                             .params
@@ -14751,6 +14733,11 @@ impl Analyzer {
             {
                 Type::Builtin(BuiltinClass::LocalDate)
             }
+            (BuiltinClass::LocalTime | BuiltinClass::LocalDateTime, "plus" | "minus")
+                if call_args.get(2).is_some_and(|unit| unit.ty == Type::Builtin(BuiltinClass::ChronoUnit)) =>
+            {
+                Type::Builtin(bc)
+            }
             (BuiltinClass::LocalDate, "atStartOfDay" | "atTime") => {
                 Type::Builtin(BuiltinClass::LocalDateTime)
             }
@@ -14832,6 +14819,7 @@ impl Analyzer {
             (BuiltinClass::Month, "getValue" | "length") => Type::Int,
             (BuiltinClass::Month, "name") => Type::String,
             (BuiltinClass::ChronoUnit, "between") => Type::Long,
+            (BuiltinClass::ChronoUnit, "name") if args.is_empty() => Type::String,
             (BuiltinClass::Pattern, "matcher") => Type::Builtin(BuiltinClass::Matcher),
             (BuiltinClass::Pattern, "pattern") => Type::String,
             (BuiltinClass::Pattern, "flags") => Type::Int,

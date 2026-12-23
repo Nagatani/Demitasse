@@ -460,7 +460,7 @@ impl NativeValue {
             },
             NativeValue::UsedStream | NativeValue::SharedStream(_) => "<Stream>".to_string(),
             NativeValue::Month(m) => month_name(*m).to_string(),
-            NativeValue::ChronoUnit(u) => u.clone(),
+            NativeValue::ChronoUnit(u) => crate::stdlib_time::unit_display_name(u),
             NativeValue::Pattern { pattern, .. } => pattern.clone(),
             NativeValue::Matcher(rc) => format!("Matcher[pattern={}]", rc.borrow().pattern),
             NativeValue::Scanner(_) => "java.util.Scanner".to_string(),
