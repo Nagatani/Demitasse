@@ -42,7 +42,8 @@ async function runJdk({ files, stdin }) {
     const javac = await exec("javac", ["-J-Duser.language=ja", "-J-Dstderr.encoding=UTF-8", "-encoding", "UTF-8", ...names], dir);
     if (javac.code !== 0) return { status: "compile_error", output: "", error: javac.err.trimEnd() };
     const encodings = ["stdin", "stdout", "stderr"].map((name) => `-D${name}.encoding=UTF-8`);
-    const java = await exec("java", ["-Duser.language=ja", "-Duser.country=JP", ...encodings, "-cp", dir, "Main"], dir, stdin);
+    // スタックの既定の大きさは環境によって違うので、深い再帰のために大きくする
+    const java = await exec("java", ["-Xss16m", "-Duser.language=ja", "-Duser.country=JP", ...encodings, "-cp", dir, "Main"], dir, stdin);
     // スタックトレースの「at …」の行は、環境によって変わるので省く
     const error = java.err.replace(/^\t(at |\.\.\. ).*\n?/gm, "");
     const thrown = error.match(/^Exception in thread "[^"]*" ([\w.$]+)/m);
