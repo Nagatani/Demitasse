@@ -23509,6 +23509,345 @@ class Main {
 "#,
         expected_output: "{a=5}\n12\n3\n3\na{a=5}\n6\n[1, 4, 9] 10\nA{a=9}\nx2\no1\nnull\nNPE\ntrue\n2\nsup\n",
     },
+    PositiveCase {
+        name: "issue178_enum_record",
+        source: r#"
+enum Op {
+    ADD, SUB;
+    int apply(int a) {
+        return apply(this, a, 1);
+    }
+    private static int apply(Op o, int a, int b) {
+        return o == ADD ? a + b : a - b;
+    }
+}
+
+record P(int x) {
+    P move(int d) {
+        return move(this, d);
+    }
+    private static P move(P p, int d) {
+        return new P(p.x + d);
+    }
+}
+
+interface Shape {
+    double area();
+    default String info() {
+        return info(this, "s");
+    }
+    static String info(Shape s, String p) {
+        return p + s.area();
+    }
+}
+
+class Sq implements Shape {
+    public double area() {
+        return 4;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(Op.ADD.apply(3) + Op.SUB.apply(3) + " " + new P(1).move(4) + new Sq().info() + Shape.info(new Sq(), "t"));
+    }
+}
+"#,
+        expected_output: "6 P[x=5]s4.0t4.0\n",
+    },
+    PositiveCase {
+        name: "issue178_generic_tree",
+        source: r#"
+class Tree<T extends Comparable<T>> {
+
+    static class Node<T> {
+        T v;
+        Node<T> l, r;
+        Node(T v) {
+            this.v = v;
+        }
+    }
+
+    Node<T> root;
+
+    void add(T v) {
+        root = add(root, v);
+    }
+
+    private static <T extends Comparable<T>> Node<T> add(Node<T> n, T v) {
+        if (n == null) return new Node<>(v);
+        if (v.compareTo(n.v) < 0) n.l = add(n.l, v);
+        else n.r = add(n.r, v);
+        return n;
+    }
+
+    int size() {
+        return size(root);
+    }
+
+    private static <T> int size(Node<T> n) {
+        return n == null ? 0 : size(n.l) + 1 + size(n.r);
+    }
+
+}
+
+class Main {
+    public static void main(String[] args) {
+        Tree<String> t = new Tree<>();
+        t.add("b");
+        t.add("a");
+        t.add("c");
+        System.out.println(t.size() + t.root.l.v);
+    }
+}
+"#,
+        expected_output: "3a\n",
+    },
+    PositiveCase {
+        name: "issue178_mixed",
+        source: r#"
+import java.util.function.*;
+
+class Vec {
+
+    final int x;
+    Vec(int x) {
+        this.x = x;
+    }
+
+    Vec plus(Vec o) {
+        return plus(this, o);
+    }
+    static Vec plus(Vec a, Vec b) {
+        return new Vec(a.x + b.x);
+    }
+
+    static String show(Object o) {
+        return "obj";
+    }
+    String show(String s) {
+        return "str" + x;
+    }
+    static String show(int... v) {
+        return "ints" + v.length;
+    }
+    String show(int i) {
+        return "int" + i + show(1, 2);
+    }
+
+    class In {
+        String go() {
+            return show("a") + show(2.5) + plus(new Vec(1)).x;
+        }
+    }
+
+    static class SIn {
+        int go() {
+            return plus(new Vec(1), new Vec(2)).x;
+        }
+    }
+
+    Supplier<Vec> lazy() {
+        return () -> plus(this, this);
+    }
+    Runnable anon() {
+        return new Runnable() {
+            public void run() {
+                System.out.println(show("q") + show('c', 'd') + plus(Vec.this, new Vec(9)).x);
+            }
+        };
+    }
+
+}
+
+class Sub extends Vec {
+    Sub(int x) {
+        super(x);
+    }
+    String t() {
+        return show("z") + show(true) + plus(this).x + plus(this, this).x;
+    }
+}
+
+class Main {
+
+    static int twice(int x) {
+        return x * 2;
+    }
+    String twice(String s) {
+        return s + s;
+    }
+
+    public static void main(String[] args) {
+
+        Vec a = new Vec(3), b = new Vec(4);
+        System.out.println(a.plus(b).x + " " + Vec.plus(a, a).x + " " + a.plus(b, b).x);
+
+        System.out.println(a.show("s") + a.show(1) + a.show(1.5) + Vec.show(1, 2, 3));
+
+        System.out.println(a.new In().go() + new Vec.SIn().go() + a.lazy().get().x + new Sub(6).t());
+        a.anon().run();
+
+        System.out.println(twice(4) + new Main().twice("m") + new Main().twice(5));
+
+    }
+
+}
+"#,
+        expected_output: "7 6 8\nstr3int1ints2objints3\nstr3obj436str6obj1212\nstr3ints212\n8mm10\n",
+    },
+    PositiveCase {
+        name: "issue178_person",
+        source: r#"
+import java.util.*;
+
+class Person implements Comparable<Person> {
+
+    String n;
+    int a;
+    Person(String n, int a) {
+        this.n = n;
+        this.a = a;
+    }
+
+    public int compareTo(Person o) {
+        return compare(this, o);
+    }
+    static int compare(Person x, Person y) {
+        return Integer.compare(x.a, y.a);
+    }
+    int compare(Person o) {
+        return compare(this, o);
+    }
+
+    boolean equals(Person p) {
+        return p.n.equals(n);
+    }
+    static boolean equals(Person p, Person q) {
+        return p.equals(q);
+    }
+
+}
+
+class Main {
+    public static void main(String[] args) {
+        List<Person> l = new ArrayList<>(List.of(new Person("b", 2), new Person("a", 1)));
+        Collections.sort(l);
+        System.out.println(l.get(0).n + l.get(0).compare(l.get(1)) + Person.compare(l.get(1), l.get(0)) + Person.equals(l.get(0), l.get(1)));
+    }
+}
+"#,
+        expected_output: "a-11false\n",
+    },
+    PositiveCase {
+        name: "issue178_private_overload",
+        source: r#"
+class Counter {
+    private int n;
+    public void add(int k) {
+        n = add(n, k);
+    }
+    private int add(int a, int b) {
+        return a + b;
+    }
+    int n() {
+        return n;
+    }
+}
+
+class Bank {
+    private double b;
+    public boolean pay(double x) {
+        return pay(x, "cash");
+    }
+    private boolean pay(double x, String how) {
+        b += x;
+        System.out.println(how + b);
+        return true;
+    }
+    static String f(int i) {
+        return "int";
+    }
+    private static String f(long l) {
+        return "long";
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Counter c = new Counter();
+        c.add(3);
+        c.add(4);
+        System.out.println(c.n());
+        System.out.println(new Bank().pay(2.5));
+    }
+}
+"#,
+        expected_output: "7\ncash2.5\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue178_tree",
+        source: r#"
+class Tree {
+
+    static class Node {
+        int key;
+        Node left, right;
+        Node(int key) {
+            this.key = key;
+        }
+    }
+
+    private Node root;
+
+    void insert(int k) {
+        root = insert(root, k);
+    }
+
+    private static Node insert(Node n, int k) {
+        if (n == null) return new Node(k);
+        if (k < n.key) n.left = insert(n.left, k);
+        else n.right = insert(n.right, k);
+        return n;
+    }
+
+    int height() {
+        return height(root);
+    }
+
+    private static int height(Node n) {
+        return n == null ? 0 : 1 + Math.max(height(n.left), height(n.right));
+    }
+
+    boolean contains(int k) {
+        return this.contains(root, k);
+    }
+
+    private boolean contains(Node n, int k) {
+        return n != null && (n.key == k || contains(k < n.key ? n.left : n.right, k));
+    }
+
+    public String toString() {
+        return toString(root);
+    }
+
+    private static String toString(Node n) {
+        return n == null ? "" : toString(n.left) + n.key + " " + toString(n.right);
+    }
+
+}
+
+class Main {
+    public static void main(String[] args) {
+        Tree t = new Tree();
+        for (int k : new int[] {5, 2, 8, 1}) t.insert(k);
+        System.out.println(t + "" + t.height() + t.contains(8) + t.contains(7));
+        System.out.println(t.toString());
+    }
+}
+"#,
+        expected_output: "1 2 5 8 3truefalse\n1 2 5 8 \n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -35002,6 +35341,127 @@ class Main {
 
     }
 
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue178_enum_private",
+        source: r#"
+enum E {
+    A;
+    private int f() {
+        return 1;
+    }
+}
+
+class Main {
+    public static void main(String[] a) {
+        E.A.f();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue178_instance_from_class_name",
+        source: r#"
+class T {
+    void f(int a) {}
+    static void f(String s) {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        T.f(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue178_instance_from_static",
+        source: r#"
+class Main {
+    void f(int a) {}
+    static void f(String s) {}
+
+    public static void main(String[] a) {
+        f(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue178_no_match",
+        source: r#"
+class T {
+    void f(int a) {}
+    static void f(String s) {}
+    void g() {
+        f(true);
+    }
+}
+
+class Main {
+    public static void main(String[] a) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue178_private_hidden",
+        source: r#"
+class T {
+    public void f(int a) {}
+    private void f(String s) {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        new T().f("x");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue178_private_only",
+        source: r#"
+class T {
+    private void f(int a) {}
+    private static void f(String s) {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        new T().f(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue178_private_static_hidden",
+        source: r#"
+class T {
+    public void f(int a) {}
+    private static void f(String s) {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        new T().f("x");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue178_same_params",
+        source: r#"
+class T {
+    void f(int a) {}
+    static void f(int b) {}
+}
+
+class Main {
+    public static void main(String[] a) {
+    }
 }
 "#,
     },
