@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>対応状況 — Espresso</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./index.html">Espresso</a>
+    <nav>
+      <a href="./index.html">プレイグラウンド</a>
+      <a href="./features.html" aria-current="page">対応状況</a>
+      <a href="https://github.com/Nagatani/Espresso">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="features">
+    <h1>対応状況</h1>
+    <p>
+      同じコードを JDK 25 と Espresso で動かした結果です。JDK 25 の結果は前もって記録したもので、Espresso の結果は、このページを開いたときにブラウザで実行したものです。
+      すべての一覧は<a href="https://github.com/Nagatani/Espresso/blob/main/docs/language-support.md">サポート言語仕様</a>にあります。
+    </p>
+    <div id="filters" class="filters" role="group" aria-label="表示する項目"></div>
+    <p id="load-error" class="console-line-error" hidden></p>
+    <div id="feature-list"></div>
+  </main>
+
+  <script type="module" src="./features-page.js"></script>
+</body>
+</html>

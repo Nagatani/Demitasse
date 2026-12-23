@@ -13,9 +13,10 @@ Espresso/
 │   ├── espresso-vm/     # スタックマシン VM・標準ライブラリ実装（外部依存ゼロ）
 │   ├── espresso-wasm/   # wasm-bindgen によるブラウザ向け公開ラッパー
 │   └── espresso-cli/    # ローカル実行・検証用 CLI
-├── web/                 # 付属プレイグラウンド（HTML / CSS / ES Modules JS）
+├── web/                 # 公開サイト（プレイグラウンドと対応状況。HTML / CSS / ES Modules JS）
 ├── tools/
 │   ├── jdk-diff/        # JDK 25 と Wasm の比較ツール（Node.js）
+│   ├── site-check/      # サイトのサンプルと対応状況を JDK 25 と比べるスクリプト（Node.js）
 │   └── textbook-check/  # 入門書のコードを JDK 25 と比べるスクリプト（Python）
 └── docs/                # ドキュメント
 ```
@@ -74,6 +75,19 @@ python3 -m http.server 8080 --directory web
 
 ```bash
 node tools/jdk-diff/compare.mjs path/to/cases/
+```
+
+### サイトのサンプルと対応状況
+
+[公開サイト](https://nagatani.github.io/Espresso/)は `web/` をそのまま配信しています。`main` にマージすると更新されます。
+
+- サンプルは `web/data/samples.js`、「対応状況」の項目は `web/data/features.js` に書きます
+- 書き換えたら、JDK 25 の結果（`web/data/expected.js`）を作り直します。CI では、記録した結果と `status` が実際と合っているかを確かめます
+- 機能に対応したときは、`features.js` の `status` も `ng` / `diff` から `ok` に変えます
+
+```bash
+wasm-pack build crates/espresso-wasm --target web --out-dir ../../web/pkg
+node tools/site-check/check.mjs --update
 ```
 
 ### 入門書のコードでの確認

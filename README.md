@@ -7,7 +7,7 @@
 - **対話 I/O・複数ファイル対応**: `IO.readln()` の Yield/Resume 実行と、複数 `.java` ファイルの同時コンパイルに対応
 - **JDK 25 との比較で確認**: [Java 入門書](https://github.com/Nagatani/techbook-java-primer)の第1〜13章のコードが、スレッド・ファイル・乱数を使うものを除いて JDK 25 と同じ結果になることを確認しています
 
-ビルド済みのパッケージは [GitHub Releases](https://github.com/Nagatani/Espresso/releases) から、動作は[プレイグラウンド](https://nagatani.github.io/Espresso/)で試せます。
+ビルド済みのパッケージは [GitHub Releases](https://github.com/Nagatani/Espresso/releases) から、動作は[プレイグラウンド](https://nagatani.github.io/Espresso/)で試せます。JDK 25 との結果の比較は[対応状況](https://nagatani.github.io/Espresso/features.html)で見られます。
 
 ## かんたんな使い方（Wasm）
 
