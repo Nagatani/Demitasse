@@ -5,7 +5,7 @@
   --border: #e4e4e7;
   --text: #1f2024;
   --muted: #62646c;
-  --accent: #7a4a2b;
+  --accent: #2f6f6a;
   --error: #b42318;
   --ok: #1a7f4b;
   --diff: #946200;
@@ -538,4 +538,13 @@ input {
   .feature-body {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 共通のフッター */
+
+.legal {
+  padding: 6px 20px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
 }

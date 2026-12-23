@@ -34,7 +34,10 @@ jobs:
           version: 'v0.13.1'
 
       - name: Build Wasm for playground
-        run: wasm-pack build crates/espresso-wasm --release --target web --out-dir ../../web/pkg
+        run: wasm-pack build crates/demitasse-wasm --release --target web --out-dir ../../web/pkg
+
+      - name: Add license files
+        run: cp LICENSE THIRD-PARTY-LICENSES.txt web/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

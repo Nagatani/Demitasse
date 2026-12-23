@@ -41,7 +41,7 @@ pub(crate) fn dispatch_time(
             match display_name(value, usize::from(*style) / 2, locale) {
                 Some(text) => Some(Ok(Value::str(text))),
                 None => {
-                    let message = format!("Espresso の getDisplayName は、日本語と英語だけに対応しています（{locale}）");
+                    let message = format!("Demitasse の getDisplayName は、日本語と英語だけに対応しています（{locale}）");
                     Some(Err(vm.raise_and_stop("UnsupportedOperationException", None, message, line)))
                 }
             }
@@ -57,7 +57,7 @@ pub(crate) fn dispatch_time(
         }
         "TextStyle::valueOf" => {
             let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            if let Some(index) = espresso_core::types::TEXT_STYLES.iter().position(|s| *s == text) {
+            if let Some(index) = demitasse_core::types::TEXT_STYLES.iter().position(|s| *s == text) {
                 return Some(Ok(Value::Native(NativeValue::TextStyle(index as u8))));
             }
             let message = format!("No enum constant java.time.format.TextStyle.{text}");

@@ -10,7 +10,7 @@ export const SAMPLE_GROUPS = [
         title: "Hello World",
         files: [
           { name: "Main.java", code: String.raw`void main() {
-    var name = "Espresso";
+    var name = "Demitasse";
     IO.println("Hello, " + name + "!");
     IO.println("Java 25 サブセットがブラウザで動いています。");
 }
@@ -277,8 +277,8 @@ public class Main {
     for (int i = 0; i < langs.length; i++) {
         String lang = langs[i];
         switch (lang.toLowerCase()) {
-            case "java" -> System.out.println(lang + " -> Espresso のターゲット言語！");
-            case "rust", "wasm" -> System.out.println(lang + " -> Espresso の実装技術！");
+            case "java" -> System.out.println(lang + " -> Demitasse のターゲット言語！");
+            case "rust", "wasm" -> System.out.println(lang + " -> Demitasse の実装技術！");
             default -> System.out.println(lang);
         }
     }

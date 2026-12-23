@@ -15,30 +15,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "espresso-cli"
-version = "0.3.7"
+name = "demitasse-cli"
+version = "0.4.0"
 dependencies = [
- "espresso-core",
- "espresso-vm",
+ "demitasse-core",
+ "demitasse-vm",
 ]
 
 [[package]]
-name = "espresso-core"
-version = "0.3.7"
+name = "demitasse-core"
+version = "0.4.0"
 
 [[package]]
-name = "espresso-vm"
-version = "0.3.7"
+name = "demitasse-vm"
+version = "0.4.0"
 dependencies = [
- "espresso-core",
+ "demitasse-core",
 ]
 
 [[package]]
-name = "espresso-wasm"
-version = "0.3.7"
+name = "demitasse-wasm"
+version = "0.4.0"
 dependencies = [
- "espresso-core",
- "espresso-vm",
+ "demitasse-core",
+ "demitasse-vm",
  "wasm-bindgen",
 ]
 

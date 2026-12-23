@@ -1,6 +1,6 @@
 # 対応範囲の決め方
 
-Espresso は、JDK との完全な一致を目標にしていません。違いを見つけたときに、直すか見送るかをここに書いた基準で決めます。
+Demitasse は、JDK との完全な一致を目標にしていません。違いを見つけたときに、直すか見送るかをここに書いた基準で決めます。
 
 ## 1. 対象にするコード
 
@@ -16,13 +16,13 @@ JDK 25 と Python 3 を使います。30秒ほどで終わります。
 
 ```bash
 git clone https://github.com/Nagatani/techbook-java-primer path/to/techbook-java-primer
-cargo build --release -p espresso-cli
+cargo build --release -p demitasse-cli
 python3 tools/textbook-check/check.py path/to/techbook-java-primer
 ```
 
 対応しないフォルダーと理由は、スクリプトの `SKIPPED` に書いてあります。違いが出たら、直すか、理由を付けて `SKIPPED` に加えます。
 
-v0.3.7 での結果は次のとおりです（努力目標は v0.3.0 で測ったもの）。
+v0.4.0 での結果は次のとおりです（努力目標は v0.3.0 で測ったもの）。
 
 | 対象 | JDK 25 と同じ結果 |
 | --- | --- |

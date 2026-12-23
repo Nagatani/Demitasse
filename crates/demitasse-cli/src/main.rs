@@ -4,8 +4,8 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process;
 
-use espresso_core::compile_files;
-use espresso_vm::{Vm, VmConfig, VmOutcome};
+use demitasse_core::compile_files;
+use demitasse_vm::{Vm, VmConfig, VmOutcome};
 
 fn main() {
     // ラムダ式の中からの再帰は Rust のスタックを使うので、OS の既定より大きくする
@@ -23,7 +23,7 @@ fn main() {
 fn run() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!("使い方: espresso-cli <ソースファイル.java ... またはディレクトリ>");
+        eprintln!("使い方: demitasse-cli <ソースファイル.java ... またはディレクトリ>");
         process::exit(1);
     }
 

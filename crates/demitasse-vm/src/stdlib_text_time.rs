@@ -43,7 +43,7 @@ pub(crate) fn dispatch_text_time(
                 Some(kind) => Some(Ok(Value::Native(NativeValue::NumberFormat(kind.to_string())))),
                 None => {
                     let method = name.replace("::", ".");
-                    let message = format!("Espresso の {method} は、この地域（{locale}）に対応していません");
+                    let message = format!("Demitasse の {method} は、この地域（{locale}）に対応していません");
                     Some(Err(vm.raise_and_stop("UnsupportedOperationException", None, message, line)))
                 }
             }

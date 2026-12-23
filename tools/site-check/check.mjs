@@ -4,7 +4,7 @@
 // - 「対応状況」ページの status と、記録してある JDK 25 の結果（web/data/expected.js）が、実際と合っている
 //
 // 使い方:
-//   wasm-pack build crates/espresso-wasm --target web --out-dir ../../web/pkg
+//   wasm-pack build crates/demitasse-wasm --target web --out-dir ../../web/pkg
 //   node tools/site-check/check.mjs            # 確かめる
 //   node tools/site-check/check.mjs --update   # web/data/expected.js を作り直す
 import { spawn } from "node:child_process";
@@ -35,7 +35,7 @@ function exec(command, args, cwd, input = "") {
 }
 
 async function runJdk({ files, stdin }) {
-  const dir = await mkdtemp(join(tmpdir(), "espresso-site-"));
+  const dir = await mkdtemp(join(tmpdir(), "demitasse-site-"));
   try {
     for (const f of files) await writeFile(join(dir, f.name), f.code);
     const names = files.map((f) => f.name);
@@ -53,9 +53,9 @@ async function runJdk({ files, stdin }) {
   }
 }
 
-function runWasm({ files, stdin }, EspressoSession) {
+function runWasm({ files, stdin }, DemitasseSession) {
   const [names, sources] = [files.map((f) => f.name), files.map((f) => f.code)];
-  const session = EspressoSession.from_files(names, sources, MAX_STEPS, null);
+  const session = DemitasseSession.from_files(names, sources, MAX_STEPS, null);
   try {
     return toOutcome(JSON.parse(session.run_with_stdin(stdin ?? "")));
   } finally {
@@ -73,8 +73,8 @@ async function runAll(cases) {
   return results;
 }
 
-const { initSync, EspressoSession } = await import(join(WEB, "pkg/espresso_wasm.js"));
-initSync({ module: await readFile(join(WEB, "pkg/espresso_wasm_bg.wasm")) });
+const { initSync, DemitasseSession } = await import(join(WEB, "pkg/demitasse_wasm.js"));
+initSync({ module: await readFile(join(WEB, "pkg/demitasse_wasm_bg.wasm")) });
 
 const samples = SAMPLE_GROUPS.flatMap((g) => g.samples);
 const features = FEATURE_GROUPS.flatMap((g) => g.features).map((f) => ({
@@ -85,20 +85,20 @@ const jdk = await runAll([...samples.filter((s) => !s.endless), ...features]);
 const problems = [];
 
 for (const s of samples) {
-  const actual = runWasm(s, EspressoSession);
+  const actual = runWasm(s, DemitasseSession);
   if (s.endless) {
     if (actual.exception !== "StepLimitExceeded") problems.push(`${s.id}: 上限で止まりません`);
     continue;
   }
   const expected = jdk.get(s.id);
   const isSame = s.random ? expected.status === actual.status : compareOutcomes(expected, actual) === "ok";
-  if (!isSame) problems.push(`サンプル ${s.id}:\n  JDK ${JSON.stringify(expected)}\n  Espresso ${JSON.stringify(actual)}`);
+  if (!isSame) problems.push(`サンプル ${s.id}:\n  JDK ${JSON.stringify(expected)}\n  Demitasse ${JSON.stringify(actual)}`);
 }
 for (const f of features) {
-  const [expected, actual] = [jdk.get(f.id), runWasm(f, EspressoSession)];
+  const [expected, actual] = [jdk.get(f.id), runWasm(f, DemitasseSession)];
   const status = compareOutcomes(expected, actual);
   if (status !== f.status) {
-    problems.push(`対応状況 ${f.id}: status は ${f.status} ですが、実際は ${status} です\n  JDK ${JSON.stringify(expected)}\n  Espresso ${JSON.stringify(actual)}`);
+    problems.push(`対応状況 ${f.id}: status は ${f.status} ですが、実際は ${status} です\n  JDK ${JSON.stringify(expected)}\n  Demitasse ${JSON.stringify(actual)}`);
   }
 }
 

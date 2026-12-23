@@ -1,22 +1,22 @@
 # Wasm API リファレンス
 
-`crates/espresso-wasm` が JavaScript / TypeScript に公開する API 仕様と、返却 JSON のスキーマ一覧です。
+`crates/demitasse-wasm` が JavaScript / TypeScript に公開する API 仕様と、返却 JSON のスキーマ一覧です。
 
 ---
 
 ## エクスポート一覧
 
 ```ts
-import init, { initSync, EspressoSession } from "./pkg/espresso_wasm.js";
+import init, { initSync, DemitasseSession } from "./pkg/demitasse_wasm.js";
 ```
 
 ### 初期化関数
 
 #### `init(module_or_path?) : Promise<InitOutput>`
 
-Wasm バイナリを非同期に読み込み・初期化します。`EspressoSession` を使う前に最低 1 回呼び出してください。
+Wasm バイナリを非同期に読み込み・初期化します。`DemitasseSession` を使う前に最低 1 回呼び出してください。
 
-- 引数を省略すると、`espresso_wasm.js` と同じディレクトリの `espresso_wasm_bg.wasm` を `fetch` します。
+- 引数を省略すると、`demitasse_wasm.js` と同じディレクトリの `demitasse_wasm_bg.wasm` を `fetch` します。
 - 任意の URL / `Response` / `ArrayBuffer` / `WebAssembly.Module` を `{ module_or_path: ... }` で渡せます。
 
 #### `initSync(module) : InitOutput`
@@ -25,11 +25,11 @@ Wasm バイナリを非同期に読み込み・初期化します。`EspressoSes
 
 ---
 
-## `EspressoSession` クラス
+## `DemitasseSession` クラス
 
-1 回のコンパイル＆実行ライフサイクルを表すセッションオブジェクトです。
+1 回のコンパイル＆実行ライフサイクルを表すセッションオブジェクトです。v0.3.7 以前の名前の `EspressoSession` も、当面は同じように使えます（非推奨）。
 
-### `new EspressoSession(source, max_steps, rng_seed?)`
+### `new DemitasseSession(source, max_steps, rng_seed?)`
 
 単一の JavaScript 文字列（Java ソースコード）をコンパイルしてセッションを生成します。
 
@@ -39,7 +39,7 @@ Wasm バイナリを非同期に読み込み・初期化します。`EspressoSes
 | `max_steps` | `number` (`u32`) | 最大実行命令数。`0` を指定するとデフォルト `1_000_000` が適用される |
 | `rng_seed` | `number \| null \| undefined` | 乱数シード（`Math.random()` / `Random` 向け）。省略または `null` では、毎回同じ既定のシードを使う |
 
-### `EspressoSession.from_files(names, sources, max_steps, rng_seed?)`
+### `DemitasseSession.from_files(names, sources, max_steps, rng_seed?)`
 
 複数の Java ファイルをまとめてコンパイルしてセッションを生成します。
 
@@ -97,7 +97,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 ```json
 {
   "status": "finished",
-  "output": "Hello, Espresso!\n",
+  "output": "Hello, Demitasse!\n",
   "stderr": "",
   "steps": 42,
   "exit_code": 0
@@ -185,8 +185,8 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 
 | `error.exception` | 種別 | 発生条件 |
 | --- | --- | --- |
-| `"StepLimitExceeded"` | Espresso 独自識別子 | 実行命令数が `max_steps` を超過（無限ループ / TLE 相当） |
-| `"OutputLimitExceeded"` | Espresso 独自識別子 | `stdout` + `stderr` の合計出力バイト数が `max_output_bytes` を超過 |
+| `"StepLimitExceeded"` | Demitasse 独自識別子 | 実行命令数が `max_steps` を超過（無限ループ / TLE 相当） |
+| `"OutputLimitExceeded"` | Demitasse 独自識別子 | `stdout` + `stderr` の合計出力バイト数が `max_output_bytes` を超過 |
 | `"StackOverflowError"` | Java 標準例外クラス名 | コールスタック深さが `max_call_depth` を超過、またはオペランドスタック上限超過 |
 | `"OutOfMemoryError"` | Java 標準例外クラス名 | 配列確保サイズ（総要素数）が `max_array_length` を超過 |
 
@@ -204,7 +204,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 - `"IllegalArgumentException"` / `"IllegalStateException"` / `"UnsupportedOperationException"`
 - その他 `throw new CustomException(...)` の場合は `"CustomException"`
 
-> **区別について**: `"StepLimitExceeded"` と `"OutputLimitExceeded"` は Java 標準ライブラリには存在しない Espresso 独自の安全上限識別子です。それ以外は Java の例外／エラークラス名（単純名）です。
+> **区別について**: `"StepLimitExceeded"` と `"OutputLimitExceeded"` は Java 標準ライブラリには存在しない Demitasse 独自の安全上限識別子です。それ以外は Java の例外／エラークラス名（単純名）です。
 
 ---
 
@@ -215,7 +215,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 ```ts
 export type DiagnosticKind = "lex" | "parse" | "type" | "runtime";
 
-export interface EspressoDiagnostic {
+export interface DemitasseDiagnostic {
   kind: DiagnosticKind;
   label: string;
   file: string | null;
@@ -225,9 +225,9 @@ export interface EspressoDiagnostic {
   exception: string | null;
 }
 
-export type EspressoResult =
+export type DemitasseResult =
   | { status: "finished"; output: string; stderr: string; steps: number; exit_code: number }
   | { status: "waiting_input"; output: string; stderr: string; prompt: string | null }
-  | { status: "compile_error"; errors: EspressoDiagnostic[] }
-  | { status: "runtime_error"; output: string; stderr: string; error: EspressoDiagnostic };
+  | { status: "compile_error"; errors: DemitasseDiagnostic[] }
+  | { status: "runtime_error"; output: string; stderr: string; error: DemitasseDiagnostic };
 ```

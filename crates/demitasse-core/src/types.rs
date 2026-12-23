@@ -390,7 +390,7 @@ impl ElemType {
     }
 }
 
-/// Espresso で扱う型
+/// Demitasse で扱う型
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Type {
     Int,

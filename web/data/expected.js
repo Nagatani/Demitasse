@@ -47,7 +47,7 @@ export const EXPECTED = {
   },
   "iface": {
     "status": "finished",
-    "output": "Hi, Duke\n",
+    "output": "Hi, Hana\n",
     "error": ""
   },
   "inner": {

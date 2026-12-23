@@ -1,0 +1,9 @@
+[package]
+name = "demitasse-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+demitasse-core = { path = "../demitasse-core" }
+demitasse-vm = { path = "../demitasse-vm" }

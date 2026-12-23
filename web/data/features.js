@@ -143,7 +143,7 @@ void main() {
 }
 
 void main() {
-    IO.println(Greeter.of("Duke").greet());
+    IO.println(Greeter.of("Hana").greet());
 }
 `,
       },
@@ -657,7 +657,7 @@ void main() {
         id: "print-stack",
         status: "ok",
         title: "printStackTrace",
-        note: "JDK が続けて表示する「at Main.main(…)」の行は、Espresso では表示しません（JDK 側の表示からも省いています）",
+        note: "JDK が続けて表示する「at Main.main(…)」の行は、Demitasse では表示しません（JDK 側の表示からも省いています）",
         code: String.raw`void main() {
     try {
         throw new IllegalStateException("失敗");
@@ -896,7 +896,7 @@ void main() {
         id: "diff-bound",
         status: "diff",
         title: "型パラメータの上限",
-        note: "JDK ではコンパイルエラーになりますが、Espresso では通ります",
+        note: "JDK ではコンパイルエラーになりますが、Demitasse では通ります",
         code: String.raw`<T extends Number> double half(T n) {
     return 1;
 }
@@ -910,7 +910,7 @@ void main() {
         id: "diff-infer",
         status: "diff",
         title: "Optional の型",
-        note: "JDK ではコンパイルエラーになりますが、Espresso では通ります",
+        note: "JDK ではコンパイルエラーになりますが、Demitasse では通ります",
         code: String.raw`void main() {
     Optional<String> o = Optional.of(1);
     IO.println(o.isPresent());
@@ -921,7 +921,7 @@ void main() {
         id: "diff-forward",
         status: "diff",
         title: "後ろで宣言したフィールドの参照",
-        note: "JDK ではコンパイルエラーになりますが、Espresso では通ります",
+        note: "JDK ではコンパイルエラーになりますが、Demitasse では通ります",
         code: String.raw`public class Main {
     static int a = b + 1;
     static int b = 1;
@@ -936,7 +936,7 @@ void main() {
   },
   {
     title: "対応していないもの",
-    note: "Espresso ではコンパイルエラーになります。",
+    note: "Demitasse ではコンパイルエラーになります。",
     features: [
       {
         id: "ng-thread",

@@ -1,20 +1,20 @@
 //! JDK 25 Differential Testing & Static-Check Positive/Negative Pair Suite.
 //!
 //! 目的:
-//! 1. 「JDK 25 では通る正しいコード」を Espresso が誤ってコンパイルエラーにする後退（False Positive）を防ぐ。
-//! 2. 「JDK 25 でコンパイルエラーになる不正なコード」を Espresso が通してしまう漏れ（False Negative）を防ぐ。
+//! 1. 「JDK 25 では通る正しいコード」を Demitasse が誤ってコンパイルエラーにする後退（False Positive）を防ぐ。
+//! 2. 「JDK 25 でコンパイルエラーになる不正なコード」を Demitasse が通してしまう漏れ（False Negative）を防ぐ。
 //! 3. 実行結果の標準出力が本物の JDK 25 と 1 文字も違わず一致することを自動検証する。
 //!
 //! ローカルまたは CI に `javac` / `java` が存在すれば実機 JDK 25 と突き合わせます。
-//! CI では `ESPRESSO_REQUIRE_JDK=1` を設定し、JDK が無い場合は失敗扱いにします。
+//! CI では `DEMITASSE_REQUIRE_JDK=1` を設定し、JDK が無い場合は失敗扱いにします。
 
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use espresso_core::compile;
-use espresso_vm::{Vm, VmConfig, VmOutcome};
+use demitasse_core::compile;
+use demitasse_vm::{Vm, VmConfig, VmOutcome};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -28,10 +28,10 @@ fn has_jdk() -> bool {
 
 fn require_jdk_or_check() -> bool {
     let available = has_jdk();
-    if std::env::var("ESPRESSO_REQUIRE_JDK").ok().as_deref() == Some("1") {
+    if std::env::var("DEMITASSE_REQUIRE_JDK").ok().as_deref() == Some("1") {
         assert!(
             available,
-            "ESPRESSO_REQUIRE_JDK=1 が設定されていますが javac が見つかりません"
+            "DEMITASSE_REQUIRE_JDK=1 が設定されていますが javac が見つかりません"
         );
     }
     available
@@ -43,7 +43,7 @@ impl TempJdkDir {
     fn new(prefix: &str) -> Self {
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "espresso_jdk_diff_{}_{}_{}",
+            "demitasse_jdk_diff_{}_{}_{}",
             prefix,
             std::process::id(),
             id
@@ -96,7 +96,7 @@ fn jdk_compile_and_run(source: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&run.stdout).to_string())
 }
 
-fn espresso_compile_and_run(source: &str) -> Result<String, String> {
+fn demitasse_compile_and_run(source: &str) -> Result<String, String> {
     let program = compile(source).map_err(|diags| {
         diags
             .iter()
@@ -107,7 +107,7 @@ fn espresso_compile_and_run(source: &str) -> Result<String, String> {
     let mut vm = Vm::new(program, VmConfig::default());
     match vm.run() {
         VmOutcome::Finished { .. } => Ok(vm.output().to_string()),
-        other => Err(format!("Espresso 実行失敗: {:?}", other)),
+        other => Err(format!("Demitasse 実行失敗: {:?}", other)),
     }
 }
 
@@ -123,7 +123,7 @@ struct NegativeCase {
 }
 
 /// 正常系コーパス:
-/// すべて JDK 25 でも Espresso でもコンパイル・実行に成功し、標準出力が完全一致しなければならない。
+/// すべて JDK 25 でも Demitasse でもコンパイル・実行に成功し、標準出力が完全一致しなければならない。
 const POSITIVE_CASES: &[PositiveCase] = &[
     PositiveCase {
         name: "private_access_same_top_level_class_and_nestmates",
@@ -27408,7 +27408,7 @@ class Main {
 ];
 
 /// 異常系コーパス:
-/// すべて JDK 25 でも Espresso でもコンパイルエラーにならなければならない（False Negative 防止）。
+/// すべて JDK 25 でも Demitasse でもコンパイルエラーにならなければならない（False Negative 防止）。
 const NEGATIVE_CASES: &[NegativeCase] = &[
     NegativeCase {
         name: "private_access_other_top_level_class",
@@ -41201,12 +41201,12 @@ fn check_all<T: Sync>(cases: &[T], check: impl Fn(&T) + Sync) {
 fn jdk_diff_positive_programs() {
     let use_jdk = require_jdk_or_check();
     check_all(POSITIVE_CASES, |case| {
-        let esp_out = espresso_compile_and_run(case.source).unwrap_or_else(|e| {
-            panic!("[POSITIVE FAIL: {}] Espresso failed:\n{}", case.name, e);
+        let esp_out = demitasse_compile_and_run(case.source).unwrap_or_else(|e| {
+            panic!("[POSITIVE FAIL: {}] Demitasse failed:\n{}", case.name, e);
         });
         assert_eq!(
             esp_out, case.expected_output,
-            "[POSITIVE OUTPUT MISMATCH: {}] Espresso output != expected",
+            "[POSITIVE OUTPUT MISMATCH: {}] Demitasse output != expected",
             case.name
         );
 
@@ -41216,7 +41216,7 @@ fn jdk_diff_positive_programs() {
             });
             assert_eq!(
                 esp_out, jdk_out,
-                "[JDK DIFF MISMATCH: {}] Espresso output != JDK 25 output",
+                "[JDK DIFF MISMATCH: {}] Demitasse output != JDK 25 output",
                 case.name
             );
         }
@@ -41230,7 +41230,7 @@ fn jdk_diff_negative_compile_errors() {
         let esp_res = compile(case.source);
         assert!(
             esp_res.is_err(),
-            "[NEGATIVE FAIL: {}] Espresso unexpectedly compiled invalid Java code!",
+            "[NEGATIVE FAIL: {}] Demitasse unexpectedly compiled invalid Java code!",
             case.name
         );
 

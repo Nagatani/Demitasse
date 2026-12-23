@@ -1,6 +1,6 @@
-use espresso_core::{compile, compile_files};
-use espresso_core::diagnostic::DiagnosticKind;
-use espresso_vm::{Vm, VmConfig, VmOutcome};
+use demitasse_core::{compile, compile_files};
+use demitasse_core::diagnostic::DiagnosticKind;
+use demitasse_vm::{Vm, VmConfig, VmOutcome};
 
 fn run_ok(src: &str) -> String {
     run_ok_with_inputs(src, &[])
@@ -1653,7 +1653,7 @@ fn sealed_classes_interfaces_permits_and_non_sealed() {
     assert_eq!(out, "12.0\n12.0\n12.0\n");
 
     // Verify permits violation produces a clear compile error
-    let err = espresso_core::compile(
+    let err = demitasse_core::compile(
         r#"
         sealed interface Expr permits Lit {}
         record Lit(int v) implements Expr {}
@@ -3456,14 +3456,14 @@ fn issue35_javac_strict_checks_fullwidth_public_class_imports_and_primitive_gene
     // Anonymous single-source compile() allows it
     assert!(compile(pub_test_src).is_ok());
     // Explicit filename mismatch fails
-    let err = espresso_core::compile_files(&[("Main.java", pub_test_src)]).unwrap_err();
+    let err = demitasse_core::compile_files(&[("Main.java", pub_test_src)]).unwrap_err();
     assert!(
         err.iter().any(|d| d.message.contains("Test.java")),
         "expected public class filename error, got: {:?}",
         err
     );
     // Matching explicit filename succeeds
-    assert!(espresso_core::compile_files(&[("Test.java", pub_test_src)]).is_ok());
+    assert!(demitasse_core::compile_files(&[("Test.java", pub_test_src)]).is_ok());
 
     // 3. Missing import in class-based file fails; compact source file & imported class-based file succeed
     let class_missing_import = r#"

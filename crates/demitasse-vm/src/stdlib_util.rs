@@ -822,7 +822,7 @@ pub(crate) fn dispatch_util(
         }
         "String::translateEscapes" => {
             let text = args.first().map(|v| v.to_java_string()).unwrap_or_default();
-            match espresso_core::lexer::unescape_text_block(&text) {
+            match demitasse_core::lexer::unescape_text_block(&text) {
                 Ok(text) => Some(Ok(Value::str(text))),
                 Err(c) => {
                     let message = format!("Invalid escape sequence: \\{c} \\\\u{:04X}", c as u32);

@@ -9,7 +9,7 @@ use std::rc::{Rc, Weak};
 use crate::hash_table::{JavaHashMap, JavaHashSet};
 use crate::value::{NativeValue, Value};
 use crate::vm::{Vm, VmOutcome};
-use espresso_core::bytecode::BuiltinId;
+use demitasse_core::bytecode::BuiltinId;
 
 type ListRc = Rc<RefCell<Vec<Value>>>;
 type SetRc = Rc<RefCell<JavaHashSet>>;

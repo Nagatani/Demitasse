@@ -2,3 +2,5 @@
 /web/pkg
 **/*.rs.bk
 .DS_Store
+/web/LICENSE
+/web/THIRD-PARTY-LICENSES.txt
