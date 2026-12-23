@@ -1810,6 +1810,7 @@ pub(crate) fn dispatch_util(
                 let message = "この Map.Entry の値は変更できません（UnsupportedOperationException）".to_string();
                 return Some(Err(vm.raise_and_stop("UnsupportedOperationException", Some("not supported".to_string()), message, line)));
             }
+            try_vm!(vm.entry_value(entry, line));
             if let Some(map) = &entry.map {
                 try_vm!(vm.map_put(map, entry.key.clone(), value.clone(), line));
             }
@@ -1896,7 +1897,7 @@ pub(crate) fn dispatch_util(
         }
         "Map.Entry::getValue" => {
             if let Some(Value::Native(NativeValue::MapEntry(pair))) = args.first() {
-                return Some(Ok(pair.value()));
+                return Some(vm.entry_value(pair, line));
             }
             Some(Ok(Value::Null))
         }
@@ -2485,7 +2486,7 @@ fn zero_like(v: &Value) -> Value {
 }
 
 fn new_entry(key: Value, value: Value, is_immutable: bool) -> Rc<crate::value::MapEntry> {
-    Rc::new(crate::value::MapEntry { key, value: RefCell::new(value), map: None, is_immutable })
+    Rc::new(crate::value::MapEntry { key, value: RefCell::new(value), map: None, seen: Default::default(), is_immutable })
 }
 
 fn deep_equals(vm: &mut Vm, a: &Value, b: &Value, line: u32) -> Result<bool, VmOutcome> {

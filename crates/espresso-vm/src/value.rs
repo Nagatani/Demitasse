@@ -1,5 +1,5 @@
 use espresso_core::types::BuiltinClass;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// VM の実行時値
@@ -222,11 +222,27 @@ pub struct MapEntry {
     pub value: RefCell<Value>,
     /// `entrySet()` から得たものなら、元の Map（`setValue` で書き換える）
     pub map: Option<Rc<RefCell<crate::hash_table::JavaHashMap>>>,
+    /// 最後に見たときの、`map` の版
+    pub seen: Cell<u64>,
     pub is_immutable: bool,
 }
 
 impl MapEntry {
+    /// 今の値。`put` で書き換えられていれば、元の Map の値を取り込む
     pub fn value(&self) -> Value {
+        if let Some(map) = self.map.as_ref().and_then(|m| m.try_borrow().ok()) {
+            if self.seen.replace(map.version) != map.version {
+                // 順序付きの Map は、並べ方が分からないので順に探す
+                let found = if map.is_sorted() {
+                    map.iter().find(|(k, _)| k.equals(&self.key)).map(|(_, v)| v)
+                } else {
+                    map.get_with(&self.key, |a, b| a.equals(b))
+                };
+                if let Some(value) = found {
+                    self.value.replace(value.clone());
+                }
+            }
+        }
         self.value.borrow().clone()
     }
 }

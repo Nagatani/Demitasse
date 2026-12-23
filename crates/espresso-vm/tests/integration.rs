@@ -4668,3 +4668,28 @@ fn public_types_are_checked_only_without_compact_main() {
     assert_eq!(errors.len(), 4, "{errors:?}");
     assert!(errors.iter().all(|e| e.to_string().contains("ファイル名")), "{errors:?}");
 }
+
+#[test]
+fn nested_types_with_the_same_name_are_told_apart() {
+    let a = "public class A {\n    static class Node { int v = 1; }\n    static Node make() { return new Node(); }\n}\n";
+    let b = "public class B {\n    static class Node { int v = 2; }\n    static Node make() { return new Node(); }\n}\n";
+    let main = |body: &str| format!("public class Main {{\n    public static void main(String[] args) {{\n{body}\n    }}\n}}\n");
+
+    let ok = main("A.Node a = A.make(); B.Node b = new B.Node(); System.out.println(a.v + b.v);");
+    assert!(compile_files(&[("A.java", a), ("B.java", b), ("Main.java", &ok)]).is_ok());
+
+    // エラー文では、どちらの型かが分かるように、外側の名前を付ける
+    let mixed = main("B.Node b = A.make();");
+    let errors = compile_files(&[("A.java", a), ("B.java", b), ("Main.java", &mixed)]).unwrap_err();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].message.contains("B.Node") && errors[0].message.contains("A.Node"), "{errors:?}");
+    assert_eq!(errors[0].file.as_deref(), Some("Main.java"));
+}
+
+#[test]
+fn errors_in_a_called_main_are_reported_once() {
+    let src = "class App { public static void main(String[] a) { int x = \"s\"; } }\n\
+               class Main { public static void main(String[] a) { App.main(a); } }\n";
+    let errors = compile(src).unwrap_err();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+}

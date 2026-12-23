@@ -59,6 +59,8 @@ pub struct Parser {
     type_is_read_only: bool,
     read_only_vars: Vec<Span>,
     functional_types: Vec<String>,
+    /// `App.main(args)` のように、クラス名を付けて `main` を呼ばれているクラス
+    called_mains: std::collections::HashSet<String>,
     jumps: JumpContext,
     tokens: Vec<Token>,
     pos: usize,
@@ -174,6 +176,7 @@ impl Parser {
             type_is_read_only: false,
             read_only_vars: Vec::new(),
             functional_types: Vec::new(),
+            called_mains: std::collections::HashSet::new(),
             jumps: JumpContext::default(),
             type_scope: Vec::new(),
             class_scope_len: 0,
@@ -2066,6 +2069,9 @@ impl Parser {
                                 }
                                 if m.name == "main" && (m.is_static || is_abstract) {
                                     has_main = true;
+                                    if m.is_static && self.called_mains.contains(&class_name) {
+                                        class_methods.push(m.clone());
+                                    }
                                     top_methods.push(m);
                                 } else {
                                     if m.name == "main" {
@@ -2565,6 +2571,11 @@ impl Parser {
         }
         self.expect(&TokenKind::RBrace, "'}'");
         Some(stmts)
+    }
+
+    pub(crate) fn with_called_mains(mut self, names: &std::collections::HashSet<String>) -> Self {
+        self.called_mains.clone_from(names);
+        self
     }
 
     /// ほかのファイルのクラスは、標準ライブラリの同じ名前のクラスより優先する（import したものを除く）
