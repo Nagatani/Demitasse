@@ -25,7 +25,7 @@ pub enum Value {
     Native(NativeValue),
     Object {
         class_id: u16,
-        fields: Rc<RefCell<Vec<Value>>>,
+        fields: Rc<Fields>,
     },
     Exception {
         ex_type: String,
@@ -35,6 +35,72 @@ pub enum Value {
         state: Rc<RefCell<ThrowableState>>,
     },
     Null,
+}
+
+/// オブジェクトのフィールドの値。
+///
+/// 自作の連結リストや木のように長くつながったオブジェクトを片付けるときに、
+/// Rust のスタックがあふれないように、つながった先は順番待ちに入れて1つずつ片付ける
+#[derive(Debug, Default)]
+pub struct Fields(RefCell<Vec<Value>>);
+
+thread_local! {
+    /// 片付けの途中なら、順番待ちのフィールド
+    static WAITING_FIELDS: RefCell<Option<Vec<Vec<Value>>>> = const { RefCell::new(None) };
+}
+
+impl Fields {
+    pub fn new(values: Vec<Value>) -> Self {
+        Self(RefCell::new(values))
+    }
+}
+
+impl std::ops::Deref for Fields {
+    type Target = RefCell<Vec<Value>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for Fields {
+    fn drop(&mut self) {
+        let is_simple = |v: &Value| {
+            matches!(
+                v,
+                Value::Int(_)
+                    | Value::Long(_)
+                    | Value::Float(_)
+                    | Value::Double(_)
+                    | Value::Char(_)
+                    | Value::Bool(_)
+                    | Value::Str(_)
+                    | Value::Null
+            )
+        };
+        if self.0.get_mut().iter().all(is_simple) {
+            return;
+        }
+        let values = std::mem::take(self.0.get_mut());
+        let is_first = WAITING_FIELDS.with_borrow_mut(|waiting| match waiting {
+            Some(waiting) => {
+                waiting.push(values);
+                false
+            }
+            None => {
+                *waiting = Some(vec![values]);
+                true
+            }
+        });
+        if !is_first {
+            return;
+        }
+        // 値を片付けると順番待ちが増えることがあるので、借りたままにしない
+        while let Some(values) = WAITING_FIELDS.with_borrow_mut(|waiting| waiting.as_mut().and_then(Vec::pop)) {
+            drop(values);
+        }
+        WAITING_FIELDS.set(None);
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -297,7 +363,7 @@ pub enum NativeValue {
         months: i32,
         days: i32,
     },
-    DateTimeFormatter(String),
+    DateTimeFormatter(Rc<crate::stdlib_time::DateFormat>),
     DayOfWeek(u8),
     /// 一度使った Stream の変数に残る値
     UsedStream,
@@ -309,6 +375,8 @@ pub enum NativeValue {
     ChronoUnit(String),
     /// `TextStyle` の定数の番号
     TextStyle(u8),
+    /// `FormatStyle` の定数の番号
+    FormatStyle(u8),
     /// `ja_JP` のような、`toString()` の値
     Locale(String),
     Pattern {
@@ -387,6 +455,7 @@ impl NativeValue {
             NativeValue::Month(_) => BuiltinClass::Month,
             NativeValue::ChronoUnit(_) => BuiltinClass::ChronoUnit,
             NativeValue::TextStyle(_) => BuiltinClass::TextStyle,
+            NativeValue::FormatStyle(_) => BuiltinClass::FormatStyle,
             NativeValue::Locale(_) => BuiltinClass::Locale,
             NativeValue::Pattern { .. } => BuiltinClass::Pattern,
             NativeValue::Matcher(_) => BuiltinClass::Matcher,
@@ -458,7 +527,7 @@ impl NativeValue {
             }
             NativeValue::Duration { seconds, nanos } => format_duration(*seconds, *nanos),
             NativeValue::Period { years, months, days } => format_period(*years, *months, *days),
-            NativeValue::DateTimeFormatter(pat) => format!("DateTimeFormatter({})", pat),
+            NativeValue::DateTimeFormatter(format) => format!("DateTimeFormatter({})", format.pattern),
             NativeValue::DayOfWeek(d) => day_of_week_name(*d).to_string(),
             NativeValue::Class(name) => match name.as_str() {
                 "int" | "long" | "short" | "byte" | "float" | "double" | "char" | "boolean" | "void" => name.clone(),
@@ -468,6 +537,7 @@ impl NativeValue {
             NativeValue::Month(m) => month_name(*m).to_string(),
             NativeValue::ChronoUnit(u) => crate::stdlib_time::unit_display_name(u),
             NativeValue::TextStyle(s) => demitasse_core::types::TEXT_STYLES[usize::from(*s)].to_string(),
+            NativeValue::FormatStyle(s) => demitasse_core::types::FORMAT_STYLES[usize::from(*s)].to_string(),
             NativeValue::Locale(tag) => tag.clone(),
             NativeValue::Pattern { pattern, .. } => pattern.clone(),
             NativeValue::Matcher(rc) => format!("Matcher[pattern={}]", rc.borrow().pattern),
@@ -597,6 +667,7 @@ impl NativeValue {
             (NativeValue::Month(a), NativeValue::Month(b)) => a == b,
             (NativeValue::ChronoUnit(a), NativeValue::ChronoUnit(b)) => a == b,
             (NativeValue::TextStyle(a), NativeValue::TextStyle(b)) => a == b,
+            (NativeValue::FormatStyle(a), NativeValue::FormatStyle(b)) => a == b,
             (NativeValue::Locale(a), NativeValue::Locale(b)) => a == b,
             (
                 NativeValue::Pattern { pattern: p1, flags: f1 },
@@ -848,7 +919,7 @@ impl Value {
     pub fn new_object(class_id: u16, fields: Vec<Value>) -> Self {
         Value::Object {
             class_id,
-            fields: Rc::new(RefCell::new(fields)),
+            fields: Rc::new(Fields::new(fields)),
         }
     }
 

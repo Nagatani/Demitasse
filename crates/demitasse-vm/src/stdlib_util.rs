@@ -265,11 +265,12 @@ fn for_each_entry<T>(
     line: u32,
     mut action: impl FnMut(&mut Vm, Value, Value) -> Result<T, VmOutcome>,
 ) -> Result<(), VmOutcome> {
-    let before = map.borrow().current_mod_count();
+    let count = map.borrow().current_mod_count();
+    let before = vm.remember_count(count);
     let is_sorted = map.borrow().is_sorted();
     let entries = map.borrow().entries();
     for (k, v) in entries {
-        let is_same = map.borrow().current_mod_count() == before;
+        let is_same = vm.is_replaying() || map.borrow().current_mod_count() == before;
         if !is_same && (is_sorted || vm.map_get(map, &k, line)?.is_none()) {
             continue;
         }
@@ -372,7 +373,7 @@ pub(crate) fn dispatch_util(
                 return Some(Err(vm.raise_and_stop("CloneNotSupportedException", Some(name), message, line)));
             }
             let copied = fields.borrow().clone();
-            Some(Ok(Value::Object { class_id: *class_id, fields: Rc::new(RefCell::new(copied)) }))
+            Some(Ok(Value::Object { class_id: *class_id, fields: Rc::new(crate::value::Fields::new(copied)) }))
         }
         "System::identityHashCode" => {
             let hash = match args.first() {
@@ -1366,11 +1367,15 @@ pub(crate) fn dispatch_util(
         }
         "Set::forEach" => {
             if let (Some(Value::Set(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
-                let items = rc.borrow().to_vec();
-                let before = rc.borrow().current_mod_count();
+                let count = rc.borrow().current_mod_count();
+                let before = vm.remember_count(count);
+                let items = vm.remember(Value::new_array(rc.borrow().to_vec()));
+                let Value::Array(items) = items else { return None };
+                let items = items.borrow().clone();
                 for item in items {
                     // 最後の要素で変更したときは、例外にならない
-                    try_vm!(vm.check_mod_count(rc.borrow().current_mod_count() == before, line));
+                    let is_same = vm.is_replaying() || rc.borrow().current_mod_count() == before;
+                    try_vm!(vm.check_mod_count(is_same, line));
                     try_vm!(vm.call_closure_sync(&func, vec![item], line));
                 }
             }

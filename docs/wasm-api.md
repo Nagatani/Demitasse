@@ -62,6 +62,12 @@ VM の各種上限をホスト側から変更します（`0` または省略し�
 
 出力サイズの上限（UTF-8 バイト数）のみを変更します。
 
+### `session.set_locale(locale) : boolean`
+
+`Locale.getDefault()` や、ロケールを指定しない日付の書式などで使う、既定のロケールを変更します。`"ja-JP"`・`"en-US"`（`navigator.language` の形）と `"ja_JP"` の形で渡せます。指定しなければ `"ja-JP"` です。`run()` の前に呼んでください。ロケールとして読めない文字列を渡すと、変更せずに `false` を返します。
+
+ブラウザの設定に合わせるなら `session.set_locale(navigator.language)` とします。利用者によって結果が変わると困る採点などでは、固定の値を渡してください。
+
 ### `session.run() : string`
 
 VM を「正常終了」「入力待ち」「エラー」のいずれかに到達するまで実行し、結果を JSON 文字列で返します。

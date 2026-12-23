@@ -176,6 +176,11 @@ export const EXPECTED = {
     "output": "土\nSaturday\nja_JP ja\n",
     "error": ""
   },
+  "localized-date": {
+    "status": "finished",
+    "output": "2025年12月23日火曜日\nTuesday, December 23, 2025\n2025/12/23 火曜日\n日本語\n",
+    "error": ""
+  },
   "regex": {
     "status": "finished",
     "output": "a / x\nbob / home\n",
@@ -229,6 +234,11 @@ export const EXPECTED = {
     "output": "",
     "exception": "AgeException",
     "error": "Exception in thread \"main\" Main$AgeException: 年齢が正しくありません: -1\n"
+  },
+  "deep-foreach": {
+    "status": "finished",
+    "output": "2000\n",
+    "error": ""
   },
   "stack-overflow": {
     "status": "finished",

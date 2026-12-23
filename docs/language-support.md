@@ -45,10 +45,10 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | パッケージ | 主な対応クラス・API |
 | --- | --- |
 | `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`, `getProperty`（`line.separator` など一部だけ）, `getenv`（常に `null`）), `AutoCloseable`, `Thread.sleep`（実際には待たず、`currentTimeMillis` などの時計だけを進める）, `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
-| `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`（範囲指定も可）, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale`（定数、`Locale.of`、`getLanguage`・`getCountry`・`toLanguageTag`。`String.format` の書式は、どの地域でも同じ） |
+| `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`（範囲指定も可）, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale`（定数、`Locale.of`、`getDefault`・`setDefault`、`getLanguage`・`getCountry`・`toLanguageTag`、`getDisplayLanguage`・`getDisplayCountry`・`getDisplayName`（主な言語と国だけ）。`String.format` の数の書式は、どの地域でも同じ） |
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ並び順。たどっている途中で変更しても例外にならない）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
-| `java.util.logging` | `Logger`, `Level`, `Handler`, `ConsoleHandler`, `LogRecord`（標準エラー出力には、日時を付けず `WARNING: メッセージ` の形で表示） |
+| `java.util.logging` | `Logger`, `Level`, `Handler`, `ConsoleHandler`, `LogRecord`（標準エラー出力には、日時を付けず `WARNING: メッセージ` の形で表示。既定のロケールが日本語なら `警告: メッセージ`） |
 | `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
 | `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し）, `DateTimeFormatter`, `ResolverStyle`, `TextStyle`, `DayOfWeek` / `Month`（`getDisplayName` は日本語と英語だけ）, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
@@ -97,6 +97,14 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `LinkedList` を `Iterator` でたどっている途中で、要素を減らしたとき | `hasNext()` が `true` になり、続く `next()` で `ConcurrentModificationException` になることがあります（`ArrayList` と同じ動作） |
 | `parallelStream` / `parallel` | 順番に処理します |
 
+### 既定のロケール
+
+`Locale.getDefault()`、ロケールを指定しない日付の書式、`NumberFormat` などで使う既定のロケールは、`ja_JP` です。JDK では実行環境によって変わります。
+
+- Wasm では [`set_locale`](wasm-api.md#sessionset_localelocale--boolean) で変更できます
+- CLI では `--locale en-US` で変更できます。指定がなければ、環境変数 `LC_ALL`・`LC_MESSAGES`・`LANG` に従います（`C` のように言語が分からないときは `ja_JP`）
+- 月や曜日の名前など、文字で表示する書式に対応するのは日本語と英語だけです。ほかの言語では、対応していないというエラーになります
+
 ### `javac` ではエラーになるが、Demitasse では通るもの
 
 - 型パラメータの上限に合わない引数（`<T extends Number>` のメソッドに文字列を渡すなど）
@@ -118,6 +126,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | --- | --- | --- |
 | 実行ステップ数 | 1,000,000 | 停止（`StepLimitExceeded`）。正しいプログラムでも、100万回を超えるような繰り返しでは上限に達します |
 | メソッド呼び出しの深さ | 8,192 | `StackOverflowError` |
-| `forEach`・`map`・`computeIfAbsent` などに渡した関数の中から、さらに同じように呼び出す深さ | Wasm は 400、CLI は 1,000 | `StackOverflowError` |
+| `forEach`・`Stream`・`Optional` などに渡した関数の中から、さらに同じように呼び出す深さ | 10,000（ラムダ式も1回と数えるので、先に「メソッド呼び出しの深さ」の上限に達することがあります） | `StackOverflowError` |
+| `computeIfAbsent`・`removeIf`・`sort` など、コレクションを書き換えるメソッドに渡した関数の中から、さらに同じように呼び出す深さ | Wasm は 400、CLI は 1,000 | `StackOverflowError` |
 | 配列の要素数 | 10,000,000 | `OutOfMemoryError` |
 | 出力の大きさ | 16 MiB | 停止（`OutputLimitExceeded`） |

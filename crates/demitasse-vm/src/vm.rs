@@ -17,6 +17,16 @@ use crate::value::{ClosureValue, Value};
 /// Wasm では JavaScript エンジンのスタックも使い、約600段であふれるので、余裕を見て小さくする
 const MAX_CLOSURE_DEPTH: usize = if cfg!(target_arch = "wasm32") { 400 } else { 1000 };
 
+/// `call_closure_sync` の入れ子がこの深さになったら、`is_restartable` な命令は
+/// Rust のスタックを使わない方法（`PendingCall`）で関数を呼ぶ
+const PENDING_CALL_DEPTH: usize = 100;
+
+/// `PendingCall` を重ねられる深さ
+const MAX_PENDING_CALLS: usize = 10_000;
+
+/// 1つの命令で覚えておく戻り値の数。やり直しの手間は個数の2乗で増えるので、超えた分は普通に呼ぶ
+const MAX_RECORDED_CALLS: usize = 1_000;
+
 #[derive(Debug, Clone, Copy)]
 pub struct VmConfig {
     /// 無限ループ防止のための最大命令実行数
@@ -77,6 +87,31 @@ struct ExceptionHandler {
     group_id: u32,
 }
 
+/// 渡された関数の戻り値を待っている、標準ライブラリの命令。
+///
+/// `forEach` などが関数を呼ぶたびに Rust のスタックを使うと、深い再帰であふれる。
+/// そこで、関数を呼ぶところで命令を中断して普通のメソッドと同じように実行し、戻り値が得られたら、
+/// それまでの戻り値（`recorded`）を使って命令を最初からやり直す
+struct PendingCall {
+    op: OpCode,
+    line: u32,
+    /// 命令を実行していたときの、フレームの深さ
+    frame_depth: usize,
+    /// 命令の引数を除いた、スタックの深さ
+    stack_depth: usize,
+    args: Vec<Value>,
+    recorded: Vec<Value>,
+}
+
+/// 実行中の、やり直せる命令の状態
+struct Restart {
+    recorded: Vec<Value>,
+    /// 次に使う `recorded` の位置
+    position: usize,
+    /// 中断して呼ぶことにした関数と引数
+    suspended: Option<(ClosureValue, Vec<Value>)>,
+}
+
 pub struct Vm {
     program: BytecodeProgram,
     config: VmConfig,
@@ -103,6 +138,8 @@ pub struct Vm {
     typed_eof: bool,
     finished: bool,
     rng_state: u64,
+    /// 既定の地域（`Locale.getDefault()` の `toString()`）
+    pub(crate) locale: String,
     intern_pool: HashMap<String, Rc<String>>,
     interned_constants: Vec<Value>,
     list_mutability: HashMap<usize, ListMutability>,
@@ -119,6 +156,8 @@ pub struct Vm {
     sync_bases: Vec<usize>,
     /// 例外の catch が `call_closure_sync` の外側にあり、そこまで戻っている途中なら true
     unwinding: bool,
+    pending_calls: Vec<PendingCall>,
+    restart: Option<Restart>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,6 +255,9 @@ impl Vm {
             initialized_classes: vec![false; class_count],
             sync_bases: Vec::new(),
             unwinding: false,
+            locale: crate::locale::DEFAULT_LOCALE.to_string(),
+            pending_calls: Vec::new(),
+            restart: None,
         }
     }
 
@@ -399,6 +441,14 @@ impl Vm {
         if let Some(o) = max_output_bytes {
             self.config.max_output_bytes = o;
         }
+    }
+
+    /// 既定の地域を、`ja-JP` や `en_US` のような文字列で変更する。地域として読めなければ、変更せずに false を返す
+    pub fn set_locale(&mut self, tag: &str) -> bool {
+        let locale = crate::locale::parse_locale(tag);
+        let is_valid = locale.is_some();
+        self.locale = locale.unwrap_or_else(|| std::mem::take(&mut self.locale));
+        is_valid
     }
 
     pub fn set_max_output_bytes(&mut self, max_output_bytes: usize) {
@@ -1266,11 +1316,10 @@ impl Vm {
             }
 
             if self.stack.len() > max_stack_size {
-                self.finished = true;
-                return VmOutcome::RuntimeError(
-                    Diagnostic::runtime("スタック容量の上限を超えました", line)
-                        .with_exception("StackOverflowError"),
-                );
+                let message = "スタック容量の上限を超えました".to_string();
+                if let Some(outcome) = self.raise_exception_jdk("StackOverflowError", None, message, line) {
+                    return outcome;
+                }
             }
         }
     }
@@ -2560,7 +2609,7 @@ impl Vm {
                     Ok(args) => args,
                     Err(e) => return Some(e),
                 };
-                match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
+                match format_java_printf(&fmt, &args[1..], &self.locale, |v| self.format_value(v)) {
                     Ok(formatted) => self.append_output(&formatted, false, line),
                     Err((partial, ex_type, msg)) => {
                         if !partial.is_empty() {
@@ -2955,7 +3004,7 @@ impl Vm {
                     Ok(args) => args,
                     Err(e) => return Some(e),
                 };
-                match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
+                match format_java_printf(&fmt, &args[1..], &self.locale, |v| self.format_value(v)) {
                     Ok(formatted) => {
                         self.stack.push(Value::str(formatted));
                         None
@@ -4239,7 +4288,8 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
-                let expected_mod = self.current_list_mod_count(&list);
+                let count = self.current_list_mod_count(&list);
+                let expected_mod = self.remember_count(count);
                 let size = list.borrow().len();
                 if let Value::Closure(c) = cons {
                     for i in 0..size {
@@ -4616,7 +4666,7 @@ impl Vm {
                 Ok(args) => args,
                 Err(e) => return Err(e),
             };
-            match format_java_printf(&fmt, &args[1..], |v| self.format_value(v)) {
+            match format_java_printf(&fmt, &args[1..], &self.locale, |v| self.format_value(v)) {
                 Ok(formatted) => {
                     if let Some(outcome) = self.append_output(&formatted, true, line) {
                         return Err(outcome);
@@ -4638,7 +4688,7 @@ impl Vm {
         if name == "Object::new" {
             return Ok(Value::Object {
                 class_id: u16::MAX,
-                fields: Rc::new(RefCell::new(Vec::new())),
+                fields: Rc::default(),
             });
         }
         if name == "Functional::bind" {
@@ -4978,7 +5028,7 @@ impl Vm {
                 _ => vec![Value::Null],
             };
             let items = self.printf_args(&items, line)?;
-            return match format_java_printf(&fmt, &items, |v| self.format_value(v)) {
+            return match format_java_printf(&fmt, &items, &self.locale, |v| self.format_value(v)) {
                 Ok(text) => Ok(Value::str(text)),
                 Err((_, ex_type, msg)) => self.raise_exception(ex_type, msg, line).map_or(Ok(Value::Null), Err),
             };
@@ -5979,6 +6029,9 @@ impl Vm {
             let handler = self.handlers[idx].clone();
             self.handlers.truncate(idx);
             self.frames.truncate(handler.frame_depth);
+            while self.pending_calls.last().is_some_and(|call| call.frame_depth >= handler.frame_depth) {
+                self.pending_calls.pop();
+            }
             self.stack.truncate(handler.stack_depth);
             if let Some(frame) = self.frames.last_mut() {
                 frame.ip = handler.catch_ip;
@@ -6171,6 +6224,154 @@ impl Vm {
         }
     }
 
+    fn raise_call_depth_exceeded(&mut self, line: u32) -> Option<VmOutcome> {
+        let message = format!(
+            "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
+            self.config.max_call_depth
+        );
+        self.raise_exception_jdk("StackOverflowError", None, message, line)
+    }
+
+    /// 途中で中断して最初からやり直しても、結果が変わらない命令なら、その引数の数。
+    /// 関数を呼ぶ前にコレクションなどを書き換える命令は、やり直せない
+    fn restartable_args(&self, op: OpCode) -> Option<usize> {
+        let argc = match op {
+            OpCode::ToString => 1,
+            OpCode::CallBuiltin(
+                BuiltinId::IoPrintln
+                | BuiltinId::IoPrint
+                | BuiltinId::ListForEach
+                | BuiltinId::OptOrElseGet
+                | BuiltinId::OptIfPresent
+                | BuiltinId::OptIfPresentOrElse
+                | BuiltinId::OptMap
+                | BuiltinId::OptFlatMap
+                | BuiltinId::OptFilter
+                | BuiltinId::StreamSorted
+                | BuiltinId::StreamSortedBy
+                | BuiltinId::StreamToList
+                | BuiltinId::StreamToUnmodifiableList
+                | BuiltinId::StreamToSet
+                | BuiltinId::StreamJoining
+                | BuiltinId::StreamForEach
+                | BuiltinId::StreamCount
+                | BuiltinId::StreamReduceWithIdentity
+                | BuiltinId::StreamReduceOptional
+                | BuiltinId::StreamFindFirst
+                | BuiltinId::StreamAnyMatch
+                | BuiltinId::StreamAllMatch
+                | BuiltinId::StreamNoneMatch
+                | BuiltinId::StreamSum
+                | BuiltinId::StreamAverage
+                | BuiltinId::StreamMin
+                | BuiltinId::StreamMax
+                | BuiltinId::StreamMinBy
+                | BuiltinId::StreamMaxBy,
+                argc,
+            ) => usize::from(argc),
+            OpCode::CallNative(name, argc) => {
+                let Some(Constant::String(name)) = self.program.constants.get(name as usize) else { return None };
+                let argc = usize::from(argc);
+                let (owner, method) = name.split_once("::")?;
+                let is_restartable = match owner {
+                    "Stream" => method != "take",
+                    "Collectors" => match method {
+                        "toCollection" => false,
+                        // 渡された関数が作った Map に書き込むもの
+                        "groupingBy" => !matches!(self.stack.get((self.stack.len() + 2).checked_sub(argc)?), Some(Value::Closure(_))),
+                        "toMap" => argc < 5,
+                        _ => true,
+                    },
+                    "Optional" => method == "or",
+                    "Set" | "Map" => method == "forEach",
+                    "Objects" => matches!(method, "equals" | "hash" | "toString"),
+                    _ => false,
+                };
+                if !is_restartable {
+                    return None;
+                }
+                argc
+            }
+            _ => return None,
+        };
+        // 乱数の Stream は、やり直すと違う値になる
+        let args = &self.stack[self.stack.len().checked_sub(argc)?..];
+        let is_random = |v: &Value| matches!(v, Value::LazyStream(s) if matches!(s.source, StreamSource::Random(..)));
+        (!args.iter().any(is_random)).then_some(argc)
+    }
+
+    /// 命令を実行する。関数の呼び出しが深くなっていれば、中断してやり直せるようにする
+    fn exec_nested_op(&mut self, op: OpCode, line: u32, frame_idx: usize) -> Option<VmOutcome> {
+        if self.sync_bases.len() >= PENDING_CALL_DEPTH {
+            if let Some(argc) = self.restartable_args(op) {
+                let stack_depth = self.stack.len() - argc;
+                return self.exec_restartable(PendingCall {
+                    op,
+                    line,
+                    frame_depth: frame_idx + 1,
+                    stack_depth,
+                    args: self.stack[stack_depth..].to_vec(),
+                    recorded: Vec::new(),
+                });
+            }
+        }
+        self.exec_op(op, line, frame_idx)
+    }
+
+    /// 関数の戻り値が得られたので、待っていた命令をやり直す
+    fn resume_pending_call(&mut self) -> Option<VmOutcome> {
+        let mut call = self.pending_calls.pop()?;
+        let result = if self.stack.len() > call.stack_depth { self.stack.pop() } else { None };
+        call.recorded.push(result.unwrap_or(Value::Null));
+        self.stack.truncate(call.stack_depth);
+        self.stack.extend(call.args.iter().cloned());
+        self.exec_restartable(call)
+    }
+
+    fn exec_restartable(&mut self, mut call: PendingCall) -> Option<VmOutcome> {
+        let recorded = std::mem::take(&mut call.recorded);
+        self.restart = Some(Restart { recorded, position: 0, suspended: None });
+        let outcome = self.exec_op(call.op, call.line, call.frame_depth - 1);
+        let Some(Restart { recorded, suspended: Some((closure, args)), .. }) = self.restart.take() else {
+            return outcome;
+        };
+        let line = call.line;
+        self.stack.truncate(call.stack_depth);
+        if self.pending_calls.len() >= MAX_PENDING_CALLS {
+            let message = format!(
+                "ラムダ式などの中からの呼び出しの深さが上限（{MAX_PENDING_CALLS}）を超えました。無限再帰になっていませんか？"
+            );
+            return self.raise_exception_jdk("StackOverflowError", None, message, line);
+        }
+        call.recorded = recorded;
+        self.pending_calls.push(call);
+        self.invoke_closure_on_stack(&closure, args, line)
+    }
+
+    /// やり直しても同じ値を使えるように、最初に調べた値を覚えておく
+    pub(crate) fn remember(&mut self, value: Value) -> Value {
+        let Some(restart) = &mut self.restart else { return value };
+        restart.position += 1;
+        if let Some(recorded) = restart.recorded.get(restart.position - 1) {
+            return recorded.clone();
+        }
+        restart.recorded.push(value.clone());
+        value
+    }
+
+    /// `remember` の、変更回数用
+    pub(crate) fn remember_count(&mut self, count: u64) -> u64 {
+        match self.remember(Value::Long(count as i64)) {
+            Value::Long(count) => count as u64,
+            _ => count,
+        }
+    }
+
+    /// やり直している命令が、すでに終わった関数の呼び出しまで進めているところか
+    pub(crate) fn is_replaying(&self) -> bool {
+        self.restart.as_ref().is_some_and(|restart| restart.position < restart.recorded.len())
+    }
+
     fn invoke_closure_on_stack(
         &mut self,
         closure: &ClosureValue,
@@ -6180,14 +6381,7 @@ impl Vm {
         match closure {
             ClosureValue::Function { func_id, captures } => {
                 if self.frames.len() >= self.config.max_call_depth {
-                    self.finished = true;
-                    return Some(VmOutcome::RuntimeError(Diagnostic::runtime(
-                        format!(
-                            "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
-                            self.config.max_call_depth
-                        ),
-                        line,
-                    )));
+                    return self.raise_call_depth_exceeded(line);
                 }
                 let local_count = self.program.functions[*func_id as usize].local_count as usize;
                 let mut locals = self.alloc_locals(local_count);
@@ -6354,65 +6548,85 @@ impl Vm {
                 self.call_closure_sync(second, args, line)
             }
             ClosureValue::Function { .. } | ClosureValue::Method { .. } => {
-                let base_depth = self.frames.len();
-                let base_stack = self.stack.len();
-                if let Some(err) = self.invoke_closure_on_stack(closure, args, line) {
-                    return Err(err);
-                }
-                while self.frames.len() > base_depth {
-                    if self.steps >= self.config.max_steps {
-                        let cur_line = self.current_line();
-                        self.finished = true;
-                        return Err(VmOutcome::RuntimeError(
-                            Diagnostic::runtime(
-                                format!(
-                                    "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
-                                    self.config.max_steps
-                                ),
-                                cur_line,
-                            )
-                            .with_exception("StepLimitExceeded"),
-                        ));
+                if let Some(restart) = &mut self.restart {
+                    if let Some(result) = restart.recorded.get(restart.position) {
+                        restart.position += 1;
+                        return Ok(result.clone());
                     }
-                    let frame_idx = self.frames.len() - 1;
-                    let func_id = self.frames[frame_idx].func_id as usize;
-                    let ip = self.frames[frame_idx].ip;
-                    let chunk = &self.program.functions[func_id];
-                    if ip >= chunk.code.len() {
-                        self.frames.pop();
+                    if restart.suspended.is_some() || restart.recorded.len() < MAX_RECORDED_CALLS {
+                        restart.suspended.get_or_insert_with(|| (closure.clone(), args));
+                        // 中断したことを、例外と同じ道筋で `exec_restartable` まで伝える
+                        return Err(VmOutcome::RuntimeError(Diagnostic::runtime("関数の戻り値を待っています", line)));
+                    }
+                }
+                let restart = self.restart.take();
+                let result = self.run_closure(closure, args, line);
+                self.restart = restart;
+                result
+            }
+        }
+    }
+
+    /// 関数を、終わるまで実行する
+    fn run_closure(&mut self, closure: &ClosureValue, args: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
+        let base_depth = self.frames.len();
+        let base_stack = self.stack.len();
+        if let Some(err) = self.invoke_closure_on_stack(closure, args, line) {
+            return Err(err);
+        }
+        while self.frames.len() > base_depth {
+            if self.pending_calls.last().is_some_and(|call| call.frame_depth == self.frames.len()) {
+                if let Some(outcome) = self.resume_pending_call() {
+                    if self.finish_unwinding(base_depth) {
                         continue;
                     }
-                    let op = chunk.code[ip];
-                    let op_line = chunk.lines[ip];
-                    self.frames[frame_idx].ip += 1;
-                    self.steps += 1;
-                    if let Some(outcome) = self.exec_op(op, op_line, frame_idx) {
-                        if self.finish_unwinding(base_depth) {
-                            continue;
-                        }
-                        return Err(outcome);
-                    }
+                    return Err(outcome);
                 }
-                if self.stack.len() > base_stack {
-                    Ok(self.stack.pop().unwrap_or(Value::Null))
-                } else {
-                    Ok(Value::Null)
-                }
+                continue;
             }
+            if self.steps >= self.config.max_steps {
+                let cur_line = self.current_line();
+                self.finished = true;
+                return Err(VmOutcome::RuntimeError(
+                    Diagnostic::runtime(
+                        format!(
+                            "実行ステップ数が上限（{}）を超えました。無限ループになっていませんか？",
+                            self.config.max_steps
+                        ),
+                        cur_line,
+                    )
+                    .with_exception("StepLimitExceeded"),
+                ));
+            }
+            let frame_idx = self.frames.len() - 1;
+            let func_id = self.frames[frame_idx].func_id as usize;
+            let ip = self.frames[frame_idx].ip;
+            let chunk = &self.program.functions[func_id];
+            if ip >= chunk.code.len() {
+                self.frames.pop();
+                continue;
+            }
+            let op = chunk.code[ip];
+            let op_line = chunk.lines[ip];
+            self.frames[frame_idx].ip += 1;
+            self.steps += 1;
+            if let Some(outcome) = self.exec_nested_op(op, op_line, frame_idx) {
+                if self.finish_unwinding(base_depth) {
+                    continue;
+                }
+                return Err(outcome);
+            }
+        }
+        if self.stack.len() > base_stack {
+            Ok(self.stack.pop().unwrap_or(Value::Null))
+        } else {
+            Ok(Value::Null)
         }
     }
 
     fn invoke_function(&mut self, target_id: u16, argc: u8, line: u32) -> Option<VmOutcome> {
         if self.frames.len() >= self.config.max_call_depth {
-            return self.raise_exception_jdk(
-                "StackOverflowError",
-                None,
-                format!(
-                    "メソッド呼び出しの深さが上限（{}）を超えました。無限再帰になっていませんか？",
-                    self.config.max_call_depth
-                ),
-                line,
-            );
+            return self.raise_call_depth_exceeded(line);
         }
         let local_count = self.program.functions[target_id as usize].local_count as usize;
         let mut locals = self.alloc_locals(local_count);
@@ -6891,8 +7105,8 @@ fn simple_class_name(name: &str) -> String {
     format!("{simple}{}", "[]".repeat(dims))
 }
 
-fn java_boxed_type_name(val: &Value) -> &'static str {
-    match val {
+fn java_boxed_type_name(val: &Value) -> String {
+    let name = match val {
         Value::Int(_) => "java.lang.Integer",
         Value::Long(_) => "java.lang.Long",
         Value::Float(_) => "java.lang.Float",
@@ -6900,47 +7114,98 @@ fn java_boxed_type_name(val: &Value) -> &'static str {
         Value::Char(_) => "java.lang.Character",
         Value::Bool(_) => "java.lang.Boolean",
         Value::Str(_) => "java.lang.String",
-        Value::Native(crate::value::NativeValue::BigDecimal { .. }) => "java.math.BigDecimal",
-        Value::Native(crate::value::NativeValue::BigInteger { .. }) => "java.math.BigInteger",
+        Value::Native(native) => return qualified_name(native.builtin_class().display_name()),
         _ => "java.lang.Object",
-    }
+    };
+    name.to_string()
 }
 
-/// `%tY` などの、日付と時刻の書式（月や曜日の名前は、実行環境の言語で変わるので扱わない）
-fn format_time_field(val: &Value, field: char) -> Option<String> {
+/// `%tY` などの、日付と時刻の書式。使えない組み合わせなら `None`
+fn format_time_field(val: &Value, field: char, locale: &str) -> Option<String> {
     use crate::value::NativeValue as N;
-    let Value::Native(native) = val else { return None };
-    let date = match native {
-        N::LocalDate { year, month, day } | N::LocalDateTime { year, month, day, .. } => {
-            Some((i64::from(*year), u32::from(*month), u32::from(*day)))
+    // `System.currentTimeMillis()` の値。`LocalDateTime.now()` と同じ時差で表す
+    let from_millis = match val {
+        Value::Long(millis) => {
+            let (year, month, day) = crate::value::civil_from_days(millis.div_euclid(86_400_000));
+            let seconds = millis.div_euclid(1000).rem_euclid(86_400);
+            Some(N::LocalDateTime {
+                year,
+                month,
+                day,
+                hour: (seconds / 3600) as u8,
+                minute: (seconds / 60 % 60) as u8,
+                second: (seconds % 60) as u8,
+                nano: (millis.rem_euclid(1000) * 1_000_000) as u32,
+            })
         }
+        _ => None,
+    };
+    let native = match (val, &from_millis) {
+        (Value::Native(native), _) => native,
+        (_, Some(native)) => native,
+        _ => return None,
+    };
+    let date = match native {
+        N::LocalDate { year, month, day } | N::LocalDateTime { year, month, day, .. } => Some((*year, *month, *day)),
         _ => None,
     };
     let time = match native {
-        N::LocalTime { hour, minute, second, .. } | N::LocalDateTime { hour, minute, second, .. } => {
-            Some((*hour, *minute, *second))
+        N::LocalTime { hour, minute, second, nano } | N::LocalDateTime { hour, minute, second, nano, .. } => {
+            Some((*hour, *minute, *second, *nano))
         }
         _ => None,
     };
+    let days = || Some(crate::stdlib_time::days_from_civil(date?.0, date?.1, date?.2));
+    let name = |value: &N, width: usize| {
+        let name = crate::locale::display_name(value, width, locale);
+        name.or_else(|| crate::locale::display_name(value, width, ""))
+    };
+    let am_pm = || {
+        let names = crate::locale::am_pm(locale).unwrap_or(["AM", "PM"]);
+        Some(names[usize::from(time?.0 >= 12)])
+    };
+    let hour12 = || Some((time?.0 + 11) % 12 + 1);
     Some(match field {
         'Y' => format!("{:04}", date?.0),
         'y' => format!("{:02}", date?.0 % 100),
+        'C' => format!("{:02}", date?.0 / 100),
         'm' => format!("{:02}", date?.1),
         'd' => format!("{:02}", date?.2),
         'e' => date?.2.to_string(),
         'j' => {
-            let (y, m, d) = date?;
-            let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-            let before = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][m as usize - 1];
-            format!("{:03}", before + d + u32::from(leap && m > 2))
+            let (year, ..) = date?;
+            format!("{:03}", days()? - crate::stdlib_time::days_from_civil(year, 1, 1) + 1)
+        }
+        'A' | 'a' => {
+            let day = match native {
+                N::DayOfWeek(day) => *day,
+                _ => ((days()? + 3).rem_euclid(7) + 1) as u8,
+            };
+            name(&N::DayOfWeek(day), usize::from(field == 'a'))?
+        }
+        'B' | 'b' | 'h' => {
+            let month = match native {
+                N::Month(month) => *month,
+                _ => date?.1,
+            };
+            name(&N::Month(month), usize::from(field != 'B'))?
         }
         'F' => date.map(|(y, m, d)| format!("{y:04}-{m:02}-{d:02}"))?,
         'D' => date.map(|(y, m, d)| format!("{m:02}/{d:02}/{:02}", y % 100))?,
         'H' => format!("{:02}", time?.0),
+        'k' => time?.0.to_string(),
+        'I' => format!("{:02}", hour12()?),
+        'l' => hour12()?.to_string(),
         'M' => format!("{:02}", time?.1),
         'S' => format!("{:02}", time?.2),
-        'R' => time.map(|(h, m, _)| format!("{h:02}:{m:02}"))?,
-        'T' => time.map(|(h, m, s)| format!("{h:02}:{m:02}:{s:02}"))?,
+        'L' => format!("{:03}", time?.3 / 1_000_000),
+        'N' => format!("{:09}", time?.3),
+        'p' => am_pm()?.to_lowercase(),
+        'R' => time.map(|(h, m, ..)| format!("{h:02}:{m:02}"))?,
+        'T' => time.map(|(h, m, s, _)| format!("{h:02}:{m:02}:{s:02}"))?,
+        'r' => format!("{:02}:{:02}:{:02} {}", hour12()?, time?.1, time?.2, am_pm()?.to_uppercase()),
+        'Q' => val.as_long().filter(|_| from_millis.is_some())?.to_string(),
+        's' => val.as_long().filter(|_| from_millis.is_some())?.div_euclid(1000).to_string(),
         _ => return None,
     })
 }
@@ -6948,11 +7213,15 @@ fn format_time_field(val: &Value, field: char) -> Option<String> {
 pub(crate) fn format_java_printf<F>(
     fmt: &str,
     args: &[Value],
+    default_locale: &str,
     format_val: F,
 ) -> Result<String, (String, &'static str, String)>
 where
     F: Fn(&Value) -> String,
 {
+    let with_locale = fmt.strip_prefix(crate::stdlib_time::FORMAT_LOCALE);
+    let (locale, fmt) =
+        with_locale.and_then(|rest| rest.split_once(crate::stdlib_time::FORMAT_LOCALE)).unwrap_or((default_locale, fmt));
     let mut out = String::new();
     let chars: Vec<char> = fmt.chars().collect();
     let mut i = 0;
@@ -7055,8 +7324,11 @@ where
         let spec = chars[i];
         i += 1;
         // `%tY` の `Y`
-        let time_field = if spec == 't' { chars.get(i).copied().filter(|c| "YymdeHMSjFTRD".contains(*c)) } else { None };
-        if time_field.is_some() {
+        let time_field = if matches!(spec, 't' | 'T') { chars.get(i).copied().filter(char::is_ascii_alphabetic) } else { None };
+        if let Some(field) = time_field {
+            if !"YyCmdejAaBbhFDHkIlMSLNpRTrQs".contains(field) {
+                return Err((out, "UnknownFormatConversionException", format!("Conversion = '{spec}{field}'")));
+            }
             i += 1;
         }
         let full_spec: String = chars[spec_start..i].iter().collect();
@@ -7089,7 +7361,8 @@ where
         };
 
         let raw = match spec {
-            't' => match time_field.and_then(|field| format_time_field(val, field)) {
+            't' | 'T' => match time_field.and_then(|field| format_time_field(val, field, locale)) {
+                Some(text) if spec == 'T' => text.to_uppercase(),
                 Some(text) => text,
                 None if matches!(val, Value::Null) => "null".to_string(),
                 None => {

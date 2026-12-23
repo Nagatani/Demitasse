@@ -25,16 +25,11 @@ pub(crate) fn dispatch_text_time(
         | "NumberFormat::getIntegerInstance"
         | "NumberFormat::getPercentInstance"
         | "NumberFormat::getCurrencyInstance" => {
-            let locale = args.first().map_or_else(|| "ja_JP".to_string(), |v| vm.format_value(v));
+            let locale = args.first().map_or_else(|| vm.locale.clone(), |v| vm.format_value(v));
             let kind = match name {
                 "NumberFormat::getIntegerInstance" => Some("integer"),
                 "NumberFormat::getPercentInstance" => Some("percent"),
-                "NumberFormat::getCurrencyInstance" => match locale.as_str() {
-                    "ja_JP" => Some("￥"),
-                    "en_US" => Some("$"),
-                    "en_GB" => Some("£"),
-                    _ => None,
-                },
+                "NumberFormat::getCurrencyInstance" => crate::locale::currency(&locale),
                 _ => Some("number"),
             };
             // 数の区切り方が、日本や米国と違う地域には対応しない
@@ -54,7 +49,8 @@ pub(crate) fn dispatch_text_time(
                 let s = match kind.as_str() {
                     "integer" => format_decimal_pattern(num, "#,##0"),
                     "percent" => format!("{}%", format_decimal_pattern(num * 100.0, "#,##0")),
-                    "￥" | "$" | "£" => {
+                    "number" => format_decimal_pattern(num, "#,##0.###"),
+                    _ => {
                         let pattern = if kind == "￥" { "#,##0" } else { "#,##0.00" };
                         let text = format_decimal_pattern(num, pattern);
                         match text.strip_prefix('-') {
@@ -62,7 +58,6 @@ pub(crate) fn dispatch_text_time(
                             None => format!("{kind}{text}"),
                         }
                     }
-                    _ => format_decimal_pattern(num, "#,##0.###"),
                 };
                 return Some(Ok(Value::str(s)));
             }

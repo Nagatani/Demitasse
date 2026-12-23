@@ -60,6 +60,7 @@ pub enum BuiltinClass {
     Month,
     ChronoUnit,
     TextStyle,
+    FormatStyle,
     Locale,
     Pattern,
     Matcher,
@@ -115,6 +116,7 @@ impl BuiltinClass {
             "Month" => Some(Self::Month),
             "ChronoUnit" => Some(Self::ChronoUnit),
             "TextStyle" => Some(Self::TextStyle),
+            "FormatStyle" => Some(Self::FormatStyle),
             "Locale" => Some(Self::Locale),
             "Pattern" => Some(Self::Pattern),
             "Matcher" | "MatchResult" => Some(Self::Matcher),
@@ -171,6 +173,7 @@ impl BuiltinClass {
             Self::Month => "Month",
             Self::ChronoUnit => "ChronoUnit",
             Self::TextStyle => "TextStyle",
+            Self::FormatStyle => "FormatStyle",
             Self::Locale => "Locale",
             Self::Pattern => "Pattern",
             Self::Matcher => "Matcher",
@@ -614,6 +617,9 @@ impl fmt::Display for Type {
 /// `TextStyle` の定数（宣言順）
 pub const TEXT_STYLES: [&str; 6] = ["FULL", "FULL_STANDALONE", "SHORT", "SHORT_STANDALONE", "NARROW", "NARROW_STANDALONE"];
 
+/// `FormatStyle` の定数（宣言順）
+pub const FORMAT_STYLES: [&str; 4] = ["FULL", "LONG", "MEDIUM", "SHORT"];
+
 /// `Locale` の定数の、`toString()` の値
 pub fn locale_constant(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -648,7 +654,7 @@ pub fn qualified_name(simple: &str) -> String {
             "java.time"
         }
         "Pattern" | "Matcher" => "java.util.regex",
-        "TextStyle" | "DateTimeFormatter" => "java.time.format",
+        "TextStyle" | "FormatStyle" | "DateTimeFormatter" => "java.time.format",
         "ChronoUnit" => "java.time.temporal",
         "ConcurrentHashMap" => "java.util.concurrent",
         "Object" | "String" | "Integer" | "Long" | "Short" | "Byte" | "Float" | "Double" | "Boolean" | "Character"

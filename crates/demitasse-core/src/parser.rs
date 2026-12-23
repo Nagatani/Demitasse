@@ -6387,7 +6387,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "DayOfWeek"
         | "Month"
         | "DateTimeException" => Some("java.time"),
-        "DateTimeFormatter" | "DateTimeParseException" | "ResolverStyle" | "TextStyle" => Some("java.time.format"),
+        "DateTimeFormatter" | "DateTimeParseException" | "ResolverStyle" | "TextStyle" | "FormatStyle" => Some("java.time.format"),
         "DecimalFormat" | "NumberFormat" => Some("java.text"),
         _ => None,
     }
@@ -6445,6 +6445,7 @@ fn has_static_member(class: &str, name: &str, is_call: bool) -> bool {
                 )
         }
         "TextStyle" => !is_call && crate::types::TEXT_STYLES.contains(&name),
+        "FormatStyle" => !is_call && crate::types::FORMAT_STYLES.contains(&name),
         "ChronoUnit" => {
             !is_call
                 && matches!(

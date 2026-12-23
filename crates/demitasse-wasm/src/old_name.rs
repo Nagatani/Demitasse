@@ -34,6 +34,10 @@ impl EspressoSession {
         self.0.set_limits(max_steps, max_call_depth, max_array_length, max_output_bytes);
     }
 
+    pub fn set_locale(&mut self, locale: &str) -> bool {
+        self.0.set_locale(locale)
+    }
+
     pub fn set_max_output_bytes(&mut self, max_output_bytes: u32) {
         self.0.set_max_output_bytes(max_output_bytes);
     }
