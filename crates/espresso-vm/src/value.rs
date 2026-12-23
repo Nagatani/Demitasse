@@ -404,7 +404,7 @@ impl NativeValue {
             NativeValue::Uuid(s) => s.clone(),
             NativeValue::StringJoiner(rc) => rc.borrow().render(),
             NativeValue::BigDecimal { digits, scale, negative } => {
-                format_big_decimal(digits, *scale, *negative)
+                big_decimal_string(digits, *scale, *negative)
             }
             NativeValue::BigInteger { digits, negative } => {
                 if *negative && digits != "0" {
@@ -624,9 +624,23 @@ pub fn month_name(m: u8) -> &'static str {
     }
 }
 
+/// `BigDecimal.toString()`。指数を使うかどうかは JDK と同じ規則で決める
+fn big_decimal_string(digits: &str, scale: i32, negative: bool) -> String {
+    let exponent = digits.len() as i64 - 1 - i64::from(scale);
+    if scale >= 0 && exponent >= -6 {
+        return format_big_decimal(digits, scale, negative);
+    }
+    let sign = if negative && digits != "0" { "-" } else { "" };
+    let (first, rest) = digits.split_at(1);
+    let point = if rest.is_empty() { "" } else { "." };
+    let exponent = if exponent == 0 { String::new() } else { format!("E{exponent:+}") };
+    format!("{sign}{first}{point}{rest}{exponent}")
+}
+
+/// 小数点だけを使って表す（`toPlainString`）
 pub fn format_big_decimal(digits: &str, scale: i32, negative: bool) -> String {
     let sign = if negative && digits != "0" { "-" } else { "" };
-    if scale == 0 {
+    if scale == 0 || (scale < 0 && digits == "0") {
         return format!("{}{}", sign, digits);
     }
     if scale > 0 {

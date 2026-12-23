@@ -4,7 +4,7 @@ use crate::bytecode::{
     BuiltinId, BytecodeProgram, Constant, FunctionChunk, OpCode, NO_DEFAULT_METHOD,
 };
 use crate::sema::{
-    TypedExpr, TypedExprKind, TypedFunction, TypedPattern, TypedPlace, TypedProgram, TypedStmt, TypedStmtKind,
+    TypedExpr, TypedExprKind, TypedFunction, TypedComponent, TypedPattern, TypedPlace, TypedProgram, TypedStmt, TypedStmtKind,
     TypedSwitchExprBody, TypedSwitchLabel, CAPTURE_SLOT_BASE,
 };
 use crate::types::Type;
@@ -1297,12 +1297,12 @@ impl Compiler {
                 self.emit(OpCode::LoadLocal(val_slot), line);
                 self.emit(OpCode::InstanceOf(*tag), line);
                 fail_jumps.push(self.emit_jump(OpCode::JumpIfFalse(0), line));
-                for (field_idx, temp_slot, sub_pat) in components {
+                for TypedComponent { field, temp_slot, accessor, pattern: sub_pat } in components {
                     if matches!(sub_pat, TypedPattern::Binding { tag: None, slot: None }) {
                         continue;
                     }
                     self.emit(OpCode::LoadLocal(val_slot), line);
-                    self.emit(OpCode::GetField(*field_idx), line);
+                    self.emit(accessor.map_or(OpCode::GetField(*field), |id| OpCode::Call(id, 1)), line);
                     if let TypedPattern::Binding { tag: None, slot: Some(s) } = sub_pat {
                         self.emit(OpCode::StoreLocal(*s), line);
                     } else {

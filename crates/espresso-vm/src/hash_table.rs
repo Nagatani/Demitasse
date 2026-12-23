@@ -1,3 +1,4 @@
+use crate::views::ViewSlot;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -19,13 +20,7 @@ pub fn java_hash_code(v: &Value) -> i32 {
             let bits = d.to_bits();
             (bits ^ (bits >> 32)) as i32
         }
-        Value::Str(s) => {
-            let mut h: i32 = 0;
-            for u in s.encode_utf16() {
-                h = h.wrapping_mul(31).wrapping_add(u as i32);
-            }
-            h
-        }
+        Value::Str(s) => string_hash(s),
         Value::Array(rc) => identity_hash(rc),
         Value::List(rc) => {
             let mut h: i32 = 1;
@@ -50,16 +45,47 @@ pub fn java_hash_code(v: &Value) -> i32 {
         }
         Value::Object { fields, .. } => identity_hash(fields),
         Value::Native(NativeValue::MapEntry(pair)) => java_hash_code(&pair.key) ^ java_hash_code(&pair.value()),
+        Value::Native(native) => native_hash_code(native).unwrap_or_else(|| string_hash(&v.to_java_string())),
         Value::Optional(opt) => opt.as_deref().map(java_hash_code).unwrap_or(0),
-        other => {
-            let s = other.to_java_string();
-            let mut h: i32 = 0;
-            for u in s.encode_utf16() {
-                h = h.wrapping_mul(31).wrapping_add(u as i32);
-            }
-            h
-        }
+        other => string_hash(&other.to_java_string()),
     }
+}
+
+fn string_hash(s: &str) -> i32 {
+    s.encode_utf16().fold(0i32, |h, u| h.wrapping_mul(31).wrapping_add(i32::from(u)))
+}
+
+fn long_hash(n: i64) -> i32 {
+    (n ^ (n as u64 >> 32) as i64) as i32
+}
+
+/// JDK で決まった計算をする、数や日付の `hashCode()`
+fn native_hash_code(native: &NativeValue) -> Option<i32> {
+    let date = |year: i32, month: u8, day: u8| {
+        (year & !0x7ff) ^ (year << 11).wrapping_add(i32::from(month) << 6).wrapping_add(i32::from(day))
+    };
+    let time = |hour: u8, minute: u8, second: u8, nano: u32| {
+        let seconds = i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second);
+        long_hash(seconds * 1_000_000_000 + i64::from(nano))
+    };
+    Some(match native {
+        NativeValue::BigInteger { digits, negative } => crate::stdlib_math::big_integer_hash(digits, *negative),
+        NativeValue::BigDecimal { digits, scale, negative } => crate::stdlib_math::big_decimal_hash(digits, *scale, *negative),
+        NativeValue::LocalDate { year, month, day } => date(*year, *month, *day),
+        NativeValue::LocalTime { hour, minute, second, nano } => time(*hour, *minute, *second, *nano),
+        NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano } => {
+            date(*year, *month, *day) ^ time(*hour, *minute, *second, *nano)
+        }
+        NativeValue::Instant { epoch_sec, nano } => long_hash(*epoch_sec).wrapping_add(51i32.wrapping_mul(*nano as i32)),
+        NativeValue::Duration { seconds, nanos } => long_hash(*seconds).wrapping_add(51i32.wrapping_mul(*nanos)),
+        NativeValue::Period { years, months, days } => {
+            years.wrapping_add(months.rotate_left(8)).wrapping_add(days.rotate_left(16))
+        }
+        NativeValue::Year(year) => *year,
+        NativeValue::YearMonth { year, month } => year ^ (i32::from(*month) << 27),
+        NativeValue::MonthDay { month, day } => (i32::from(*month) << 6) + i32::from(*day),
+        _ => return None,
+    })
 }
 
 /// OpenJDK `HashMap.hash(Object key)`: `(h = key.hashCode()) ^ (h >>> 16)`.
@@ -142,6 +168,9 @@ pub struct JavaHashMap {
     next_seq: u64,
     pub immutable: bool,
     pub mod_count: u64,
+    /// 中身が変わるたびに増える（値だけの変更も数える）
+    pub version: u64,
+    pub view: ViewSlot,
     /// 最初に作る表の大きさ（0 なら 16）
     initial_cap: usize,
     /// 使った順に並べる（`new LinkedHashMap<>(16, 0.75f, true)`）
@@ -168,6 +197,8 @@ impl JavaHashMap {
             next_seq: 0,
             immutable: false,
             mod_count: 0,
+            version: 0,
+            view: ViewSlot::default(),
             initial_cap: 0,
             access_order: false,
             legacy: false,
@@ -184,6 +215,8 @@ impl JavaHashMap {
             next_seq: 0,
             immutable: false,
             mod_count: 0,
+            version: 0,
+            view: ViewSlot::default(),
             initial_cap: 0,
             access_order: false,
             legacy: false,
@@ -200,6 +233,8 @@ impl JavaHashMap {
             next_seq: 0,
             immutable: false,
             mod_count: 0,
+            version: 0,
+            view: ViewSlot::default(),
             initial_cap: 0,
             access_order: false,
             legacy: false,
@@ -249,6 +284,7 @@ impl JavaHashMap {
     }
 
     pub fn clear(&mut self) {
+        self.version += 1;
         if self.len > 0 {
             self.mod_count += 1;
         }
@@ -288,6 +324,7 @@ impl JavaHashMap {
     }
 
     fn tree_put(&mut self, key: Value, value: Value) -> Option<Value> {
+        self.version += 1;
         let t = self.tree.as_mut()?;
         match t.find(&key, self.mod_count) {
             Ok(i) => Some(std::mem::replace(&mut t.entries[i].1, value)),
@@ -301,6 +338,7 @@ impl JavaHashMap {
     }
 
     fn tree_remove(&mut self, key: &Value) -> Option<Value> {
+        self.version += 1;
         let t = self.tree.as_mut()?;
         let i = t.find(key, self.mod_count).ok()?;
         let (_, v) = t.entries.remove(i);
@@ -313,6 +351,7 @@ impl JavaHashMap {
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        self.version += 1;
         if self.tree.is_some() {
             return Ok(self.tree_put(key, value));
         }
@@ -364,6 +403,7 @@ impl JavaHashMap {
 
     /// `merge` / `compute` / `computeIfAbsent` で、まだないキーを加える。JDK では、同じバケットの先頭に入る
     pub fn insert_first(&mut self, h: u32, key: Value, value: Value) {
+        self.version += 1;
         if self.tree.is_some() {
             self.tree_put(key, value);
             return;
@@ -386,6 +426,7 @@ impl JavaHashMap {
         if !self.access_order || self.buckets.is_empty() {
             return Ok(());
         }
+        self.version += 1;
         let idx = (h as usize) & (self.buckets.len() - 1);
         for (eh, ek, _, seq) in &mut self.buckets[idx] {
             if *eh == h && eq(ek, key)? {
@@ -421,6 +462,7 @@ impl JavaHashMap {
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        self.version += 1;
         if self.tree.is_some() {
             return Ok(self.tree_remove(key));
         }
@@ -449,6 +491,7 @@ impl JavaHashMap {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        self.version += 1;
         if self.tree.is_some() {
             return self.tree_put(key, value);
         }
@@ -511,6 +554,7 @@ impl JavaHashMap {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        self.version += 1;
         if self.tree.is_some() {
             return self.tree_remove(key);
         }
@@ -557,6 +601,21 @@ impl JavaHashMap {
         }
     }
 
+    /// ビューの中身を、`fresh` のものに置き換える
+    pub fn replace_contents(&mut self, fresh: &Self) {
+        self.buckets.clone_from(&fresh.buckets);
+        self.tree.clone_from(&fresh.tree);
+        self.next_seq = fresh.next_seq;
+        if self.len != fresh.len {
+            self.mod_count += 1;
+        }
+        if let Some(t) = &self.tree {
+            t.cursor.replace(None);
+        }
+        self.version += 1;
+        self.len = fresh.len;
+    }
+
     pub fn keys(&self) -> Vec<Value> {
         self.iter().map(|(k, _)| k.clone()).collect()
     }
@@ -580,8 +639,15 @@ pub struct JavaHashSet {
     tree: Option<TreeEntries<()>>,
     next_seq: u64,
     pub backing_map: Option<Rc<RefCell<JavaHashMap>>>,
+    /// `entrySet()` か（`backing_map` があるとき）
+    is_entry_set: bool,
+    /// 最後に取り込んだときの、`backing_map` の版
+    seen: u64,
     pub immutable: bool,
     pub mod_count: u64,
+    /// 中身が変わるたびに増える（値だけの変更も数える）
+    pub version: u64,
+    pub view: ViewSlot,
     /// 最初に作る表の大きさ（0 なら 16）
     initial_cap: usize,
 }
@@ -601,8 +667,12 @@ impl JavaHashSet {
             tree: None,
             next_seq: 0,
             backing_map: None,
+            is_entry_set: false,
+            seen: 0,
             immutable: false,
             mod_count: 0,
+            version: 0,
+            view: ViewSlot::default(),
             initial_cap: 0,
         }
     }
@@ -615,8 +685,12 @@ impl JavaHashSet {
             tree: None,
             next_seq: 0,
             backing_map: None,
+            is_entry_set: false,
+            seen: 0,
             immutable: false,
             mod_count: 0,
+            version: 0,
+            view: ViewSlot::default(),
             initial_cap: 0,
         }
     }
@@ -629,8 +703,12 @@ impl JavaHashSet {
             tree: Some(TreeEntries::new(comparator)),
             next_seq: 0,
             backing_map: None,
+            is_entry_set: false,
+            seen: 0,
             immutable: false,
             mod_count: 0,
+            version: 0,
+            view: ViewSlot::default(),
             initial_cap: 0,
         }
     }
@@ -659,6 +737,39 @@ impl JavaHashSet {
         s
     }
 
+    /// ビューの中身を、`fresh` のものに置き換える
+    pub fn replace_contents(&mut self, fresh: &Self) {
+        self.buckets.clone_from(&fresh.buckets);
+        self.tree.clone_from(&fresh.tree);
+        self.next_seq = fresh.next_seq;
+        self.mod_count += 1;
+        self.version += 1;
+        self.len = fresh.len;
+    }
+
+    pub fn from_map_keys(map: Rc<RefCell<JavaHashMap>>) -> Self {
+        let mut s = Self::from_ordered_elems(map.borrow().keys());
+        s.seen = map.borrow().version;
+        s.backing_map = Some(map);
+        s
+    }
+
+    /// `keySet()` や `entrySet()` に、元の Map の変更を取り込む
+    pub fn refresh_from_map(&mut self, map: &Rc<RefCell<JavaHashMap>>) {
+        if self.seen != map.borrow().version {
+            let fresh = if self.is_entry_set { Self::from_map_entries(map.clone()) } else { Self::from_map_keys(map.clone()) };
+            self.replace_contents(&fresh);
+            self.seen = fresh.seen;
+        }
+    }
+
+    /// 元の Map からも同じ要素を取り除いたので、取り込み直さなくてよい
+    pub fn mark_synced(&mut self) {
+        if let Some(map) = &self.backing_map {
+            self.seen = map.borrow().version;
+        }
+    }
+
     pub fn from_map_entries(map: Rc<RefCell<JavaHashMap>>) -> Self {
         let mut s = Self::new_linked();
         {
@@ -673,6 +784,8 @@ impl JavaHashSet {
                 s.add_with(entry, |a, b| a.equals(b));
             }
         }
+        s.is_entry_set = true;
+        s.seen = map.borrow().version;
         s.backing_map = Some(map);
         s
     }
@@ -711,6 +824,7 @@ impl JavaHashSet {
     }
 
     pub fn clear(&mut self) {
+        self.version += 1;
         if self.len > 0 {
             self.mod_count += 1;
         }
@@ -725,6 +839,7 @@ impl JavaHashSet {
         if let Some(ref map) = self.backing_map {
             map.borrow_mut().clear();
         }
+        self.mark_synced();
     }
 
     /// `new HashMap(cap)` のように、最初の表の大きさを決める
@@ -753,6 +868,7 @@ impl JavaHashSet {
     }
 
     fn tree_add(&mut self, val: Value) -> bool {
+        self.version += 1;
         let Some(t) = self.tree.as_mut() else {
             return false;
         };
@@ -766,6 +882,7 @@ impl JavaHashSet {
     }
 
     fn tree_remove(&mut self, val: &Value) -> bool {
+        self.version += 1;
         let Some(t) = self.tree.as_mut() else {
             return false;
         };
@@ -782,6 +899,7 @@ impl JavaHashSet {
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        self.version += 1;
         if self.tree.is_some() {
             return Ok(self.tree_add(val));
         }
@@ -827,6 +945,7 @@ impl JavaHashSet {
     where
         F: FnMut(&Value, &Value) -> Result<bool, E>,
     {
+        self.version += 1;
         if self.tree.is_some() {
             return Ok(self.tree_remove(val));
         }
@@ -855,6 +974,7 @@ impl JavaHashSet {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        self.version += 1;
         if self.tree.is_some() {
             return self.tree_add(val);
         }
@@ -896,6 +1016,7 @@ impl JavaHashSet {
     where
         F: Fn(&Value, &Value) -> bool,
     {
+        self.version += 1;
         if self.tree.is_some() {
             return self.tree_remove(val);
         }
@@ -924,6 +1045,7 @@ impl JavaHashSet {
     where
         F: FnMut(&Value) -> bool,
     {
+        self.version += 1;
         let before = self.len;
         let mut new_len = 0;
         for b in &mut self.buckets {

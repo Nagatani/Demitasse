@@ -11,6 +11,7 @@ macro_rules! try_vm {
 pub mod clock;
 pub mod random;
 pub mod hash_table;
+pub mod views;
 pub mod stdlib_io;
 pub mod stdlib_lang_stream;
 pub mod stdlib_bigint;
