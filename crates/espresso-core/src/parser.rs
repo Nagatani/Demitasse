@@ -594,6 +594,7 @@ impl Parser {
                         linked: coll_super == "LinkedHashMap",
                         sorted: coll_super == "TreeMap",
                         legacy: false,
+                        concurrent: false,
                     },
                     span,
                 }),
@@ -4444,6 +4445,10 @@ impl Parser {
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "Hashtable"
         );
+        let is_concurrent = matches!(
+            self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
+            Some(TokenKind::Ident(s)) if s == "ConcurrentHashMap"
+        );
         let is_linked = matches!(
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "LinkedHashMap" || s == "LinkedHashSet"
@@ -4591,7 +4596,16 @@ impl Parser {
             let end = self.prev_span();
             let args: Vec<TypeAnn> = key_ty.clone().into_iter().chain(val_ty.clone()).collect();
             let created = Expr {
-                kind: ExprKind::NewMap { key_ty, val_ty, init, access_order, linked: is_linked, sorted: is_sorted, legacy: is_legacy },
+                kind: ExprKind::NewMap {
+                    key_ty,
+                    val_ty,
+                    init,
+                    access_order,
+                    linked: is_linked,
+                    sorted: is_sorted,
+                    legacy: is_legacy,
+                    concurrent: is_concurrent,
+                },
                 span: start.merge(end),
             };
             if self.peek_kind() == &TokenKind::LBrace {
@@ -6373,7 +6387,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "DayOfWeek"
         | "Month"
         | "DateTimeException" => Some("java.time"),
-        "DateTimeFormatter" | "DateTimeParseException" | "ResolverStyle" => Some("java.time.format"),
+        "DateTimeFormatter" | "DateTimeParseException" | "ResolverStyle" | "TextStyle" => Some("java.time.format"),
         "DecimalFormat" | "NumberFormat" => Some("java.text"),
         _ => None,
     }
@@ -6430,6 +6444,7 @@ fn has_static_member(class: &str, name: &str, is_call: bool) -> bool {
                     "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY"
                 )
         }
+        "TextStyle" => !is_call && crate::types::TEXT_STYLES.contains(&name),
         "ChronoUnit" => {
             !is_call
                 && matches!(

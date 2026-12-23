@@ -12,6 +12,11 @@ use espresso_core::types::{qualified_name, BuiltinClass, ElemType};
 use crate::stdlib_stream::{LazyStream, StreamNumber, StreamOp, StreamSource};
 use crate::value::{ClosureValue, Value};
 
+/// `computeIfAbsent` や `forEach` などに渡した関数の中から、さらに同じように呼び出せる深さ。
+/// この呼び出しは Rust のスタックを使うので、あふれて Wasm ごと止まる前に `StackOverflowError` にする。
+/// Wasm では JavaScript エンジンのスタックも使い、約600段であふれるので、余裕を見て小さくする
+const MAX_CLOSURE_DEPTH: usize = if cfg!(target_arch = "wasm32") { 400 } else { 1000 };
+
 #[derive(Debug, Clone, Copy)]
 pub struct VmConfig {
     /// 無限ループ防止のための最大命令実行数
@@ -4466,6 +4471,18 @@ impl Vm {
     }
 
     pub(crate) fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if matches!(name, "Map::computeIfAbsent" | "Map::compute" | "Map::computeIfPresent" | "Map::merge")
+            && !args.iter().any(|a| self.collection_contents(a).is_some())
+        {
+            if let Some(result) = crate::stdlib_util::call_map_compute(self, name, args, line) {
+                return result;
+            }
+        }
+        self.exec_library(name, args, line)
+    }
+
+    #[inline(never)]
+    fn exec_library(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
         if name == "Collection::contents" || args.iter().any(|a| self.collection_contents(a).is_some()) {
             if let Some(result) = self.exec_collection_native(name, args, line) {
                 return result;
@@ -5408,6 +5425,29 @@ impl Vm {
         self.remove_eldest(map, line)
     }
 
+    /// `merge` や `computeIfAbsent` に渡した関数を呼ぶ。関数の中で同じ Map のキーを増減させると、例外になる
+    pub(crate) fn call_map_function(
+        &mut self,
+        map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
+        func: &ClosureValue,
+        args: Vec<Value>,
+        line: u32,
+    ) -> Result<Value, VmOutcome> {
+        let before = map.borrow().current_mod_count();
+        let result = self.call_closure_sync(func, args, line)?;
+        self.check_mod_count(map.borrow().current_mod_count() == before, line)?;
+        Ok(result)
+    }
+
+    /// 関数を呼んでいる間に、コレクションの要素が追加・削除されていれば例外にする
+    pub(crate) fn check_mod_count(&mut self, is_same: bool, line: u32) -> Result<(), VmOutcome> {
+        if is_same {
+            return Ok(());
+        }
+        let message = "渡した関数の中で、処理中のコレクションの要素が追加・削除されました（ConcurrentModificationException）";
+        Err(self.raise_and_stop("ConcurrentModificationException", None, message.to_string(), line))
+    }
+
     pub(crate) fn map_merge(
         &mut self,
         map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
@@ -5422,7 +5462,7 @@ impl Vm {
             return Ok(value);
         }
         let merged = match existing {
-            Some(old) if !matches!(old, Value::Null) => self.call_closure_sync(func, vec![old, value], line)?,
+            Some(old) if !matches!(old, Value::Null) => self.call_map_function(map, func, vec![old, value], line)?,
             _ => value,
         };
         if matches!(merged, Value::Null) {
@@ -5809,6 +5849,7 @@ impl Vm {
             Value::Map(rc) => lib(match rc.borrow() {
                 m if m.is_sorted() => "TreeMap",
                 m if m.is_linked() => "LinkedHashMap",
+                m if m.concurrent => "ConcurrentHashMap",
                 _ => "HashMap",
             }),
             Value::Array(_) => {
@@ -6205,6 +6246,12 @@ impl Vm {
         args: Vec<Value>,
         line: u32,
     ) -> Result<Value, VmOutcome> {
+        if self.sync_bases.len() >= MAX_CLOSURE_DEPTH {
+            let message = format!(
+                "ラムダ式などの中からの呼び出しの深さが上限（{MAX_CLOSURE_DEPTH}）を超えました。無限再帰になっていませんか？"
+            );
+            return Err(self.raise_and_stop("StackOverflowError", None, message, line));
+        }
         self.sync_bases.push(self.frames.len());
         let res = self.call_closure_inner(closure, args, line);
         self.sync_bases.pop();

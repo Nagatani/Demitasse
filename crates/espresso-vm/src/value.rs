@@ -307,6 +307,10 @@ pub enum NativeValue {
     Class(String),
     Month(u8),
     ChronoUnit(String),
+    /// `TextStyle` の定数の番号
+    TextStyle(u8),
+    /// `ja_JP` のような、`toString()` の値
+    Locale(String),
     Pattern {
         pattern: String,
         flags: i32,
@@ -382,6 +386,8 @@ impl NativeValue {
             NativeValue::UsedStream | NativeValue::SharedStream(_) => BuiltinClass::Iterator,
             NativeValue::Month(_) => BuiltinClass::Month,
             NativeValue::ChronoUnit(_) => BuiltinClass::ChronoUnit,
+            NativeValue::TextStyle(_) => BuiltinClass::TextStyle,
+            NativeValue::Locale(_) => BuiltinClass::Locale,
             NativeValue::Pattern { .. } => BuiltinClass::Pattern,
             NativeValue::Matcher(_) => BuiltinClass::Matcher,
             NativeValue::Scanner(_) => BuiltinClass::Scanner,
@@ -461,6 +467,8 @@ impl NativeValue {
             NativeValue::UsedStream | NativeValue::SharedStream(_) => "<Stream>".to_string(),
             NativeValue::Month(m) => month_name(*m).to_string(),
             NativeValue::ChronoUnit(u) => crate::stdlib_time::unit_display_name(u),
+            NativeValue::TextStyle(s) => espresso_core::types::TEXT_STYLES[usize::from(*s)].to_string(),
+            NativeValue::Locale(tag) => tag.clone(),
             NativeValue::Pattern { pattern, .. } => pattern.clone(),
             NativeValue::Matcher(rc) => format!("Matcher[pattern={}]", rc.borrow().pattern),
             NativeValue::Scanner(_) => "java.util.Scanner".to_string(),
@@ -588,6 +596,8 @@ impl NativeValue {
             (NativeValue::Class(a), NativeValue::Class(b)) => a == b,
             (NativeValue::Month(a), NativeValue::Month(b)) => a == b,
             (NativeValue::ChronoUnit(a), NativeValue::ChronoUnit(b)) => a == b,
+            (NativeValue::TextStyle(a), NativeValue::TextStyle(b)) => a == b,
+            (NativeValue::Locale(a), NativeValue::Locale(b)) => a == b,
             (
                 NativeValue::Pattern { pattern: p1, flags: f1 },
                 NativeValue::Pattern { pattern: p2, flags: f2 },

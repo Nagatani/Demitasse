@@ -177,6 +177,8 @@ pub struct JavaHashMap {
     pub access_order: bool,
     /// `Hashtable` の順に並べる
     pub legacy: bool,
+    /// `ConcurrentHashMap`。たどっている途中で変更しても、例外にならない
+    pub concurrent: bool,
     /// `removeEldestEntry`。追加したあとに呼び、true なら最初の要素を消す
     pub eldest_rule: Option<Rc<crate::value::ClosureValue>>,
 }
@@ -202,6 +204,7 @@ impl JavaHashMap {
             initial_cap: 0,
             access_order: false,
             legacy: false,
+            concurrent: false,
             eldest_rule: None,
         }
     }
@@ -220,6 +223,7 @@ impl JavaHashMap {
             initial_cap: 0,
             access_order: false,
             legacy: false,
+            concurrent: false,
             eldest_rule: None,
         }
     }
@@ -238,8 +242,14 @@ impl JavaHashMap {
             initial_cap: 0,
             access_order: false,
             legacy: false,
+            concurrent: false,
             eldest_rule: None,
         }
+    }
+
+    /// 要素の追加・削除を調べるための番号
+    pub fn current_mod_count(&self) -> u64 {
+        if self.concurrent { 0 } else { self.mod_count }
     }
 
     pub fn from_entries(entries: Vec<(Value, Value)>) -> Self {
@@ -715,7 +725,7 @@ impl JavaHashSet {
 
     pub fn current_mod_count(&self) -> u64 {
         if let Some(ref map) = self.backing_map {
-            map.borrow().mod_count
+            map.borrow().current_mod_count()
         } else {
             self.mod_count
         }

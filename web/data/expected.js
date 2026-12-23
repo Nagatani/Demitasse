@@ -171,6 +171,11 @@ export const EXPECTED = {
     "output": "2026-02-28 SATURDAY\n2026年1月31日(土)\n328日\n",
     "error": ""
   },
+  "display-name": {
+    "status": "finished",
+    "output": "土\nSaturday\nja_JP ja\n",
+    "error": ""
+  },
   "regex": {
     "status": "finished",
     "output": "a / x\nbob / home\n",

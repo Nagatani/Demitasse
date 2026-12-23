@@ -610,6 +610,7 @@
 #equals *
 #get R
 #getDeclaringClass
+#getDisplayName TextStyle,Locale
 #getValue
 #hashCode
 #minus j
@@ -627,6 +628,7 @@
 #equals *
 #get R
 #getDeclaringClass
+#getDisplayName TextStyle,Locale
 #getValue
 #hashCode
 #length z
@@ -703,9 +705,9 @@
 #hashCode
 #parse Q|Q,R
 #toString
-#withLocale R
+#withLocale Locale
 #withResolverStyle R
-.ofPattern S|S,R
+.ofPattern S|S,Locale
 @ChronoUnit
 #between R,R
 #compareTo R
@@ -1083,3 +1085,23 @@
 .new S|S,T
 @DateTimeParseException
 .new S,Q,i|S,Q,i,T
+@TextStyle
+#compareTo TextStyle
+#equals *
+#hashCode
+#name
+#ordinal
+#toString
+.valueOf S
+.values
+@Locale
+#equals *
+#getCountry
+#getLanguage
+#hashCode
+#toLanguageTag
+#toString
+.forLanguageTag S
+.getDefault
+.of S|S,S
+.new S|S,S

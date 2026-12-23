@@ -45,14 +45,14 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | パッケージ | 主な対応クラス・API |
 | --- | --- |
 | `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`, `getProperty`（`line.separator` など一部だけ）, `getenv`（常に `null`）), `AutoCloseable`, `Thread.sleep`（実際には待たず、`currentTimeMillis` などの時計だけを進める）, `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
-| `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`（範囲指定も可）, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
+| `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`（範囲指定も可）, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale`（定数、`Locale.of`、`getLanguage`・`getCountry`・`toLanguageTag`。`String.format` の書式は、どの地域でも同じ） |
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
-| `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ動作）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
+| `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ並び順。たどっている途中で変更しても例外にならない）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
 | `java.util.logging` | `Logger`, `Level`, `Handler`, `ConsoleHandler`, `LogRecord`（標準エラー出力には、日時を付けず `WARNING: メッセージ` の形で表示） |
 | `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
 | `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
-| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し）, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
-| `java.text` | `DecimalFormat`, `NumberFormat` |
+| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し）, `DateTimeFormatter`, `ResolverStyle`, `TextStyle`, `DayOfWeek` / `Month`（`getDisplayName` は日本語と英語だけ）, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
+| `java.text` | `DecimalFormat`, `NumberFormat`（通貨は日本・米国・英国だけ） |
 | `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
 
 ---
@@ -91,6 +91,8 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
+| `Short`・`Byte` の `getClass()` | リストの要素や `Object` 型の変数に入れた値では、`Integer` と表示します |
+| `String.format(Locale.GERMANY, …)` のように、数の区切り方が違う地域 | 地域を無視して、`1,234.5` の形で表示します |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |
 | `LinkedList` を `Iterator` でたどっている途中で、要素を減らしたとき | `hasNext()` が `true` になり、続く `next()` で `ConcurrentModificationException` になることがあります（`ArrayList` と同じ動作） |
 | `parallelStream` / `parallel` | 順番に処理します |
@@ -116,5 +118,6 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | --- | --- | --- |
 | 実行ステップ数 | 1,000,000 | 停止（`StepLimitExceeded`）。正しいプログラムでも、100万回を超えるような繰り返しでは上限に達します |
 | メソッド呼び出しの深さ | 8,192 | `StackOverflowError` |
+| `forEach`・`map`・`computeIfAbsent` などに渡した関数の中から、さらに同じように呼び出す深さ | Wasm は 400、CLI は 1,000 | `StackOverflowError` |
 | 配列の要素数 | 10,000,000 | `OutOfMemoryError` |
 | 出力の大きさ | 16 MiB | 停止（`OutputLimitExceeded`） |

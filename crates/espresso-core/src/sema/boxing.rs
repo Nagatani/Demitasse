@@ -73,6 +73,17 @@ pub(super) fn is_value_type(ty: Type) -> bool {
 }
 
 impl Analyzer {
+    /// `String.format(Locale.US, "%.1f", x)` の `Locale` か。書式は、どの地域でも同じものとして扱う
+    pub(super) fn is_locale(&mut self, arg: &Expr) -> bool {
+        if !matches!(arg.kind, ExprKind::Ident(_) | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. }) {
+            return false;
+        }
+        let reported = self.diagnostics.len();
+        let ty = self.analyze_expr(arg).ty;
+        self.diagnostics.truncate(reported);
+        ty == Type::Builtin(BuiltinClass::Locale)
+    }
+
     /// `Integer` など、`null` かもしれない値か。普通の `int` の計算を遅くしないように、分かるものだけを答える
     pub(super) fn is_boxed_value(&self, expr: &TypedExpr) -> bool {
         if !is_value_type(expr.ty) {
@@ -94,7 +105,32 @@ impl Analyzer {
     /// `list.remove(x)` の `x` が、`int`（番号）ではなく `Integer`（値）か。`char` と `Character` も同じように見分ける。
     /// `is_boxed_value` と違い、`int` を返すものを「かもしれない」で含めない。`source` は `expr` の元のコード
     pub(super) fn is_wrapper_object(&self, expr: &TypedExpr, source: &Expr) -> bool {
-        if !matches!(expr.ty, Type::Int | Type::Char) {
+        matches!(expr.ty, Type::Int | Type::Char) && self.is_wrapper_value(expr, source)
+    }
+
+    /// `Short` か `Byte` として宣言した変数や、`Short.valueOf(…)` の、型の名前
+    pub(super) fn narrow_wrapper(&self, expr: &TypedExpr, source: &Expr) -> Option<&'static str> {
+        if expr.ty != Type::Int || !self.is_wrapper_value(expr, source) {
+            return None;
+        }
+        match &source.kind {
+            ExprKind::Ident(name) => match self.lookup_var(name)?.int_width {
+                8 => Some("Byte"),
+                16 => Some("Short"),
+                _ => None,
+            },
+            ExprKind::MethodCall { target: Some(owner), name, .. } if name == "valueOf" => match &owner.kind {
+                ExprKind::Ident(class) if class == "Byte" => Some("Byte"),
+                ExprKind::Ident(class) if class == "Short" => Some("Short"),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `Integer` や `Double` など、ラッパー型の値か（`x.getClass()` は、ラッパー型でだけ使える）
+    pub(super) fn is_wrapper_value(&self, expr: &TypedExpr, source: &Expr) -> bool {
+        if !is_value_type(expr.ty) {
             return false;
         }
         match (&expr.kind, &source.kind) {
@@ -110,7 +146,7 @@ impl Analyzer {
                 ExprKind::Ternary { then_expr: then_source, else_expr: else_source, .. },
             ) => [(then_expr, then_source), (else_expr, else_source)]
                 .iter()
-                .all(|(e, s)| matches!(s.kind, ExprKind::NullLit) || self.is_wrapper_object(e, s)),
+                .all(|(e, s)| matches!(s.kind, ExprKind::NullLit) || self.is_wrapper_value(e, s)),
             (_, ExprKind::MethodCall { name, args, .. }) => match &expr.kind {
                 TypedExprKind::CallClosure { .. } => matches!(name.as_str(), "get" | "call" | "apply"),
                 TypedExprKind::CallBuiltin { args: typed, .. } | TypedExprKind::CallNative { args: typed, .. } => {

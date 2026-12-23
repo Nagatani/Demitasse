@@ -488,6 +488,8 @@ pub enum ExprKind {
         sorted: bool,
         /// `Hashtable`（HashMap とは並び順が違う）
         legacy: bool,
+        /// `ConcurrentHashMap`（たどっている途中で変更できる）
+        concurrent: bool,
     },
     NewStringBuilder {
         init: Option<Box<Expr>>,

@@ -59,6 +59,8 @@ pub enum BuiltinClass {
     DayOfWeek,
     Month,
     ChronoUnit,
+    TextStyle,
+    Locale,
     Pattern,
     Matcher,
     Scanner,
@@ -112,6 +114,8 @@ impl BuiltinClass {
             "DayOfWeek" => Some(Self::DayOfWeek),
             "Month" => Some(Self::Month),
             "ChronoUnit" => Some(Self::ChronoUnit),
+            "TextStyle" => Some(Self::TextStyle),
+            "Locale" => Some(Self::Locale),
             "Pattern" => Some(Self::Pattern),
             "Matcher" | "MatchResult" => Some(Self::Matcher),
             "Scanner" => Some(Self::Scanner),
@@ -166,6 +170,8 @@ impl BuiltinClass {
             Self::DayOfWeek => "DayOfWeek",
             Self::Month => "Month",
             Self::ChronoUnit => "ChronoUnit",
+            Self::TextStyle => "TextStyle",
+            Self::Locale => "Locale",
             Self::Pattern => "Pattern",
             Self::Matcher => "Matcher",
             Self::Scanner => "Scanner",
@@ -605,6 +611,35 @@ impl fmt::Display for Type {
     }
 }
 
+/// `TextStyle` の定数（宣言順）
+pub const TEXT_STYLES: [&str; 6] = ["FULL", "FULL_STANDALONE", "SHORT", "SHORT_STANDALONE", "NARROW", "NARROW_STANDALONE"];
+
+/// `Locale` の定数の、`toString()` の値
+pub fn locale_constant(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "ROOT" => "",
+        "ENGLISH" => "en",
+        "FRENCH" => "fr",
+        "GERMAN" => "de",
+        "ITALIAN" => "it",
+        "JAPANESE" => "ja",
+        "KOREAN" => "ko",
+        "CHINESE" => "zh",
+        "SIMPLIFIED_CHINESE" | "CHINA" | "PRC" => "zh_CN",
+        "TRADITIONAL_CHINESE" | "TAIWAN" => "zh_TW",
+        "FRANCE" => "fr_FR",
+        "GERMANY" => "de_DE",
+        "ITALY" => "it_IT",
+        "JAPAN" => "ja_JP",
+        "KOREA" => "ko_KR",
+        "UK" => "en_GB",
+        "US" => "en_US",
+        "CANADA" => "en_CA",
+        "CANADA_FRENCH" => "fr_CA",
+        _ => return None,
+    })
+}
+
 /// 標準ライブラリの型の、パッケージ名を付けた名前
 pub fn qualified_name(simple: &str) -> String {
     let package = match simple {
@@ -613,6 +648,9 @@ pub fn qualified_name(simple: &str) -> String {
             "java.time"
         }
         "Pattern" | "Matcher" => "java.util.regex",
+        "TextStyle" | "DateTimeFormatter" => "java.time.format",
+        "ChronoUnit" => "java.time.temporal",
+        "ConcurrentHashMap" => "java.util.concurrent",
         "Object" | "String" | "Integer" | "Long" | "Short" | "Byte" | "Float" | "Double" | "Boolean" | "Character"
         | "Number" | "StringBuilder" | "Class" | "Runnable" | "Comparable" | "Iterable" | "CharSequence" => "java.lang",
         "Function" | "BiFunction" | "Predicate" | "BiPredicate" | "Consumer" | "BiConsumer" | "Supplier"

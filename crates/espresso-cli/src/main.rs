@@ -8,6 +8,19 @@ use espresso_core::compile_files;
 use espresso_vm::{Vm, VmConfig, VmOutcome};
 
 fn main() {
+    // ラムダ式の中からの再帰は Rust のスタックを使うので、OS の既定より大きくする
+    let worker = std::thread::Builder::new().stack_size(64 << 20).spawn(run);
+    match worker.map(|w| w.join()) {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) => process::exit(101),
+        Err(e) => {
+            eprintln!("実行用のスレッドを作れませんでした: {e}");
+            process::exit(1);
+        }
+    }
+}
+
+fn run() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         eprintln!("使い方: espresso-cli <ソースファイル.java ... またはディレクトリ>");

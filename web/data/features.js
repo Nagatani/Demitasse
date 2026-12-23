@@ -484,6 +484,21 @@ void main() {
 `,
       },
       {
+        id: "display-name",
+        status: "ok",
+        title: "曜日と月の名前",
+        code: String.raw`import java.time.*;
+import java.time.format.TextStyle;
+
+void main() {
+    DayOfWeek day = LocalDate.of(2026, 1, 31).getDayOfWeek();
+    IO.println(day.getDisplayName(TextStyle.SHORT, Locale.JAPANESE));
+    IO.println(day.getDisplayName(TextStyle.FULL, Locale.US));
+    IO.println(Locale.JAPAN + " " + Locale.JAPAN.getLanguage());
+}
+`,
+      },
+      {
         id: "regex",
         status: "ok",
         title: "正規表現",

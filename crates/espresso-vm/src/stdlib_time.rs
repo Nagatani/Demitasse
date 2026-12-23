@@ -31,6 +31,74 @@ pub(crate) fn dispatch_time(
                 }
             })
         }
+        "DayOfWeek::getDisplayName" | "Month::getDisplayName" => {
+            let (Some(Value::Native(value)), Some(Value::Native(NativeValue::TextStyle(style))), Some(Value::Native(NativeValue::Locale(locale)))) =
+                (args.first(), args.get(1), args.get(2))
+            else {
+                let message = "getDisplayName に null は渡せません（NullPointerException）".to_string();
+                return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+            };
+            match display_name(value, usize::from(*style) / 2, locale) {
+                Some(text) => Some(Ok(Value::str(text))),
+                None => {
+                    let message = format!("Espresso の getDisplayName は、日本語と英語だけに対応しています（{locale}）");
+                    Some(Err(vm.raise_and_stop("UnsupportedOperationException", None, message, line)))
+                }
+            }
+        }
+        "TextStyle::const" => {
+            let index = args.first().and_then(Value::as_int).unwrap_or(0).clamp(0, 5);
+            Some(Ok(Value::Native(NativeValue::TextStyle(index as u8))))
+        }
+        "TextStyle::name" => args.first().map(|v| Ok(Value::str(v.to_java_string()))),
+        "TextStyle::values" => {
+            let all = (0..6).map(|v| Value::Native(NativeValue::TextStyle(v))).collect();
+            Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(all)))))
+        }
+        "TextStyle::valueOf" => {
+            let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            if let Some(index) = espresso_core::types::TEXT_STYLES.iter().position(|s| *s == text) {
+                return Some(Ok(Value::Native(NativeValue::TextStyle(index as u8))));
+            }
+            let message = format!("No enum constant java.time.format.TextStyle.{text}");
+            Some(vm.raise_exception("IllegalArgumentException", message, line).map_or(Ok(Value::Null), Err))
+        }
+        "TextStyle::ordinal" | "TextStyle::compareTo" => {
+            let index = |v: Option<&Value>| match v {
+                Some(Value::Native(NativeValue::TextStyle(v))) => i32::from(*v),
+                _ => 0,
+            };
+            Some(Ok(Value::Int(index(args.first()) - index(args.get(1)))))
+        }
+
+        // ===== Locale =====
+        "Locale::const" => args.first().map(|v| Ok(locale_value(&vm.format_value(v), ""))),
+        "Locale::getDefault" => Some(Ok(locale_value("ja", "JP"))),
+        "Locale::of" => {
+            if args.iter().any(|v| matches!(v, Value::Null)) {
+                let message = "Locale の言語や国に null は指定できません（NullPointerException）".to_string();
+                return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+            }
+            let part = |i: usize| args.get(i).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(locale_value(&part(0).to_lowercase(), &part(1).to_uppercase())))
+        }
+        "Locale::forLanguageTag" => {
+            let tag = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let mut parts = tag.split(['-', '_']);
+            let language = parts.next().unwrap_or_default().to_lowercase();
+            let country = parts.next().unwrap_or_default().to_uppercase();
+            Some(Ok(locale_value(&language, &country)))
+        }
+        "Locale::getLanguage" | "Locale::getCountry" | "Locale::toLanguageTag" => {
+            let Some(Value::Native(NativeValue::Locale(tag))) = args.first() else { return None };
+            let (language, country) = tag.split_once('_').unwrap_or((tag, ""));
+            Some(Ok(Value::str(match name {
+                "Locale::getLanguage" => language.to_string(),
+                "Locale::getCountry" => country.to_string(),
+                _ if tag.is_empty() => "und".to_string(),
+                _ => tag.replace('_', "-"),
+            })))
+        }
         "DayOfWeek::ordinal" | "Month::ordinal" | "DayOfWeek::compareTo" | "Month::compareTo" => {
             let index = |v: Option<&Value>| match v {
                 Some(Value::Native(NativeValue::DayOfWeek(v) | NativeValue::Month(v))) => i32::from(*v) - 1,
@@ -1119,8 +1187,36 @@ fn unsupported_unit(vm: &mut Vm, unit: &str, line: u32) -> Option<Result<Value, 
 const JAPANESE: &str = "\u{1}";
 const STRICT: &str = "\u{2}";
 
+fn locale_value(language: &str, country: &str) -> Value {
+    let separator = if country.is_empty() { "" } else { "_" };
+    Value::Native(NativeValue::Locale(format!("{language}{separator}{country}")))
+}
+
+/// `DayOfWeek` と `Month` の `getDisplayName`。`width` は 0 が FULL、1 が SHORT、2 が NARROW。日本語と英語だけに対応する
+fn display_name(value: &NativeValue, width: usize, locale: &str) -> Option<String> {
+    let language = locale.split('_').next().unwrap_or_default();
+    let name = title_case(match value {
+        NativeValue::DayOfWeek(day) => day_of_week_name(*day),
+        NativeValue::Month(month) => month_name(*month),
+        _ => return None,
+    });
+    Some(match (language, value) {
+        ("ja", NativeValue::DayOfWeek(day)) => {
+            let day = "月火水木金土日".chars().nth(usize::from(*day) - 1)?;
+            format!("{day}{}", if width == 0 { "曜日" } else { "" })
+        }
+        ("ja", NativeValue::Month(month)) => format!("{month}{}", if width == 2 { "" } else { "月" }),
+        ("", NativeValue::Month(month)) if width == 2 => month.to_string(),
+        ("en" | "", _) if width == 2 => name[..1].to_string(),
+        ("en", NativeValue::Month(9)) if width == 1 && matches!(locale, "en_GB" | "en_AU") => "Sept".to_string(),
+        ("en", _) if width == 0 => name,
+        ("en" | "", _) => name[..3].to_string(),
+        _ => return None,
+    })
+}
+
 fn locale_mark(locale: &str) -> &'static str {
-    if matches!(locale, "JAPAN" | "JAPANESE") || locale.starts_with("ja") { JAPANESE } else { "" }
+    if locale.starts_with("ja") { JAPANESE } else { "" }
 }
 
 /// 書式の文字列に沿って読み取った値（年・月・日・時・分・秒・ナノ秒）

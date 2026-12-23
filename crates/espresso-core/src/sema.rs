@@ -4305,7 +4305,31 @@ impl Analyzer {
                             line,
                         };
                     }
-                    if q == "Locale" || q == "ResolverStyle" {
+                    if q == "Locale" {
+                        let Some(tag) = crate::types::locale_constant(name) else {
+                            self.error(format!("Locale に定数 '{name}' は存在しません"), expr.span);
+                            return error_typed_expr(line);
+                        };
+                        let tag = TypedExpr { kind: TypedExprKind::StringLit(tag.to_string()), ty: Type::String, line };
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative { name: "Locale::const".to_string(), args: vec![tag] },
+                            ty: Type::Builtin(BuiltinClass::Locale),
+                            line,
+                        };
+                    }
+                    if q == "TextStyle" {
+                        let Some(index) = crate::types::TEXT_STYLES.iter().position(|s| s == name) else {
+                            self.error(format!("TextStyle に定数 '{name}' は存在しません"), expr.span);
+                            return error_typed_expr(line);
+                        };
+                        let index = TypedExpr { kind: TypedExprKind::IntLit(index as i32), ty: Type::Int, line };
+                        return TypedExpr {
+                            kind: TypedExprKind::CallNative { name: "TextStyle::const".to_string(), args: vec![index] },
+                            ty: Type::Builtin(BuiltinClass::TextStyle),
+                            line,
+                        };
+                    }
+                    if q == "ResolverStyle" {
                         return TypedExpr {
                             kind: TypedExprKind::StringLit(name.clone()),
                             ty: Type::String,
@@ -5104,7 +5128,7 @@ impl Analyzer {
                     }
                 }
             }
-            ExprKind::NewMap { key_ty, val_ty, init, access_order, linked, sorted, legacy } => {
+            ExprKind::NewMap { key_ty, val_ty, init, access_order, linked, sorted, legacy, concurrent } => {
                 // TreeMap の引数は、Map のほかに Comparator のこともある
                 let init_expected = if *sorted {
                     let key = match (key_ty, expected) {
@@ -5149,6 +5173,13 @@ impl Analyzer {
                             name: "TreeMap::new".to_string(),
                             args,
                         },
+                        ty,
+                        line,
+                    }
+                } else if *concurrent {
+                    let args = typed_init.into_iter().filter(|i| matches!(i.ty, Type::Map(..))).collect();
+                    TypedExpr {
+                        kind: TypedExprKind::CallNative { name: "ConcurrentHashMap::new".to_string(), args },
                         ty,
                         line,
                     }
@@ -6212,17 +6243,9 @@ impl Analyzer {
         let line = span.line;
         let target = target.filter(|t| !self.is_compact_this(t));
         // `String.format(Locale.US, "%.1f", x)` の書式は、どの地域でも同じ
-        let is_locale = |a: &Expr| {
-            matches!(&a.kind, ExprKind::FieldAccess { target, .. }
-                if matches!(&target.kind, ExprKind::Ident(n) if n == "Locale" && !self.class_name_to_id.contains_key(n)))
-        };
         let args = match args {
-            [locale, rest @ ..] if matches!(name, "format" | "printf") && !rest.is_empty() && is_locale(locale) => rest,
-            _ => args,
-        };
-
-        let args = match args {
-            [locale] if matches!(name, "toUpperCase" | "toLowerCase") && is_locale(locale) => &[],
+            [locale, rest @ ..] if matches!(name, "format" | "printf") && !rest.is_empty() && self.is_locale(locale) => rest,
+            [locale] if matches!(name, "toUpperCase" | "toLowerCase") && self.is_locale(locale) => &[],
             _ => args,
         };
 
@@ -7100,17 +7123,12 @@ impl Analyzer {
                 }
                 return self.analyze_util_static_call("Integer", mapped, args, expected, span);
             }
-            if q == "Locale" {
-                return TypedExpr {
-                    kind: TypedExprKind::StringLit("ja-JP".to_string()),
-                    ty: Type::String,
-                    line,
-                };
-            }
             if matches!(
                 q.as_str(),
                 "Objects"
                     | "Collections"
+                    | "Locale"
+                    | "TextStyle"
                     | "UUID"
                     | "BigDecimal"
                     | "BigInteger"
@@ -7424,9 +7442,15 @@ impl Analyzer {
                     };
                 }
             }
+            if name == "getClass" && args.is_empty() {
+                // `Short` と `Byte` の値は `int` で持つので、宣言から分かるときだけ、その名前にする
+                if let Some(class) = target.and_then(|t| self.narrow_wrapper(&tt, t)) {
+                    return self.class_object(qualified_name(class), line);
+                }
+            }
             if name == "getClass"
                 && args.is_empty()
-                && matches!(
+                && (matches!(
                     tt.ty,
                     Type::String
                         | Type::StringBuilder
@@ -7435,7 +7459,7 @@ impl Analyzer {
                         | Type::Map(_, _)
                         | Type::Optional(_)
                         | Type::Builtin(_)
-                )
+                ) || target.is_some_and(|t| self.is_wrapper_value(&tt, t)))
             {
                 return TypedExpr {
                     kind: TypedExprKind::CallNative { name: "Object::getClass".to_string(), args: vec![tt] },
@@ -12842,7 +12866,7 @@ impl Analyzer {
             TypeAnn::Map => Some(ElemType::Map(SimpleElemType::Object, SimpleElemType::Object)),
             TypeAnn::Object | TypeAnn::Stream | TypeAnn::SuperOf(_) => Some(ElemType::Object),
             TypeAnn::Named(name) if self.is_object_like(name) => Some(ElemType::Object),
-            TypeAnn::Named(name) if matches!(name.as_str(), "Locale" | "CharSequence") => Some(ElemType::String),
+            TypeAnn::Named(name) if name == "CharSequence" => Some(ElemType::String),
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
                     Some(type_to_elem_opt(tp_ty).unwrap_or(ElemType::Object))
@@ -13062,7 +13086,7 @@ impl Analyzer {
             TypeAnn::StringBuilder => Type::StringBuilder,
             TypeAnn::Object | TypeAnn::SuperOf(_) => Type::Object,
             TypeAnn::Named(name) if self.is_object_like(name) => Type::Object,
-            TypeAnn::Named(name) if matches!(name.as_str(), "Locale" | "CharSequence") => Type::String,
+            TypeAnn::Named(name) if name == "CharSequence" => Type::String,
             TypeAnn::Named(name) => {
                 if let Some(tp_ty) = self.lookup_type_param(name) {
                     tp_ty
@@ -13738,6 +13762,7 @@ impl Analyzer {
                         linked: class_name == "LinkedHashMap",
                         sorted: class_name == "TreeMap",
                         legacy: class_name == "Hashtable",
+                        concurrent: class_name == "ConcurrentHashMap",
                     },
                     span,
                 }
@@ -14154,6 +14179,11 @@ impl Analyzer {
                 ty: Type::Builtin(BuiltinClass::PriorityQueue),
                 line,
             },
+            BuiltinClass::Locale => TypedExpr {
+                kind: TypedExprKind::CallNative { name: "Locale::of".to_string(), args: typed_args },
+                ty: Type::Builtin(BuiltinClass::Locale),
+                line,
+            },
             BuiltinClass::StringTokenizer => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "StringTokenizer::new".to_string(),
@@ -14403,6 +14433,9 @@ impl Analyzer {
             ("DateTimeFormatter", "ofPattern") => Type::Builtin(BuiltinClass::DateTimeFormatter),
             ("DayOfWeek", "of" | "valueOf") => Type::Builtin(BuiltinClass::DayOfWeek),
             ("Month", "of" | "valueOf") => Type::Builtin(BuiltinClass::Month),
+            ("Locale", "of" | "forLanguageTag" | "getDefault") => Type::Builtin(BuiltinClass::Locale),
+            ("TextStyle", "valueOf") => Type::Builtin(BuiltinClass::TextStyle),
+            ("TextStyle", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::TextStyle), 1),
             ("DayOfWeek", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::DayOfWeek), 1),
             ("Month", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::Month), 1),
             ("Pattern", "compile") => Type::Builtin(BuiltinClass::Pattern),
@@ -14813,7 +14846,10 @@ impl Analyzer {
                 Type::Builtin(BuiltinClass::DateTimeFormatter)
             }
             (BuiltinClass::DayOfWeek | BuiltinClass::Month, "plus" | "minus") if args.len() == 1 => Type::Builtin(bc),
-            (BuiltinClass::DayOfWeek | BuiltinClass::Month, "ordinal" | "compareTo") => Type::Int,
+            (BuiltinClass::DayOfWeek | BuiltinClass::Month | BuiltinClass::TextStyle, "ordinal" | "compareTo") => Type::Int,
+            (BuiltinClass::DayOfWeek | BuiltinClass::Month, "getDisplayName") => Type::String,
+            (BuiltinClass::TextStyle, "name") => Type::String,
+            (BuiltinClass::Locale, "getLanguage" | "getCountry" | "toLanguageTag") => Type::String,
             (BuiltinClass::DayOfWeek, "getValue") => Type::Int,
             (BuiltinClass::DayOfWeek, "name") => Type::String,
             (BuiltinClass::Month, "getValue" | "length") => Type::Int,

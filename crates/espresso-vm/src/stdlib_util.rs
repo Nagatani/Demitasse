@@ -169,6 +169,115 @@ fn throwable_state(vm: &mut Vm, name: &str, args: &[Value], line: u32) -> Option
     })
 }
 
+/// `computeIfAbsent` や `merge` の処理。渡した関数の中からもう一度呼ぶ（再帰する）ことが多いので、
+/// 使うスタックが小さくなるように、ほかの処理と分けてある
+#[inline(never)]
+pub(crate) fn call_map_compute(vm: &mut Vm, name: &str, args: &[Value], line: u32) -> Option<Result<Value, VmOutcome>> {
+    match name {
+        "Map::compute" => {
+            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
+                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
+            {
+                let existing = try_vm!(vm.map_get_for_compute(&rc, &key, line));
+                let is_new = existing.is_none();
+                let old_val = existing.unwrap_or(Value::Null);
+                match vm.call_map_function(&rc, &func, vec![key.clone(), old_val], line) {
+                    Ok(Value::Null) => {
+                        try_vm!(vm.map_remove(&rc, &key, line));
+                        return Some(Ok(Value::Null));
+                    }
+                    Ok(computed) => {
+                        if is_new {
+                            try_vm!(vm.map_insert_computed(&rc, key, computed.clone(), line));
+                        } else {
+                            try_vm!(vm.map_put(&rc, key, computed.clone(), line));
+                        }
+                        return Some(Ok(computed));
+                    }
+                    Err(outcome) => return Some(Err(outcome)),
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::computeIfPresent" => {
+            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
+                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
+            {
+                let existing = try_vm!(vm.map_get(&rc, &key, line));
+                if let Some(old_val) = existing {
+                    if !matches!(old_val, Value::Null) {
+                        match vm.call_map_function(&rc, &func, vec![key.clone(), old_val], line) {
+                            Ok(Value::Null) => {
+                                try_vm!(vm.map_remove(&rc, &key, line));
+                                return Some(Ok(Value::Null));
+                            }
+                            Ok(computed) => {
+                                try_vm!(vm.map_put(&rc, key, computed.clone(), line));
+                                return Some(Ok(computed));
+                            }
+                            Err(outcome) => return Some(Err(outcome)),
+                        }
+                    }
+                }
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::computeIfAbsent" => {
+            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
+                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
+            {
+                let existing = try_vm!(vm.map_get_for_compute(&rc, &key, line));
+                let is_new = existing.is_none();
+                if let Some(v) = existing.filter(|v| !matches!(v, Value::Null)) {
+                    return Some(Ok(v));
+                }
+                let computed = try_vm!(vm.call_map_function(&rc, &func, vec![key.clone()], line));
+                if !matches!(computed, Value::Null) {
+                    if is_new {
+                        try_vm!(vm.map_insert_computed(&rc, key, computed.clone(), line));
+                    } else {
+                        try_vm!(vm.map_put(&rc, key, computed.clone(), line));
+                    }
+                }
+                return Some(Ok(computed));
+            }
+            Some(Ok(Value::Null))
+        }
+        "Map::merge" => {
+            if let (Some(Value::Map(rc)), Some(key), Some(val), Some(Value::Closure(func))) = (
+                args.first().cloned(),
+                args.get(1).cloned(),
+                args.get(2).cloned(),
+                args.get(3).cloned(),
+            ) {
+                return Some(vm.map_merge(&rc, key, val, &func, line));
+            }
+            Some(Ok(Value::Null))
+        }
+        _ => None,
+    }
+}
+
+/// `Map.forEach` と `Map.replaceAll`。途中で要素が増減したら、`TreeMap` はすぐに、ほかは最後に例外にする
+fn for_each_entry<T>(
+    vm: &mut Vm,
+    map: &Rc<RefCell<JavaHashMap>>,
+    line: u32,
+    mut action: impl FnMut(&mut Vm, Value, Value) -> Result<T, VmOutcome>,
+) -> Result<(), VmOutcome> {
+    let before = map.borrow().current_mod_count();
+    let is_sorted = map.borrow().is_sorted();
+    let entries = map.borrow().entries();
+    for (k, v) in entries {
+        let is_same = map.borrow().current_mod_count() == before;
+        if !is_same && (is_sorted || vm.map_get(map, &k, line)?.is_none()) {
+            continue;
+        }
+        action(vm, k, v)?;
+    }
+    vm.check_mod_count(map.borrow().current_mod_count() == before, line)
+}
+
 pub(crate) fn dispatch_util(
     vm: &mut Vm,
     name: &str,
@@ -1258,10 +1367,11 @@ pub(crate) fn dispatch_util(
         "Set::forEach" => {
             if let (Some(Value::Set(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
                 let items = rc.borrow().to_vec();
+                let before = rc.borrow().current_mod_count();
                 for item in items {
-                    if let Err(outcome) = vm.call_closure_sync(&func, vec![item], line) {
-                        return Some(Err(outcome));
-                    }
+                    // 最後の要素で変更したときは、例外にならない
+                    try_vm!(vm.check_mod_count(rc.borrow().current_mod_count() == before, line));
+                    try_vm!(vm.call_closure_sync(&func, vec![item], line));
                 }
             }
             Some(Ok(Value::Null))
@@ -1620,94 +1730,9 @@ pub(crate) fn dispatch_util(
             items.reverse();
             Some(Ok(Value::Set(Rc::new(RefCell::new(JavaHashSet::from_ordered_elems(items))))))
         }
-        "Map::compute" => {
-            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
-                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
-            {
-                let existing = try_vm!(vm.map_get_for_compute(&rc, &key, line));
-                let is_new = existing.is_none();
-                let old_val = existing.unwrap_or(Value::Null);
-                match vm.call_closure_sync(&func, vec![key.clone(), old_val], line) {
-                    Ok(Value::Null) => {
-                        try_vm!(vm.map_remove(&rc, &key, line));
-                        return Some(Ok(Value::Null));
-                    }
-                    Ok(computed) => {
-                        if is_new {
-                            try_vm!(vm.map_insert_computed(&rc, key, computed.clone(), line));
-                        } else {
-                            try_vm!(vm.map_put(&rc, key, computed.clone(), line));
-                        }
-                        return Some(Ok(computed));
-                    }
-                    Err(outcome) => return Some(Err(outcome)),
-                }
-            }
-            Some(Ok(Value::Null))
-        }
-        "Map::computeIfPresent" => {
-            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
-                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
-            {
-                let existing = try_vm!(vm.map_get(&rc, &key, line));
-                if let Some(old_val) = existing {
-                    if !matches!(old_val, Value::Null) {
-                        match vm.call_closure_sync(&func, vec![key.clone(), old_val], line) {
-                            Ok(Value::Null) => {
-                                try_vm!(vm.map_remove(&rc, &key, line));
-                                return Some(Ok(Value::Null));
-                            }
-                            Ok(computed) => {
-                                try_vm!(vm.map_put(&rc, key, computed.clone(), line));
-                                return Some(Ok(computed));
-                            }
-                            Err(outcome) => return Some(Err(outcome)),
-                        }
-                    }
-                }
-            }
-            Some(Ok(Value::Null))
-        }
-        "Map::computeIfAbsent" => {
-            if let (Some(Value::Map(rc)), Some(key), Some(Value::Closure(func))) =
-                (args.first().cloned(), args.get(1).cloned(), args.get(2).cloned())
-            {
-                let existing = try_vm!(vm.map_get_for_compute(&rc, &key, line));
-                let is_new = existing.is_none();
-                if let Some(v) = existing.filter(|v| !matches!(v, Value::Null)) {
-                    return Some(Ok(v));
-                }
-                let computed = try_vm!(vm.call_closure_sync(&func, vec![key.clone()], line));
-                if !matches!(computed, Value::Null) {
-                    if is_new {
-                        try_vm!(vm.map_insert_computed(&rc, key, computed.clone(), line));
-                    } else {
-                        try_vm!(vm.map_put(&rc, key, computed.clone(), line));
-                    }
-                }
-                return Some(Ok(computed));
-            }
-            Some(Ok(Value::Null))
-        }
-        "Map::merge" => {
-            if let (Some(Value::Map(rc)), Some(key), Some(val), Some(Value::Closure(func))) = (
-                args.first().cloned(),
-                args.get(1).cloned(),
-                args.get(2).cloned(),
-                args.get(3).cloned(),
-            ) {
-                return Some(vm.map_merge(&rc, key, val, &func, line));
-            }
-            Some(Ok(Value::Null))
-        }
         "Map::forEach" => {
             if let (Some(Value::Map(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
-                let entries = rc.borrow().entries();
-                for (k, v) in entries {
-                    if let Err(outcome) = vm.call_closure_sync(&func, vec![k, v], line) {
-                        return Some(Err(outcome));
-                    }
-                }
+                try_vm!(for_each_entry(vm, rc, line, |vm, k, v| vm.call_closure_sync(&func, vec![k, v], line)));
             }
             Some(Ok(Value::Null))
         }
@@ -1741,6 +1766,18 @@ pub(crate) fn dispatch_util(
             vm.mark_list_mutable(&list);
             vm.mark_list_mutability(&list, ListMutability::Stack);
             Some(Ok(Value::List(list)))
+        }
+        "ConcurrentHashMap::new" => {
+            let map = Rc::new(RefCell::new(JavaHashMap::new()));
+            if let Some(Value::Map(src)) = args.first() {
+                let entries = src.borrow().entries();
+                map.borrow_mut().reserve(entries.len());
+                for (k, v) in entries {
+                    try_vm!(vm.map_put(&map, k, v, line));
+                }
+            }
+            map.borrow_mut().concurrent = true;
+            Some(Ok(Value::Map(map)))
         }
         "Hashtable::new" => {
             let map = Rc::new(RefCell::new(JavaHashMap::new_linked()));
@@ -1837,11 +1874,14 @@ pub(crate) fn dispatch_util(
                 let message = "変更できない Map に対して replaceAll() を呼び出しました（UnsupportedOperationException）".to_string();
                 return Some(Err(vm.raise_and_stop("UnsupportedOperationException", None, message, line)));
             }
-            let entries = map.borrow().entries();
-            for (k, v) in entries {
-                let value = try_vm!(vm.call_closure_sync(func, vec![k.clone(), v], line));
-                try_vm!(vm.map_put(map, k, value, line));
-            }
+            try_vm!(for_each_entry(vm, map, line, |vm, k, v| {
+                let value = vm.call_closure_sync(func, vec![k.clone(), v], line)?;
+                // 値の置き換えは、要素の増減として数えない
+                let count = map.borrow().mod_count;
+                vm.map_put(map, k, value, line)?;
+                map.borrow_mut().mod_count = count;
+                Ok(())
+            }));
             Some(Ok(Value::Null))
         }
         "System::arraycopy" => {
