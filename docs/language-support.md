@@ -114,7 +114,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 
 ### タイムゾーン
 
-- `ZoneId.of` で使えるのは、`Asia/Tokyo`・`America/New_York`・`Europe/London` など主な36の地域と、`UTC`・`GMT`・`Z`、`+09:00` や `UTC+9` のような時差です。ほかの名前は、JDK にあるものでも `ZoneRulesException` になります
+- `ZoneId.of` で使えるのは、`Asia/Tokyo`・`America/New_York`・`Europe/London` など主な35の地域と、`UTC`・`GMT`・`Z`、`+09:00` や `UTC+9` のような時差です。ほかの名前は、JDK にあるものでも `ZoneRulesException` になります
 - 夏時間に対応しています。夏時間などの決まりが今と違う古い年（ニューヨークは2006年以前など）では、`UnsupportedOperationException` になります
 - `ZoneId.systemDefault()` は、いつも `Asia/Tokyo` です。`LocalDate.now()`・`LocalDateTime.now()` は UTC の日時を返すので、日本時間が必要なら `ZonedDateTime.now().toLocalDateTime()` を使ってください
 

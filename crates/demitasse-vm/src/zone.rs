@@ -1,4 +1,5 @@
-//! タイムゾーンの時差と名前。値は JDK 25 の表示に合わせてある
+//! タイムゾーンの時差と名前。値は JDK 25 の表示に合わせてある。
+//! バンクーバーのように、JDK 25 の更新版によって時差が違う地域は入れない
 
 use crate::locale::split_locale;
 use crate::stdlib_time::days_from_civil;
@@ -47,7 +48,7 @@ const UNIVERSAL: Names = ["UTC", "", "協定世界時", "", "Coordinated Univers
 /// 名前、標準時の時差（分）、夏時間、この決まりが使える最初の年、表示
 type Zone = (&'static str, i32, Summer, i32, Names);
 
-const ZONES: [Zone; 40] = [
+const ZONES: [Zone; 39] = [
     ("Asia/Tokyo", 540, Summer::None, 1952, JAPAN),
     ("Japan", 540, Summer::None, 1952, JAPAN),
     ("Asia/Seoul", 540, Summer::None, 1989, ["KST", "", "韓国標準時", "", "Korean Standard Time", ""]),
@@ -96,7 +97,6 @@ const ZONES: [Zone; 40] = [
     ("America/Denver", -420, Summer::America, 2007, MOUNTAIN),
     ("America/Phoenix", -420, Summer::None, 1968, MOUNTAIN),
     ("America/Los_Angeles", -480, Summer::America, 2007, PACIFIC),
-    ("America/Vancouver", -480, Summer::America, 2007, PACIFIC),
     (
         "America/Anchorage",
         -540,
@@ -260,7 +260,5 @@ pub(crate) fn zone_name(id: &str, offset: i32, is_full: bool, locale: &str) -> O
         }
     }
     let is_summer = offset != minutes * 60;
-    // JDK の日本語では、これらの地域の夏時間の略称が標準時と同じになる
-    let is_same = !is_full && language == 1 && matches!(id, "America/New_York" | "America/Toronto" | "America/Denver");
-    Some(names[if is_full { language * 2 } else { 0 } + usize::from(is_summer && !is_same)].to_string())
+    Some(names[if is_full { language * 2 } else { 0 } + usize::from(is_summer)].to_string())
 }

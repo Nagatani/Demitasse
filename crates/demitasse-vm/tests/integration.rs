@@ -2735,6 +2735,9 @@ fn unsupported_locales_and_zones_are_reported() {
             attempt(() -> IO.println(java.time.ZoneId.of("Asia/Nowhere")));
             attempt(() -> IO.println(java.time.LocalDateTime.of(1980, 1, 1, 0, 0).atZone(java.time.ZoneId.of("America/New_York"))));
             IO.println(String.format("%,.1f", 1234.5));
+            attempt(() -> IO.println(java.time.ZoneId.of("America/Vancouver")));
+            var summer = java.time.LocalDateTime.of(2025, 7, 1, 0, 0).atZone(java.time.ZoneId.of("America/New_York"));
+            IO.println(summer.format(java.time.format.DateTimeFormatter.ofPattern("z", Locale.JAPAN)));
         }
         "#,
     )
@@ -2744,7 +2747,7 @@ fn unsupported_locales_and_zones_are_reported() {
     assert!(vm.set_locale("fa-IR"));
     assert!(matches!(vm.run(), VmOutcome::Finished { .. }));
     let unsupported = "UnsupportedOperationException";
-    let expected = format!("{unsupported}\n5\n{unsupported}\nZoneRulesException\n{unsupported}\n1,234.5\n");
+    let expected = format!("{unsupported}\n5\n{unsupported}\nZoneRulesException\n{unsupported}\n1,234.5\nZoneRulesException\nEDT\n");
     assert_eq!(vm.take_output(), expected);
 }
 
