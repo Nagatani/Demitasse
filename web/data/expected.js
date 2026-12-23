@@ -80,6 +80,16 @@ export const EXPECTED = {
     "output": "TEXT\n",
     "error": ""
   },
+  "enum-functional": {
+    "status": "finished",
+    "output": "ADD 7\nMUL 12\n120\n",
+    "error": ""
+  },
+  "class-token": {
+    "status": "finished",
+    "output": "a 1\nbc 2\n",
+    "error": ""
+  },
   "list-f": {
     "status": "finished",
     "output": "[2, 3, 5] 1\n",
@@ -119,6 +129,11 @@ export const EXPECTED = {
   "optional-f": {
     "status": "finished",
     "output": "Optional[bb] BB\n",
+    "error": ""
+  },
+  "object-arg": {
+    "status": "finished",
+    "output": "false\nnull\nfalse\n",
     "error": ""
   },
   "string-f": {
@@ -169,6 +184,11 @@ export const EXPECTED = {
   "logger": {
     "status": "finished",
     "output": "INFO 開始\n",
+    "error": ""
+  },
+  "duration-period": {
+    "status": "finished",
+    "output": "PT1H35M30S 1時間35分\ntrue\nP1Y1M15D 13\n",
     "error": ""
   },
   "try-f": {
@@ -265,6 +285,11 @@ export const EXPECTED = {
     "output": "",
     "error": "Main.java:5: エラー: switch式がすべての可能な入力値をカバーしていません\n    int n = switch (c) {\n            ^\nエラー1個"
   },
+  "ce-long-int": {
+    "status": "compile_error",
+    "output": "",
+    "error": "Main.java:5: エラー: 不適合な型: 精度が失われる可能性があるlongからintへの変換\n    int days = ChronoUnit.DAYS.between(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 2, 1));\n                                      ^\nエラー1個"
+  },
   "diff-limit": {
     "status": "finished",
     "output": "4499998500000\n",
@@ -312,6 +337,11 @@ export const EXPECTED = {
     "status": "compile_error",
     "output": "",
     "error": "Main.java:2: エラー: 前方参照が不正です\n    static int a = b + 1;\n                   ^\nエラー1個"
+  },
+  "diff-list-remove": {
+    "status": "finished",
+    "output": "[1, 3]\n",
+    "error": ""
   },
   "ng-thread": {
     "status": "finished",

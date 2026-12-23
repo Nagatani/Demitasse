@@ -2,11 +2,13 @@ import init, { EspressoSession } from "./pkg/espresso_wasm.js";
 import { compareOutcomes, toOutcome } from "./compare.js";
 import { EXPECTED } from "./data/expected.js";
 import { FEATURE_GROUPS } from "./data/features.js";
+import { showVersion } from "./version.js";
 
 const MAX_STEPS = 1_000_000;
 const STATUS_LABELS = { ok: "JDK と同じ", diff: "JDK と違う", ng: "非対応" };
 
 const filtersEl = document.getElementById("filters");
+const contentsEl = document.getElementById("contents");
 const listEl = document.getElementById("feature-list");
 const loadError = document.getElementById("load-error");
 
@@ -75,6 +77,7 @@ function applyFilter(status) {
       isEmpty &&= article.hidden;
     }
     section.hidden = isEmpty;
+    contentsEl.querySelector(`[href="#${section.id}"]`).hidden = isEmpty;
   }
 }
 
@@ -90,10 +93,15 @@ function renderFilters() {
   applyFilter("all");
 }
 
+showVersion();
 try {
   await init();
-  for (const group of FEATURE_GROUPS) {
+  for (const [index, group] of FEATURE_GROUPS.entries()) {
     const section = element("section");
+    section.id = `group-${index + 1}`;
+    const link = element("a", "", group.title);
+    link.href = `#${section.id}`;
+    contentsEl.append(link);
     section.append(element("h2", "", group.title));
     if (group.note) section.append(element("p", "note", group.note));
     section.append(...group.features.map(renderFeature));

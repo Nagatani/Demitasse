@@ -804,6 +804,46 @@ void main() {
 ` },
         ],
       },
+      {
+        id: "operator-enum",
+        title: "関数型インターフェースを実装した enum",
+        files: [
+          { name: "Main.java", code: String.raw`import java.util.function.IntBinaryOperator;
+
+enum Op implements IntBinaryOperator {
+    ADD("+") {
+        public int applyAsInt(int a, int b) { return a + b; }
+    },
+    MULTIPLY("×") {
+        public int applyAsInt(int a, int b) { return a * b; }
+    };
+
+    final String symbol;
+
+    Op(String symbol) {
+        this.symbol = symbol;
+    }
+}
+
+int total(int[] values, IntBinaryOperator op) {
+    int result = values[0];
+    for (int i = 1; i < values.length; i++) {
+        result = op.applyAsInt(result, values[i]);
+    }
+    return result;
+}
+
+void main() {
+    int[] values = {2, 3, 4};
+    for (Op op : Op.values()) {
+        IO.println("2 " + op.symbol + " 3 " + op.symbol + " 4 = " + total(values, op));
+    }
+    // enum の代わりに、ラムダ式も渡せる
+    IO.println("最大 = " + total(values, (a, b) -> a > b ? a : b));
+}
+` },
+        ],
+      },
     ],
   },
   {
@@ -985,6 +1025,93 @@ void main() {
 
     var stats = sales.stream().mapToInt(Sale::amount).summaryStatistics();
     IO.println("最大 " + stats.getMax() + " / 平均 " + stats.getAverage());
+}
+` },
+        ],
+      },
+    ],
+  },
+  {
+    title: "標準ライブラリ",
+    samples: [
+      {
+        id: "dates",
+        title: "日付と期間の計算",
+        files: [
+          { name: "Main.java", code: String.raw`import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+
+void main() {
+    LocalDate start = LocalDate.of(2025, 4, 7);
+    LocalDate end = LocalDate.of(2025, 7, 25);
+    DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy年M月d日");
+    IO.println(start.format(format) + " から " + end.format(format));
+
+    long days = ChronoUnit.DAYS.between(start, end);
+    Period period = Period.between(start, end);
+    IO.println(days + "日間（" + period.getMonths() + "か月と" + period.getDays() + "日）");
+
+    // 毎週の授業の日を数える
+    int count = 0;
+    for (LocalDate d = start; !d.isAfter(end); d = d.plusWeeks(1)) {
+        count++;
+    }
+    IO.println(start.getDayOfWeek() + " の授業は " + count + "回");
+
+    Duration lesson = Duration.ofMinutes(100);
+    Duration total = lesson.multipliedBy(count);
+    IO.println("合計 " + total.toHours() + "時間" + total.toMinutesPart() + "分");
+}
+` },
+        ],
+      },
+      {
+        id: "money",
+        title: "BigDecimal で金額の計算",
+        files: [
+          { name: "Main.java", code: String.raw`import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+void main() {
+    // double では、小数の計算に誤差が出る
+    IO.println(0.1 + 0.2);
+    IO.println(new BigDecimal("0.1").add(new BigDecimal("0.2")));
+
+    BigDecimal price = new BigDecimal("1980");
+    BigDecimal taxRate = new BigDecimal("0.10");
+    BigDecimal tax = price.multiply(taxRate).setScale(0, RoundingMode.DOWN);
+    IO.println("税込 " + price.add(tax) + "円");
+
+    BigDecimal perPerson = price.add(tax).divide(new BigDecimal("7"), 2, RoundingMode.HALF_UP);
+    IO.println("7人で割ると " + perPerson + "円");
+}
+` },
+        ],
+      },
+      {
+        id: "log-regex",
+        title: "正規表現で取り出す",
+        files: [
+          { name: "Main.java", code: String.raw`import java.util.regex.*;
+
+void main() {
+    String log = """
+            2025-04-07 login aoi
+            2025-04-08 logout ren
+            不正な行
+            2025-04-09 login mio
+            """;
+    Pattern pattern = Pattern.compile("(\\d{4})-(\\d{2})-(\\d{2}) (\\w+) (\\w+)");
+    for (String line : log.lines().toList()) {
+        Matcher m = pattern.matcher(line);
+        if (m.matches()) {
+            IO.println(m.group(5) + " が " + m.group(2) + "/" + m.group(3) + " に " + m.group(4));
+        } else {
+            IO.println("読めない行: " + line);
+        }
+    }
+    IO.println("090-1234-5678".replaceAll("\\d{4}$", "****"));
 }
 ` },
         ],

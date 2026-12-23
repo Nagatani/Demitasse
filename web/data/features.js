@@ -241,6 +241,41 @@ void main() {
 }
 `,
       },
+      {
+        id: "enum-functional",
+        status: "ok",
+        title: "関数型インターフェースを実装した enum",
+        code: String.raw`import java.util.function.IntBinaryOperator;
+
+enum Op implements IntBinaryOperator {
+    ADD { public int applyAsInt(int a, int b) { return a + b; } },
+    MUL { public int applyAsInt(int a, int b) { return a * b; } }
+}
+
+void main() {
+    for (Op op : Op.values()) IO.println(op + " " + op.applyAsInt(3, 4));
+    IO.println(IntStream.rangeClosed(1, 5).reduce(1, Op.MUL));
+}
+`,
+      },
+      {
+        id: "class-token",
+        status: "ok",
+        title: "Class<T> を受け取るメソッド",
+        code: String.raw`<T> List<T> only(Class<T> type, List<Object> values) {
+    List<T> found = new ArrayList<>();
+    for (Object v : values) {
+        if (type.isInstance(v)) found.add(type.cast(v));
+    }
+    return found;
+}
+
+void main() {
+    List<Object> values = List.of("a", 1, "bc", 2.5);
+    for (String s : only(String.class, values)) IO.println(s + " " + s.length());
+}
+`,
+      },
     ],
   },
   {
@@ -337,6 +372,20 @@ void main() {
         code: String.raw`void main() {
     Optional<String> found = Stream.of("a", "bb").filter(s -> s.length() > 1).findFirst();
     IO.println(found + " " + found.map(String::toUpperCase).orElse("なし"));
+}
+`,
+      },
+      {
+        id: "object-arg",
+        status: "ok",
+        title: "違う型の値を探す",
+        note: "contains や equals の引数は Object なので、違う型の値も渡せる",
+        code: String.raw`void main() {
+    List<Integer> numbers = List.of(1, 2, 3);
+    Map<String, Integer> ages = Map.of("Aoi", 20);
+    IO.println(numbers.contains("1"));
+    IO.println(ages.get(20));
+    IO.println("1".equals(numbers.get(0)));
 }
 `,
       },
@@ -478,6 +527,21 @@ void main() {
     });
     logger.info("開始");
     logger.fine("表示されない");
+}
+`,
+      },
+      {
+        id: "duration-period",
+        status: "ok",
+        title: "Duration と Period",
+        code: String.raw`import java.time.*;
+
+void main() {
+    Duration movie = Duration.ofMinutes(95).plusSeconds(30);
+    IO.println(movie + " " + movie.toHours() + "時間" + movie.toMinutesPart() + "分");
+    IO.println(movie.compareTo(Duration.ofHours(2)) < 0);
+    Period p = Period.between(LocalDate.of(2024, 1, 31), LocalDate.of(2025, 3, 15));
+    IO.println(p + " " + p.toTotalMonths());
 }
 `,
       },
@@ -716,11 +780,25 @@ void main() {
 }
 `,
       },
+      {
+        id: "ce-long-int",
+        status: "ok",
+        title: "long を int に入れる",
+        note: "ChronoUnit.between の戻り値は long",
+        code: String.raw`import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+
+void main() {
+    int days = ChronoUnit.DAYS.between(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 2, 1));
+    IO.println(days);
+}
+`,
+      },
     ],
   },
   {
     title: "結果が違うもの",
-    note: "JDK 25 と違う結果になります。学習用途では影響が小さいため、そのままにしています。",
+    note: "JDK 25 と違う結果になります。ほとんどは、学習用途では影響が小さいため、そのままにしているものです。",
     features: [
       {
         id: "diff-limit",
@@ -822,6 +900,18 @@ void main() {
     public static void main(String[] args) {
         System.out.println(a);
     }
+}
+`,
+      },
+      {
+        id: "diff-list-remove",
+        status: "diff",
+        title: "Integer を渡す List.remove",
+        note: "値ではなく、その番号の要素を取り除くことがある。numbers.remove(Integer.valueOf(n)) と書けば、JDK と同じになる",
+        code: String.raw`void main() {
+    List<Integer> numbers = new ArrayList<>(List.of(1, 2, 3));
+    for (Integer n : List.of(2)) numbers.remove(n);
+    IO.println(numbers);
 }
 `,
       },

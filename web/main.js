@@ -2,6 +2,7 @@ import init, { EspressoSession } from "./pkg/espresso_wasm.js";
 import { formatDiagnostic } from "./compare.js";
 import { FEATURE_GROUPS } from "./data/features.js";
 import { SAMPLE_GROUPS } from "./data/samples.js";
+import { showVersion } from "./version.js";
 
 const sampleList = document.getElementById("sample-list");
 const sidebar = document.getElementById("sidebar");
@@ -302,6 +303,7 @@ async function boot() {
   }
 }
 
+showVersion();
 renderSampleList();
 openFromHash();
 boot();

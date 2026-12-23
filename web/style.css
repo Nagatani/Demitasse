@@ -75,6 +75,10 @@ a {
   font-weight: 600;
 }
 
+.topbar #version {
+  margin-left: auto;
+}
+
 /* ボタンと入力欄 */
 
 button {
@@ -301,6 +305,13 @@ input {
   overflow-wrap: anywhere;
 }
 
+.console-output:empty::before {
+  content: attr(data-hint);
+  color: var(--muted);
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+}
+
 .console-line-error,
 .console-stderr {
   color: var(--error);
@@ -363,6 +374,17 @@ input {
   gap: 8px;
   padding: 10px 0;
   background: var(--bg);
+}
+
+.contents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 13px;
+}
+
+.features section {
+  scroll-margin-top: 48px;
 }
 
 .filter[aria-pressed="true"] {

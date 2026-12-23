@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>対応状況 — Espresso</title>
+  <meta name="description" content="同じ Java のコードを、JDK 25 と Espresso で動かした結果の比較です。" />
+  <link rel="icon" href="./favicon.svg" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -14,6 +16,7 @@
       <a href="./features.html" aria-current="page">対応状況</a>
       <a href="https://github.com/Nagatani/Espresso">GitHub</a>
     </nav>
+    <span id="version" class="meta"></span>
   </header>
 
   <main class="features">
@@ -23,6 +26,7 @@
       すべての一覧は<a href="https://github.com/Nagatani/Espresso/blob/main/docs/language-support.md">サポート言語仕様</a>にあります。
     </p>
     <div id="filters" class="filters" role="group" aria-label="表示する項目"></div>
+    <nav id="contents" class="contents" aria-label="目次"></nav>
     <p id="load-error" class="console-line-error" hidden></p>
     <div id="feature-list"></div>
   </main>

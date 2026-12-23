@@ -53,7 +53,7 @@ wasm-pack build crates/espresso-wasm --target nodejs --out-dir ../../dist/espres
 
 | ファイル | 役割 |
 | --- | --- |
-| `espresso_wasm_bg.wasm` | Wasm バイナリ本体（約 1.9 MB、gzip 圧縮時 約 720 KB） |
+| `espresso_wasm_bg.wasm` | Wasm バイナリ本体（約 2.0 MB、gzip 圧縮時 約 760 KB） |
 | `espresso_wasm.js` | JavaScript グルーコード |
 | `espresso_wasm.d.ts` | TypeScript 型定義 |
 | `package.json` | npm パッケージメタデータ（ローカル依存として参照可能） |
@@ -123,8 +123,9 @@ function onUserSubmitInput(inputLine: string) {
 }
 
 function handleResult(res: EspressoResult) {
-  if (res.output) {
-    appendConsole(res.output); // 途中出力を随時追記
+  if (res.status !== "compile_error") {
+    appendConsole(res.output); // 前回からの差分だけが入っている
+    appendConsoleError(res.stderr); // System.err や printStackTrace() の出力
   }
 
   switch (res.status) {
@@ -150,29 +151,24 @@ function handleResult(res: EspressoResult) {
 }
 ```
 
-### 自動採点・バッチ実行（標準入力を事前に配列で渡す例）
+入力が終わったこと（端末の Ctrl+D にあたる操作）は、`session.provide_eof()` で伝えます。`while (scanner.hasNext())` のように、入力の終わりまで読むプログラムを終わらせるために必要です。
+
+### 自動採点・バッチ実行（標準入力をまとめて渡す例）
+
+入力が前もって決まっているときは、`run_with_stdin` を使います。入力待ちにはならず、入力を読み終えると、入力の終わりとして扱います。
 
 ```ts
-export function runWithInputs(source: string, inputs: string[], maxSteps = 1_000_000, rngSeed: number | null = 42) {
+export function runWithStdin(source: string, stdin: string, maxSteps = 1_000_000, rngSeed: number | null = 42): EspressoResult {
   const session = new EspressoSession(source, maxSteps, rngSeed);
-  let totalOutput = "";
-  let inputIndex = 0;
-
   try {
-    let res = JSON.parse(session.run());
-    while (res.status === "waiting_input") {
-      totalOutput += res.output;
-      const nextLine = inputs[inputIndex++] ?? "";
-      res = JSON.parse(session.provide_input(nextLine));
-    }
-    if ("output" in res && res.output) {
-      totalOutput += res.output;
-    }
-    return { ...res, output: totalOutput };
+    return JSON.parse(session.run_with_stdin(stdin));
   } finally {
     session.free();
   }
 }
+
+const result = runWithStdin(source, "3\n10 20 30\n");
+const isCorrect = result.status === "finished" && result.output === "60\n";
 ```
 
 ---
@@ -233,6 +229,8 @@ self.onmessage = async (e: MessageEvent) => {
     self.postMessage(JSON.parse(session.run()));
   } else if (msg.type === "input" && session) {
     self.postMessage(JSON.parse(session.provide_input(msg.line)));
+  } else if (msg.type === "eof" && session) {
+    self.postMessage(JSON.parse(session.provide_eof()));
   } else if (msg.type === "dispose") {
     session?.free();
     session = null;

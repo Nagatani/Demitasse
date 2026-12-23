@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Espresso — ブラウザで動く Java</title>
+  <meta name="description" content="Java 25 の入門向けのコードを、インストールせずにブラウザで実行できます。" />
+  <link rel="icon" href="./favicon.svg" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body class="playground">
@@ -14,6 +16,7 @@
       <a href="./features.html">対応状況</a>
       <a href="https://github.com/Nagatani/Espresso">GitHub</a>
     </nav>
+    <span id="version" class="meta"></span>
   </header>
 
   <main class="workspace">
@@ -51,7 +54,7 @@
           <button id="clear-btn" class="btn-secondary">消す</button>
         </span>
       </div>
-      <div id="console-output" class="console-output" role="log"></div>
+      <div id="console-output" class="console-output" role="log" data-hint="「実行」を押すと、ここに結果が出ます（Ctrl+Enter でも実行できます）"></div>
       <form id="stdin-form" class="stdin-form hidden">
         <label id="stdin-prompt" class="stdin-prompt" for="stdin-input">&gt;</label>
         <input id="stdin-input" type="text" placeholder="入力して Enter" autocomplete="off" />

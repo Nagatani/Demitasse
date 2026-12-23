@@ -102,8 +102,8 @@ python3 tools/textbook-check/check.py path/to/techbook-java-primer
 
 ## リリース手順
 
-1. [サポート言語仕様](language-support.md)などの文書を、今の動作に合わせる
-2. `Cargo.toml` と `crates/espresso-wasm/Cargo.toml` の `version` と、[Wasm 組み込みガイド](wasm-integration.md)のインストール例のバージョンを上げ、`cargo check` で `Cargo.lock` を更新する
+1. [サポート言語仕様](language-support.md)などの文書と、サイトのサンプル・対応状況を、今の動作に合わせる
+2. `Cargo.toml` と `crates/espresso-wasm/Cargo.toml` の `version` と、[Wasm 組み込みガイド](wasm-integration.md)のインストール例、[サポート言語仕様](language-support.md)と[対応範囲の決め方](support-policy.md)に書いてあるバージョンを上げ、`cargo check` で `Cargo.lock` を更新する
 3. `RUSTFLAGS="-D warnings" ESPRESSO_REQUIRE_JDK=1 cargo test` と、入門書のコードでの確認を通す
 4. `main` にマージし、CI の通過を確認する
 5. `vX.Y.Z` のタグを付けて push する
