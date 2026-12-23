@@ -81,6 +81,10 @@ fn jdk_compile_and_run(source: &str) -> Result<String, String> {
 
     let run = Command::new("java")
         .arg("-XX:-UsePerfData")
+        // 既定の大きさは環境によって違うので、深い再帰のケースのために大きくする
+        .arg("-Xss16m")
+        // Demitasse の既定のロケールに合わせる
+        .args(["-Duser.language=ja", "-Duser.country=JP"])
         .arg("-cp")
         .arg(&tmp.0)
         .arg("Main")
@@ -27408,6 +27412,102 @@ class Main {
 "#,
         expected_output: "￥1,234,567 -￥1,234 ￥2 ￥0\n$1,234,567.00 -$1,234.50 $2.50 $0.12\n£1,234,567.00 -£1,234.50 £2.50 £0.12\n1,234.568 12% 14% 2 -4\n",
     },
+    PositiveCase {
+        name: "issue205_foreach_dfs",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class Main {
+static List<List<Integer>> g = new ArrayList<>(); static boolean[] seen; static int cnt = 0;
+static void dfs(int v) { seen[v] = true; cnt++; g.get(v).forEach(u -> { if (!seen[u]) dfs(u); }); }
+public static void main(String[] a) { int n = 1000; for (int i = 0; i < n; i++) g.add(new ArrayList<>());
+ for (int i = 0; i + 1 < n; i++) { g.get(i).add(i + 1); g.get(i+1).add(i); if (i%3==0) g.get(i).add(i/2); } seen = new boolean[n]; dfs(0); IO.println(cnt); }
+}
+"#,
+        expected_output: "1000\n",
+    },
+    PositiveCase {
+        name: "issue205_stream_optional_tostring",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class Main {
+record Node(int v, List<Node> kids) {}
+static int total(Node n) { return n.v() + n.kids().stream().mapToInt(Main::total).sum(); }
+static int depth(Node n) { return 1 + n.kids().stream().map(k -> depth(k)).max(Comparator.naturalOrder()).orElse(0); }
+static List<Integer> flat(Node n) { return Stream.concat(Stream.of(n.v()), n.kids().stream().flatMap(k -> flat(k).stream())).toList(); }
+static boolean has(Node n, int x) { return n.v()==x || n.kids().stream().anyMatch(k -> has(k,x)); }
+static Map<Integer,Long> cnt(Node n) { Map<Integer,Long> m = new TreeMap<>(); m.merge(n.v()%5,1L,Long::sum); n.kids().stream().map(Main::cnt).forEach(c -> c.forEach((k,v)->m.merge(k,v,Long::sum))); return m; }
+static void walk(Node n, StringBuilder sb) { sb.append(n.v()%10); new LinkedHashSet<>(n.kids()).forEach(k -> walk(k, sb)); }
+static class N { int v; N next; N(int v, N x){this.v=v;next=x;} public String toString(){ return v%10 + (next==null?"":""+next);} 
+ Optional<N> nx(){return Optional.ofNullable(next);} int len(){ return 1+nx().map(N::len).orElse(0);} int len2(){ int[] r={1}; nx().ifPresent(x->r[0]+=x.len2()); return r[0]; } int len3(){ return next==null?1:1+Optional.<Integer>empty().orElseGet(()->next.len3());}
+ @Override public boolean equals(Object o){ return o instanceof N x && v==x.v && Objects.equals(next,x.next);} @Override public int hashCode(){ return Objects.hash(v,next);} }
+public static void main(String[] a) { Node n = new Node(0, List.of(new Node(7,List.of()))); N l=null,l2=null; for (int i=1;i<900;i++) { n = new Node(i, i%2==0? List.of(n): List.of(new Node(1,List.of()), n, new Node(2,List.of()))); l=new N(i,l); l2=new N(i,l2);} 
+ IO.println(total(n)); IO.println(depth(n)); IO.println(flat(n).hashCode()); IO.println(has(n,0)); IO.println(has(n,-1)); IO.println(cnt(n)); var sb=new StringBuilder(); walk(n,sb); IO.println(sb.toString().hashCode()); IO.println(l); System.out.println(l.toString().length()+" "+l.len()+" "+l.len2()+" "+l.len3()+" "+l.equals(l2)+" "+(l.hashCode()==l2.hashCode())+" "+l.hashCode()); }
+}
+"#,
+        expected_output: "405907\n901\n-108826710\ntrue\nfalse\n{0=180, 1=630, 2=631, 3=180, 4=180}\n88202167\n98765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321098765432109876543210987654321\n899 899 899 899 true true 13404989\n",
+    },
+    PositiveCase {
+        name: "issue205_exceptions",
+        source: r#"
+import java.util.*;import java.util.function.*;import java.util.stream.*;
+class Main {
+static IntUnaryOperator f; static int d=0; static Runnable r; static Supplier<Integer> s;
+static void rec(int n){ d=n; List.of(1).forEach(x -> rec(n+1)); }
+static int rs(int n){ return Stream.of(n).mapToInt(x->rs(x+1)).sum(); }
+static int part(int n){ if(n==0) throw new IllegalStateException("bottom"); int[] a={0}; List.of(1,2).forEach(x -> { if(x==1){ try { part(n-1); } catch(IllegalStateException e){ if(n%200==0) throw e; a[0]++; } } else a[0]+=10; }); return a[0]; }
+static int fin=0; static void fi(int n){ if(n==0) throw new RuntimeException("x"); List.of(1).forEach(x->{ try{ fi(n-1);} finally{ fin++; } }); }
+static void cme(int n){ List<Integer> l=new ArrayList<>(List.of(1,2,3)); if(n==0){ l.forEach(x->l.add(1)); return;} List.of(1).forEach(x->cme(n-1)); }
+public static void main(String[] a) { f = n -> f.applyAsInt(n + 1) + 1; try { f.applyAsInt(0); } catch (StackOverflowError e) { IO.println("SO"); }
+ r=()->r.run(); try{ r.run(); } catch(StackOverflowError e){ IO.println("SO2 "+e.getMessage()); } s=()->s.get()+1; try{ s.get(); } catch(Throwable e){ IO.println(e); }
+ try { rec(0); } catch(StackOverflowError e){ IO.println("SO3 "+(d>1500)); } try { rs(0); } catch(StackOverflowError e){ IO.println("SO4"); }
+ for (int n : new int[]{1,150,199,200,201,399,400,650}) { try { IO.println(n+" "+part(n)); } catch(IllegalStateException e){ IO.println(n+" "+e.getMessage()); } }
+ try{ fi(700);}catch(RuntimeException e){ IO.println(e.getMessage()+fin);} try{ cme(500);}catch(ConcurrentModificationException e){ IO.println("CME"); }
+ try { cmeSet(500);} catch(ConcurrentModificationException e){ IO.println("CME2"); } last(500); last2(300); IO.println("after "+fin); }
+static void cmeSet(int n){ if(n==0){ Set<Integer> l=new HashSet<>(List.of(1,2,3)); l.forEach(x->l.add(x+10)); return;} Set.of(1).forEach(x->cmeSet(n-1)); }
+static void last(int n){ if(n==0){ IO.println("bottom"); return;} Set<Integer> l=new TreeSet<>(List.of(1)); l.forEach(x->{ last(n-1); if(n<3) l.add(x); }); }
+static void last2(int n){ if(n==0) return; Map<String,Integer> m=new HashMap<>(Map.of("a",1)); m.forEach((k,v)->{ last2(n-1); m.put(k,v+1); }); if(m.get("a")!=2) IO.println("bad"); }
+}
+"#,
+        expected_output: "SO\nSO2 null\njava.lang.StackOverflowError\nSO3 true\nSO4\n1 11\n150 10\n199 10\n200 10\n201 10\n399 10\n400 10\n650 10\nx700\nCME\nCME2\nbottom\nafter 700\n",
+    },
+    PositiveCase {
+        name: "issue206_locale",
+        source: r#"
+import java.text.*;import java.time.*;import java.time.format.*;import java.util.*;
+class Main {
+  static String fmt(Locale l, String f, Object... a){ try { return String.format(l,f,a); } catch(Exception e){ return e.toString(); } }
+  static String tf(Object t, DateTimeFormatter f){ try { return t instanceof LocalDate d ? d.format(f) : t instanceof LocalTime m ? m.format(f) : t instanceof LocalDateTime x ? x.format(f) : ""; } catch(Exception e){ return e.toString(); } }
+  static void all(){
+    LocalDateTime d=LocalDateTime.of(2025,9,3,15,4,5,123456789), n=LocalDateTime.of(2024,12,29,0,9,0);
+    IO.println(Locale.getDefault()+" "+Locale.getDefault().getDisplayLanguage()+"/"+Locale.getDefault().getDisplayCountry()+"/"+Locale.getDefault().getDisplayName()+"/"+Locale.JAPAN.getDisplayName(Locale.ENGLISH));
+    for (Locale l : new Locale[]{Locale.US,Locale.CHINA,Locale.TAIWAN,Locale.of("fr"),Locale.of("","JP"),Locale.ROOT}) IO.println(l.getDisplayName()+"|"+l.getDisplayLanguage()+"|"+l.getDisplayCountry()+"|"+l.getDisplayLanguage(Locale.JAPAN));
+    for (LocalDateTime x : new LocalDateTime[]{d,n}) { for (String f : "A a B b h p k I l N L C r Y y m d e j F D H M S R T".split(" ")) System.out.print(String.format("%t"+f+"|%<T"+f+"; ",x)); IO.println();
+      for (String p : new String[]{"E EEEE EEEEE MMM MMMM MMMMM LLL L a","yyyy-MM-dd HH:mm:ss.SSS","y yy M d h:m:s S SSSSSS","yyyy年M月d日(E) ah時"}) IO.println(tf(x,DateTimeFormatter.ofPattern(p)));
+      for (FormatStyle s : FormatStyle.values()) { IO.println(s+" "+tf(x.toLocalDate(),DateTimeFormatter.ofLocalizedDate(s))+" | "+tf(x,DateTimeFormatter.ofLocalizedTime(s))+" | "+tf(x,DateTimeFormatter.ofLocalizedDateTime(s))+" | "+tf(x,DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG,FormatStyle.SHORT))); } }
+    System.out.printf("%tA %tB %s%n", d, d.toLocalDate(), "z"); System.out.printf("%tY/%<tm/%<td%n", d); System.out.printf("%1$tF [%1$-12tA][%1$12tB] %2$s%n", d, "k"); IO.println("%tA".formatted(DayOfWeek.MONDAY)+"%tb".formatted(Month.MAY));
+    IO.println(NumberFormat.getCurrencyInstance().format(1234.5)+NumberFormat.getCurrencyInstance().format(-3)+NumberFormat.getInstance().format(1234.5678)+NumberFormat.getPercentInstance().format(0.25));
+    IO.println(DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL,Locale.getDefault())+Month.SEPTEMBER.getDisplayName(TextStyle.SHORT,Locale.getDefault()));
+  }
+  public static void main(String[] args){
+    all();
+    LocalDateTime d=LocalDateTime.of(2025,9,3,15,4,5,123456789);
+    for (Locale l : new Locale[]{Locale.JAPAN,Locale.US,Locale.UK,Locale.CANADA,Locale.ROOT,Locale.ENGLISH,Locale.of("en","AU")}) { IO.println(l+fmt(l,"%tA %tB %tb %tp %tr %,d %s %%tA",d,d,d,d,d,1234,"x")+" "+tf(d,DateTimeFormatter.ofPattern("E MMM a",l))+" "+NumberFormat.getCurrencyInstance(l).format(1234.5));
+      for (FormatStyle s : FormatStyle.values()) IO.println(tf(d.toLocalDate(),DateTimeFormatter.ofLocalizedDate(s).withLocale(l))+"|"+(s.ordinal()>1?tf(d,DateTimeFormatter.ofLocalizedTime(s).withLocale(l))+"|"+tf(d,DateTimeFormatter.ofLocalizedDateTime(s).withLocale(l)):"")); }
+    String f="%tA"; Locale us=Locale.US; IO.println(String.format(us,f,d)); System.out.printf(us,"%tB%n",d); System.out.format(us,"%ta%n",d);
+    for (Object o : new Object[]{LocalDate.of(2025,12,3),LocalTime.of(1,2,3),5,"x",DayOfWeek.MONDAY,Month.MAY}) for (String g : "%tA %tH %tB %tY %tQ %ts".split(" ")) IO.println(o+" "+g+" "+fmt(Locale.US,g,o));
+    for (String g : "%t %tG %tx %t5 %-20tA| %20tB|".split(" ")) IO.println(g+" => "+fmt(Locale.JAPAN,g,d)); IO.println(fmt(Locale.US,"%tA %tY",null,null));
+    for (String p : "HH hh a mm ss SSS yyyy-HH".split(" ")) IO.println(tf(LocalDate.of(2025,1,2),DateTimeFormatter.ofPattern(p))); for (String p : "y u MM d E MMM".split(" ")) IO.println(tf(LocalTime.of(1,2),DateTimeFormatter.ofPattern(p)));
+    String[][] ps={{"MMM d, y","Dec 3, 2025"},{"y年M月d日(E)","2025年12月3日(水)"},{"y年M月d日EEEE","2025年12月3日水曜日"},{"y年M月d日(E)","2025年12月3日(木)"},{"y MMM d","2025 12月 3"},{"EEEE, MMMM d, y","Wednesday, December 3, 2025"}};
+    for (String[] p : ps) for (Locale l : new Locale[]{Locale.JAPAN,Locale.US}) { try { IO.println(LocalDate.parse(p[1],DateTimeFormatter.ofPattern(p[0],l))); } catch(DateTimeParseException e){ IO.println("NG "+p[1]+l); } }
+    for (String[] p : new String[][]{{"h:mm a","3:04 PM"},{"ah:mm","午後3:04"},{"h:mm a","3:04 pm"}}) for (Locale l : new Locale[]{Locale.JAPAN,Locale.US,Locale.UK}) { try { IO.println(LocalTime.parse(p[1],DateTimeFormatter.ofPattern(p[0],l))); } catch(DateTimeParseException e){ IO.println("NG "+p[1]+l); } }
+    IO.println(LocalDate.of(5,1,2).format(DateTimeFormatter.ofPattern("y yy yyy yyyy u"))+LocalDate.parse("2025/12/23",DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.JAPAN)));
+    IO.println(FormatStyle.valueOf("LONG").compareTo(FormatStyle.SHORT)+FormatStyle.FULL.name());
+    DateTimeFormatter e=DateTimeFormatter.ofPattern("E"); Locale.setDefault(Locale.US); IO.println(d.format(e)); all(); Locale.setDefault(Locale.JAPAN); all(); Locale.setDefault(Locale.UK); all();
+  }
+}
+"#,
+        expected_output: "ja_JP 日本語/日本/日本語 (日本)/Japanese (Japan)\n英語 (アメリカ合衆国)|英語|アメリカ合衆国|英語\n中国語 (中国)|中国語|中国|中国語\n中国語 (台湾)|中国語|台湾|中国語\nフランス語|フランス語||フランス語\n日本||日本|\n|||\n水曜日|水曜日; 水|水; 9月|9月; 9月|9月; 9月|9月; 午後|午後; 15|15; 03|03; 3|3; 123456789|123456789; 123|123; 20|20; 03:04:05 午後|03:04:05 午後; 2025|2025; 25|25; 09|09; 03|03; 3|3; 246|246; 2025-09-03|2025-09-03; 09/03/25|09/03/25; 15|15; 04|04; 05|05; 15:04|15:04; 15:04:05|15:04:05; \n水 水曜日 水 9月 9月 9 9月 9 午後\n2025-09-03 15:04:05.123\n2025 25 9 3 3:4:5 1 123456\n2025年9月3日(水) 午後3時\nFULL 2025年9月3日水曜日 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | 2025年9月3日 15:04\nLONG 2025年9月3日 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | 2025年9月3日 15:04\nMEDIUM 2025/09/03 | 15:04:05 | 2025/09/03 15:04:05 | 2025年9月3日 15:04\nSHORT 2025/09/03 | 15:04 | 2025/09/03 15:04 | 2025年9月3日 15:04\n日曜日|日曜日; 日|日; 12月|12月; 12月|12月; 12月|12月; 午前|午前; 0|0; 12|12; 12|12; 000000000|000000000; 000|000; 20|20; 12:09:00 午前|12:09:00 午前; 2024|2024; 24|24; 12|12; 29|29; 29|29; 364|364; 2024-12-29|2024-12-29; 12/29/24|12/29/24; 00|00; 09|09; 00|00; 00:09|00:09; 00:09:00|00:09:00; \n日 日曜日 日 12月 12月 12 12月 12 午前\n2024-12-29 00:09:00.000\n2024 24 12 29 12:9:0 0 000000\n2024年12月29日(日) 午前12時\nFULL 2024年12月29日日曜日 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | 2024年12月29日 0:09\nLONG 2024年12月29日 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | 2024年12月29日 0:09\nMEDIUM 2024/12/29 | 0:09:00 | 2024/12/29 0:09:00 | 2024年12月29日 0:09\nSHORT 2024/12/29 | 0:09 | 2024/12/29 0:09 | 2024年12月29日 0:09\n水曜日 9月 z\n2025/09/03\n2025-09-03 [水曜日         ][          9月] k\n月曜日5月\n￥1,234-￥31,234.56825%\n月曜日9月\nja_JP水曜日 9月 9月 午後 03:04:05 午後 1,234 x %tA 水 9月 午後 ￥1,234\n2025年9月3日水曜日|\n2025年9月3日|\n2025/09/03|15:04:05|2025/09/03 15:04:05\n2025/09/03|15:04|2025/09/03 15:04\nen_USWednesday September Sep pm 03:04:05 PM 1,234 x %tA Wed Sep PM $1,234.50\nWednesday, September 3, 2025|\nSeptember 3, 2025|\nSep 3, 2025|3:04:05 PM|Sep 3, 2025, 3:04:05 PM\n9/3/25|3:04 PM|9/3/25, 3:04 PM\nen_GBWednesday September Sept pm 03:04:05 PM 1,234 x %tA Wed Sept pm £1,234.50\nWednesday, 3 September 2025|\n3 September 2025|\n3 Sept 2025|15:04:05|3 Sept 2025, 15:04:05\n03/09/2025|15:04|03/09/2025, 15:04\nen_CAWednesday September Sep p.m. 03:04:05 P.M. 1,234 x %tA Wed Sep p.m. $1,234.50\nWednesday, September 3, 2025|\nSeptember 3, 2025|\nSep 3, 2025|3:04:05 p.m.|Sep 3, 2025, 3:04:05 p.m.\n2025-09-03|3:04 p.m.|2025-09-03, 3:04 p.m.\nWed Sep Sep pm 03:04:05 PM 1,234 x %tA Wed Sep PM ¤ 1,234.50\n2025 Sep 3, Wed|\n2025 Sep 3|\n2025 Sep 3|15:04:05|2025 Sep 3 15:04:05\n2025-09-03|15:04|2025-09-03 15:04\nenWednesday September Sep pm 03:04:05 PM 1,234 x %tA Wed Sep PM ¤1,234.50\nWednesday, September 3, 2025|\nSeptember 3, 2025|\nSep 3, 2025|3:04:05 PM|Sep 3, 2025, 3:04:05 PM\n9/3/25|3:04 PM|9/3/25, 3:04 PM\nen_AUWednesday September Sept pm 03:04:05 PM 1,234 x %tA Wed Sept pm $1,234.50\nWednesday, 3 September 2025|\n3 September 2025|\n3 Sept 2025|3:04:05 pm|3 Sept 2025, 3:04:05 pm\n3/9/25|3:04 pm|3/9/25, 3:04 pm\nWednesday\nSeptember\nWed\n2025-12-03 %tA Wednesday\n2025-12-03 %tH java.util.IllegalFormatConversionException: H != java.time.LocalDate\n2025-12-03 %tB December\n2025-12-03 %tY 2025\n2025-12-03 %tQ java.util.IllegalFormatConversionException: Q != java.time.LocalDate\n2025-12-03 %ts java.util.IllegalFormatConversionException: s != java.time.LocalDate\n01:02:03 %tA java.util.IllegalFormatConversionException: A != java.time.LocalTime\n01:02:03 %tH 01\n01:02:03 %tB java.util.IllegalFormatConversionException: B != java.time.LocalTime\n01:02:03 %tY java.util.IllegalFormatConversionException: Y != java.time.LocalTime\n01:02:03 %tQ java.util.IllegalFormatConversionException: Q != java.time.LocalTime\n01:02:03 %ts java.util.IllegalFormatConversionException: s != java.time.LocalTime\n5 %tA java.util.IllegalFormatConversionException: A != java.lang.Integer\n5 %tH java.util.IllegalFormatConversionException: H != java.lang.Integer\n5 %tB java.util.IllegalFormatConversionException: B != java.lang.Integer\n5 %tY java.util.IllegalFormatConversionException: Y != java.lang.Integer\n5 %tQ java.util.IllegalFormatConversionException: Q != java.lang.Integer\n5 %ts java.util.IllegalFormatConversionException: s != java.lang.Integer\nx %tA java.util.IllegalFormatConversionException: A != java.lang.String\nx %tH java.util.IllegalFormatConversionException: H != java.lang.String\nx %tB java.util.IllegalFormatConversionException: B != java.lang.String\nx %tY java.util.IllegalFormatConversionException: Y != java.lang.String\nx %tQ java.util.IllegalFormatConversionException: Q != java.lang.String\nx %ts java.util.IllegalFormatConversionException: s != java.lang.String\nMONDAY %tA Monday\nMONDAY %tH java.util.IllegalFormatConversionException: H != java.time.DayOfWeek\nMONDAY %tB java.util.IllegalFormatConversionException: B != java.time.DayOfWeek\nMONDAY %tY java.util.IllegalFormatConversionException: Y != java.time.DayOfWeek\nMONDAY %tQ java.util.IllegalFormatConversionException: Q != java.time.DayOfWeek\nMONDAY %ts java.util.IllegalFormatConversionException: s != java.time.DayOfWeek\nMAY %tA java.util.IllegalFormatConversionException: A != java.time.Month\nMAY %tH java.util.IllegalFormatConversionException: H != java.time.Month\nMAY %tB May\nMAY %tY java.util.IllegalFormatConversionException: Y != java.time.Month\nMAY %tQ java.util.IllegalFormatConversionException: Q != java.time.Month\nMAY %ts java.util.IllegalFormatConversionException: s != java.time.Month\n%t => java.util.UnknownFormatConversionException: Conversion = 't'\n%tG => java.util.UnknownFormatConversionException: Conversion = 'tG'\n%tx => java.util.UnknownFormatConversionException: Conversion = 'tx'\n%t5 => java.util.UnknownFormatConversionException: Conversion = 't'\n%-20tA| => 水曜日                 |\n%20tB| =>                   9月|\nnull null\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: HourOfDay\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: ClockHourOfAmPm\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: AmPmOfDay\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: MinuteOfHour\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: SecondOfMinute\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: NanoOfSecond\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: HourOfDay\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: YearOfEra\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: Year\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: MonthOfYear\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: DayOfMonth\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: DayOfWeek\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: MonthOfYear\nNG Dec 3, 2025ja_JP\n2025-12-03\n2025-12-03\nNG 2025年12月3日(水)en_US\n2025-12-03\nNG 2025年12月3日水曜日en_US\nNG 2025年12月3日(木)ja_JP\nNG 2025年12月3日(木)en_US\n2025-12-03\nNG 2025 12月 3en_US\nNG Wednesday, December 3, 2025ja_JP\n2025-12-03\nNG 3:04 PMja_JP\n15:04\nNG 3:04 PMen_GB\n15:04\nNG 午後3:04en_US\nNG 午後3:04en_GB\nNG 3:04 pmja_JP\nNG 3:04 pmen_US\n15:04\n5 05 005 0005 52025-12-23\n-2FULL\n水\nen_US English/United States/English (United States)/Japanese (Japan)\nEnglish (United States)|English|United States|英語\nChinese (China)|Chinese|China|中国語\nChinese (Taiwan)|Chinese|Taiwan|中国語\nFrench|French||フランス語\nJapan||Japan|\n|||\nWednesday|WEDNESDAY; Wed|WED; September|SEPTEMBER; Sep|SEP; Sep|SEP; pm|PM; 15|15; 03|03; 3|3; 123456789|123456789; 123|123; 20|20; 03:04:05 PM|03:04:05 PM; 2025|2025; 25|25; 09|09; 03|03; 3|3; 246|246; 2025-09-03|2025-09-03; 09/03/25|09/03/25; 15|15; 04|04; 05|05; 15:04|15:04; 15:04:05|15:04:05; \nWed Wednesday W Sep September S Sep 9 PM\n2025-09-03 15:04:05.123\n2025 25 9 3 3:4:5 1 123456\n2025年9月3日(Wed) PM3時\nFULL Wednesday, September 3, 2025 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | September 3, 2025, 3:04 PM\nLONG September 3, 2025 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | September 3, 2025, 3:04 PM\nMEDIUM Sep 3, 2025 | 3:04:05 PM | Sep 3, 2025, 3:04:05 PM | September 3, 2025, 3:04 PM\nSHORT 9/3/25 | 3:04 PM | 9/3/25, 3:04 PM | September 3, 2025, 3:04 PM\nSunday|SUNDAY; Sun|SUN; December|DECEMBER; Dec|DEC; Dec|DEC; am|AM; 0|0; 12|12; 12|12; 000000000|000000000; 000|000; 20|20; 12:09:00 AM|12:09:00 AM; 2024|2024; 24|24; 12|12; 29|29; 29|29; 364|364; 2024-12-29|2024-12-29; 12/29/24|12/29/24; 00|00; 09|09; 00|00; 00:09|00:09; 00:09:00|00:09:00; \nSun Sunday S Dec December D Dec 12 AM\n2024-12-29 00:09:00.000\n2024 24 12 29 12:9:0 0 000000\n2024年12月29日(Sun) AM12時\nFULL Sunday, December 29, 2024 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | December 29, 2024, 12:09 AM\nLONG December 29, 2024 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | December 29, 2024, 12:09 AM\nMEDIUM Dec 29, 2024 | 12:09:00 AM | Dec 29, 2024, 12:09:00 AM | December 29, 2024, 12:09 AM\nSHORT 12/29/24 | 12:09 AM | 12/29/24, 12:09 AM | December 29, 2024, 12:09 AM\nWednesday September z\n2025/09/03\n2025-09-03 [Wednesday   ][   September] k\nMondayMay\n$1,234.50-$3.001,234.56825%\nMondaySep\nja_JP 日本語/日本/日本語 (日本)/Japanese (Japan)\n英語 (アメリカ合衆国)|英語|アメリカ合衆国|英語\n中国語 (中国)|中国語|中国|中国語\n中国語 (台湾)|中国語|台湾|中国語\nフランス語|フランス語||フランス語\n日本||日本|\n|||\n水曜日|水曜日; 水|水; 9月|9月; 9月|9月; 9月|9月; 午後|午後; 15|15; 03|03; 3|3; 123456789|123456789; 123|123; 20|20; 03:04:05 午後|03:04:05 午後; 2025|2025; 25|25; 09|09; 03|03; 3|3; 246|246; 2025-09-03|2025-09-03; 09/03/25|09/03/25; 15|15; 04|04; 05|05; 15:04|15:04; 15:04:05|15:04:05; \n水 水曜日 水 9月 9月 9 9月 9 午後\n2025-09-03 15:04:05.123\n2025 25 9 3 3:4:5 1 123456\n2025年9月3日(水) 午後3時\nFULL 2025年9月3日水曜日 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | 2025年9月3日 15:04\nLONG 2025年9月3日 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | 2025年9月3日 15:04\nMEDIUM 2025/09/03 | 15:04:05 | 2025/09/03 15:04:05 | 2025年9月3日 15:04\nSHORT 2025/09/03 | 15:04 | 2025/09/03 15:04 | 2025年9月3日 15:04\n日曜日|日曜日; 日|日; 12月|12月; 12月|12月; 12月|12月; 午前|午前; 0|0; 12|12; 12|12; 000000000|000000000; 000|000; 20|20; 12:09:00 午前|12:09:00 午前; 2024|2024; 24|24; 12|12; 29|29; 29|29; 364|364; 2024-12-29|2024-12-29; 12/29/24|12/29/24; 00|00; 09|09; 00|00; 00:09|00:09; 00:09:00|00:09:00; \n日 日曜日 日 12月 12月 12 12月 12 午前\n2024-12-29 00:09:00.000\n2024 24 12 29 12:9:0 0 000000\n2024年12月29日(日) 午前12時\nFULL 2024年12月29日日曜日 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | 2024年12月29日 0:09\nLONG 2024年12月29日 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | 2024年12月29日 0:09\nMEDIUM 2024/12/29 | 0:09:00 | 2024/12/29 0:09:00 | 2024年12月29日 0:09\nSHORT 2024/12/29 | 0:09 | 2024/12/29 0:09 | 2024年12月29日 0:09\n水曜日 9月 z\n2025/09/03\n2025-09-03 [水曜日         ][          9月] k\n月曜日5月\n￥1,234-￥31,234.56825%\n月曜日9月\nen_GB English/United Kingdom/English (United Kingdom)/Japanese (Japan)\nEnglish (United States)|English|United States|英語\nChinese (China)|Chinese|China|中国語\nChinese (Taiwan)|Chinese|Taiwan|中国語\nFrench|French||フランス語\nJapan||Japan|\n|||\nWednesday|WEDNESDAY; Wed|WED; September|SEPTEMBER; Sept|SEPT; Sept|SEPT; pm|PM; 15|15; 03|03; 3|3; 123456789|123456789; 123|123; 20|20; 03:04:05 PM|03:04:05 PM; 2025|2025; 25|25; 09|09; 03|03; 3|3; 246|246; 2025-09-03|2025-09-03; 09/03/25|09/03/25; 15|15; 04|04; 05|05; 15:04|15:04; 15:04:05|15:04:05; \nWed Wednesday W Sept September S Sept 9 pm\n2025-09-03 15:04:05.123\n2025 25 9 3 3:4:5 1 123456\n2025年9月3日(Wed) pm3時\nFULL Wednesday, 3 September 2025 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | 3 September 2025, 15:04\nLONG 3 September 2025 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2025-09-03T15:04:05.123456789 | 3 September 2025, 15:04\nMEDIUM 3 Sept 2025 | 15:04:05 | 3 Sept 2025, 15:04:05 | 3 September 2025, 15:04\nSHORT 03/09/2025 | 15:04 | 03/09/2025, 15:04 | 3 September 2025, 15:04\nSunday|SUNDAY; Sun|SUN; December|DECEMBER; Dec|DEC; Dec|DEC; am|AM; 0|0; 12|12; 12|12; 000000000|000000000; 000|000; 20|20; 12:09:00 AM|12:09:00 AM; 2024|2024; 24|24; 12|12; 29|29; 29|29; 364|364; 2024-12-29|2024-12-29; 12/29/24|12/29/24; 00|00; 09|09; 00|00; 00:09|00:09; 00:09:00|00:09:00; \nSun Sunday S Dec December D Dec 12 am\n2024-12-29 00:09:00.000\n2024 24 12 29 12:9:0 0 000000\n2024年12月29日(Sun) am12時\nFULL Sunday, 29 December 2024 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | 29 December 2024, 00:09\nLONG 29 December 2024 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | java.time.DateTimeException: Unable to extract ZoneId from temporal 2024-12-29T00:09 | 29 December 2024, 00:09\nMEDIUM 29 Dec 2024 | 00:09:00 | 29 Dec 2024, 00:09:00 | 29 December 2024, 00:09\nSHORT 29/12/2024 | 00:09 | 29/12/2024, 00:09 | 29 December 2024, 00:09\nWednesday September z\n2025/09/03\n2025-09-03 [Wednesday   ][   September] k\nMondayMay\n£1,234.50-£3.001,234.56825%\nMondaySept\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -41177,6 +41277,90 @@ class Main {
 
     }
 
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue206_style_constant",
+        source: r#"
+import java.time.*;
+import java.time.format.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(FormatStyle.TINY);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue206_text_style",
+        source: r#"
+import java.time.*;
+import java.time.format.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        DateTimeFormatter.ofLocalizedDate(TextStyle.FULL);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue206_no_style",
+        source: r#"
+import java.time.*;
+import java.time.format.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        DateTimeFormatter.ofLocalizedDate();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue206_set_default",
+        source: r#"
+import java.time.*;
+import java.time.format.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        Locale.setDefault("ja");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue206_display_name",
+        source: r#"
+import java.time.*;
+import java.time.format.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        int n = Locale.JAPAN.getDisplayLanguage();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue206_set_default_value",
+        source: r#"
+import java.time.*;
+import java.time.format.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        Locale l = Locale.setDefault(Locale.US);
+    }
 }
 "#,
     },

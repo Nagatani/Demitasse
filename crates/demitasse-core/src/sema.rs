@@ -4317,15 +4317,19 @@ impl Analyzer {
                             line,
                         };
                     }
-                    if q == "TextStyle" {
-                        let Some(index) = crate::types::TEXT_STYLES.iter().position(|s| s == name) else {
-                            self.error(format!("TextStyle に定数 '{name}' は存在しません"), expr.span);
+                    if let Some((class, names)) = match q.as_str() {
+                        "TextStyle" => Some((BuiltinClass::TextStyle, &crate::types::TEXT_STYLES[..])),
+                        "FormatStyle" => Some((BuiltinClass::FormatStyle, &crate::types::FORMAT_STYLES[..])),
+                        _ => None,
+                    } {
+                        let Some(index) = names.iter().position(|s| s == name) else {
+                            self.error(format!("{q} に定数 '{name}' は存在しません"), expr.span);
                             return error_typed_expr(line);
                         };
                         let index = TypedExpr { kind: TypedExprKind::IntLit(index as i32), ty: Type::Int, line };
                         return TypedExpr {
-                            kind: TypedExprKind::CallNative { name: "TextStyle::const".to_string(), args: vec![index] },
-                            ty: Type::Builtin(BuiltinClass::TextStyle),
+                            kind: TypedExprKind::CallNative { name: format!("{q}::const"), args: vec![index] },
+                            ty: Type::Builtin(class),
                             line,
                         };
                     }
@@ -6242,7 +6246,9 @@ impl Analyzer {
     ) -> TypedExpr {
         let line = span.line;
         let target = target.filter(|t| !self.is_compact_this(t));
-        // `String.format(Locale.US, "%.1f", x)` の書式は、どの地域でも同じ
+        let localized_args = self.localized_format_args(name, args);
+        let args = localized_args.as_deref().unwrap_or(args);
+        // `String.format(Locale.US, "%.1f", x)` の数の書式は、どの地域でも同じ
         let args = match args {
             [locale, rest @ ..] if matches!(name, "format" | "printf") && !rest.is_empty() && self.is_locale(locale) => rest,
             [locale] if matches!(name, "toUpperCase" | "toLowerCase") && self.is_locale(locale) => &[],
@@ -7129,6 +7135,7 @@ impl Analyzer {
                     | "Collections"
                     | "Locale"
                     | "TextStyle"
+                    | "FormatStyle"
                     | "UUID"
                     | "BigDecimal"
                     | "BigInteger"
@@ -14430,11 +14437,15 @@ impl Analyzer {
             ("Period", "of" | "ofYears" | "ofMonths" | "ofWeeks" | "ofDays" | "between") => {
                 Type::Builtin(BuiltinClass::Period)
             }
-            ("DateTimeFormatter", "ofPattern") => Type::Builtin(BuiltinClass::DateTimeFormatter),
+            ("DateTimeFormatter", "ofPattern" | "ofLocalizedDate" | "ofLocalizedTime" | "ofLocalizedDateTime") => Type::Builtin(BuiltinClass::DateTimeFormatter),
             ("DayOfWeek", "of" | "valueOf") => Type::Builtin(BuiltinClass::DayOfWeek),
             ("Month", "of" | "valueOf") => Type::Builtin(BuiltinClass::Month),
             ("Locale", "of" | "forLanguageTag" | "getDefault") => Type::Builtin(BuiltinClass::Locale),
+            ("Locale", "setDefault") => Type::Void,
+            ("Locale", "$format") => Type::String,
             ("TextStyle", "valueOf") => Type::Builtin(BuiltinClass::TextStyle),
+            ("FormatStyle", "valueOf") => Type::Builtin(BuiltinClass::FormatStyle),
+            ("FormatStyle", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::FormatStyle), 1),
             ("TextStyle", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::TextStyle), 1),
             ("DayOfWeek", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::DayOfWeek), 1),
             ("Month", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::Month), 1),
@@ -14846,10 +14857,13 @@ impl Analyzer {
                 Type::Builtin(BuiltinClass::DateTimeFormatter)
             }
             (BuiltinClass::DayOfWeek | BuiltinClass::Month, "plus" | "minus") if args.len() == 1 => Type::Builtin(bc),
-            (BuiltinClass::DayOfWeek | BuiltinClass::Month | BuiltinClass::TextStyle, "ordinal" | "compareTo") => Type::Int,
+            (BuiltinClass::DayOfWeek | BuiltinClass::Month | BuiltinClass::TextStyle | BuiltinClass::FormatStyle, "ordinal" | "compareTo") => Type::Int,
             (BuiltinClass::DayOfWeek | BuiltinClass::Month, "getDisplayName") => Type::String,
-            (BuiltinClass::TextStyle, "name") => Type::String,
-            (BuiltinClass::Locale, "getLanguage" | "getCountry" | "toLanguageTag") => Type::String,
+            (BuiltinClass::TextStyle | BuiltinClass::FormatStyle, "name") => Type::String,
+            (
+                BuiltinClass::Locale,
+                "getLanguage" | "getCountry" | "toLanguageTag" | "getDisplayLanguage" | "getDisplayCountry" | "getDisplayName",
+            ) => Type::String,
             (BuiltinClass::DayOfWeek, "getValue") => Type::Int,
             (BuiltinClass::DayOfWeek, "name") => Type::String,
             (BuiltinClass::Month, "getValue" | "length") => Type::Int,

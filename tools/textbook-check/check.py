@@ -15,6 +15,8 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CLI = os.path.join(ROOT, "target", "release", "demitasse-cli")
 LAST_CHAPTER = 13
+# Demitasse の既定に合わせた設定
+JAVA_OPTIONS = ["-Dstdout.encoding=UTF-8", "-Dstdin.encoding=UTF-8", "-Duser.language=ja", "-Duser.country=JP"]
 # `Scanner` や `IO.readln` に渡す入力
 STDIN = "5\n3\n太郎\n20\n1\n2\n4\n10\nabc\n7\n0\n" * 3
 # 対応しないと決めたもの（ディレクトリの末尾、理由）
@@ -73,7 +75,7 @@ def run_demitasse(files, main):
             copies.append(os.path.join(tmp, os.path.basename(path)))
             with open(copies[-1], "w", encoding="utf-8") as f:
                 f.write(source)
-        return run([CLI] + copies, stdin=STDIN)
+        return run([CLI, "--locale", "ja-JP"] + copies, stdin=STDIN)
 
 
 def check(unit):
@@ -88,7 +90,7 @@ def check(unit):
             is_accepted = exit_code == 0 or only_main_missing
             return [(name, "（コンパイル）", is_accepted == (code == 0), err)]
         for path, cls in mains:
-            expected = run(["java", "-Dstdout.encoding=UTF-8", "-Dstdin.encoding=UTF-8", "-cp", tmp, cls], cwd=tmp, stdin=STDIN)
+            expected = run(["java", *JAVA_OPTIONS, "-cp", tmp, cls], cwd=tmp, stdin=STDIN)
             actual = run_demitasse(files, path)
             is_same = expected[1] == actual[1] and (expected[0] == 0) == (actual[0] == 0)
             detail = actual[2]

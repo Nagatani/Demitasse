@@ -9,6 +9,7 @@ macro_rules! try_vm {
 }
 
 pub mod clock;
+pub mod locale;
 pub mod random;
 pub mod hash_table;
 pub mod views;

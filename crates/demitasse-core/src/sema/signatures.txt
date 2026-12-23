@@ -707,6 +707,9 @@
 #toString
 #withLocale Locale
 #withResolverStyle R
+.ofLocalizedDate FormatStyle
+.ofLocalizedDateTime FormatStyle|FormatStyle,FormatStyle
+.ofLocalizedTime FormatStyle
 .ofPattern S|S,Locale
 @ChronoUnit
 #between R,R
@@ -1094,14 +1097,28 @@
 #toString
 .valueOf S
 .values
+@FormatStyle
+#compareTo FormatStyle
+#equals *
+#hashCode
+#name
+#ordinal
+#toString
+.valueOf S
+.values
 @Locale
 #equals *
 #getCountry
+#getDisplayCountry |Locale
+#getDisplayLanguage |Locale
+#getDisplayName |Locale
 #getLanguage
 #hashCode
 #toLanguageTag
 #toString
+.$format Locale,S
 .forLanguageTag S
 .getDefault
 .of S|S,S
+.setDefault Locale
 .new S|S,S

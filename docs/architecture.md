@@ -58,6 +58,7 @@ cargo test
 ```bash
 cargo run -p demitasse-cli -- path/to/Main.java
 cargo run -p demitasse-cli -- path/to/Main.java path/to/Helper.java
+cargo run -p demitasse-cli -- --locale en-US path/to/Main.java
 ```
 
 ### Wasm パッケージのビルドとプレイグラウンド起動

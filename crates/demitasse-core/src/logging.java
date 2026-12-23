@@ -11,12 +11,19 @@ class Level {
     public static final Level FINEST = new Level("FINEST", 300);
     public static final Level ALL = new Level("ALL", Integer.MIN_VALUE);
 
+    private static final Map<String, String> JAPANESE_NAMES = Map.of(
+        "SEVERE", "重大", "WARNING", "警告", "INFO", "情報", "CONFIG", "構成", "FINE", "普通", "FINER", "詳細", "FINEST", "最も詳細");
+
     private final String name;
     private final int value;
 
     private Level(String name, int value) { this.name = name; this.value = value; }
 
     public String getName() { return name; }
+    public String getLocalizedName() {
+        boolean isJapanese = Locale.getDefault().getLanguage().equals("ja");
+        return isJapanese ? JAPANESE_NAMES.getOrDefault(name, name) : name;
+    }
     public int intValue() { return value; }
     public String toString() { return name; }
 }
@@ -57,7 +64,7 @@ class ConsoleHandler extends Handler {
 
     public void publish(LogRecord record) {
         if (!isLoggable(record)) return;
-        System.err.println(record.getLevel() + ": " + record.getMessage());
+        System.err.println(record.getLevel().getLocalizedName() + ": " + record.getMessage());
         if (record.getThrown() != null) System.err.println(record.getThrown());
     }
     public void flush() {}

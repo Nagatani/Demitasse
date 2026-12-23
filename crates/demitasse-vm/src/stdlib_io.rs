@@ -179,7 +179,7 @@ pub(crate) fn dispatch_io(
                         Ok(values) => values,
                         Err(o) => return Some(Err(o)),
                     };
-                    match crate::vm::format_java_printf(&format, &values, |v| vm.format_value(v)) {
+                    match crate::vm::format_java_printf(&format, &values, &vm.locale, |v| vm.format_value(v)) {
                         Ok(text) => text,
                         Err((_, ex_type, message)) => {
                             return Some(vm.raise_exception(ex_type, message, line).map_or(Ok(Value::Null), Err));

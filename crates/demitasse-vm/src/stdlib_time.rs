@@ -1,6 +1,8 @@
+use crate::locale;
 use crate::value::{civil_from_days, day_of_week_name, month_name, NativeValue, Value};
 use crate::vm::{Vm, VmOutcome};
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 pub(crate) fn dispatch_time(
     vm: &mut Vm,
@@ -38,7 +40,7 @@ pub(crate) fn dispatch_time(
                 let message = "getDisplayName に null は渡せません（NullPointerException）".to_string();
                 return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
             };
-            match display_name(value, usize::from(*style) / 2, locale) {
+            match locale::display_name(value, usize::from(*style) / 2, locale) {
                 Some(text) => Some(Ok(Value::str(text))),
                 None => {
                     let message = format!("Demitasse の getDisplayName は、日本語と英語だけに対応しています（{locale}）");
@@ -46,26 +48,27 @@ pub(crate) fn dispatch_time(
                 }
             }
         }
-        "TextStyle::const" => {
-            let index = args.first().and_then(Value::as_int).unwrap_or(0).clamp(0, 5);
-            Some(Ok(Value::Native(NativeValue::TextStyle(index as u8))))
+        "TextStyle::const" | "FormatStyle::const" => {
+            let index = args.first().and_then(Value::as_int).unwrap_or(0);
+            Some(Ok(style_constant(name, index as u8)))
         }
-        "TextStyle::name" => args.first().map(|v| Ok(Value::str(v.to_java_string()))),
-        "TextStyle::values" => {
-            let all = (0..6).map(|v| Value::Native(NativeValue::TextStyle(v))).collect();
-            Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(all)))))
+        "TextStyle::name" | "FormatStyle::name" => args.first().map(|v| Ok(Value::str(v.to_java_string()))),
+        "TextStyle::values" | "FormatStyle::values" => {
+            let all = (0..style_names(name).len()).map(|v| style_constant(name, v as u8)).collect();
+            Some(Ok(Value::new_array(all)))
         }
-        "TextStyle::valueOf" => {
+        "TextStyle::valueOf" | "FormatStyle::valueOf" => {
             let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            if let Some(index) = demitasse_core::types::TEXT_STYLES.iter().position(|s| *s == text) {
-                return Some(Ok(Value::Native(NativeValue::TextStyle(index as u8))));
+            if let Some(index) = style_names(name).iter().position(|s| *s == text) {
+                return Some(Ok(style_constant(name, index as u8)));
             }
-            let message = format!("No enum constant java.time.format.TextStyle.{text}");
+            let class = name.trim_end_matches("::valueOf");
+            let message = format!("No enum constant java.time.format.{class}.{text}");
             Some(vm.raise_exception("IllegalArgumentException", message, line).map_or(Ok(Value::Null), Err))
         }
-        "TextStyle::ordinal" | "TextStyle::compareTo" => {
+        "TextStyle::ordinal" | "TextStyle::compareTo" | "FormatStyle::ordinal" | "FormatStyle::compareTo" => {
             let index = |v: Option<&Value>| match v {
-                Some(Value::Native(NativeValue::TextStyle(v))) => i32::from(*v),
+                Some(Value::Native(NativeValue::TextStyle(v) | NativeValue::FormatStyle(v))) => i32::from(*v),
                 _ => 0,
             };
             Some(Ok(Value::Int(index(args.first()) - index(args.get(1)))))
@@ -73,7 +76,40 @@ pub(crate) fn dispatch_time(
 
         // ===== Locale =====
         "Locale::const" => args.first().map(|v| Ok(locale_value(&vm.format_value(v), ""))),
-        "Locale::getDefault" => Some(Ok(locale_value("ja", "JP"))),
+        "Locale::getDefault" => Some(Ok(Value::Native(NativeValue::Locale(vm.locale.clone())))),
+        "Locale::setDefault" => {
+            let Some(Value::Native(NativeValue::Locale(tag))) = args.first() else {
+                let message = "Locale.setDefault に null は渡せません（NullPointerException）".to_string();
+                return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+            };
+            vm.locale = tag.clone();
+            Some(Ok(Value::Null))
+        }
+        // `String.format(locale, format, …)` の書式に、地域の印を付ける
+        "Locale::$format" => {
+            let [locale, format] = args else { return None };
+            let locale = if matches!(locale, Value::Null) { String::new() } else { vm.format_value(locale) };
+            let format = vm.format_value(format);
+            Some(Ok(Value::str(format!("{FORMAT_LOCALE}{locale}{FORMAT_LOCALE}{format}"))))
+        }
+        "Locale::getDisplayLanguage" | "Locale::getDisplayCountry" | "Locale::getDisplayName" => {
+            let (tag, shown_in) = match args {
+                [Value::Native(NativeValue::Locale(tag))] => (tag, vm.locale.clone()),
+                [Value::Native(NativeValue::Locale(tag)), Value::Native(NativeValue::Locale(shown_in))] => (tag, shown_in.clone()),
+                _ => {
+                    let message = "Locale の名前を表示する言語に null は指定できません（NullPointerException）".to_string();
+                    return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+                }
+            };
+            let method = &name["Locale::".len()..];
+            match locale::locale_name(method, tag, &shown_in) {
+                Some(text) => Some(Ok(Value::str(text))),
+                None => {
+                    let what = format!("{method}（{tag} を {shown_in} で表示）");
+                    Some(Err(unsupported_locale(vm, &what, line)))
+                }
+            }
+        }
         "Locale::of" => {
             if args.iter().any(|v| matches!(v, Value::Null)) {
                 let message = "Locale の言語や国に null は指定できません（NullPointerException）".to_string();
@@ -179,29 +215,48 @@ pub(crate) fn dispatch_time(
 
         // ===== DateTimeFormatter =====
         "DateTimeFormatter::ofPattern" => {
-            let pat = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let mark = args.get(1).map_or("", |v| locale_mark(&vm.format_value(v)));
-            Some(Ok(Value::Native(NativeValue::DateTimeFormatter(format!("{mark}{pat}")))))
+            let pattern = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let locale = args.get(1).map_or_else(|| vm.locale.clone(), |v| vm.format_value(v));
+            Some(Ok(formatter_value(DateFormat {
+                is_strict: pattern.starts_with(STRICT),
+                pattern: pattern.trim_start_matches(STRICT).to_string(),
+                styles: None,
+                locale,
+            })))
+        }
+        "DateTimeFormatter::ofLocalizedDate" | "DateTimeFormatter::ofLocalizedTime" | "DateTimeFormatter::ofLocalizedDateTime" => {
+            let style = |i: usize| match args.get(i) {
+                Some(Value::Native(NativeValue::FormatStyle(style))) => Some(*style),
+                _ => None,
+            };
+            if args.is_empty() || (0..args.len()).any(|i| style(i).is_none()) {
+                let message = "FormatStyle に null は指定できません（NullPointerException）".to_string();
+                return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+            }
+            let styles = match name {
+                "DateTimeFormatter::ofLocalizedDate" => (style(0), None),
+                "DateTimeFormatter::ofLocalizedTime" => (None, style(0)),
+                _ => (style(0), style(args.len() - 1)),
+            };
+            let locale = vm.locale.clone();
+            Some(with_locale(vm, DateFormat { pattern: String::new(), styles: Some(styles), locale, is_strict: false }, line))
         }
         "DateTimeFormatter::withResolverStyle" | "DateTimeFormatter::withLocale" => {
-            let Some(Value::Native(NativeValue::DateTimeFormatter(pat))) = args.first() else {
+            let Some(Value::Native(NativeValue::DateTimeFormatter(format))) = args.first() else {
                 return Some(Ok(Value::Null));
             };
             let option = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
-            let pat = if name.ends_with("withLocale") {
-                format!("{}{}", locale_mark(&option), pat.replace(JAPANESE, ""))
-            } else {
-                format!("{}{}", if option == "STRICT" { STRICT } else { "" }, pat.replace(STRICT, ""))
-            };
-            Some(Ok(Value::Native(NativeValue::DateTimeFormatter(pat))))
+            let mut format = (**format).clone();
+            if name.ends_with("withLocale") {
+                format.locale = option;
+                return Some(with_locale(vm, format, line));
+            }
+            format.is_strict = option == "STRICT";
+            Some(Ok(formatter_value(format)))
         }
         "DateTimeFormatter::format" => {
-            if let (Some(Value::Native(NativeValue::DateTimeFormatter(pat))), Some(temporal)) =
-                (args.first(), args.get(1))
-            {
-                return Some(Ok(Value::str(format_temporal(temporal, pat))));
-            }
-            Some(Ok(Value::str(String::new())))
+            let [Value::Native(NativeValue::DateTimeFormatter(format)), temporal] = args else { return None };
+            Some(format_or_raise(vm, temporal, format, line))
         }
 
         // ===== LocalDate =====
@@ -240,7 +295,7 @@ pub(crate) fn dispatch_time(
         "LocalDate::parse" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let pat = match args.get(1) {
-                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(p.as_str()),
+                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(&**p),
                 _ => None,
             };
             match parse_local_date(&s, pat) {
@@ -455,15 +510,12 @@ pub(crate) fn dispatch_time(
             })))
         }
         "LocalDate::format" | "LocalTime::format" | "LocalDateTime::format" => {
-            if let (Some(temporal), Some(Value::Native(NativeValue::DateTimeFormatter(pat)))) =
-                (args.first(), args.get(1))
-            {
-                return Some(Ok(Value::str(format_temporal(temporal, pat))));
-            }
-            Some(Ok(Value::str(String::new())))
+            let [temporal, Value::Native(NativeValue::DateTimeFormatter(format))] = args else {
+                let message = "format に null は渡せません（NullPointerException）".to_string();
+                return Some(Err(vm.raise_and_stop("NullPointerException", Some("formatter".to_string()), message, line)));
+            };
+            Some(format_or_raise(vm, temporal, format, line))
         }
-
-        // ===== LocalTime =====
         "LocalTime::now" => {
             let ms = crate::clock::now_millis();
             let secs_of_day = ms.div_euclid(1000).rem_euclid(86400);
@@ -483,7 +535,7 @@ pub(crate) fn dispatch_time(
         "LocalTime::parse" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let pat = match args.get(1) {
-                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(p.as_str()),
+                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(&**p),
                 _ => None,
             };
             match parse_local_time(&s, pat) {
@@ -576,7 +628,7 @@ pub(crate) fn dispatch_time(
         "LocalDateTime::parse" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let pat = match args.get(1) {
-                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(p.as_str()),
+                Some(Value::Native(NativeValue::DateTimeFormatter(p))) => Some(&**p),
                 _ => None,
             };
             match parse_local_datetime(&s, pat) {
@@ -945,7 +997,7 @@ fn day_of_year(y: i32, m: u8, d: u8) -> u16 {
     sum + d as u16
 }
 
-fn days_from_civil(y: i32, m: u8, d: u8) -> i64 {
+pub(crate) fn days_from_civil(y: i32, m: u8, d: u8) -> i64 {
     let y = y as i64 - if m <= 2 { 1 } else { 0 };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = (y - era * 400) as u64;
@@ -1183,40 +1235,79 @@ fn unsupported_unit(vm: &mut Vm, unit: &str, line: u32) -> Option<Result<Value, 
     Some(outcome.map_or(Ok(Value::Null), Err))
 }
 
-/// `DateTimeFormatter` の設定。書式の文字列の先頭に付けて持ち運ぶ
-const JAPANESE: &str = "\u{1}";
-const STRICT: &str = "\u{2}";
+/// `ISO_LOCAL_DATE` などの書式の先頭に付いている、厳密に読み取ることを表す印
+const STRICT: char = '\u{2}';
+
+/// `String.format` に渡された地域を、書式の先頭に付けて渡すための区切り
+pub(crate) const FORMAT_LOCALE: char = '\u{1}';
+
+/// `DateTimeFormatter`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DateFormat {
+    pub pattern: String,
+    /// `ofLocalizedDate` などで作ったときの、日付と時刻の `FormatStyle`
+    pub styles: Option<(Option<u8>, Option<u8>)>,
+    pub locale: String,
+    pub is_strict: bool,
+}
+
+fn formatter_value(format: DateFormat) -> Value {
+    Value::Native(NativeValue::DateTimeFormatter(Rc::new(format)))
+}
+
+/// `ofLocalizedDate` などで作った書式を、地域に合わせて決める
+fn with_locale(vm: &mut Vm, mut format: DateFormat, line: u32) -> Result<Value, VmOutcome> {
+    if let Some((date, time)) = format.styles {
+        match locale::localized_pattern(&format.locale, date, time) {
+            Some(pattern) => format.pattern = pattern,
+            None => {
+                let what = format!("地域に合わせた日付の書式（{}）", format.locale);
+                return Err(unsupported_locale(vm, &what, line));
+            }
+        }
+    }
+    Ok(formatter_value(format))
+}
+
+/// 対応していない地域を使ったときの例外
+fn unsupported_locale(vm: &mut Vm, what: &str, line: u32) -> VmOutcome {
+    let message = format!("Demitasse は、{what}に対応していません");
+    vm.raise_and_stop("UnsupportedOperationException", None, message, line)
+}
+
+fn style_names(name: &str) -> &'static [&'static str] {
+    if name.starts_with("TextStyle") { &demitasse_core::types::TEXT_STYLES } else { &demitasse_core::types::FORMAT_STYLES }
+}
+
+fn style_constant(name: &str, index: u8) -> Value {
+    Value::Native(if name.starts_with("TextStyle") { NativeValue::TextStyle(index) } else { NativeValue::FormatStyle(index) })
+}
 
 fn locale_value(language: &str, country: &str) -> Value {
-    let separator = if country.is_empty() { "" } else { "_" };
-    Value::Native(NativeValue::Locale(format!("{language}{separator}{country}")))
+    Value::Native(NativeValue::Locale(locale::locale_tag(language, country)))
 }
 
-/// `DayOfWeek` と `Month` の `getDisplayName`。`width` は 0 が FULL、1 が SHORT、2 が NARROW。日本語と英語だけに対応する
-fn display_name(value: &NativeValue, width: usize, locale: &str) -> Option<String> {
-    let language = locale.split('_').next().unwrap_or_default();
-    let name = title_case(match value {
-        NativeValue::DayOfWeek(day) => day_of_week_name(*day),
-        NativeValue::Month(month) => month_name(*month),
-        _ => return None,
-    });
-    Some(match (language, value) {
-        ("ja", NativeValue::DayOfWeek(day)) => {
-            let day = "月火水木金土日".chars().nth(usize::from(*day) - 1)?;
-            format!("{day}{}", if width == 0 { "曜日" } else { "" })
+/// 日付や時刻を文字列にできない理由
+enum FormatFailure {
+    /// その値が持っていない項目
+    Field(&'static str),
+    Zone,
+    Locale,
+}
+
+fn format_or_raise(vm: &mut Vm, temporal: &Value, format: &DateFormat, line: u32) -> Result<Value, VmOutcome> {
+    let (exception, message) = match format_temporal(temporal, format) {
+        Ok(text) => return Ok(Value::str(text)),
+        Err(FormatFailure::Field(field)) => ("UnsupportedTemporalTypeException", format!("Unsupported field: {field}")),
+        Err(FormatFailure::Zone) => {
+            ("DateTimeException", format!("Unable to extract ZoneId from temporal {}", temporal.to_java_string()))
         }
-        ("ja", NativeValue::Month(month)) => format!("{month}{}", if width == 2 { "" } else { "月" }),
-        ("", NativeValue::Month(month)) if width == 2 => month.to_string(),
-        ("en" | "", _) if width == 2 => name[..1].to_string(),
-        ("en", NativeValue::Month(9)) if width == 1 && matches!(locale, "en_GB" | "en_AU") => "Sept".to_string(),
-        ("en", _) if width == 0 => name,
-        ("en" | "", _) => name[..3].to_string(),
-        _ => return None,
-    })
-}
-
-fn locale_mark(locale: &str) -> &'static str {
-    if locale.starts_with("ja") { JAPANESE } else { "" }
+        Err(FormatFailure::Locale) => {
+            let what = format!("月や曜日などの名前の表示（{}）", format.locale);
+            return Err(unsupported_locale(vm, &what, line));
+        }
+    };
+    vm.raise_exception(exception, message, line).map_or(Ok(Value::Null), Err)
 }
 
 /// 書式の文字列に沿って読み取った値（年・月・日・時・分・秒・ナノ秒）
@@ -1226,10 +1317,21 @@ struct ParsedTemporal {
 }
 
 /// `text` を `pattern` に沿って読み取る。`uuuu-MM-dd` のように文字を重ねた部分は、桁数も一致する必要がある
-fn parse_temporal(text: &str, pattern: &str) -> Option<ParsedTemporal> {
-    let is_strict = pattern.contains(STRICT);
+fn parse_temporal(text: &str, format: &DateFormat) -> Option<ParsedTemporal> {
+    let is_strict = format.is_strict;
     let chars: Vec<char> = text.chars().collect();
-    let pat: Vec<char> = pattern.chars().filter(|c| !c.is_control()).collect();
+    let pat: Vec<char> = format.pattern.chars().collect();
+    // `names` のうち、`i` 文字目から始まるものの番号と文字数
+    let find_name = |i: usize, names: &[Option<String>]| {
+        let is_here = |name: &str| name.chars().enumerate().all(|(k, c)| chars.get(i + k) == Some(&c));
+        let found = names.iter().enumerate().filter_map(|(n, name)| Some((n, name.as_deref()?)));
+        found.filter(|(_, name)| is_here(name)).map(|(n, name)| (n, name.chars().count())).max_by_key(|(_, len)| *len)
+    };
+    let width_of = |count: usize| match count {
+        0..=3 => 1,
+        4 => 0,
+        _ => 2,
+    };
     // STRICT では、紀元のない年（y）から日付を決められない
     if is_strict && pat.contains(&'y') {
         return None;
@@ -1238,7 +1340,7 @@ fn parse_temporal(text: &str, pattern: &str) -> Option<ParsedTemporal> {
         date: (1970, 1, 1),
         time: (0, 0, 0, 0),
     };
-    let mut pm = None;
+    let (mut pm, mut day_of_week) = (None, None);
     let (mut i, mut p) = (0, 0);
     while p < pat.len() {
         let c = pat[p];
@@ -1256,13 +1358,21 @@ fn parse_temporal(text: &str, pattern: &str) -> Option<ParsedTemporal> {
         }
         let count = pat[p..].iter().take_while(|&&x| x == c).count();
         if c == 'a' {
-            let word: String = chars.get(i..i + 2)?.iter().collect();
-            pm = Some(match word.as_str() {
-                "AM" => false,
-                "PM" => true,
-                _ => return None,
-            });
-            i += 2;
+            let (index, len) = find_name(i, &locale::am_pm(&format.locale)?.map(|name| Some(name.to_string())))?;
+            pm = Some(index == 1);
+            i += len;
+        } else if c == 'E' {
+            let names: Vec<_> =
+                (1..=7).map(|d| locale::display_name(&NativeValue::DayOfWeek(d), width_of(count), &format.locale)).collect();
+            let (index, len) = find_name(i, &names)?;
+            day_of_week = Some(index as u8 + 1);
+            i += len;
+        } else if matches!(c, 'M' | 'L') && count >= 3 {
+            let names: Vec<_> =
+                (1..=12).map(|m| locale::display_name(&NativeValue::Month(m), width_of(count), &format.locale)).collect();
+            let (index, len) = find_name(i, &names)?;
+            parsed.date.1 = index as u8 + 1;
+            i += len;
         } else if c.is_ascii_alphabetic() {
             let digits = chars[i..].iter().take_while(|x| x.is_ascii_digit()).count();
             // 次の書式文字が続くとき（yyyyMMdd など）は、その分を残す
@@ -1307,7 +1417,8 @@ fn parse_temporal(text: &str, pattern: &str) -> Option<ParsedTemporal> {
         && (1..=days_in_month(y, m)).contains(&d)
         && h <= 23
         && mi <= 59
-        && s <= 59;
+        && s <= 59
+        && day_of_week.is_none_or(|day| day == day_of_week_from_ymd(y, m, d));
     valid.then_some(parsed)
 }
 
@@ -1321,20 +1432,24 @@ fn iso_time_pattern(text: &str) -> String {
     }
 }
 
-fn parse_local_date(s: &str, pat: Option<&str>) -> Result<(i32, u8, u8), String> {
-    parse_temporal(s, pat.unwrap_or(&format!("{STRICT}uuuu-MM-dd")))
+fn iso_format(pattern: String) -> DateFormat {
+    DateFormat { pattern, styles: None, locale: String::new(), is_strict: true }
+}
+
+fn parse_local_date(s: &str, pat: Option<&DateFormat>) -> Result<(i32, u8, u8), String> {
+    parse_temporal(s, pat.unwrap_or(&iso_format("uuuu-MM-dd".to_string())))
         .map(|p| p.date)
         .ok_or_else(|| format!("日付を解析できません: '{}'", s))
 }
 
-fn parse_local_time(s: &str, pat: Option<&str>) -> Result<(u8, u8, u8, u32), String> {
-    parse_temporal(s, pat.unwrap_or(&iso_time_pattern(s)))
+fn parse_local_time(s: &str, pat: Option<&DateFormat>) -> Result<(u8, u8, u8, u32), String> {
+    parse_temporal(s, pat.unwrap_or(&iso_format(iso_time_pattern(s))))
         .map(|p| p.time)
         .ok_or_else(|| format!("時刻を解析できません: '{}'", s))
 }
 
-fn parse_local_datetime(s: &str, pat: Option<&str>) -> Result<(i32, u8, u8, u8, u8, u8, u32), String> {
-    let iso = format!("{STRICT}uuuu-MM-dd'T'{}", iso_time_pattern(s));
+fn parse_local_datetime(s: &str, pat: Option<&DateFormat>) -> Result<(i32, u8, u8, u8, u8, u8, u32), String> {
+    let iso = iso_format(format!("uuuu-MM-dd'T'{}", iso_time_pattern(s)));
     parse_temporal(s, pat.unwrap_or(&iso))
         .map(|p| {
             let ((y, mo, d), (h, mi, sec, nano)) = (p.date, p.time);
@@ -1343,27 +1458,18 @@ fn parse_local_datetime(s: &str, pat: Option<&str>) -> Result<(i32, u8, u8, u8, 
         .ok_or_else(|| format!("日時を解析できません: '{}'", s))
 }
 
-/// `MONDAY` を `Monday` にする
-fn title_case(name: &str) -> String {
-    let (first, rest) = name.split_at(1);
-    format!("{first}{}", rest.to_lowercase())
-}
-
-fn format_temporal(v: &Value, pattern: &str) -> String {
-    let (year, month, day, hour, minute, second) = match v {
-        Value::Native(NativeValue::LocalDate { year, month, day }) => (*year, *month, *day, 0, 0, 0),
-        Value::Native(NativeValue::LocalTime { hour, minute, second, .. }) => {
-            (1970, 1, 1, *hour, *minute, *second)
+fn format_temporal(v: &Value, format: &DateFormat) -> Result<String, FormatFailure> {
+    let (date, time) = match extract_dt(v) {
+        Some((year, month, day, hour, minute, second, nano)) => {
+            (Some((year, month, day)), Some((hour, minute, second, nano)))
         }
-        Value::Native(NativeValue::LocalDateTime { year, month, day, hour, minute, second, .. }) => {
-            (*year, *month, *day, *hour, *minute, *second)
-        }
-        _ => return v.to_java_string(),
+        None => (extract_date(v), extract_time(v)),
     };
-
+    if date.is_none() && time.is_none() {
+        return Ok(v.to_java_string());
+    }
     let mut out = String::new();
-    let is_japanese = pattern.contains(JAPANESE);
-    let chars: Vec<char> = pattern.chars().filter(|c| !c.is_control()).collect();
+    let chars: Vec<char> = format.pattern.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -1376,91 +1482,60 @@ fn format_temporal(v: &Value, pattern: &str) -> String {
             i += 1;
             continue;
         }
-        let mut count = 1;
-        while i + count < chars.len() && chars[i + count] == c {
-            count += 1;
-        }
-        match c {
-            'y' | 'u' => {
-                if count == 2 {
-                    out.push_str(&format!("{:02}", year.rem_euclid(100)));
-                } else {
-                    out.push_str(&format!("{:04}", year));
-                }
-            }
-            'M' => {
-                if count >= 3 {
-                    let name = title_case(month_name(month));
-                    out.push_str(&match (is_japanese, count) {
-                        (true, _) => format!("{month}月"),
-                        (_, 3) => name[..3].to_string(),
-                        _ => name,
-                    });
-                } else if count == 2 {
-                    out.push_str(&format!("{:02}", month));
-                } else {
-                    out.push_str(&format!("{}", month));
-                }
-            }
-            'd' => {
-                if count >= 2 {
-                    out.push_str(&format!("{:02}", day));
-                } else {
-                    out.push_str(&format!("{}", day));
-                }
-            }
-            'H' => {
-                if count >= 2 {
-                    out.push_str(&format!("{:02}", hour));
-                } else {
-                    out.push_str(&format!("{}", hour));
-                }
-            }
-            'h' => {
-                let hour12 = (hour + 11) % 12 + 1;
-                if count >= 2 {
-                    out.push_str(&format!("{:02}", hour12));
-                } else {
-                    out.push_str(&format!("{}", hour12));
-                }
-            }
-            'a' if is_japanese => out.push_str(if hour < 12 { "午前" } else { "午後" }),
-            'a' => out.push_str(if hour < 12 { "AM" } else { "PM" }),
-            'm' => {
-                if count >= 2 {
-                    out.push_str(&format!("{:02}", minute));
-                } else {
-                    out.push_str(&format!("{}", minute));
-                }
-            }
-            's' => {
-                if count >= 2 {
-                    out.push_str(&format!("{:02}", second));
-                } else {
-                    out.push_str(&format!("{}", second));
-                }
-            }
-            'E' => {
-                let dow = title_case(day_of_week_name(day_of_week_from_ymd(year, month, day)));
-                if is_japanese {
-                    let index = usize::from(day_of_week_from_ymd(year, month, day)) - 1;
-                    out.extend("月火水木金土日".chars().nth(index));
-                    out.push_str(if count >= 4 { "曜日" } else { "" });
-                } else if count >= 4 {
-                    out.push_str(&dow);
-                } else {
-                    out.push_str(&dow[..3]);
-                }
-            }
-            _ => {
-                for _ in 0..count {
-                    out.push(c);
-                }
-            }
-        }
+        let count = chars[i..].iter().take_while(|&&next| next == c).count();
         i += count;
+        let of_date = |field| date.ok_or(FormatFailure::Field(field));
+        let of_time = |field| time.ok_or(FormatFailure::Field(field));
+        let name = |value: NativeValue| {
+            let width = match count {
+                0..=3 => 1,
+                4 => 0,
+                _ => 2,
+            };
+            locale::display_name(&value, width, &format.locale).ok_or(FormatFailure::Locale)
+        };
+        let number = match c {
+            'y' | 'u' => {
+                let (year, ..) = of_date(if c == 'y' { "YearOfEra" } else { "Year" })?;
+                if count == 2 { year.rem_euclid(100) } else { year }
+            }
+            'M' | 'L' => {
+                let (_, month, _) = of_date("MonthOfYear")?;
+                if count >= 3 {
+                    out.push_str(&name(NativeValue::Month(month))?);
+                    continue;
+                }
+                i32::from(month)
+            }
+            'd' => i32::from(of_date("DayOfMonth")?.2),
+            'E' => {
+                let (year, month, day) = of_date("DayOfWeek")?;
+                out.push_str(&name(NativeValue::DayOfWeek(day_of_week_from_ymd(year, month, day)))?);
+                continue;
+            }
+            'a' => {
+                let (hour, ..) = of_time("AmPmOfDay")?;
+                out.push_str(locale::am_pm(&format.locale).ok_or(FormatFailure::Locale)?[usize::from(hour >= 12)]);
+                continue;
+            }
+            'H' => i32::from(of_time("HourOfDay")?.0),
+            'h' => i32::from((of_time("ClockHourOfAmPm")?.0 + 11) % 12 + 1),
+            'm' => i32::from(of_time("MinuteOfHour")?.1),
+            's' => i32::from(of_time("SecondOfMinute")?.2),
+            'S' => {
+                let nanos = format!("{:09}", of_time("NanoOfSecond")?.3);
+                out.push_str(&nanos[..count.min(9)]);
+                continue;
+            }
+            'z' => return Err(FormatFailure::Zone),
+            _ => {
+                out.extend(std::iter::repeat_n(c, count));
+                continue;
+            }
+        };
+        out.push_str(&format!("{number:0count$}"));
     }
-    out
+    Ok(out)
 }
 
 fn ord_to_int(o: Ordering) -> i32 {

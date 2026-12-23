@@ -2669,6 +2669,93 @@ fn hashmap_o1_performance_jdk_order_limits_and_stackoverflow_catch() {
 }
 
 #[test]
+fn endless_recursion_through_closures_is_catchable() {
+    let program = compile(
+        r#"
+        static IntUnaryOperator f;
+        void each(int n) { List.of(1).forEach(x -> each(n + 1)); }
+        void main() {
+            f = n -> f.applyAsInt(n + 1) + 1;
+            Runnable[] tasks = {() -> f.applyAsInt(0), () -> each(0)};
+            for (Runnable task : tasks) {
+                try { task.run(); } catch (StackOverflowError e) { IO.println("caught"); }
+            }
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let run_all = move || {
+        for max_call_depth in [64, 5_000, 500_000] {
+            let mut vm = Vm::new(program.clone(), VmConfig::default());
+            vm.set_limits(Some(50_000_000), Some(max_call_depth), None, None);
+            assert!(matches!(vm.run(), VmOutcome::Finished { .. }), "max_call_depth={max_call_depth}");
+            assert_eq!(vm.take_output(), "caught\ncaught\n", "max_call_depth={max_call_depth}");
+        }
+    };
+    // デバッグビルドはスタックを多く使うので、大きくする
+    std::thread::Builder::new().stack_size(64 << 20).spawn(run_all).unwrap().join().unwrap();
+}
+
+#[test]
+fn long_chains_of_objects_are_released() {
+    let program = compile(
+        r#"
+        class Node { int v; Node next; Node(int v, Node next) { this.v = v; this.next = next; } }
+        record Tree(List<Tree> kids) {}
+        void main() {
+            Node head = null;
+            Tree tree = new Tree(List.of());
+            for (int i = 0; i < 100_000; i++) { head = new Node(i, head); tree = new Tree(List.of(tree, new Tree(List.of()))); }
+            int count = 0;
+            for (Node n = head; n != null; n = n.next) count++;
+            head = null;
+            tree = null;
+            IO.println(count);
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm = Vm::new(program, VmConfig::default());
+    vm.set_limits(Some(50_000_000), None, None, None);
+    assert!(matches!(vm.run(), VmOutcome::Finished { .. }));
+    assert_eq!(vm.take_output(), "100000\n");
+}
+
+#[test]
+fn default_locale_can_be_changed() {
+    let program = compile(
+        r#"
+        import java.text.NumberFormat;
+        import java.time.*;
+        import java.time.format.*;
+        void main() {
+            var date = LocalDate.of(2025, 12, 23);
+            IO.println(Locale.getDefault() + " " + date.format(DateTimeFormatter.ofPattern("E")) + " " + String.format("%tB", date)
+                + " " + NumberFormat.getCurrencyInstance().format(1234.5));
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let cases = [
+        (None, "ja_JP 火 12月 ￥1,234\n"),
+        (Some("ja-JP"), "ja_JP 火 12月 ￥1,234\n"),
+        (Some("en-US"), "en_US Tue December $1,234.50\n"),
+        (Some("en_US.UTF-8"), "en_US Tue December $1,234.50\n"),
+        (Some("en"), "en Tue December ¤1,234.50\n"),
+    ];
+    for (locale, expected) in cases {
+        let mut vm = Vm::new(program.clone(), VmConfig::default());
+        assert!(locale.is_none_or(|tag| vm.set_locale(tag)));
+        assert!(matches!(vm.run(), VmOutcome::Finished { .. }));
+        assert_eq!(vm.take_output(), expected, "{locale:?}");
+    }
+    let mut vm = Vm::new(program, VmConfig::default());
+    for unreadable in ["", "C", "日本", "ja-"] {
+        assert!(!vm.set_locale(unreadable), "{unreadable}");
+    }
+}
+
+#[test]
 fn char_literal_unicode_escapes() {
     let out = run_ok(
         r#"

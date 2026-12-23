@@ -21,14 +21,19 @@ fn main() {
 }
 
 fn run() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
-        eprintln!("使い方: demitasse-cli <ソースファイル.java ... またはディレクトリ>");
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    let mut locale = environment_locale();
+    if args.first().is_some_and(|arg| arg == "--locale") {
+        locale = args.get(1).cloned();
+        args.drain(..args.len().min(2));
+    }
+    if args.is_empty() {
+        eprintln!("使い方: demitasse-cli [--locale ja-JP] <ソースファイル.java ... またはディレクトリ>");
         process::exit(1);
     }
 
     let mut file_paths = Vec::new();
-    for arg in &args[1..] {
+    for arg in &args {
         let p = Path::new(arg);
         if p.is_dir() {
             collect_java_files(p, &mut file_paths);
@@ -77,6 +82,12 @@ fn run() {
     };
 
     let mut vm = Vm::new(program, VmConfig::default());
+    if let Some(locale) = locale {
+        if !vm.set_locale(&locale) {
+            eprintln!("ロケール '{locale}' を読み取れませんでした（例: ja-JP、en-US）");
+            process::exit(1);
+        }
+    }
     let stdin = io::stdin();
     // `System.in` を使うプログラムには、パイプやファイルからの入力を先に渡しておく
     let uses_system_in = file_refs.iter().any(|(_, source)| source.contains("System.in"));
@@ -125,6 +136,13 @@ fn run() {
             }
         }
     }
+}
+
+/// 環境変数で決められているロケール。`C` のように言語が分からなければ `None`
+fn environment_locale() -> Option<String> {
+    let names = ["LC_ALL", "LC_MESSAGES", "LANG"];
+    let value = names.iter().filter_map(|name| env::var(name).ok()).find(|value| !value.is_empty())?;
+    demitasse_vm::locale::parse_locale(&value)
 }
 
 fn collect_java_files(dir: &Path, out: &mut Vec<String>) {

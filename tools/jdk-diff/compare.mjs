@@ -66,7 +66,8 @@ async function runJdk(source, input) {
     const java = await exec(
       "java",
       [
-        "-Duser.language=en",
+        "-Duser.language=ja",
+        "-Duser.country=JP",
         "-Dstdin.encoding=UTF-8",
         "-Dstdout.encoding=UTF-8",
         "-Dstderr.encoding=UTF-8",

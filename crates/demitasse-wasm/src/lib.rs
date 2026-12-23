@@ -100,6 +100,15 @@ impl DemitasseSession {
         }
     }
 
+    /// 既定のロケールを `ja-JP`・`en-US`（`navigator.language` の形）や `ja_JP` の形で変更する（指定しなければ `ja-JP`）。
+    /// ロケールとして読めない文字列なら、変更せずに false を返す
+    pub fn set_locale(&mut self, locale: &str) -> bool {
+        match self.vm.as_mut() {
+            Some(vm) => vm.set_locale(locale),
+            None => demitasse_vm::locale::parse_locale(locale).is_some(),
+        }
+    }
+
     /// 標準出力・標準エラー出力の合計最大バイト数（UTF-8）を変更する（0 の場合は変更しない）
     pub fn set_max_output_bytes(&mut self, max_output_bytes: u32) {
         if max_output_bytes > 0 {

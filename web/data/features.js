@@ -499,6 +499,25 @@ void main() {
 `,
       },
       {
+        id: "localized-date",
+        status: "ok",
+        title: "地域に合わせた日付",
+        note: "既定のロケールは ja_JP です。ホスト側の set_locale で変更できます",
+        code: String.raw`import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+
+void main() {
+    LocalDate d = LocalDate.of(2025, 12, 23);
+    DateTimeFormatter f = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL);
+    IO.println(d.format(f));
+    IO.println(d.format(f.withLocale(Locale.US)));
+    IO.println(String.format("%tY/%<tm/%<td %<tA", d));
+    IO.println(Locale.getDefault().getDisplayLanguage());
+}
+`,
+      },
+      {
         id: "regex",
         status: "ok",
         title: "正規表現",
@@ -635,6 +654,31 @@ void main() {
 
 void main() {
     throw new AgeException(-1);
+}
+`,
+      },
+      {
+        id: "deep-foreach",
+        status: "ok",
+        title: "forEach の中からの深い再帰",
+        code: String.raw`List<List<Integer>> graph = new ArrayList<>();
+boolean[] seen = new boolean[2000];
+int count = 0;
+
+void visit(int v) {
+    seen[v] = true;
+    count++;
+    graph.get(v).forEach(next -> {
+        if (!seen[next]) visit(next);
+    });
+}
+
+void main() {
+    for (int i = 0; i < 2000; i++) {
+        graph.add(i < 1999 ? List.of(i + 1) : List.of());
+    }
+    visit(0);
+    IO.println(count);
 }
 `,
       },
