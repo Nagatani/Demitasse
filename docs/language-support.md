@@ -34,13 +34,13 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 
 | パッケージ | 主な対応クラス・API |
 | --- | --- |
-| `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`), `Thread.sleep`（実際には待たず、`currentTimeMillis` などの時計だけを進める）, `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
+| `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`, `getProperty`（`line.separator` など一部だけ）, `getenv`（常に `null`）), `AutoCloseable`, `Thread.sleep`（実際には待たず、`currentTimeMillis` などの時計だけを進める）, `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
 | `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ動作）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
 | `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
-| `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode` |
-| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
+| `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
+| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
 | `java.text` | `DecimalFormat`, `NumberFormat` |
 | `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
 
@@ -56,6 +56,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等
 - **リフレクション・アノテーション処理**: `java.lang.reflect.*`, `Class.forName`, カスタムアノテーションの実行時取得
 - **GUI**: Swing, AWT, JavaFX
+- **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `ChronoField`, `Runtime`, `Character.getName`、ラムダ式や匿名クラスを `Runnable` などの型の変数に入れたときの `getClass`
 
 次の細かな動作は、学習用途では影響が小さいため、JDK と違うままにしています。
 

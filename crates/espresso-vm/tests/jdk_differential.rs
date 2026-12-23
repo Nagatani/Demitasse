@@ -18286,6 +18286,609 @@ class Main {
 "#,
         expected_output: "[1, 2, 3, 4, 1, 2]\n[2, 3, 4, 2]\n{1=2}\n[[2, 3], [4, 2]]\n[99, 3]\n[[99, 3], [4, 2]]\n",
     },
+    PositiveCase {
+        name: "issue150_ac_all",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Res implements AutoCloseable{
+    String n;
+    Res(String n){
+        this.n=n;
+    }
+    @Override public void close(){
+        System.out.println("close "+n);
+    }
+}
+
+class Main {
+    static void use(AutoCloseable a){
+        try(a){
+            System.out.println("u");
+        }catch(Exception e){
+            System.out.println("ex "+e.getMessage());
+        }
+    }
+    public static void main(String[] args) {
+        AutoCloseable r=()->System.out.println("c");
+        try(r){
+            System.out.println("b");
+        } catch(Exception e){}
+        List<AutoCloseable> l=new ArrayList<>();
+        l.add(r);
+        l.add(new Res("x"));
+        for(AutoCloseable a:l) try(a){
+            System.out.println("in");
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+        use(()->{
+            throw new Exception("boom");
+        });
+        use(new Res("y"));
+        Object o=new Res("z");
+        System.out.println((o instanceof AutoCloseable)+" "+(o instanceof java.io.Closeable));
+        try(Res q=new Res("w");var z=new Res("v")){
+            System.out.println(q.n+z.n);
+        }
+        AutoCloseable n=null;
+        try(n){
+            System.out.println("null ok");
+        }catch(Exception e){}
+    }
+}
+"#,
+        expected_output: "b\nc\nin\nc\nin\nclose x\nu\nex boom\nu\nclose y\ntrue false\nwv\nclose v\nclose w\nnull ok\n",
+    },
+    PositiveCase {
+        name: "issue150_ac_cl",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class C2 implements Closeable{
+    public void close() throws IOException{
+        throw new IOException("io");
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Closeable c=()->System.out.println("cc");
+        try(c){
+            System.out.println("x");
+        }catch(IOException e){}
+        try(C2 d=new C2()){
+            System.out.println("y");
+        }catch(IOException e){
+            System.out.println(e.getMessage());
+        }
+        AutoCloseable up=new C2();
+        try{
+            up.close();
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "x\ncc\ny\nio\nIOException io\n",
+    },
+    PositiveCase {
+        name: "issue150_ar_len",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int[][] j={{1},{2,3}};
+        System.out.println(Arrays.stream(j).mapToInt(r->r.length).sum());
+    }
+}
+"#,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue150_arr2",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int[][] j={{1},{2,3}};
+        System.out.println(Arrays.stream(j).mapToInt(r->r.length).sum());
+        System.out.println(Arrays.stream(j).flatMapToInt(Arrays::stream).sum());
+        System.out.println(Arrays.stream(j).map(r->r[0]).toList());
+        String[][] s={{"a","b"},{"c"}};
+        System.out.println(Arrays.stream(s).flatMap(Arrays::stream).collect(Collectors.joining()));
+        System.out.println(Arrays.stream(j).map(Arrays::toString).toList());
+        for(int[] r:Arrays.stream(j).filter(r->r.length>1).toList()) System.out.println(r[1]);
+    }
+}
+"#,
+        expected_output: "3\n6\n[1, 2]\nabc\n[[1], [2, 3]]\n3\n",
+    },
+    PositiveCase {
+        name: "issue150_bi_dr",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(BigInteger.TEN.divideAndRemainder(BigInteger.valueOf(3))[1]);
+    }
+}
+"#,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue150_biint",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BigInteger f=BigInteger.ONE;
+        for(int i=1;i<=25;i++) f=f.multiply(BigInteger.valueOf(i));
+        System.out.println(f+" "+f.mod(BigInteger.valueOf(1000007))+" "+f.toString(16)+" "+f.bitLength()+" "+f.gcd(BigInteger.valueOf(48))+" "+BigInteger.TWO.pow(70).subtract(BigInteger.TEN).negate()+" "+BigInteger.valueOf(17).isProbablePrime(10)+" "+f.divideAndRemainder(BigInteger.valueOf(7919))[1]+" "+f.sqrt()+" "+BigInteger.valueOf(6).and(BigInteger.valueOf(3))+BigInteger.valueOf(6).shiftLeft(3)+" "+f.longValue()+" "+new BigInteger("ff",16)+f.signum());
+    }
+}
+"#,
+        expected_output: "15511210043330985984000000 913534 cd4a0619fb0907bc00000 84 48 -1180591620717411303414 true 5806 3938427356614 248 7034535277573963776 2551\n",
+    },
+    PositiveCase {
+        name: "issue150_date2",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        LocalDate d=LocalDate.of(2024,2,14);
+        System.out.println(d.until(LocalDate.of(2025,3,1))+" "+d.until(LocalDate.of(2025,3,1),ChronoUnit.DAYS)+" "+d.with(TemporalAdjusters.lastDayOfMonth())+" "+d.with(TemporalAdjusters.firstDayOfNextMonth())+" "+d.with(java.time.temporal.TemporalAdjusters.firstDayOfYear())+d.with(TemporalAdjusters.lastDayOfYear())+d.with(TemporalAdjusters.firstDayOfMonth()));
+        for(DayOfWeek w:DayOfWeek.values()) System.out.println(d.with(TemporalAdjusters.next(w))+" "+d.with(TemporalAdjusters.nextOrSame(w))+" "+d.with(TemporalAdjusters.previous(w))+" "+d.with(TemporalAdjusters.previousOrSame(w))+" "+d.with(TemporalAdjusters.firstInMonth(w))+" "+d.with(TemporalAdjusters.lastInMonth(w)));
+        TemporalAdjuster ta=TemporalAdjusters.next(DayOfWeek.MONDAY);
+        System.out.println(d.with(ta).getDayOfWeek());
+        System.out.println(d.hashCode()+" "+LocalTime.of(1,2,3).hashCode()+" "+d.atTime(1,2).hashCode()+" "+Duration.ofSeconds(-5,3).hashCode()+" "+Period.of(1,2,3).hashCode()+" "+YearMonth.of(2020,2).hashCode()+" "+Year.of(2020).hashCode());
+    }
+}
+"#,
+        expected_output: "P1Y15D 381 2024-02-29 2024-03-01 2024-01-012024-12-312024-02-01\n2024-02-19 2024-02-19 2024-02-12 2024-02-12 2024-02-05 2024-02-26\n2024-02-20 2024-02-20 2024-02-13 2024-02-13 2024-02-06 2024-02-27\n2024-02-21 2024-02-14 2024-02-07 2024-02-14 2024-02-07 2024-02-28\n2024-02-15 2024-02-15 2024-02-08 2024-02-08 2024-02-01 2024-02-29\n2024-02-16 2024-02-16 2024-02-09 2024-02-09 2024-02-02 2024-02-23\n2024-02-17 2024-02-17 2024-02-10 2024-02-10 2024-02-03 2024-02-24\n2024-02-18 2024-02-18 2024-02-11 2024-02-11 2024-02-04 2024-02-25\nMONDAY\n4145294 -736645790 561517548 157 197121 268437476 2020\n",
+    },
+    PositiveCase {
+        name: "issue150_dur",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(Duration.ofSeconds(-5,3)+" "+Duration.ofSeconds(5000000000L)+" "+Duration.ofMillis(-1)+" "+Duration.ofMillis(1500)+" "+Duration.ofNanos(-1)+" "+Duration.ofDays(2)+" "+Duration.ofHours(-3)+" "+Duration.ofMinutes(90)+" "+Duration.ofSeconds(1,2000000000L).toMillis()+" "+Duration.ofMillis(-1500).toMillis()+" "+Duration.ofMillis(-1500).getSeconds());
+    }
+}
+"#,
+        expected_output: "PT-4.999999997S PT1388888H53M20S PT-0.001S PT1.5S PT-0.000000001S PT48H PT-3H PT1H30M 3000 -1500 -2\n",
+    },
+    PositiveCase {
+        name: "issue150_fmt_alt",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(String.format("%#x %#o",255,8));
+    }
+}
+"#,
+        expected_output: "0xff 010\n",
+    },
+    PositiveCase {
+        name: "issue150_hash_date",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(LocalDate.of(2020,1,1).hashCode());
+        System.out.println(LocalTime.of(1,2,3).hashCode());
+        System.out.println(LocalDateTime.of(2020,1,1,1,2).hashCode());
+        System.out.println(Duration.ofSeconds(5).hashCode());
+        System.out.println(new BigInteger("12345678901234567890").hashCode());
+        System.out.println(DayOfWeek.MONDAY);
+    }
+}
+"#,
+        expected_output: "4137025\n-736645790\n561541923\n5\n-1436577082\nMONDAY\n",
+    },
+    PositiveCase {
+        name: "issue150_init_arr",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int[][] j={{1},{2,3},{}};
+        int s=0;
+        for(int[] r:j) for(int v:r) s+=v;
+        System.out.println(s+" "+j[2].length);
+        int[][][] c=new int[2][3][];
+        System.out.println(c[1][2]);
+        char[][] g=new char[2][2];
+        System.out.println((int)g[0][0]);
+        String[][] t={{"a"},null};
+        System.out.println(t[1]==null);
+        boolean[] b=new boolean[1];
+        b[0]|=true;
+        System.out.println(b[0]);
+        System.out.println(Arrays.stream(j).mapToInt(r->r.length).sum());
+        System.out.println(Arrays.asList(1,2).toArray().length);
+        List<int[]> l=new ArrayList<>();
+        l.add(new int[]{4});
+        System.out.println(l.get(0)[0]++ +l.get(0)[0]);
+        int[] x={3,1,2};
+        Arrays.sort(x,0,2);
+        System.out.println(Arrays.toString(x)+Arrays.stream(x).max().getAsInt());
+    }
+}
+"#,
+        expected_output: "6 0\nnull\n0\ntrue\ntrue\n3\n2\n9\n[1, 3, 2]3\n",
+    },
+    PositiveCase {
+        name: "issue150_mc",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BigDecimal a=new BigDecimal("1.10"),b=new BigDecimal("3");
+        MathContext mc=new MathContext(5);
+        System.out.println(a.divide(b,mc)+" "+a.divide(b,MathContext.DECIMAL32)+" "+a.divide(b,MathContext.DECIMAL128)+" "+new BigDecimal("6").divide(b,mc)+" "+new BigDecimal("600").divide(b,mc)+" "+new BigDecimal("1000").divide(new BigDecimal("8"),mc)+" "+new BigDecimal("2E+3").divide(b,mc));
+        System.out.println(new BigDecimal("123456.789").round(mc)+" "+new BigDecimal("99999.9").round(mc)+" "+new BigDecimal("0.000123456").round(new MathContext(3,RoundingMode.DOWN))+" "+a.multiply(b,new MathContext(1))+" "+a.add(b,new MathContext(2)));
+        System.out.println(mc+" "+mc.getPrecision()+" "+MathContext.DECIMAL64.getRoundingMode()+" "+BigDecimal.ZERO.divide(b,mc)+" "+new BigDecimal("1").divide(new BigDecimal("0.0003"),mc));
+        try{
+            a.divide(BigDecimal.ZERO,mc);
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        System.out.println(a.unscaledValue()+" "+new BigDecimal("-12.9").toBigInteger()+" "+a.movePointLeft(3)+" "+a.movePointRight(1)+" "+a.movePointRight(4)+" "+b.movePointLeft(0)+" "+a.hashCode()+" "+a.negate().hashCode()+" "+new BigDecimal("123456789012345678901").hashCode());
+        BigInteger[] qr=BigInteger.valueOf(-17).divideAndRemainder(BigInteger.valueOf(5));
+        System.out.println(qr[0]+" "+qr[1]+" "+qr.length);
+        try{
+            BigInteger.ONE.divideAndRemainder(BigInteger.ZERO);
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        System.out.println(BigInteger.valueOf(-17).hashCode()+" "+new BigInteger("123456789012345678901").hashCode());
+    }
+}
+"#,
+        expected_output: "0.36667 0.3666667 0.3666666666666666666666666666666667 2 200 125 666.67\n1.2346E+5 1.0000E+5 0.000123 3 4.1\nprecision=5 roundingMode=HALF_UP 5 HALF_EVEN 0 3333.3\nArithmeticException Division by zero\n110 -12 0.00110 11.0 11000 3 3412 -3408 1337890790\n-3 -2 2\nArithmeticException BigInteger divide by zero\n-17 -1480862886\n",
+    },
+    PositiveCase {
+        name: "issue150_misc2",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new StringBuilder("a").appendCodePoint(66).appendCodePoint(0x1F600).append("z"));
+        System.out.println(String.format("%#x %#o %#X %#x|%#8x|%-#8x|%#08x",255,8,255,10L,1,2,3));
+        System.out.println(System.getProperty("nope")+System.getProperty("nope","d")+System.getenv("NOPE_X"));
+        System.out.println(System.getProperty("line.separator").length());
+        System.out.println(Arrays.toString(Month.values()));
+    }
+}
+"#,
+        expected_output: "aB😀z\n0xff 010 0XFF 0xa|     0x1|0x2     |0x000003\nnulldnull\n1\n[JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER, DECEMBER]\n",
+    },
+    PositiveCase {
+        name: "issue150_mr_bound",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Pr{
+    String p;
+    Pr(String p){
+        this.p=p;
+        System.out.println("new "+p);
+    }
+    void show(String s){
+        System.out.println(p+s);
+    }
+    void go(){
+        System.out.println("go"+p);
+    }
+}
+
+class Main {
+    static String nul(){
+        return null;
+    }
+    static String mk(){
+        System.out.println("mk");
+        return "hello";
+    }
+    public static void main(String[] args) {
+        Supplier<String> s="abc"::toUpperCase;
+        System.out.println(s.get());
+        Function<String,Boolean> f=mk()::startsWith;
+        System.out.println(f.apply("h")+""+f.apply("x"));
+        Consumer<String> c=new Pr("p")::show;
+        c.accept("1");
+        List.of("a","b").forEach(new Pr("q")::show);
+        System.out.println(Stream.of(1,2,3).filter(List.of(1,3)::contains).toList());
+        try{
+            Supplier<Integer> z=nul()::length;
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName()+" "+e.getMessage());
+        }
+        List<Supplier<String>> l=new ArrayList<>();
+        for(int i=0;i<3;i++) l.add(String.valueOf(i)::trim);
+        for(var x:l) System.out.print(x.get());
+        System.out.println();
+        Runnable r=(new Pr("w"))::go;
+        r.run();
+        Predicate<String> p=Set.of("a")::contains;
+        System.out.println(p.test("a"));
+        System.out.println(Stream.of("x","y").map("k"::concat).toList());
+        Pr[] ar={new Pr("arr")};
+        Runnable r2=ar[0]::go;
+        ar[0]=null;
+        r2.run();
+    }
+}
+"#,
+        expected_output: "ABC\nmk\ntruefalse\nnew p\np1\nnew q\nqa\nqb\n[1, 3]\nNullPointerException null\n012\nnew w\ngow\ntrue\n[kx, ky]\nnew arr\ngoarr\n",
+    },
+    PositiveCase {
+        name: "issue150_mr_sup",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Supplier<String> b="abc"::toUpperCase;
+        System.out.println(b.get());
+    }
+}
+"#,
+        expected_output: "ABC\n",
+    },
+    PositiveCase {
+        name: "issue150_mref",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class W{
+    String s;
+    W(String s){
+        this.s=s;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Function<String,Integer> f=Integer::parseInt;
+        Supplier<List<String>> s=ArrayList::new;
+        Function<Integer,int[]> mk=int[]::new;
+        BiFunction<String,String,Boolean> eq=String::equals;
+        UnaryOperator<String> up=String::toUpperCase;
+        System.out.println(f.andThen(x->x+1).compose((String q)->q+"0").apply("1")+""+s.get()+mk.apply(3).length+eq.apply("a","a")+up.apply("q"));
+        IntBinaryOperator m=Math::max;
+        System.out.println(m.applyAsInt(2,3));
+        Predicate<String> p=String::isEmpty;
+        System.out.println(p.negate().and(x->x.length()>1).or(x->false).test("ab")+" "+Predicate.not(p).test("")+" "+Predicate.isEqual("a").test("a"));
+        ToIntFunction<String> tl=String::length;
+        System.out.println(tl.applyAsInt("abc"));
+        BinaryOperator<Integer> mx=BinaryOperator.maxBy(Comparator.naturalOrder());
+        System.out.println(mx.apply(1,2));
+        Function<String,W> c=W::new;
+        System.out.println(c.apply("w").s);
+        Supplier<String> bd="abc"::toUpperCase;
+        System.out.println(bd.get());
+    }
+}
+"#,
+        expected_output: "11[]3trueQ\n3\ntrue false true\n3\n2\nw\nABC\n",
+    },
+    PositiveCase {
+        name: "issue150_op_fm",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Optional<String> o=Optional.of("x");
+        System.out.println(o.flatMap(s->Optional.<String>empty()).orElse("e")+1);
+    }
+}
+"#,
+        expected_output: "e1\n",
+    },
+    PositiveCase {
+        name: "issue150_opt",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Optional<String> o=Optional.of("x");
+        System.out.println(o.map(String::length).filter(n->n>1).or(()->Optional.of(7)).get()+o.flatMap(s->Optional.<String>empty()).orElse("e")+o.isEmpty()+o.stream().count()+Optional.ofNullable((String)null).map(String::length));
+        o.ifPresentOrElse(System.out::println,()->{});
+        try{
+            Optional.empty().get();
+        }catch(NoSuchElementException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            Optional.empty().orElseThrow();
+        }catch(NoSuchElementException e){
+            System.out.println(e.getMessage());
+        }
+        OptionalInt i=OptionalInt.of(3);
+        System.out.println(i+" "+i.orElse(1)+OptionalDouble.empty());
+    }
+}
+"#,
+        expected_output: "7efalse1Optional.empty\nx\nNo value present\nNo value present\nOptionalInt[3] 3OptionalDouble.empty\n",
+    },
+    PositiveCase {
+        name: "issue150_sb_cp",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new StringBuilder().appendCodePoint(65));
+    }
+}
+"#,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue150_sy_prop",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(System.getProperty("nope")+System.getProperty("nope","d"));
+    }
+}
+"#,
+        expected_output: "nulld\n",
+    },
+    PositiveCase {
+        name: "issue150_tyargs",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.*;
+
+import java.util.stream.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Optional<String> o=Optional.of("x");
+        System.out.println(o.flatMap(s->Optional.<String>empty()).orElse("e")+1);
+        System.out.println(Optional.<Integer>empty().map(x->x+1).orElse(5)+1);
+        System.out.println(Collections.<String>emptyList().size());
+        List<String> l=o.isPresent()?List.<String>of():null;
+        System.out.println(l);
+        System.out.println(Stream.<Integer>empty().mapToInt(x->x).sum());
+        System.out.println(Stream.of(1,2).flatMap(x->x>1?Stream.of(x):Stream.<Integer>empty()).map(x->x*2).toList());
+        Map<String,List<Integer>> m=Map.<String,List<Integer>>of();
+        System.out.println(m);
+        var v=Optional.<List<String>>empty();
+        System.out.println(v.map(x->x.get(0).length()).isPresent());
+    }
+}
+"#,
+        expected_output: "e1\n6\n0\n[]\n0\n[4]\n{}\nfalse\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -26852,6 +27455,332 @@ class Main {
     public static void main(String[] args) {
         Map<String,Integer> m=new HashMap<>();
         Set<Integer> l=m.values();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_ac_arg",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static void use(AutoCloseable a){}
+    public static void main(String[] args) {
+        use(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_ac_no",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class R implements AutoCloseable{
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_ac_res",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        String s="a";
+        try(s){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_ac_ty",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        AutoCloseable a="x";
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_ac_unc",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        AutoCloseable a=()->{};
+        a.close();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_ac_unc2",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        AutoCloseable a=()->{};
+        try(a){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_ac_weak",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class R implements AutoCloseable{
+    void close(){}
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_arr_s",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int s=Arrays.stream(new int[][]{{1}}).mapToInt(r->r).sum();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_concat0",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        String s="a".concat();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_dr_ty",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BigInteger q=BigInteger.TEN.divideAndRemainder(BigInteger.ONE);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_gp",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=System.getProperty("a");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_mc_ty",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BigDecimal a=BigDecimal.ONE;
+        String s=a.round(new MathContext(2));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_mr_ar",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Supplier<String> s="abc"::concat;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_mr_no",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Supplier<Integer> s="abc"::foo;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_mr_ty",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Supplier<Integer> s="abc"::toUpperCase;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_ty_emp",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Optional<Integer> o=Optional.<String>empty();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue150_with_ty",
+        source: r#"
+import java.io.*;
+
+import java.time.temporal.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        LocalDate d=LocalDate.now().with("x");
     }
 }
 "#,

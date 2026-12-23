@@ -6757,7 +6757,8 @@ where
         let mut space_sign = false;
         let mut comma_group = false;
         let mut parenthesize = false;
-        while i < chars.len() && matches!(chars[i], '-' | '0' | '+' | ' ' | ',' | '(') {
+        let mut alternate = false;
+        while i < chars.len() && matches!(chars[i], '-' | '0' | '+' | ' ' | ',' | '(' | '#') {
             match chars[i] {
                 '-' => left_align = true,
                 '0' => zero_pad = true,
@@ -6765,6 +6766,7 @@ where
                 ' ' => space_sign = true,
                 ',' => comma_group = true,
                 '(' => parenthesize = true,
+                '#' => alternate = true,
                 _ => {}
             }
             i += 1;
@@ -6990,8 +6992,8 @@ where
             },
             'o' => match val {
                 Value::Null => "null".to_string(),
-                Value::Int(n) => format!("{:o}", n),
-                Value::Long(n) => format!("{:o}", n),
+                Value::Int(n) => format!("{}{n:o}", if alternate { "0" } else { "" }),
+                Value::Long(n) => format!("{}{n:o}", if alternate { "0" } else { "" }),
                 other => {
                     return Err((
                         out,
@@ -7002,8 +7004,14 @@ where
             },
             'x' | 'X' => match val {
                 Value::Null => "null".to_string(),
-                Value::Int(n) => if spec == 'X' { format!("{:X}", n) } else { format!("{:x}", n) },
-                Value::Long(n) => if spec == 'X' { format!("{:X}", n) } else { format!("{:x}", n) },
+                Value::Int(_) | Value::Long(_) => {
+                    let digits = match val {
+                        Value::Int(n) => format!("{n:x}"),
+                        other => format!("{:x}", other.as_long().unwrap_or(0)),
+                    };
+                    let hex = format!("{}{digits}", if alternate { "0x" } else { "" });
+                    if spec == 'X' { hex.to_uppercase() } else { hex }
+                }
                 other => {
                     return Err((
                         out,
@@ -7064,6 +7072,11 @@ where
                 if left_align {
                     out.push_str(&raw);
                     out.push_str(&pad);
+                } else if zero_pad && alternate && matches!(spec, 'x' | 'X') {
+                    let (prefix, digits) = raw.split_at(2);
+                    out.push_str(prefix);
+                    out.push_str(&pad);
+                    out.push_str(digits);
                 } else if zero_pad && matches!(raw.chars().next(), Some('-' | '+' | ' ')) {
                     let mut chars_it = raw.chars();
                     let sign = chars_it.next().unwrap();

@@ -96,8 +96,8 @@ impl Parser {
                 }
             }
         }
-        if crate::uses_atomic(&tokens) {
-            for name in crate::ATOMIC_CLASSES {
+        for (names, _) in crate::JAVA_LIBRARIES.iter().filter(|(names, _)| crate::uses_any(&tokens, names)) {
+            for name in *names {
                 if user_defined_types.insert(name.to_string()) {
                     prelude_types.push(name);
                 }
@@ -3825,6 +3825,7 @@ impl Parser {
                             kind: ExprKind::MethodRef {
                                 target: target_parts,
                                 method,
+                                receiver: None,
                             },
                             span,
                         };
@@ -3885,12 +3886,17 @@ impl Parser {
                         self.expect_ident("メソッド名")?
                     };
                     let mut target_parts = Vec::new();
-                    collect_method_ref_target(&expr, &mut target_parts);
+                    let is_named = collect_method_ref_target(&expr, &mut target_parts);
                     let span = expr.span.merge(method_span);
+                    let receiver = (!is_named).then(|| Box::new(expr));
+                    if receiver.is_some() {
+                        target_parts = vec![format!("__recv{}", span.start)];
+                    }
                     expr = Expr {
                         kind: ExprKind::MethodRef {
                             target: target_parts,
                             method,
+                            receiver,
                         },
                         span,
                     };
@@ -3957,33 +3963,32 @@ impl Parser {
                             continue;
                         }
                     }
-                    // Explicit type arguments on method calls, e.g. Optional.<String>empty()
+                    // `Optional.<String>empty()` のような型引数。要素の型が決まる呼び出しでは、結果の型として使う
+                    let mut explicit_type = None;
                     if self.peek_kind() == &TokenKind::Lt {
-                        let mut depth = 0usize;
-                        while !self.is_eof() {
-                            match self.peek_kind() {
-                                TokenKind::Lt => {
-                                    depth += 1;
-                                    self.advance();
-                                }
-                                TokenKind::Gt => {
-                                    depth = depth.saturating_sub(1);
-                                    self.advance();
-                                    if depth == 0 {
-                                        break;
-                                    }
-                                }
-                                _ => {
-                                    self.advance();
-                                }
+                        self.advance();
+                        let mut type_args = Vec::new();
+                        while let Some(arg) = self.parse_type_arg() {
+                            type_args.push(arg);
+                            if self.peek_kind() != &TokenKind::Comma {
+                                break;
                             }
+                            self.advance();
                         }
+                        self.expect(&TokenKind::Gt, "'>'");
+                        explicit_type = Some(type_args);
                     }
                     let (member, member_span) = self.expect_ident("メンバー名")?;
                     if self.peek_kind() == &TokenKind::LParen {
                         let args = self.parse_arg_list()?;
                         let end_span = self.prev_span();
                         let span = expr.span.merge(end_span);
+                        let empty_type = match (&expr.kind, explicit_type) {
+                            (ExprKind::Ident(owner), Some(type_args)) if args.is_empty() => {
+                                empty_collection_type(owner, &member).map(|t| TypeAnn::Parameterized(Box::new(t), type_args))
+                            }
+                            _ => None,
+                        };
                         expr = Expr {
                             kind: ExprKind::MethodCall {
                                 target: Some(Box::new(expr)),
@@ -3992,6 +3997,9 @@ impl Parser {
                             },
                             span,
                         };
+                        if let Some(target_ty) = empty_type {
+                            expr = Expr { kind: ExprKind::Cast { target_ty, expr: Box::new(expr) }, span };
+                        }
                     } else {
                         let span = expr.span.merge(member_span);
                         expr = Expr {
@@ -5806,17 +5814,32 @@ fn strip_annotations(tokens: Vec<Token>) -> (Vec<Token>, Vec<Diagnostic>) {
     (kept, errors)
 }
 
-fn collect_method_ref_target(expr: &Expr, out: &mut Vec<String>) {
+/// 空のコレクションを作る呼び出しの、結果の型
+fn empty_collection_type(owner: &str, method: &str) -> Option<TypeAnn> {
+    Some(match (owner, method) {
+        ("Optional", "empty") => TypeAnn::Optional,
+        ("Stream", "empty" | "of") => TypeAnn::Stream,
+        ("List", "of") | ("Collections", "emptyList") => TypeAnn::List,
+        ("Set", "of") | ("Collections", "emptySet") => TypeAnn::Set,
+        ("Map", "of") | ("Collections", "emptyMap") => TypeAnn::Map,
+        _ => return None,
+    })
+}
+
+/// `expr` を名前の並びとして取り出す。名前で書けない式なら false
+fn collect_method_ref_target(expr: &Expr, out: &mut Vec<String>) -> bool {
     match &expr.kind {
         ExprKind::Ident(name) => out.push(name.clone()),
         ExprKind::This => out.push("this".to_string()),
         ExprKind::Super => out.push("super".to_string()),
         ExprKind::FieldAccess { target, name } => {
-            collect_method_ref_target(target, out);
+            let is_named = collect_method_ref_target(target, out);
             out.push(name.clone());
+            return is_named;
         }
-        _ => {}
+        _ => return false,
     }
+    true
 }
 
 fn stdlib_package_for(name: &str) -> Option<&'static str> {
@@ -5901,6 +5924,8 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "EOFException"
         | "UncheckedIOException" => Some("java.io"),
         "ConcurrentHashMap" | "ConcurrentMap" => Some("java.util.concurrent"),
+        "MathContext" => Some("java.math"),
+        "TemporalAdjuster" | "TemporalAdjusters" => Some("java.time.temporal"),
         "AtomicInteger" | "AtomicLong" | "AtomicBoolean" => Some("java.util.concurrent.atomic"),
         "StandardCharsets" | "Charset" => Some("java.nio.charset"),
         "BigDecimal" | "BigInteger" | "RoundingMode" => Some("java.math"),

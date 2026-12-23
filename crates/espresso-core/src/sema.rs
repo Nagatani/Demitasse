@@ -3362,6 +3362,15 @@ impl Analyzer {
                 if ti.ty == Type::Error || target == Type::Error {
                     return ti;
                 }
+                // `Optional.<String>empty()` は、構文解析で `(Optional<String>) Optional.empty()` にしてある
+                let is_empty = matches!(&inner.kind, ExprKind::MethodCall { args, .. } if args.is_empty())
+                    && matches!(
+                        (ti.ty, target),
+                        (Type::Optional(ElemType::Object), Type::Optional(_)) | (Type::Stream(ElemType::Object), Type::Stream(_))
+                    );
+                if is_empty {
+                    return TypedExpr { ty: target, ..ti };
+                }
                 if let (Type::Class(_), Type::Class(_)) = (ti.ty, target) {
                     self.check_related(ti.ty, target, expr.span);
                 }
@@ -5366,7 +5375,25 @@ impl Analyzer {
                 self.next_lambda_is_class = *is_class;
                 self.analyze_lambda(params, param_types, body, expected, expr.span)
             }
-            ExprKind::MethodRef { target, method } => {
+            ExprKind::MethodRef { target, method, receiver: Some(receiver) } => {
+                // `式::メソッド` の式は、ここで1回だけ計算する
+                let value = self.analyze_expr(receiver);
+                let ty = value.ty;
+                self.declare_var(&target[0], ty, false, true, expr.span);
+                let Some(slot) = self.scopes.last().and_then(|s| s.get(&target[0])).map(|v| v.slot) else {
+                    return error_typed_expr(line);
+                };
+                let assign = TypedExpr {
+                    kind: TypedExprKind::Assign { slot, op: AssignOp::Assign, value: Box::new(value) },
+                    ty,
+                    line,
+                };
+                let closure = self.analyze_method_ref(target, method, expected, expr.span);
+                let ty = closure.ty;
+                let name = "MethodRef::bind".to_string();
+                TypedExpr { kind: TypedExprKind::CallNative { name, args: vec![assign, closure] }, ty, line }
+            }
+            ExprKind::MethodRef { target, method, .. } => {
                 self.analyze_method_ref(target, method, expected, expr.span)
             }
             ExprKind::NewArray { elem_ty, sizes, empty_dims } => {
@@ -6651,6 +6678,7 @@ impl Analyzer {
                 let arr = self.analyze_expr(&args[0]);
                 let elem = match arr.ty {
                     Type::Array(e, 1) => e,
+                    Type::Array(e, d) => ElemType::from_type(Type::Array(e, d - 1)).unwrap_or(ElemType::Object),
                     _ => ElemType::Object,
                 };
                 return TypedExpr {
@@ -6759,6 +6787,14 @@ impl Analyzer {
                 )
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
+            }
+            if q == "System" && matches!((name, args.len()), ("getProperty", 1 | 2) | ("getenv", 1)) {
+                let typed = args.iter().map(|a| {
+                    let value = self.analyze_expr(a);
+                    self.coerce_for_assignment(value, Type::String, a.span, &format!("System.{name} の引数"))
+                });
+                let args = typed.collect();
+                return TypedExpr { kind: TypedExprKind::CallNative { name: format!("System::{name}"), args }, ty: Type::String, line };
             }
             if q == "System" && args.is_empty() {
                 let (kind, ty) = match name {
@@ -10369,7 +10405,7 @@ impl Analyzer {
                     line,
                 }
             }
-            "insert" | "delete" | "deleteCharAt" | "replace" | "repeat" => {
+            "insert" | "delete" | "deleteCharAt" | "replace" | "repeat" | "appendCodePoint" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
                 TypedExpr {
@@ -10874,6 +10910,10 @@ impl Analyzer {
                 ty: Type::Array(ElemType::Int, 1),
                 line,
             },
+            "concat" if typed_args.len() != 1 => {
+                self.error("String.concat の引数は 1個（String）である必要があります", span);
+                error_typed_expr(line)
+            }
             "concat" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
@@ -12424,7 +12464,7 @@ impl Analyzer {
             [] if from_stream => of_elem,
             [] => Type::Array(ElemType::Object, 1),
             [arg] if matches!(arg.kind, ExprKind::MethodRef { .. }) => {
-                if let ExprKind::MethodRef { target, method } = &arg.kind {
+                if let ExprKind::MethodRef { target, method, .. } = &arg.kind {
                     if method != "new" || !target.last().is_some_and(|t| t.ends_with("[]")) {
                         self.error("toArray には 'String[]::new' のような配列のコンストラクタを渡してください", arg.span);
                     } else if target.last().is_some_and(|t| t == "Object[]") {
@@ -14162,7 +14202,7 @@ impl Analyzer {
             ("LocalTime", "now" | "of" | "parse") => Type::Builtin(BuiltinClass::LocalTime),
             ("LocalDateTime", "now" | "of" | "parse") => Type::Builtin(BuiltinClass::LocalDateTime),
             ("Instant", "now" | "ofEpochSecond" | "ofEpochMilli" | "parse") => Type::Builtin(BuiltinClass::Instant),
-            ("Duration", "ofDays" | "ofHours" | "ofMinutes" | "ofSeconds" | "ofMillis" | "between") => {
+            ("Duration", "ofDays" | "ofHours" | "ofMinutes" | "ofSeconds" | "ofMillis" | "ofNanos" | "between") => {
                 Type::Builtin(BuiltinClass::Duration)
             }
             ("Period", "of" | "ofYears" | "ofMonths" | "ofWeeks" | "ofDays" | "between") => {
@@ -14171,6 +14211,8 @@ impl Analyzer {
             ("DateTimeFormatter", "ofPattern") => Type::Builtin(BuiltinClass::DateTimeFormatter),
             ("DayOfWeek", "of") => Type::Builtin(BuiltinClass::DayOfWeek),
             ("Month", "of") => Type::Builtin(BuiltinClass::Month),
+            ("DayOfWeek", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::DayOfWeek), 1),
+            ("Month", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::Month), 1),
             ("Pattern", "compile") => Type::Builtin(BuiltinClass::Pattern),
             ("Pattern", "matches") => Type::Boolean,
             ("Pattern", "quote") => Type::String,
@@ -14315,6 +14357,55 @@ impl Analyzer {
         }
     }
 
+    /// ほかの呼び出しに言いかえられる `LocalDate` のメソッド
+    fn analyze_date_shortcut(
+        &mut self,
+        receiver: &TypedExpr,
+        bc: BuiltinClass,
+        method: &str,
+        args: &[Expr],
+        span: Span,
+    ) -> Option<TypedExpr> {
+        let line = span.line;
+        let date = Type::Builtin(BuiltinClass::LocalDate);
+        if bc != BuiltinClass::LocalDate {
+            return None;
+        }
+        match (method, args) {
+            ("until", [end]) => {
+                let end_date = self.analyze_expr(end);
+                let end_date = self.coerce_for_assignment(end_date, date, end.span, "LocalDate.until の引数");
+                let args = vec![receiver.clone(), end_date];
+                let kind = TypedExprKind::CallNative { name: "Period::between".to_string(), args };
+                Some(TypedExpr { kind, ty: Type::Builtin(BuiltinClass::Period), line })
+            }
+            ("until", [end, unit]) => {
+                let end_date = self.analyze_expr(end);
+                let end_date = self.coerce_for_assignment(end_date, date, end.span, "LocalDate.until の引数");
+                let unit_value = self.analyze_expr(unit);
+                let chrono_unit = Type::Builtin(BuiltinClass::ChronoUnit);
+                let unit_value = self.coerce_for_assignment(unit_value, chrono_unit, unit.span, "LocalDate.until の引数");
+                let args = vec![unit_value, receiver.clone(), end_date];
+                Some(TypedExpr { kind: TypedExprKind::CallNative { name: "ChronoUnit::between".to_string(), args }, ty: Type::Long, line })
+            }
+            // `TemporalAdjuster` は Java で書いてある
+            ("with", [adjuster]) => {
+                let typed = self.analyze_expr(adjuster);
+                let adjuster_class = self.class_name_to_id.get("TemporalAdjuster").copied()?;
+                let typed = self.coerce_for_assignment(typed, Type::Class(adjuster_class), adjuster.span, "LocalDate.with の引数");
+                let method = self.classes[adjuster_class as usize].methods.get("adjustInto")?.first()?.key.clone();
+                let kind = TypedExprKind::CallVirtual {
+                    receiver: Box::new(typed),
+                    method_name: method,
+                    args: vec![receiver.clone()],
+                    default_func: None,
+                };
+                Some(TypedExpr { kind, ty: date, line })
+            }
+            _ => None,
+        }
+    }
+
     fn analyze_builtin_instance_method(
         &mut self,
         receiver: TypedExpr,
@@ -14341,6 +14432,9 @@ impl Analyzer {
             }
             _ => None,
         };
+        if let Some(call) = self.analyze_date_shortcut(&receiver, bc, method, args, span) {
+            return call;
+        }
         let mut call_args = vec![receiver];
         for a in args {
             call_args.push(self.analyze_expr_with_expected(a, lambda_target.filter(|_| closures::is_lambda_like(a))));
@@ -14349,6 +14443,13 @@ impl Analyzer {
             return TypedExpr {
                 kind: TypedExprKind::ToString(Box::new(call_args.into_iter().next().unwrap())),
                 ty: Type::String,
+                line,
+            };
+        }
+        if method == "hashCode" && args.is_empty() {
+            return TypedExpr {
+                kind: TypedExprKind::CallNative { name: "Object::hashCode".to_string(), args: call_args },
+                ty: Type::Int,
                 line,
             };
         }
@@ -14387,8 +14488,10 @@ impl Analyzer {
             (
                 BuiltinClass::BigDecimal,
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "pow" | "abs"
-                | "negate" | "min" | "max" | "setScale" | "stripTrailingZeros",
+                | "negate" | "min" | "max" | "setScale" | "stripTrailingZeros" | "round" | "movePointLeft"
+                | "movePointRight" | "plus",
             ) => Type::Builtin(BuiltinClass::BigDecimal),
+            (BuiltinClass::BigDecimal, "unscaledValue" | "toBigInteger") => Type::Builtin(BuiltinClass::BigInteger),
             (BuiltinClass::BigDecimal, "compareTo" | "scale" | "precision" | "signum" | "intValue") => Type::Int,
             (BuiltinClass::BigDecimal, "longValue") => Type::Long,
             (BuiltinClass::BigDecimal, "doubleValue") => Type::Double,
@@ -14412,6 +14515,9 @@ impl Analyzer {
                 }
             }
             (BuiltinClass::BigInteger, "compareTo" | "signum" | "intValue" | "bitLength" | "bitCount") => Type::Int,
+            (BuiltinClass::BigInteger, "divideAndRemainder") if args.len() == 1 => {
+                Type::Array(ElemType::Builtin(BuiltinClass::BigInteger), 1)
+            }
             (BuiltinClass::BigInteger, "longValue") => Type::Long,
             (BuiltinClass::BigInteger, "doubleValue") => Type::Double,
 

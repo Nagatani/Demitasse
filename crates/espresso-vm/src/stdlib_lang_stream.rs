@@ -787,6 +787,35 @@ pub(crate) fn dispatch_lang_stream(
             }
             Some(Ok(Value::StringBuilder(Rc::new(RefCell::new(String::new())))))
         }
+        "MethodRef::bind" => {
+            if matches!(args.first(), Some(Value::Null)) {
+                let message = "null のメソッド参照は作れません（NullPointerException）".to_string();
+                return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
+            }
+            args.get(1).cloned().map(Ok)
+        }
+        "System::getenv" => Some(Ok(Value::Null)),
+        "System::getProperty" => {
+            let value = match args.first().map(|v| vm.format_value(v)).as_deref() {
+                Some("line.separator") => Value::str("\n".to_string()),
+                Some("file.separator") => Value::str("/".to_string()),
+                Some("java.version" | "java.specification.version") => Value::str("25".to_string()),
+                _ => args.get(1).cloned().unwrap_or(Value::Null),
+            };
+            Some(Ok(value))
+        }
+        "StringBuilder::appendCodePoint" => {
+            let code = arg_i32(args.get(1));
+            let Some(c) = u32::try_from(code).ok().and_then(char::from_u32) else {
+                let message = format!("{code} は文字のコードポイントではありません（IllegalArgumentException）");
+                let jdk = Some(format!("Not a valid Unicode code point: 0x{code:X}"));
+                return Some(Err(vm.raise_and_stop("IllegalArgumentException", jdk, message, line)));
+            };
+            if let Some(Value::StringBuilder(rc)) = args.first() {
+                rc.borrow_mut().push(c);
+            }
+            args.first().cloned().map(Ok)
+        }
         "StringBuilder::insert" => {
             if let Some(Value::StringBuilder(rc)) = args.first() {
                 try_vm!(check_sb_range(vm, rc, arg_i32(args.get(1)), None, "insert", line));

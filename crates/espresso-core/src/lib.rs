@@ -49,11 +49,16 @@ fn uses_prelude(tokens: &[lexer::Token]) -> bool {
     })
 }
 
-/// `atomic.java` で宣言するクラス
-const ATOMIC_CLASSES: [&str; 3] = ["AtomicInteger", "AtomicLong", "AtomicBoolean"];
+/// Java で書いた標準ライブラリ（宣言するクラス、ソース）。使うプログラムにだけ加える
+const JAVA_LIBRARIES: [(&[&str], &str); 4] = [
+    (&["AtomicInteger", "AtomicLong", "AtomicBoolean"], include_str!("atomic.java")),
+    (&["AutoCloseable", "Closeable"], include_str!("closeable.java")),
+    (&["MathContext"], include_str!("math_context.java")),
+    (&["TemporalAdjuster", "TemporalAdjusters"], include_str!("temporal_adjusters.java")),
+];
 
-/// `atomic.java` の宣言が必要か（import 文に書いただけのものは数えない）
-fn uses_atomic(tokens: &[lexer::Token]) -> bool {
+/// `names` のどれかを使っているか（import 文に書いただけのものは数えない）
+fn uses_any(tokens: &[lexer::Token], names: &[&str]) -> bool {
     use lexer::TokenKind;
     let mut in_import = false;
     tokens.iter().any(|token| {
@@ -62,7 +67,7 @@ fn uses_atomic(tokens: &[lexer::Token]) -> bool {
             TokenKind::Semicolon => in_import = false,
             _ => {}
         }
-        !in_import && matches!(&token.kind, TokenKind::Ident(s) if ATOMIC_CLASSES.contains(&s.as_str()))
+        !in_import && matches!(&token.kind, TokenKind::Ident(s) if names.contains(&s.as_str()))
     })
 }
 
@@ -79,7 +84,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         has_prelude: false,
         uses_callable: false,
     };
-    let mut has_atomic = false;
+    let mut used_libraries = [false; JAVA_LIBRARIES.len()];
     let mut private_types = parser::PrivateTypes::default();
     let mut all_errors = Vec::new();
     let multi = files.len() > 1;
@@ -100,7 +105,9 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         merged.has_prelude |= uses_prelude(&tokens);
         merged.uses_callable |=
             tokens.iter().any(|t| matches!(&t.kind, lexer::TokenKind::Ident(name) if name == "Callable"));
-        has_atomic |= uses_atomic(&tokens);
+        for (is_used, (names, _)) in used_libraries.iter_mut().zip(JAVA_LIBRARIES) {
+            *is_used |= uses_any(&tokens, names);
+        }
         let mut names = parser::PrivateTypes::default();
         names.add_file(index, &tokens);
         match Parser::new(tokens).with_file_index(index).parse_program() {
@@ -154,9 +161,9 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         return Err(all_errors);
     }
 
-    let libraries =
-        [(merged.has_prelude, include_str!("prelude.java")), (has_atomic, include_str!("atomic.java"))];
-    for (_, source) in libraries.into_iter().filter(|(is_used, _)| *is_used) {
+    let prelude = merged.has_prelude.then_some(include_str!("prelude.java"));
+    let used = used_libraries.iter().zip(JAVA_LIBRARIES).filter(|(is_used, _)| **is_used).map(|(_, (_, source))| source);
+    for source in prelude.into_iter().chain(used) {
         let tokens = Lexer::new(source).tokenize()?;
         let prelude = Parser::new(tokens).parse_program()?;
         for class in prelude.classes {

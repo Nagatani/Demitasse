@@ -17,6 +17,9 @@ pub(crate) fn dispatch_math(
         }
         return dispatch_math(vm, &format!("{class}::{method}"), args, line);
     }
+    if let Some(result) = with_math_context(vm, name, args, line) {
+        return Some(result);
+    }
     match name {
         // ===== RoundingMode constants =====
         "RoundingMode::const" => {
@@ -246,6 +249,40 @@ pub(crate) fn dispatch_math(
                 scale: a.1,
                 negative: a.2,
             })))
+        }
+        "BigDecimal::plus" => args.first().cloned().map(Ok),
+        "BigDecimal::unscaledValue" => {
+            let (digits, _, negative) = extract_bd(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits, negative })))
+        }
+        "BigDecimal::toBigInteger" => {
+            let (digits, scale, negative) = extract_bd(args.first()?)?;
+            let (digits, negative) = bd_rescale(&digits, scale, negative, 0, "DOWN");
+            Some(Ok(Value::Native(NativeValue::BigInteger { digits, negative })))
+        }
+        "BigDecimal::movePointLeft" | "BigDecimal::movePointRight" => {
+            let (digits, scale, negative) = extract_bd(args.first()?)?;
+            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            if n == 0 {
+                return args.first().cloned().map(Ok);
+            }
+            let moved = if name == "BigDecimal::movePointLeft" { scale + n } else { scale - n };
+            let (digits, negative) = if moved < 0 { bd_rescale(&digits, moved, negative, 0, "DOWN") } else { (digits, negative) };
+            Some(Ok(Value::Native(NativeValue::BigDecimal { digits, scale: moved.max(0), negative })))
+        }
+        "BigInteger::divideAndRemainder" => {
+            let quotient = match dispatch_math(vm, "BigInteger::divide", args, line)? {
+                Ok(value) => value,
+                Err(outcome) => return Some(Err(outcome)),
+            };
+            if matches!(quotient, Value::Null) {
+                return Some(Ok(quotient));
+            }
+            let remainder = match dispatch_math(vm, "BigInteger::remainder", args, line)? {
+                Ok(value) => value,
+                Err(outcome) => return Some(Err(outcome)),
+            };
+            Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(vec![quotient, remainder])))))
         }
         "BigDecimal::signum" => {
             let a = extract_bd(args.first()?)?;
@@ -502,6 +539,70 @@ pub(crate) fn compare_big_numbers(a: &NativeValue, b: &NativeValue) -> Option<Or
 }
 
 /// `%.2f` の書式。小数点以下を `places` 桁に四捨五入する
+/// 最後の引数が `MathContext` の `BigDecimal` の計算。結果を、指定された桁数に丸める
+fn with_math_context(vm: &mut Vm, name: &str, args: &[Value], line: u32) -> Option<Result<Value, VmOutcome>> {
+    let method = name.strip_prefix("BigDecimal::")?;
+    let (Value::Object { fields, .. }, rest) = args.split_last()? else { return None };
+    let (precision, mode) = match fields.borrow().as_slice() {
+        [Value::Int(p), Value::Native(NativeValue::RoundingMode(mode))] => (*p as usize, mode.clone()),
+        _ => return None,
+    };
+    let exact = match method {
+        "divide" if precision > 0 => {
+            let (a, b) = extract_two_bd(rest)?;
+            if b.0 != "0" {
+                return Some(Ok(divide_to_precision(&a, &b, precision, &mode)));
+            }
+            dispatch_math(vm, name, rest, line)?
+        }
+        "round" => rest.first().cloned().map(Ok)?,
+        _ => dispatch_math(vm, name, rest, line)?,
+    };
+    Some(exact.map(|value| match extract_bd(&value) {
+        Some(value) => big_decimal(round_to_precision(value, precision, &mode)),
+        None => value,
+    }))
+}
+
+fn big_decimal((digits, scale, negative): (String, i32, bool)) -> Value {
+    Value::Native(NativeValue::BigDecimal { digits, scale, negative })
+}
+
+/// 有効数字を `precision` 桁にする（0 なら、そのまま）
+fn round_to_precision(value: (String, i32, bool), precision: usize, mode: &str) -> (String, i32, bool) {
+    let (mut digits, mut scale, mut negative) = value;
+    // 切り上げで桁が増えたら、もう一度丸める
+    while precision > 0 && digits.len() > precision {
+        let new_scale = scale - (digits.len() - precision) as i32;
+        (digits, negative) = bd_rescale(&digits, scale, negative, new_scale, mode);
+        scale = new_scale;
+    }
+    (digits, scale, negative)
+}
+
+/// `a.divide(b, new MathContext(precision, mode))`
+fn divide_to_precision(a: &(String, i32, bool), b: &(String, i32, bool), precision: usize, mode: &str) -> Value {
+    let preferred = a.1 - b.1;
+    if a.0 == "0" {
+        return big_decimal(("0".to_string(), preferred, false));
+    }
+    let shift = (precision + b.0.len() + 2).saturating_sub(a.0.len());
+    let (mut quotient, rest) = uint_div_rem(&pad_right(&a.0, shift), &b.0);
+    let mut scale = preferred + shift as i32;
+    let is_exact = rest == "0";
+    if !is_exact {
+        // 余りがあることを、丸めのときに分かるようにする
+        quotient.push('1');
+        scale += 1;
+    }
+    let (mut digits, mut scale, negative) = round_to_precision((quotient, scale, a.2 ^ b.2), precision, mode);
+    while is_exact && scale > preferred && digits.len() > 1 && digits.ends_with('0') {
+        digits.pop();
+        scale -= 1;
+    }
+    big_decimal((digits, scale, negative))
+}
+
 /// `BigInteger.hashCode()`
 pub(crate) fn big_integer_hash(digits: &str, negative: bool) -> i32 {
     let hash = to_words(digits).iter().rev().fold(0i32, |h, w| h.wrapping_mul(31).wrapping_add(*w as i32));

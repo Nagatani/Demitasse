@@ -501,6 +501,8 @@ pub enum ExprKind {
     MethodRef {
         target: Vec<String>,
         method: String,
+        /// `"abc"::length` のように、名前で書けない対象
+        receiver: Option<Box<Expr>>,
     },
     NewObject {
         class_name: String,
