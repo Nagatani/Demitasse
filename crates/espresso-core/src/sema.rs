@@ -13599,7 +13599,9 @@ impl Analyzer {
             } else {
                 let args: Vec<Expr> =
                     param_names.iter().map(|p| Expr { kind: ExprKind::Ident(p.clone()), span }).collect();
-                if matches!(class_name.as_str(), "StringBuilder" | "StringBuffer") {
+                if matches!(class_name.as_str(), "StringBuilder" | "StringBuffer")
+                    && !self.class_name_to_id.contains_key(&class_name)
+                {
                     let init = args.into_iter().next().map(Box::new);
                     let body = LambdaBody::Expr(Box::new(Expr { kind: ExprKind::NewStringBuilder { init }, span }));
                     return self.analyze_lambda(&param_names, &[], &body, refined_expected, span);
@@ -15050,7 +15052,7 @@ fn type_ann_of_name(name: &str) -> TypeAnn {
         "Boolean" => TypeAnn::BoxedBoolean,
         "String" => TypeAnn::String,
         "Object" => TypeAnn::Object,
-        "StringBuilder" => TypeAnn::StringBuilder,
+        "StringBuilder" | "StringBuffer" => TypeAnn::StringBuilder,
         "List" | "ArrayList" => TypeAnn::List,
         "Set" => TypeAnn::Set,
         "Map" => TypeAnn::Map,
