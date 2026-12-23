@@ -221,7 +221,9 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
             span::mark_file(&mut tokens, files.len() + 1);
         }
         let prelude = Parser::new(tokens).parse_program()?;
-        for class in prelude.classes {
+        for mut class in prelude.classes {
+            // クラスを書かない形でも、標準ライブラリのクラスは利用者のファイルの内部クラスではない
+            class.is_static_nested = true;
             if !merged.classes.iter().any(|c| c.name == class.name) {
                 merged.classes.push(class);
             }

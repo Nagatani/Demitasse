@@ -20580,6 +20580,98 @@ class Main {
 "#,
         expected_output: "{2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47}\n15\n2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 \n",
     },
+    PositiveCase {
+        name: "issue166_logger",
+        source: r#"
+import java.util.logging.*;
+
+static final Logger LOG = Logger.getLogger("app");
+
+class Out extends Handler {
+
+    @Override public void publish(LogRecord r) {
+        IO.println(r.getLevel() + " " + r.getMessage() + " " + r.getLoggerName() + " " + r.getThrown());
+    }
+
+    @Override public void flush() {}
+
+    @Override public void close() {}
+
+}
+
+static void work() {
+    LOG.warning("static");
+    LOG.log(Level.SEVERE, "x", new RuntimeException("e"));
+}
+
+void main() {
+
+    LOG.setUseParentHandlers(false);
+
+    LOG.addHandler(new Out());
+
+    LOG.info("start");
+    LOG.fine("hidden");
+    work();
+
+    LOG.setLevel(Level.ALL);
+    LOG.fine("shown");
+
+    IO.println(LOG.getHandlers().length + " " + LOG.isLoggable(Level.FINEST) + " " + (LOG == Logger.getLogger("app")));
+
+}
+"#,
+        expected_output: "INFO start app null\nWARNING static app null\nSEVERE x app java.lang.RuntimeException: e\nFINE shown app null\n1 true true\n",
+    },
+    PositiveCase {
+        name: "issue166_others",
+        source: r#"
+import java.math.*;
+
+import java.util.concurrent.atomic.*;
+
+import java.util.logging.*;
+
+import java.time.*;
+
+import java.time.temporal.*;
+
+static AtomicInteger make() {
+    return new AtomicInteger(3);
+}
+
+static Object[] all() {
+    return new Object[] { new AtomicInteger(1), new AtomicLong(2), new AtomicBoolean(true), new MathContext(3) };
+}
+
+static class Res implements AutoCloseable {
+    public void close() {
+        IO.println("close");
+    }
+}
+
+static void res() {
+    try (var r = new Res()) {
+        IO.println("body");
+    }
+}
+
+void main() {
+
+    IO.println(make().incrementAndGet());
+
+    for (Object o : all()) IO.println(o + " " + o.getClass().getSimpleName());
+
+    IO.println(new BigDecimal("1.23456").round(new MathContext(3)) + " " + BigDecimal.ONE.divide(new BigDecimal(3), MathContext.DECIMAL32));
+
+    IO.println(LocalDate.of(2026, 1, 31).with(TemporalAdjusters.firstDayOfNextMonth()));
+
+    res();
+
+}
+"#,
+        expected_output: "4\n1 AtomicInteger\n2 AtomicLong\ntrue AtomicBoolean\nprecision=3 roundingMode=HALF_UP MathContext\n1.23 0.3333333\n2026-02-01\nbody\nclose\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -31643,6 +31735,48 @@ class Main {
     public static void main(String[] args) {
         new BitSet().flip(1,2,3);
     }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue166_abstract",
+        source: r#"
+import java.util.logging.*;
+
+void main() {
+    Handler h = new Handler();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue166_inner",
+        source: r#"
+class A {}
+
+static void f() {
+    new A();
+}
+
+void main() {
+    f();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue166_level",
+        source: r#"
+import java.util.logging.*;
+
+void main() {
+    Level l = new Level();
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue166_noimport",
+        source: r#"
+void main() {
+    Logger l = Logger.getLogger("a");
 }
 "#,
     },
