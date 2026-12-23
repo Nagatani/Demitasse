@@ -60,6 +60,7 @@ pub(crate) fn dispatch_util_extra(
                     return Some(Ok(Value::str(String::from_utf8_lossy(&bytes).into_owned())));
                 }
                 Some(Value::Str(s)) => return Some(Ok(Value::str((**s).clone()))),
+                Some(Value::StringBuilder(text)) => return Some(Ok(Value::str(text.borrow().clone()))),
                 _ => return Some(Ok(Value::str(String::new()))),
             }
         }

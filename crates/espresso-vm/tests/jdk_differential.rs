@@ -20226,6 +20226,134 @@ class Main {
 "#,
         expected_output: "x1\nx2\nok3\nIllegalStateException\n",
     },
+    PositiveCase {
+        name: "issue157_basic",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        StringBuffer s=new StringBuffer("Hello");
+        s.append(" ").append(1).append('c').append(2.5).append(true).append((Object)null);
+        System.out.println(s);
+        System.out.println(s.length());
+        System.out.println(s.charAt(1));
+        System.out.println(s.indexOf("l"));
+        System.out.println(s.lastIndexOf("l"));
+        System.out.println(s.substring(2));
+        System.out.println(s.substring(1,3));
+        s.insert(0,"[").replace(1,3,"XY").deleteCharAt(0).delete(0,1).setCharAt(0,'z');
+        System.out.println(s);
+        System.out.println(s.reverse());
+        System.out.println(s.toString().equals("a"));
+        System.out.println(s.equals(s));
+        System.out.println(s.isEmpty());
+        s.setLength(2);
+        System.out.println(s);
+        System.out.println(new StringBuffer().append("a").compareTo(new StringBuffer("b")));
+        System.out.println(new StringBuffer(16).length());
+        System.out.println("x"+new StringBuffer("y"));
+        try{
+            s.deleteCharAt(9);
+        }catch(StringIndexOutOfBoundsException e){
+            System.out.println("範囲外");
+        }
+        StringBuffer z=null;
+        try{
+            z.append("a");
+        }catch(NullPointerException e){
+            System.out.println("null");
+        }
+    }
+}
+"#,
+        expected_output: "Hello 1c2.5truenull\n19\ne\n2\n18\nllo 1c2.5truenull\nel\nzllo 1c2.5truenull\nlluneurt5.2c1 ollz\nfalse\ntrue\nfalse\nll\n-1\n0\nxy\n範囲外\nnull\n",
+    },
+    PositiveCase {
+        name: "issue157_own",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class StringBuffer{
+    int n;
+    StringBuffer(int n){
+        this.n=n;
+    }
+    int size(){
+        return n;
+    }
+    public String toString(){
+        return "own"+n;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        StringBuffer b=new StringBuffer(3);
+        System.out.println(b.size());
+        System.out.println(b);
+        System.out.println(b instanceof StringBuffer);
+        Function<Integer,StringBuffer> f=StringBuffer::new;
+        System.out.println(f.apply(5).size());
+        System.out.println(new StringBuilder("k").append(b));
+    }
+}
+"#,
+        expected_output: "3\nown3\ntrue\n5\nkown3\n",
+    },
+    PositiveCase {
+        name: "issue157_usage",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static StringBuffer f=new StringBuffer("f");
+    static void add(StringBuffer s,int i){
+        s.append(i).append(",");
+    }
+    static StringBuffer make(String s){
+        return new StringBuffer(s).append(1);
+    }
+    public static void main(String[] args) {
+        StringBuffer a=new StringBuffer();
+        for(int i=0;i<3;i++) add(a,i);
+        System.out.println(a);
+        System.out.println(f.append("!"));
+        System.out.println(make("q").reverse());
+        final StringBuffer[] arr={new StringBuffer("p"),new StringBuffer("r")};
+        arr[0].append(arr[1]);
+        System.out.println(arr[0]);
+        List<StringBuffer> l=new ArrayList<>();
+        l.add(a);
+        for(StringBuffer b:l) b.append("-");
+        System.out.println(l);
+        System.out.println(a);
+        Function<String,StringBuffer> g=StringBuffer::new;
+        Supplier<StringBuffer> h=StringBuffer::new;
+        System.out.println(g.apply("abc").reverse());
+        System.out.println(h.get().append(1));
+        var v=new StringBuffer("v");
+        System.out.println(v.append(v));
+        StringBuilder sb=new StringBuilder("b");
+        sb.append(new StringBuffer("f"));
+        System.out.println(sb+" "+new String(new StringBuffer("n"))+"abc".contentEquals(new StringBuffer("abc")));
+    }
+}
+"#,
+        expected_output: "0,1,2,\nf!\n1q\npr\n[0,1,2,-]\n0,1,2,-\ncba\n1\nvv\nbf ntrue\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -31083,6 +31211,99 @@ class A extends Exception{
 
 class Main {
     public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue157_assign",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        StringBuffer s="a";
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue157_nomethod",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        new StringBuffer("a").foo();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue157_ownno",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class StringBuffer{
+    int n;
+    StringBuffer(int n){
+        this.n=n;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        StringBuffer s=new StringBuffer("a");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue157_plus",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        StringBuffer s=new StringBuffer();
+        s+="a";
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue157_tostr",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        String t=new StringBuffer("a");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue157_uninit",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        StringBuffer s;
+        s.append(1);
     }
 }
 "#,

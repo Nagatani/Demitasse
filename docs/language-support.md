@@ -64,5 +64,6 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 次の細かな動作は、学習用途では影響が小さいため、JDK と違うままにしています。
 
 - **`ArrayStoreException`**: `Object[] o = new String[1]; o[0] = 1;` のような代入は、例外にならず成功します（すべての配列への代入が遅くなるため、調べていません）。
+- **`StringBuffer`**: `StringBuilder` と同じものとして扱います。`StringBuilder` 型の変数に代入してもエラーにならず、`getClass()` では `StringBuilder` と表示します。
 - **`HashMap` の `loadFactor`**: 無視します。0.75 以外を指定すると、表示の順序が JDK と違うことがあります。
 - **ラムダ式の中での対話入力**: Stream や `forEach` に渡したラムダ式の中では、`Scanner` などで入力を待てません。先に変数へ読み込んでください。

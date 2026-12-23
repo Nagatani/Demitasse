@@ -5719,7 +5719,9 @@ impl Parser {
             TokenKind::Ident(ref s) if s == "Map" || s == "HashMap" || s == "ConcurrentHashMap" || s == "ConcurrentMap" || s == "Hashtable" || s == "LinkedHashMap" || s == "TreeMap" || s == "EnumMap" || s == "SortedMap" || s == "NavigableMap" || s == "SequencedMap" => Some(TypeAnn::Map),
             TokenKind::Ident(ref s) if s == "Optional" => Some(TypeAnn::Optional),
             TokenKind::Ident(ref s) if s == "Stream" || s == "IntStream" || s == "LongStream" || s == "DoubleStream" => Some(TypeAnn::Stream),
-            TokenKind::Ident(ref s) if s == "StringBuilder" => Some(TypeAnn::StringBuilder),
+            // スレッドがないので、`StringBuffer` は `StringBuilder` と同じものとして扱う
+            TokenKind::Ident(ref s) if s == "StringBuffer" && self.user_defined_types.contains(s) => Some(TypeAnn::Named(s.clone())),
+            TokenKind::Ident(ref s) if s == "StringBuilder" || s == "StringBuffer" => Some(TypeAnn::StringBuilder),
             TokenKind::Ident(ref s) if s == "Predicate" => Some(TypeAnn::Predicate),
             TokenKind::Ident(ref s) if s == "Function" => Some(TypeAnn::Function),
             TokenKind::Ident(ref s) if s == "BiFunction" => Some(TypeAnn::BiFunction),
