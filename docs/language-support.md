@@ -88,6 +88,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
 | `ZonedDateTime` の表示 | `+09:00` のような時差を表示しません |
+| `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |

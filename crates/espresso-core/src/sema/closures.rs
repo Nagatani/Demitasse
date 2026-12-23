@@ -277,7 +277,11 @@ impl Analyzer {
         let Some(&cid) = self.class_name_to_id.get(name) else { return };
         let Some(local) = self.anon_classes.get(&cid).cloned() else { return };
         if let Some(host) = self.current_nest_host.clone() {
-            self.classes[cid as usize].nest_host = host;
+            // 中に書かれたクラスも、同じ一番外側のクラスに属する
+            let old = std::mem::replace(&mut self.classes[cid as usize].nest_host, host.clone());
+            for class in self.classes.iter_mut().filter(|c| c.nest_host == old) {
+                class.nest_host.clone_from(&host);
+            }
         }
         self.inherit_captures(cid, &local);
         let diagnostics = self.diagnostics.len();

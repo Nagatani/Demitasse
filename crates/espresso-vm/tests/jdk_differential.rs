@@ -22233,6 +22233,328 @@ void main() {
 "#,
         expected_output: "pochiP[x=1]B\n3\n13\n",
     },
+    PositiveCase {
+        name: "issue171_cast_type_param",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    @SuppressWarnings("unchecked") static <T> T conv(Object o, Class<T> t) {
+        if (t == String.class) return (T) String.valueOf(o);
+        return (T) Integer.valueOf((String) o);
+    }
+
+    @SuppressWarnings("unchecked") static <T> T text() {
+        return (T) "abc";
+    }
+
+    @SuppressWarnings("unchecked") static <T> T num() {
+        Integer x = 5;
+        return (T) x;
+    }
+
+    @SuppressWarnings("unchecked") static <T> T list() {
+        List<String> p = new ArrayList<>(List.of("a"));
+        return (T) p;
+    }
+
+    @SuppressWarnings("unchecked") static <T> T arr() {
+        return (T) new int[3];
+    }
+
+    @SuppressWarnings("unchecked") static <T> T map() {
+        Map<String, Integer> m = new TreeMap<>();
+        m.put("k", 1);
+        return (T) m;
+    }
+
+    @SuppressWarnings("unchecked") static <T> T flag() {
+        Boolean b = true;
+        return (T) b;
+    }
+
+    @SuppressWarnings("unchecked") static <T> T first(Object[] a) {
+        return (T) a[0];
+    }
+
+    @SuppressWarnings("unchecked") static <T extends Number> T half(int n) {
+        Integer x = n / 2;
+        return (T) x;
+    }
+
+    static class Box<T> {
+        @SuppressWarnings("unchecked") T get() {
+            String s = "hello";
+            return (T) s;
+        }
+    }
+
+    public static void main(String[] args) {
+
+        System.out.println(conv("5", String.class) + "/" + conv("5", Integer.class));
+
+        String s = Main.<String>text();
+        System.out.println(s);
+        int i = Main.<Integer>num();
+        System.out.println(i + 1);
+
+        List<String> l = Main.<List<String>>list();
+        System.out.println(l.get(0));
+        System.out.println(new Box<String>().get().length());
+
+        System.out.println(Main.<Integer>half(10));
+        int[] a = Main.<int[]>arr();
+        System.out.println(a.length);
+        System.out.println(Main.<Map<String, Integer>>map());
+
+        Boolean b = Main.<Boolean>flag();
+        System.out.println(b);
+        System.out.println(first(new Object[] {"x", 1}).getClass().getSimpleName());
+
+    }
+
+}
+"#,
+        expected_output: "5/5\nabc\n6\na\n5\n5\n3\n{k=1}\ntrue\nString\n",
+    },
+    PositiveCase {
+        name: "issue171_compact_modifiers",
+        source: r#"
+private static class A {
+    int x = 1;
+}
+
+protected class B {
+    int y = 2;
+}
+
+private record R(int z) {}
+
+private enum E {
+    Q }
+
+static interface I {
+    int f();
+}
+
+void main() {
+    I i = () -> 5;
+    IO.println(new A().x + new B().y + " " + new R(3) + E.Q + i.f());
+}
+"#,
+        expected_output: "3 R[z=3]Q5\n",
+    },
+    PositiveCase {
+        name: "issue171_local_annotation",
+        source: r#"
+import java.util.function.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        @FunctionalInterface
+        interface Calc {
+            int f(int a, int b);
+            default int twice(int a) {
+                return f(a, a);
+            }
+        }
+
+        Calc add = (a, b) -> a + b;
+        System.out.println(add.f(1, 2) + " " + add.twice(4));
+
+        @FunctionalInterface interface Conv<F, T> {
+            T to(F from);
+        }
+
+        Conv<String, Integer> c = Integer::parseInt;
+        System.out.println(c.to("12") + 1);
+
+        @Deprecated class Old {
+            int x = 1;
+        }
+        System.out.println(new Old().x);
+
+        for (int i = 0; i < 1; i++) {
+            @FunctionalInterface interface G {
+                void go();
+            }
+            G g = () -> System.out.println("go");
+            g.go();
+        }
+
+    }
+
+}
+"#,
+        expected_output: "3 8\n13\n1\ngo\n",
+    },
+    PositiveCase {
+        name: "issue171_local_private",
+        source: r#"
+class Main {
+
+    private int secret = 9;
+
+    void inst() {
+        class Q {
+            private int k = secret;
+            class W {
+                int z = k + secret;
+            }
+            int go() {
+                return new W().z;
+            }
+        }
+        System.out.println(new Q().go());
+    }
+
+    public static void main(String[] args) {
+
+        class O {
+            private String f = "o";
+            class I {
+                private int n = 2;
+                void g() {
+                    System.out.println(f + O.this.f);
+                    hid();
+                }
+            }
+            private void hid() {
+                System.out.println("hid");
+            }
+            void h() {
+                I i = new I();
+                i.g();
+                System.out.println(i.n);
+            }
+        }
+
+        new O().h();
+
+        class S {
+            private final String n;
+            private S(B b) {
+                n = b.name;
+            }
+            static class B {
+                private String name;
+                B name(String s) {
+                    name = s;
+                    return this;
+                }
+                S build() {
+                    return new S(this);
+                }
+            }
+        }
+
+        S s = new S.B().name("x").build();
+        System.out.println(s.n);
+
+        class A {
+            private int x = 1;
+        }
+        class C {
+            private int y = new A().x;
+        }
+        System.out.println(new C().y);
+
+        new Main().inst();
+        Runnable r = () -> {
+            class L {
+                private int v = 6;
+                class M {
+                    int w = v;
+                }
+            }
+            System.out.println(new L().v);
+        };
+        r.run();
+
+    }
+
+}
+"#,
+        expected_output: "oo\nhid\n2\nx\n1\n18\n6\n",
+    },
+    PositiveCase {
+        name: "issue171_local_private_other",
+        source: r#"
+class Helper {
+
+    int run() {
+
+        class Node {
+            private int v;
+            private Node next;
+            static class Maker {
+                static int zero() {
+                    return 0;
+                }
+            }
+            Node(int v) {
+                this.v = v;
+            }
+        }
+
+        Node a = new Node(1);
+        a.next = new Node(2 + Node.Maker.zero());
+        return a.v + a.next.v;
+
+    }
+
+}
+
+record R(int n) {
+    int f() {
+        class T {
+            private int q = n;
+            class U {
+                int g() {
+                    return q;
+                }
+            }
+        }
+        return new T().new U().g();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new Helper().run() + " " + new R(7).f());
+    }
+}
+"#,
+        expected_output: "3 7\n",
+    },
+    PositiveCase {
+        name: "issue171_nested_same_main",
+        source: r#"
+class Main {
+
+    private static class Tool {
+        static int f() {
+            return 1;
+        }
+    }
+
+    protected static class Other {
+    }
+
+    public static void main(String[] args) {
+        System.out.println(Tool.f());
+    }
+
+}
+
+class App {
+}
+"#,
+        expected_output: "1\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -33398,6 +33720,182 @@ class Main {
     public static void main(String[] args) {
     }
 
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_cast_bound",
+        source: r#"
+class Main {
+
+    static <T extends Number> T f() {
+        return (T) "a";
+    }
+
+    public static void main(String[] args) {
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_cast_int",
+        source: r#"
+class Main {
+
+    static <T> T f() {
+        return (T) 5;
+    }
+
+    public static void main(String[] args) {
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_dup_app",
+        source: r#"
+class App {
+    public static void main(String[] a) {}
+}
+
+class App {
+    public static void main(String[] a) {}
+}
+
+class Main {
+    public static void main(String[] a) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_dup_compact",
+        source: r#"
+class A {}
+
+class A {}
+
+void main() {}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_dup_kind",
+        source: r#"
+record A(int x) {}
+
+enum A {
+    B }
+
+class Main {
+    public static void main(String[] a) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_dup_main",
+        source: r#"
+class Main {
+    public static void main(String a) {}
+}
+
+class Main {
+    public static void main(String[] a) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_local_functional",
+        source: r#"
+import java.util.function.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        @FunctionalInterface interface C {
+            int f();
+            int g();
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_private_other",
+        source: r#"
+class A {
+    private int x;
+    class I {
+        private int y;
+    }
+}
+
+class Main {
+    public static void main(String[] a) {
+        System.out.println(new A().x);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_private_other_local",
+        source: r#"
+class A {
+    private int x;
+}
+
+class Main {
+    public static void main(String[] a) {
+        class L {
+            int f() {
+                return new A().x;
+            }
+        }
+        System.out.println(new L().f());
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_top_private",
+        source: r#"
+private class Dog {}
+
+class Main {
+    public static void main(String[] a) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_top_private_record",
+        source: r#"
+private record Dog(int x) {}
+
+class Main {
+    public static void main(String[] a) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_top_protected",
+        source: r#"
+protected interface Dog {}
+
+class Main {
+    public static void main(String[] a) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue171_top_static",
+        source: r#"
+static class Dog {}
+
+class Main {
+    public static void main(String[] a) {}
 }
 "#,
     },

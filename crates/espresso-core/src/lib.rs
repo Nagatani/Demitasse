@@ -119,6 +119,7 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
         methods: Vec::new(),
         classes: Vec::new(),
         public_top_level_types: Vec::new(),
+        top_level_types: Vec::new(),
         is_compact_source: false,
         local_classes: Vec::new(),
         read_only_vars: Vec::new(),
@@ -183,6 +184,16 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
                             all_errors.push(if multi { diag.with_file(filename) } else { diag });
                         }
                     }
+                }
+                for (name, span) in &prog.top_level_types {
+                    if merged.top_level_types.iter().any(|(n, _)| n == name) {
+                        let diag = Diagnostic::type_err(format!("クラス / record '{name}' が重複定義されています"), *span);
+                        all_errors.push(match filename_opt.filter(|_| multi) {
+                            Some(f) => diag.with_file(f),
+                            None => diag,
+                        });
+                    }
+                    merged.top_level_types.push((name.clone(), *span));
                 }
                 merged.globals.extend(prog.globals);
                 merged.static_inits.extend(prog.static_inits);
