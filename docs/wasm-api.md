@@ -37,7 +37,7 @@ Wasm バイナリを非同期に読み込み・初期化します。`EspressoSes
 | --- | --- | --- |
 | `source` | `string` | Java ソースコード |
 | `max_steps` | `number` (`u32`) | 最大実行命令数。`0` を指定するとデフォルト `1_000_000` が適用される |
-| `rng_seed` | `number \| null \| undefined` | 乱数シード（`Math.random()` / `Random` 向け）。省略または `null` でデフォルト |
+| `rng_seed` | `number \| null \| undefined` | 乱数シード（`Math.random()` / `Random` 向け）。省略または `null` では、毎回同じ既定のシードを使う |
 
 ### `EspressoSession.from_files(names, sources, max_steps, rng_seed?)`
 
@@ -54,7 +54,7 @@ Wasm バイナリを非同期に読み込み・初期化します。`EspressoSes
 
 ### `session.set_limits(max_steps, max_call_depth, max_array_length, max_output_bytes?) : void`
 
-VM の各種上限をホスト側から変更します（`0` または省略した項目は現在の設定を維持します）。デフォルトは `max_steps = 1_000_000`、`max_call_depth = 8_192`、`max_array_length = 10_000_000`、`max_output_bytes = 16_777_216`（16 MiB）です。
+VM の各種上限をホスト側から変更します（`0` または省略した項目は現在の設定を維持します）。`max_steps` は `BigInt` で渡します（例: `session.set_limits(2_000_000n, 0, 0)`）。`number` を渡すと、JavaScript の `TypeError` になります。デフォルトは `max_steps = 1_000_000`、`max_call_depth = 8_192`、`max_array_length = 10_000_000`、`max_output_bytes = 16_777_216`（16 MiB）です。
 
 出力サイズ（`stdout` + `stderr` の UTF-8 合計バイト数）が `max_output_bytes` を超えると、上限（UTF-8 文字境界）までの出力を保持した状態で実行を停止し、`status: "runtime_error"`（`error.exception: "OutputLimitExceeded"`）を返します。
 
@@ -108,7 +108,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 
 ### 2. 入力待ち (`waiting_input`)
 
-`IO.readln()` または `IO.readln(prompt)` で一時停止した状態です。
+`IO.readln()` や、`System.in` を読む `Scanner` などで一時停止した状態です。
 
 ```json
 {
@@ -119,7 +119,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 }
 ```
 
-- プロンプトなしの `IO.readln()` の場合、`prompt` は `null` になります。
+- `prompt` に文字列が入るのは `IO.readln(prompt)` だけです。それ以外では `null` になります。
 
 ### 3. コンパイルエラー (`compile_error`)
 
@@ -132,10 +132,11 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
     {
       "kind": "type",
       "label": "型エラー",
-      "file": "Main.java",
+      "file": null,
       "line": 5,
       "column": 12,
-      "message": "型が一致しません。変数 'x' には int 型が必要ですが、String 型が渡されました"
+      "message": "型が一致しません。変数 'x' には int 型が必要ですが、String 型が渡されました",
+      "exception": null
     }
   ]
 }
@@ -170,7 +171,7 @@ Wasm 側のセッションメモリを解放します。解放後のインスタ
 | --- | --- | --- |
 | `kind` | `"lex" \| "parse" \| "type" \| "runtime"` | 機械判定用のエラー種別 |
 | `label` | `string` | 日本語ラベル（`"字句エラー"`, `"構文エラー"`, `"型エラー"`, `"実行時エラー"`） |
-| `file` | `string \| null` | 複数ファイル実行時のエラー発生ファイル名（単一ファイルや実行時エラー時は `null` の場合あり） |
+| `file` | `string \| null` | 複数ファイル実行時に、エラーが起きたファイル名。入るのは字句エラーと構文エラーだけで、型エラー・実行時エラーと、単一ファイルのときは `null` |
 | `line` | `number` | 1 始まりの行番号（不明時は `0`） |
 | `column` | `number` | 1 始まりの列番号 |
 | `message` | `string` | 日本語のエラーメッセージ |

@@ -2,9 +2,12 @@
 
 プログラミング入門者向けの **Java 25 サブセットをブラウザ上で高速・軽量にコンパイル＆実行できる Wasm ベースの実行環境** です。
 
-- **軽量・高速起動**: Rust 製カスタムコンパイラ＋スタックマシン VM（Wasm 約 850 KB）
+- **軽量・高速起動**: Rust 製カスタムコンパイラ＋スタックマシン VM（Wasm 約 1.9 MB、gzip 圧縮時 約 720 KB）
 - **教育向けの安全設計**: 命令数上限・再帰深さ上限による無限ループ/無限再帰の安全停止、分かりやすい日本語エラー表示
 - **対話 I/O・複数ファイル対応**: `IO.readln()` の Yield/Resume 実行と、複数 `.java` ファイルの同時コンパイルに対応
+- **JDK 25 との比較で確認**: [Java 入門書](https://github.com/Nagatani/techbook-java-primer)の第1〜13章のコードが、スレッド・ファイル・乱数を使うものを除いて JDK 25 と同じ結果になることを確認しています
+
+ビルド済みのパッケージは [GitHub Releases](https://github.com/Nagatani/Espresso/releases) から、動作は[プレイグラウンド](https://nagatani.github.io/Espresso/)で試せます。
 
 ## かんたんな使い方（Wasm）
 
@@ -54,5 +57,6 @@ python3 -m http.server 8080 --directory web
 
 - **[Wasm 組み込みガイド](docs/wasm-integration.md)** — 他アプリ（素の JS / Vite / React / Web Worker）への導入手順、対話 I/O・複数ファイル実行・メモリ管理
 - **[Wasm API リファレンス](docs/wasm-api.md)** — `EspressoSession` の全メソッド、引数、レスポンス JSON・エラー診断スキーマ（TypeScript 型定義付き）
-- **[サポート言語仕様・標準ライブラリ一覧](docs/language-support.md)** — 対応している Java 25 構文・標準 API とスコープ外機能
-- **[アーキテクチャ・開発ガイド](docs/architecture.md)** — ワークスペース構成、コンパイル/VM パイプライン、CLI 実行方法
+- **[サポート言語仕様・標準ライブラリ一覧](docs/language-support.md)** — 対応している Java 25 構文・標準 API、対応しないもの、JDK との違い
+- **[対応範囲の決め方](docs/support-policy.md)** — どこまで対応するかの基準と、確かめ方
+- **[アーキテクチャ・開発ガイド](docs/architecture.md)** — ワークスペース構成、コンパイル/VM パイプライン、CLI 実行方法、リリース手順

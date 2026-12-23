@@ -24,6 +24,7 @@ SKIPPED = {
     "sample-code/chapter11/11-11": "Thread",
     "sample-code/chapter11/11-12": "ExecutorService",
     "sample-code/chapter13/13-03": "ファイルの読み書き",
+    "sample-code/chapter13/13-08": "乱数を使うので、実行するたびに結果が変わる",
 }
 
 
