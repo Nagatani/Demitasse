@@ -225,10 +225,6 @@ impl Analyzer {
         if !self.classes[cid as usize].is_interface {
             return;
         }
-        // 標準のインターフェースを継承しているものは、そちらのメソッドを数えられない
-        if self.ancestors(cid).into_iter().any(|c| !self.classes[c as usize].builtin_interfaces.is_empty()) {
-            return;
-        }
         let info = &self.classes[cid as usize];
         let mut names = HashSet::new();
         for (name, overloads) in &info.methods {

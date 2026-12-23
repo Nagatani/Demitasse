@@ -4604,6 +4604,14 @@ impl Vm {
                         None => Value::Null,
                     }
                 }
+                (Some(receiver @ Value::Closure(_)), _) => {
+                    match args.get(2).and_then(Value::as_int).and_then(|id| u16::try_from(id).ok()) {
+                        Some(func_id) => {
+                            Value::Closure(Rc::new(ClosureValue::Method { receiver: receiver.clone(), func_id }))
+                        }
+                        None => receiver.clone(),
+                    }
+                }
                 _ => Value::Null,
             });
         }

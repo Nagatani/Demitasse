@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use crate::exceptions::{index_of, is_subtype, BUILTIN_EXCEPTIONS};
 use std::fmt;
 
 thread_local! {
@@ -297,7 +298,7 @@ impl ElemType {
             | Type::StringBuilder
             | Type::BiFunction(_, _, _)
             | Type::BiConsumer(_, _)
-            | Type::Exception => Self::Nested(NestedType::of(ty)),
+            | Type::Exception(_) => Self::Nested(NestedType::of(ty)),
             Type::Void | Type::Null | Type::Error => return None,
         })
     }
@@ -429,8 +430,8 @@ pub enum Type {
     Comparator(ElemType),
     /// 汎用クロージャ（型推論前や Runnable 等）
     Runnable,
-    /// catch ブロック内の例外オブジェクト
-    Exception,
+    /// 組み込み例外（`exceptions::BUILTIN_EXCEPTIONS` での位置）
+    Exception(u8),
     Void,
     /// `null` リテラルの型（参照型に代入可能）
     Null,
@@ -439,6 +440,13 @@ pub enum Type {
 }
 
 impl Type {
+    pub const THROWABLE: Type = Type::Exception(0);
+
+    /// 組み込み例外 `name` の型
+    pub fn exception(name: &str) -> Option<Type> {
+        index_of(name).map(|i| Type::Exception(i as u8))
+    }
+
     pub fn is_numeric(self) -> bool {
         matches!(self, Type::Int | Type::Long | Type::Float | Type::Double | Type::Char)
     }
@@ -483,7 +491,7 @@ impl Type {
                 | Type::Supplier(_)
                 | Type::Comparator(_)
                 | Type::Runnable
-                | Type::Exception
+                | Type::Exception(_)
         )
     }
 
@@ -512,6 +520,9 @@ impl Type {
         if self == target || target == Type::Object && self != Type::Void {
             return true;
         }
+        if let (Type::Exception(a), Type::Exception(b)) = (self, target) {
+            return is_subtype(BUILTIN_EXCEPTIONS[a as usize].name, BUILTIN_EXCEPTIONS[b as usize].name);
+        }
         matches!(
             (self, target),
             (Type::Int, Type::Long | Type::Float | Type::Double)
@@ -519,7 +530,7 @@ impl Type {
                 | (Type::Float, Type::Double)
                 | (Type::Char, Type::Int | Type::Long | Type::Float | Type::Double)
                 | (Type::Null, Type::String)
-                | (Type::Null, Type::Class(_) | Type::Exception)
+                | (Type::Null, Type::Class(_) | Type::Exception(_))
                 | (Type::Null, Type::Builtin(_))
                 | (Type::Null, Type::Array(_, _))
                 | (Type::Null, Type::List(_))
@@ -580,7 +591,7 @@ impl Type {
             Type::Supplier(t) => format!("Supplier<{}>", t.display_name()),
             Type::Comparator(t) => format!("Comparator<{}>", t.display_name()),
             Type::Runnable => "Runnable".to_string(),
-            Type::Exception => "Exception".to_string(),
+            Type::Exception(i) => BUILTIN_EXCEPTIONS[i as usize].name.to_string(),
             Type::Void => "void".to_string(),
             Type::Null => "null".to_string(),
             Type::Error => "<unknown>".to_string(),

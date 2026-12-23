@@ -15705,6 +15705,634 @@ class Main {
 "#,
         expected_output: "[1]\n[2, null]true\n[1, 5]\n[[1.5]]\n[[x]]\n1\n1\n[][s]\n[4]\n",
     },
+    PositiveCase {
+        name: "issue145_cmp_anon",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface Rank<T> extends Comparator<T> {
+    default int twice(T a,T b){
+        return compare(a,b)*2;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Rank<Integer> r=new Rank<Integer>(){
+            public int compare(Integer a,Integer b){
+                return b-a;
+            }
+        };
+        List<Integer> l=new ArrayList<>(List.of(1,3,2));
+        l.sort(r);
+        System.out.println(l);
+        System.out.println(r.twice(1,2));
+        System.out.println(l.stream().sorted(r.reversed()).toList());
+        System.out.println(l.stream().max(r).get());
+    }
+}
+"#,
+        expected_output: "[3, 2, 1]\n2\n[1, 2, 3]\n1\n",
+    },
+    PositiveCase {
+        name: "issue145_cmp_basic",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface Rank<T> extends Comparator<T> {
+    default String name(){
+        return "rank";
+    }
+}
+
+class ByLen implements Rank<String> {
+    public int compare(String a,String b){
+        return a.length()-b.length();
+    }
+    public String name(){
+        return "len";
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        ByLen c=new ByLen();
+        System.out.println(c.compare("a","bbb"));
+        List<String> l=new ArrayList<>(List.of("ccc","a","bb"));
+        l.sort(c);
+        System.out.println(l);
+
+        Rank<String> r=(a,b)->b.compareTo(a);
+        l.sort(r);
+        System.out.println(l);
+        Collections.sort(l,c);
+        System.out.println(l);
+        l.sort(c.reversed());
+        System.out.println(l);
+
+        System.out.println(r.name());
+        Comparator<String> up=r;
+        System.out.println(up.compare("a","b"));
+    }
+}
+"#,
+        expected_output: "-2\n[a, bb, ccc]\n[ccc, bb, a]\n[a, bb, ccc]\n[ccc, bb, a]\nrank\n1\n",
+    },
+    PositiveCase {
+        name: "issue145_cmp_concrete",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface StrCmp extends Comparator<String> {
+}
+
+class Main {
+    public static void main(String[] args) {
+        StrCmp c=(a,b)->a.length()-b.length();
+        TreeSet<String> s=new TreeSet<>(c);
+        s.add("bbb");
+        s.add("a");
+        s.add("cc");
+        System.out.println(s);
+        TreeMap<String,Integer> t=new TreeMap<>(c);
+        t.put("zz",1);
+        t.put("y",2);
+        System.out.println(t);
+        System.out.println(c.thenComparing(Comparator.naturalOrder()).compare("ab","aa"));
+
+        PriorityQueue<String> q=new PriorityQueue<>(c);
+        q.add("xxx");
+        q.add("x");
+        System.out.println(q.poll());
+    }
+}
+"#,
+        expected_output: "[a, cc, bbb]\n{y=2, zz=1}\n1\nx\n",
+    },
+    PositiveCase {
+        name: "issue145_cmp_def",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface K<T> extends Comparator<T> {
+    int key(T t);
+    @Override default int compare(T a,T b){
+        return key(a)-key(b);
+    }
+    default Comparator<T> desc(){
+        return reversed();
+    }
+}
+
+class K2 implements K<String> {
+    public int key(String s){
+        return -s.length();
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        K<String> k=s->s.length();
+        List<String> l=new ArrayList<>(List.of("ccc","a","bb"));
+        l.sort(k);
+        System.out.println(l);
+        l.sort(k.reversed());
+        System.out.println(l);
+        System.out.println(k.desc().compare("a","bb"));
+        K2 z=new K2();
+        l.sort(z);
+        System.out.println(l);
+        Collections.sort(l,z.desc());
+        System.out.println(l);
+    }
+}
+"#,
+        expected_output: "[a, bb, ccc]\n[ccc, bb, a]\n1\n[ccc, bb, a]\n[a, bb, ccc]\n",
+    },
+    PositiveCase {
+        name: "issue145_exc_over",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+class A{
+    void f(Exception e){
+        System.out.println("A.E");
+    }
+}
+class B extends A{
+    void f(RuntimeException e){
+        System.out.println("B.R");
+    }
+    @Override void f(Exception e){
+        System.out.println("B.E");
+    }
+}
+
+class C{
+    C(String s,Throwable t){
+        System.out.println("ST");
+    }
+    C(String s,Exception t){
+        System.out.println("SE");
+    }
+}
+
+class Main {
+    static String k(Throwable t){
+        return "T";
+    }
+    static String k(Object o){
+        return "O";
+    }
+    public static void main(String[] args){
+        A a=new B();
+        a.f(new RuntimeException());
+        B b=new B();
+        b.f(new RuntimeException());
+        b.f(new Exception());
+        new C("a",new Error());
+        new C("a",new ArithmeticException());
+        new C("a",null);
+        System.out.println(k(new Error())+k("s")+k(null));
+        try{
+            Object o=null;
+            o.toString();
+        }catch(Exception e){
+            b.f(e);
+        }
+        try{
+            int[] z=new int[1];
+            z[2]=1;
+        }catch(ArrayIndexOutOfBoundsException e){
+            b.f(e);
+        }
+    }
+}
+"#,
+        expected_output: "B.E\nB.R\nB.E\nST\nSE\nSE\nTOT\nB.E\nB.R\n",
+    },
+    PositiveCase {
+        name: "issue145_exc_types",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+class My extends IllegalArgumentException{
+    My(){
+        super("my");
+    }
+}
+
+class Main {
+    static void f(Exception e){
+        System.out.println("E");
+    }
+    static void f(IllegalArgumentException e){
+        System.out.println("IAE");
+    }
+
+    public static void main(String[] args) {
+        Exception e=new RuntimeException("r");
+        RuntimeException r=(RuntimeException)e;
+        System.out.println(r.getMessage());
+        Throwable t=new Exception("w",r);
+        System.out.println(t.getCause()==r);
+        List<Exception> l=List.of(new RuntimeException("a"),new java.io.IOException("b"));
+        for(Exception x:l) System.out.println(x);
+        Exception[] a={new IllegalStateException("s"),e};
+        System.out.println(a.length);
+        try{
+            throw r;
+        }catch(IllegalStateException|ArithmeticException x){
+            System.out.println("no");
+        }catch(RuntimeException x){
+            System.out.println("yes");
+        }
+
+        boolean b=args.length==0;
+        var v=b?new IllegalStateException("i"):new IllegalArgumentException("j");
+        RuntimeException w=v;
+        System.out.println(w.getMessage());
+        Supplier<RuntimeException> s=()->new IllegalStateException("k");
+        try{
+            throw s.get();
+        }catch(RuntimeException x){
+            System.out.println(x.getMessage());
+        }
+        Optional<Throwable> o=Optional.of(e);
+        System.out.println(o.get().getMessage());
+        Map<String,Exception> m=new HashMap<>();
+        m.put("a",new ArithmeticException("z"));
+        System.out.println(m.get("a").getMessage());
+        Object ob=e;
+        if(ob instanceof RuntimeException q) System.out.println(q.getMessage());
+        if(e instanceof IllegalStateException) System.out.println("bad");
+        My my=new My();
+        IllegalArgumentException ia=my;
+        System.out.println(ia.getMessage());
+        f(my);
+        f(e);
+        List<RuntimeException> rl=new ArrayList<>();
+        rl.add(my);
+        List<? extends Exception> we=rl;
+        System.out.println(we.size());
+        switch(ob){
+            case IllegalStateException i->System.out.println("I");
+            case RuntimeException i->System.out.println("R");
+            default->System.out.println("D");
+        }
+    }
+}
+"#,
+        expected_output: "r\ntrue\njava.lang.RuntimeException: a\njava.io.IOException: b\n2\nyes\ni\nk\nr\nz\nr\nmy\nIAE\nE\n1\nR\n",
+    },
+    PositiveCase {
+        name: "issue145_fn_ext",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+interface Conv<A,B> extends Function<A,B> {}
+
+interface Task extends Runnable {}
+
+interface Src<T> extends Supplier<T> {}
+
+interface Chk<T> extends Predicate<T> {}
+
+interface Out<T> extends Consumer<T> {}
+
+interface Bi extends BinaryOperator<Integer> {}
+
+class Main {
+    public static void main(String[] args) {
+        Conv<String,Integer> c=s->s.length();
+        System.out.println(c.apply("abc"));
+        Function<String,Integer> f=c;
+        System.out.println(f.apply("ab"));
+        System.out.println(List.of("a","bb").stream().map(c).toList());
+        System.out.println(c.andThen(x->x*2).apply("abcd"));
+
+        Task t=()->System.out.println("run");
+        t.run();
+        Runnable r=t;
+        r.run();
+        Src<String> s=()->"src";
+        System.out.println(s.get());
+        Supplier<String> q=s;
+        System.out.println(q.get());
+        Chk<Integer> k=x->x>1;
+        System.out.println(k.test(2)+" "+k.negate().test(2));
+        System.out.println(List.of(1,2,3).stream().filter(k).toList());
+
+        Out<String> o=x->System.out.println("<"+x+">");
+        o.accept("a");
+        List.of("p","q").forEach(o);
+        Bi b=(x,y)->x*y;
+        System.out.println(b.apply(3,4));
+    }
+}
+"#,
+        expected_output: "3\n2\n[1, 2]\n8\nrun\nrun\nsrc\nsrc\ntrue false\n[2, 3]\n<a>\n<p>\n<q>\n12\n",
+    },
+    PositiveCase {
+        name: "issue145_fn_prim",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+interface P extends IntPredicate {}
+interface Op extends IntBinaryOperator {}
+interface Up extends UnaryOperator<String> {}
+interface L extends ToIntFunction<String> {}
+interface BP extends BiPredicate<String,String> {}
+
+interface ListFn extends Function<List<String>,Integer> {}
+class LF implements ListFn {
+    public Integer apply(List<String> l){
+        return l.size();
+    }
+}
+
+interface Two extends BiConsumer<String,Integer> {}
+class Dbl implements D {
+    public double applyAsDouble(int i){
+        return i/2.0;
+    }
+}
+interface D extends IntToDoubleFunction {}
+
+interface Job extends java.util.concurrent.Callable<String> {}
+
+class Main {
+    public static void main(String[] args) {
+        P p=x->x%2==0;
+        System.out.println(p.test(4));
+        Op o=(a,b)->a-b;
+        System.out.println(o.applyAsInt(5,3));
+        Up u=s->s+"!";
+        System.out.println(u.apply("a"));
+        UnaryOperator<String> uu=u;
+        System.out.println(uu.apply("b"));
+        L l=s->s.length();
+        System.out.println(l.applyAsInt("abc"));
+        System.out.println(List.of("aa","b").stream().mapToInt(l).sum());
+        BP bp=(x,y)->x.equals(y);
+        System.out.println(bp.test("a","a"));
+        Function<List<String>,Integer> f=new LF();
+        System.out.println(f.apply(List.of("x","y")));
+
+        Two t=(a,b)->System.out.println(a+b);
+        t.accept("q",1);
+        Map.of("k",2).forEach(t);
+        System.out.println(new Dbl().applyAsDouble(3));
+        try{
+            Job j=()->{
+                throw new Exception("e");
+            };
+            j.call();
+        }catch(Exception e){
+            System.out.println(e.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "true\n2\na!\nb!\n3\n3\ntrue\n2\nq1\nk2\n1.5\ne\n",
+    },
+    PositiveCase {
+        name: "issue145_modpow",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        BigInteger a=BigInteger.valueOf(3), n=BigInteger.valueOf(11);
+        System.out.println(a.modPow(BigInteger.valueOf(-1),n));
+        System.out.println(a.modPow(BigInteger.valueOf(-3),n));
+        System.out.println(BigInteger.valueOf(-7).modPow(BigInteger.valueOf(-2),BigInteger.valueOf(26)));
+        System.out.println(new BigInteger("123456789012345678901").modPow(new BigInteger("-5"),new BigInteger("1000000000000000000007")));
+
+        System.out.println(a.modPow(BigInteger.valueOf(-1),BigInteger.ONE));
+        try{
+            BigInteger.valueOf(4).modPow(BigInteger.valueOf(-1),BigInteger.valueOf(8));
+        }catch(ArithmeticException e){
+            System.out.println(e.getMessage());
+        }
+        try{
+            a.modPow(BigInteger.valueOf(-1),BigInteger.ZERO);
+        }catch(ArithmeticException e){
+            System.out.println(e.getMessage());
+        }
+        System.out.println(a.modInverse(n));
+        try{
+            BigInteger.TWO.modInverse(BigInteger.valueOf(4));
+        }catch(ArithmeticException e){
+            System.out.println(e.getMessage());
+        }
+    }
+}
+"#,
+        expected_output: "4\n9\n17\n754306828936016055276\n0\nBigInteger not invertible.\nBigInteger: modulus not positive\n4\nBigInteger not invertible.\n",
+    },
+    PositiveCase {
+        name: "issue145_ov_exc",
+        source: r#"
+import java.math.*;
+
+class My extends IllegalArgumentException{}
+
+class Main {
+    static void f(Exception e){
+        System.out.println("E");
+    }
+    static void f(RuntimeException e){
+        System.out.println("R");
+    }
+    static void f(IllegalArgumentException e){
+        System.out.println("IAE");
+    }
+
+    public static void main(String[] args) {
+        f(new RuntimeException());
+        f(new Exception());
+        f(new ArithmeticException());
+        f(new NumberFormatException());
+        f(new My());
+        f(new java.io.IOException());
+    }
+}
+"#,
+        expected_output: "R\nE\nR\nIAE\nIAE\nE\n",
+    },
+    PositiveCase {
+        name: "issue145_ov_null",
+        source: r#"
+import java.math.*;
+
+class B{}
+class D extends B{}
+class C{
+    C(Exception e){
+        System.out.println("C-E");
+    }
+    C(RuntimeException e){
+        System.out.println("C-R");
+    }
+}
+
+interface I{}
+class J implements I{}
+
+class Main {
+    static void f(Exception e){
+        System.out.println("E");
+    }
+    static void f(RuntimeException e){
+        System.out.println("R");
+    }
+
+    static void g(RuntimeException e){
+        System.out.println("R");
+    }
+    static void g(Throwable e){
+        System.out.println("T");
+    }
+
+    static void h(B b){
+        System.out.println("B");
+    }
+    static void h(D d){
+        System.out.println("D");
+    }
+
+    static void k(Object b){
+        System.out.println("O");
+    }
+    static void k(IllegalArgumentException d){
+        System.out.println("IAE");
+    }
+
+    static void q(I b){
+        System.out.println("I");
+    }
+    static void q(J d){
+        System.out.println("J");
+    }
+
+    static void p(Exception e,int i){
+        System.out.println("pE");
+    }
+    static void p(ArithmeticException e,int i){
+        System.out.println("pA");
+    }
+
+    public static void main(String[] args) {
+        f(null);
+        g(null);
+        h(null);
+        k(null);
+        q(null);
+        new C(null);
+        p(null,1);
+    }
+}
+"#,
+        expected_output: "R\nR\nD\nIAE\nJ\nC-R\npA\n",
+    },
+    PositiveCase {
+        name: "issue145_qual_super",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+class Outer{
+    interface In{
+        default String n(){
+            return "in";
+        }
+    }
+    static class Ba{
+        int v=3;
+    }
+}
+
+class K extends Outer.Ba implements Outer.In, java.util.function.Supplier<String>, java.lang.Comparable<K> {
+    public String get(){
+        return n()+v;
+    }
+    public int compareTo(K o){
+        return 0;
+    }
+}
+record R(int a) implements java.lang.Comparable<R> {
+    public int compareTo(R o){
+        return a-o.a;
+    }
+}
+enum E implements Outer.In {
+    A }
+class Ex extends java.io.IOException {}
+
+class Main {
+    public static void main(String[] args){
+        System.out.println(new K().get()+E.A.n());
+        System.out.println(new R(3).compareTo(new R(1)));
+        try{
+            throw new Ex();
+        }catch(java.io.IOException e){
+            System.out.println(e);
+        }
+    }
+}
+"#,
+        expected_output: "in3in\n2\nEx\n",
+    },
+    PositiveCase {
+        name: "issue145_strictfp",
+        source: r#"
+import java.math.*;
+
+strictfp class S{
+    strictfp double f(double a){
+        return a/3;
+    }
+}
+
+strictfp interface SI{
+}
+
+class Main {
+    static strictfp double g(){
+        return 0.1+0.2;
+    }
+    public strictfp static void main(String[] a){
+        System.out.println(new S().f(1));
+        System.out.println(g());
+    }
+}
+"#,
+        expected_output: "0.3333333333333333\n0.30000000000000004\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -22761,12 +23389,246 @@ class Main {
 }
 "#,
     },
+    NegativeCase {
+        name: "issue145_cmp_assign",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface StrCmp extends Comparator<String> {}
+
+class Main {
+    public static void main(String[] args) {
+        StrCmp c=(a,b)->0;
+        Comparator<Integer> d=c;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_cmp_badarg",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface StrCmp extends Comparator<String> {}
+
+class Main {
+    public static void main(String[] args) {
+        StrCmp c=(a,b)->0;
+        c.compare(1,2);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_cmp_down",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface StrCmp extends Comparator<String> {}
+
+class Main {
+    public static void main(String[] args) {
+        Comparator<String> d=(a,b)->0;
+        StrCmp c=d;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_cmp_noimpl",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface Rank<T> extends Comparator<T> {}
+
+class A implements Rank<String> {}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A());
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_cmp_two",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+interface Rank<T> extends Comparator<T> {
+    int other();
+}
+
+class Main {
+    public static void main(String[] args) {
+        Rank<String> c=(a,b)->0;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_exc_cause",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Exception e=new Exception();
+        Exception c=e.getCause();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_exc_down",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] args) {
+        Exception e=new Exception();
+        RuntimeException r=e;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_exc_dup",
+        source: r#"
+import java.math.*;
+
+class Main {
+    static void f(RuntimeException e){}
+    static void f(RuntimeException x){}
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_exc_none",
+        source: r#"
+import java.math.*;
+
+class Main {
+    static void f(RuntimeException e){}
+    public static void main(String[] args) {
+        f(new Exception());
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_ov_null_amb",
+        source: r#"
+import java.math.*;
+
+class Main {
+    static void f(IllegalArgumentException e){}
+    static void f(ArithmeticException e){}
+    public static void main(String[] args) {
+        f(null);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_ov_null_amb2",
+        source: r#"
+import java.math.*;
+
+class Main {
+    static void f(String e){}
+    static void f(RuntimeException e){}
+    public static void main(String[] args) {
+        f(null);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_strictfp_abs",
+        source: r#"
+import java.math.*;
+
+abstract class A{
+    abstract strictfp void f();
+}
+
+class Main {
+    public static void main(String[] a){
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_strictfp_ctor",
+        source: r#"
+import java.math.*;
+
+class Main {
+    strictfp Main(){}
+    public static void main(String[] a){
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_strictfp_field",
+        source: r#"
+import java.math.*;
+
+class Main {
+    strictfp int x;
+    public static void main(String[] a){
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue145_strictfp_id",
+        source: r#"
+import java.math.*;
+
+class Main {
+    public static void main(String[] a){
+        int strictfp=1;
+    }
+}
+"#,
+    },
 ];
+
+/// ケースごとに JVM を起動するので、いくつかを並行して調べる
+fn check_all<T: Sync>(cases: &[T], check: impl Fn(&T) + Sync) {
+    let next = AtomicUsize::new(0);
+    // 2つのテストが同時に動くので、CPU を半分ずつ使う
+    let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    check(case);
+                }
+            });
+        }
+    });
+}
 
 #[test]
 fn jdk_diff_positive_programs() {
     let use_jdk = require_jdk_or_check();
-    for case in POSITIVE_CASES {
+    check_all(POSITIVE_CASES, |case| {
         let esp_out = espresso_compile_and_run(case.source).unwrap_or_else(|e| {
             panic!("[POSITIVE FAIL: {}] Espresso failed:\n{}", case.name, e);
         });
@@ -22786,13 +23648,13 @@ fn jdk_diff_positive_programs() {
                 case.name
             );
         }
-    }
+    });
 }
 
 #[test]
 fn jdk_diff_negative_compile_errors() {
     let use_jdk = require_jdk_or_check();
-    for case in NEGATIVE_CASES {
+    check_all(NEGATIVE_CASES, |case| {
         let esp_res = compile(case.source);
         assert!(
             esp_res.is_err(),
@@ -22809,5 +23671,5 @@ fn jdk_diff_negative_compile_errors() {
                 jdk_res
             );
         }
-    }
+    });
 }

@@ -892,11 +892,11 @@ impl Analyzer {
                             }
                         }
                     }
-                } else if functional::method_of(iname).is_some() && !cls.is_interface {
+                } else if functional::method_of(iname).is_some() {
                     self.classes[i].builtin_interfaces.push(iname.clone());
                 } else if matches!(
                     iname.as_str(),
-                    "AutoCloseable" | "Closeable" | "Serializable" | "Cloneable" | "Comparable" | "Runnable" | "Callable"
+                    "AutoCloseable" | "Closeable" | "Serializable" | "Cloneable" | "Comparable"
                 ) {
                     // Built-in standard marker/functional interfaces
                     if iname == "Cloneable" {
@@ -1069,7 +1069,7 @@ impl Analyzer {
             if self.classes[i].super_exception.is_some() {
                 // Throwable の状態。VM は、自作例外のフィールド 0・1 をメッセージと原因として扱う
                 own_fields_all[i].push(("__message".to_string(), Type::String, 0, false, false, false));
-                own_fields_all[i].push(("__cause".to_string(), Type::Exception, 0, false, false, false));
+                own_fields_all[i].push(("__cause".to_string(), Type::THROWABLE, 0, false, false, false));
                 own_fields_all[i].push(("__suppressed".to_string(), Type::List(ElemType::Object), 0, false, false, false));
             }
             let mut constant_names: Vec<String> = Vec::new();
@@ -2926,10 +2926,10 @@ impl Analyzer {
                         }
                     }
                     // 自作例外なら、そのクラスのメソッドやフィールドを使えるようにする
-                    let var_ty = match parts.as_slice() {
-                        [p] => self.class_name_to_id.get(*p).map_or(Type::Exception, |&cid| Type::Class(cid)),
-                        _ => Type::Exception,
-                    };
+                    let caught = parts.iter().filter_map(|p| {
+                        self.class_name_to_id.get(*p).map(|&cid| Type::Class(cid)).or_else(|| Type::exception(p))
+                    });
+                    let var_ty = caught.reduce(|a, b| self.common_type(a, b, None)).unwrap_or(Type::THROWABLE);
                     self.restore_initialized(&before);
                     self.push_scope();
                     let var_slot = self.declare_var(&c.var_name, var_ty, false, true, c.span);
@@ -2981,7 +2981,7 @@ impl Analyzer {
             }
             StmtKind::Throw(expr) => {
                 let value = self.analyze_expr(expr);
-                if value.ty == Type::Exception && !matches!(expr.kind, ExprKind::NewObject { .. }) {
+                if matches!(value.ty, Type::Exception(_)) && !matches!(expr.kind, ExprKind::NewObject { .. }) {
                     // 変数の中身の型は分からないので、どの例外もありうるとみなす
                     self.note_thrown("Throwable");
                 }
@@ -3394,20 +3394,20 @@ impl Analyzer {
                             ty: Type::String,
                             line,
                         },
-                        (from, Type::Exception) if from == Type::Object || self.is_throwable_type(from) => {
+                        (from, Type::Exception(_)) if from == Type::Object || self.is_throwable_type(from) => {
                             let written = TypeRef::scalar(target_ty.clone());
                             TypedExpr {
                                 kind: TypedExprKind::CheckCast {
                                     expr: Box::new(ti),
                                     tag: self.type_ref_to_tag(&written, target, expr.span),
                                 },
-                                ty: Type::Exception,
+                                ty: target,
                                 line,
                             }
                         }
                         (from, to) if self.backing_fits(from, to) => TypedExpr { kind: ti.kind, ty: target, line },
                         (from, Type::Class(cid))
-                            if matches!(from, Type::Object | Type::Any | Type::Exception | Type::Class(_))
+                            if matches!(from, Type::Object | Type::Any | Type::Exception(_) | Type::Class(_))
                                 || self.backing_fits(target, from) =>
                         TypedExpr {
                             kind: TypedExprKind::CheckCast {
@@ -4682,7 +4682,7 @@ impl Analyzer {
                         line,
                     };
                 }
-                if is_builtin_exception_name(class_name) {
+                if let Some(ty) = Type::exception(class_name) {
                     let (msg, cause) = match args.len() {
                         0 => (
                             TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
@@ -4703,7 +4703,7 @@ impl Analyzer {
                                             te,
                                         ],
                                     },
-                                    ty: Type::Exception,
+                                    ty,
                                     line,
                                 };
                             } else {
@@ -4732,7 +4732,7 @@ impl Analyzer {
                                 cause,
                             ],
                         },
-                        ty: Type::Exception,
+                        ty,
                         line,
                     };
                 }
@@ -7203,7 +7203,7 @@ impl Analyzer {
                     && !matches!(name, "equals" | "hashCode" | "toString" | "getClass")
                 {
                     if let Some((ty, key)) = self.functional_type_of(cid) {
-                        tt = Self::bind_functional(tt, ty, key);
+                        tt = self.bind_functional(tt, ty, key);
                     }
                 }
             }
@@ -7256,7 +7256,7 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(tt.ty, Type::Optional(_) | Type::Array(_, _) | Type::Exception | Type::MapEntry(_, _))
+            if matches!(tt.ty, Type::Optional(_) | Type::Array(_, _) | Type::Exception(_) | Type::MapEntry(_, _))
                 && matches!((name, args.len()), ("equals", 1) | ("hashCode", 0))
             {
                 let mut call_args = vec![tt];
@@ -7684,7 +7684,7 @@ impl Analyzer {
                 return self.analyze_map_method(tt, k, v, name, Vec::new(), args, span);
             }
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
-            if tt.ty == Type::Exception && typed_args.is_empty() {
+            if matches!(tt.ty, Type::Exception(_)) && typed_args.is_empty() {
                 if let Some(call) = self.throwable_method_call(&tt, name, false) {
                     return call;
                 }
@@ -11513,9 +11513,16 @@ impl Analyzer {
             Some(c) => c,
             None => {
                 // 自分のクラスで宣言していない `hashCode()` など
-                if self.current_class.is_some()
-                    && !self.in_static_method
-                    && matches!((name, args.len()), ("toString" | "hashCode" | "getClass", 0) | ("equals", 1))
+                let is_inherited = matches!((name, args.len()), ("toString" | "hashCode" | "getClass", 0) | ("equals", 1));
+                // `Comparator` などを実装したクラスの中の `reversed()`
+                let is_combinator = || {
+                    matches!(name, "andThen" | "compose" | "negate" | "and" | "or" | "reversed")
+                        || name.starts_with("thenComparing")
+                };
+                if !self.in_static_method
+                    && self.current_class.is_some_and(|cid| {
+                        is_inherited || (is_combinator() && self.functional_type_of(cid).is_some())
+                    })
                 {
                     let target = Some(Box::new(Expr { kind: ExprKind::This, span }));
                     let kind = ExprKind::MethodCall { target, name: name.to_string(), args: args.to_vec() };
@@ -11847,7 +11854,7 @@ impl Analyzer {
         if let (Type::Class(sub), Type::Class(sup)) = (from, to) {
             return self.is_subclass(sub, sup);
         }
-        to == Type::Exception && self.is_throwable_type(from)
+        self.throwable_fits(from, to)
     }
 
     fn format_type(&self, ty: Type) -> String {
@@ -11981,7 +11988,7 @@ impl Analyzer {
                 return expr;
             }
         }
-        if target == Type::Exception && self.is_throwable_type(expr.ty) {
+        if self.throwable_fits(expr.ty, target) {
             return expr;
         }
         if target == Type::Char {
@@ -12032,9 +12039,30 @@ impl Analyzer {
         None
     }
 
+    /// 例外（またはその配列やコレクション）`from` を、組み込み例外 `to` として扱えるか
+    fn throwable_fits(&self, from: Type, to: Type) -> bool {
+        match (from, to) {
+            (Type::List(a), Type::List(b)) | (Type::Collection(a), Type::Collection(b)) | (Type::Set(a), Type::Set(b)) => {
+                return self.throwable_fits(a.to_type(), b.to_type());
+            }
+            (Type::Array(a, d), Type::Array(b, e)) if d == e => {
+                return self.throwable_fits(a.to_type(), b.to_type());
+            }
+            _ => {}
+        }
+        let Type::Exception(i) = to else { return false };
+        match from {
+            Type::Exception(_) => from.is_assignable_to(to),
+            Type::Class(cid) => self
+                .exception_root(cid)
+                .is_some_and(|root| exceptions::is_subtype(root, exceptions::BUILTIN_EXCEPTIONS[i as usize].name)),
+            _ => false,
+        }
+    }
+
     fn is_throwable_type(&self, ty: Type) -> bool {
         match ty {
-            Type::Exception => true,
+            Type::Exception(_) => true,
             Type::Class(cid) => self.exception_root(cid).is_some(),
             _ => false,
         }
@@ -12057,7 +12085,7 @@ impl Analyzer {
                 native("Exception::superGetMessage", vec![recv], Type::String)
             }
             "getMessage" | "getLocalizedMessage" => native("Exception::getMessage", vec![recv], Type::String),
-            "getCause" => native("Exception::getCause", vec![recv], Type::Exception),
+            "getCause" => native("Exception::getCause", vec![recv], Type::THROWABLE),
             "getClass" => native("Object::getClass", vec![recv], Type::Builtin(BuiltinClass::Class)),
             "toString" if is_super => native("Exception::superToString", vec![recv], Type::String),
             "toString" => TypedExpr {
@@ -12530,8 +12558,8 @@ impl Analyzer {
                         None => {
                             if let Some(bc) = BuiltinClass::from_name(name) {
                                 Some(ElemType::Builtin(bc))
-                            } else if is_builtin_exception_name(name) {
-                                ElemType::from_type(Type::Exception)
+                            } else if let Some(ty) = Type::exception(name) {
+                                ElemType::from_type(ty)
                             } else if let Some(ty) = functional::resolve(name, &[]) {
                                 Some(type_to_elem_opt(ty).unwrap_or(ElemType::Object))
                             } else {
@@ -12750,8 +12778,8 @@ impl Analyzer {
                         None => {
                             if let Some(bc) = BuiltinClass::from_name(name) {
                                 Type::Builtin(bc)
-                            } else if is_builtin_exception_name(name) {
-                                Type::Exception
+                            } else if let Some(ty) = Type::exception(name) {
+                                ty
                             } else {
                                 self.error(format!("未定義の型 '{}' です", name), span);
                                 Type::Error
@@ -14274,6 +14302,7 @@ impl Analyzer {
                 BuiltinClass::BigInteger,
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "mod" | "pow" | "gcd"
                 | "abs" | "negate" | "min" | "max" | "sqrt" | "and" | "or" | "xor" | "not" | "modPow"
+                | "modInverse"
                 | "nextProbablePrime",
             ) => Type::Builtin(BuiltinClass::BigInteger),
             (BuiltinClass::BigInteger, "shiftLeft" | "shiftRight" | "testBit" | "isProbablePrime" | "toString")
@@ -14703,13 +14732,8 @@ impl Analyzer {
         None
     }
 
-    /// `type_to_tag` と同じだが、`Type` では区別しない組み込み例外の種類を、書かれた型名から補う
+    /// `type_to_tag` と同じだが、`Type` では区別しない型を、書かれた型名から補う
     fn type_ref_to_tag(&mut self, written: &TypeRef, target: Type, span: Span) -> TypeTag {
-        if let (Type::Exception, TypeAnn::Named(name)) = (target, &written.base) {
-            if let Some(i) = exceptions::index_of(name) {
-                return TypeTag::Exception(i as u8);
-            }
-        }
         if let (0, TypeAnn::Named(name)) = (written.dims, &written.base) {
             match name.as_str() {
                 "Number" if self.is_object_like(name) => return TypeTag::Number,
@@ -14739,6 +14763,7 @@ impl Analyzer {
             Type::Map(_, _) => TypeTag::Map,
             Type::Optional(_) => TypeTag::Optional,
             Type::Object | Type::Any => TypeTag::Object,
+            Type::Exception(i) => TypeTag::Exception(i),
             _ => {
                 if target != Type::Error {
                     self.error(

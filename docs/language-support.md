@@ -24,7 +24,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 - **`sealed` 型**: `sealed class` / `sealed interface`、`permits`、`non-sealed`
 - **パターンマッチング**: `instanceof Type v`、`switch` 型パターン、`when` ガード、`case null`、`record` 分解パターン（`Point(int x, int y)`、ネスト、`var`、無名変数 `_`）
 - **ジェネリクス**: ユーザー定義ジェネリッククラス/record/インターフェース/メソッド、上限/下限ワイルドカード（`? extends T`, `? super T`）、ダイヤモンド演算子（`<>`）
-- **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）
+- **ラムダ・メソッド参照**: ラムダ式（クロージャ捕捉対応）、メソッド参照（`Class::staticMethod`, `obj::method`, `Type::instanceMethod`, `Type::new`, `T[]::new`）、関数型インターフェース（`Predicate`, `Function`, `BiFunction`, `UnaryOperator`, `BinaryOperator`, `Consumer`, `Supplier`, `Comparator`, `Runnable`, `Callable`）。自作のインターフェースで `extends Comparator<T>` のように継承することもできます
 - **例外処理**: `try-catch-finally`、マルチキャッチ（`catch (A | B e)`、`catch (java.io.IOException e)` も可）、`try`-with-resources（`AutoCloseable`、`try (r)`、`close()` の例外は `getSuppressed()` で取得できる）、`throw` / `throws`、カスタム例外クラス、`Exception` / `Throwable` 型
 - **配列・コレクション継承**: 1次元・多次元配列（ジャグ配列 `new T[n][]` 含む）、`arr.clone()`、組み込みコレクション継承（`extends ArrayList<E>` / `HashSet<E>` / `HashMap<K, V>` 等。`List` などの型の変数に代入でき、オーバーライドしたメソッドが呼ばれる）
 
@@ -39,7 +39,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ動作）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
 | `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
-| `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`isProbablePrime`・基数指定の `toString` も可。`modPow` の指数は0以上）, `RoundingMode` |
+| `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration`, `Period`, `DateTimeFormatter`, `ResolverStyle`, `DayOfWeek`, `Month`, `ChronoUnit`, `Year`, `YearMonth`, `MonthDay`, `ZoneId`, `ZonedDateTime` |
 | `java.text` | `DecimalFormat`, `NumberFormat` |
 | `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
@@ -50,7 +50,7 @@ Espresso は Java 25 の入門〜中級カリキュラムで頻出する構文�
 
 軽量・安全なブラウザ実行環境を維持するため、以下は意図的にスコープ外としています。
 
-- **マルチスレッド / 並行処理**: `Thread`, `ExecutorService`, Virtual Threads 等。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません
+- **マルチスレッド / 並行処理**: `Thread`, `ExecutorService`, Virtual Threads 等。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません（`strictfp` も、JDK 17 以降と同じく何もしません）
 - **一部の Stream API**: `gather` / `Gatherers`, `mapMulti`。`parallelStream` / `parallel` は書けますが、順番に処理します
 - **スタックトレースの取得**: `getStackTrace`（`printStackTrace` は、例外の名前とメッセージだけを表示します）
 - **OS 依存のファイル I/O・ネットワーク**: `java.nio.file.Files` / `Path`, `FileInputStream`, ソケット / HTTP 通信等

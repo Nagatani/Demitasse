@@ -473,7 +473,7 @@ impl Analyzer {
         }
         let (Type::Class(x), Type::Class(y)) = (a, b) else {
             if self.is_throwable_type(a) && self.is_throwable_type(b) {
-                return Type::Exception;
+                return self.common_throwable(a, b);
             }
             return Type::Object;
         };
@@ -489,7 +489,26 @@ impl Analyzer {
                 queue.extend(&ci.interfaces);
             }
         }
+        if self.is_throwable_type(a) && self.is_throwable_type(b) {
+            return self.common_throwable(a, b);
+        }
         Type::Object
+    }
+
+    /// 2つの例外の、共通の親になる組み込み例外
+    pub(super) fn common_throwable(&self, a: Type, b: Type) -> Type {
+        let mut name = match a {
+            Type::Exception(i) => exceptions::BUILTIN_EXCEPTIONS[i as usize].name,
+            Type::Class(cid) => self.exception_root(cid).unwrap_or("Throwable"),
+            _ => "Throwable",
+        };
+        loop {
+            match Type::exception(name) {
+                Some(ty) if ty == Type::THROWABLE || self.is_assignable(b, ty) => return ty,
+                Some(Type::Exception(i)) => name = exceptions::BUILTIN_EXCEPTIONS[i as usize].parent,
+                _ => return Type::THROWABLE,
+            }
+        }
     }
 
     /// 継承したものも含めて、クラスの static フィールドを探す
