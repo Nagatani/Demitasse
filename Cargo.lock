@@ -16,7 +16,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "espresso-cli"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "espresso-core",
  "espresso-vm",
@@ -24,18 +24,18 @@ dependencies = [
 
 [[package]]
 name = "espresso-core"
-version = "0.3.6"
+version = "0.3.7"
 
 [[package]]
 name = "espresso-vm"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "espresso-core",
 ]
 
 [[package]]
 name = "espresso-wasm"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "espresso-core",
  "espresso-vm",
