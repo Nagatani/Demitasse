@@ -20672,6 +20672,1567 @@ void main() {
 "#,
         expected_output: "4\n1 AtomicInteger\n2 AtomicLong\ntrue AtomicBoolean\nprecision=3 roundingMode=HALF_UP MathContext\n1.23 0.3333333\n2026-02-01\nbody\nclose\n",
     },
+    PositiveCase {
+        name: "issue169_boxed_null",
+        source: r#"
+class Main {
+
+    static Integer si = null;
+    static Double sd = null;
+    static Boolean sb = null;
+    static Character sc = null;
+    static Long sl = null;
+
+    static Short ss = null;
+    static Byte sy = null;
+    static Float sf = null;
+
+    Integer n = null;
+    Double d = null;
+    int s = (n != null) ? n : 0;
+
+    static class P {
+        Integer a = 1;
+        Boolean b = true;
+        final Integer c;
+        P(Integer c) {
+            this.c = c;
+        }
+        P() {
+            c = null;
+        }
+        void clear() {
+            a = null;
+            this.b = null;
+        }
+    }
+
+    static class Q {
+        static Integer count = null;
+    }
+
+    enum Level {
+        LOW(null), HIGH(3);
+        final Integer v;
+        Level(Integer v) {
+            this.v = v;
+        }
+    }
+
+    interface K {
+        Integer NONE = null;
+    }
+
+    static class Box<T> {
+        T v = null;
+    }
+
+    public static void main(String[] args) {
+
+        System.out.println(si + " " + sd + " " + sb + " " + sc + " " + sl + " " + ss + " " + sy + " " + sf);
+
+        var m = new Main();
+        System.out.println(m.n + " " + m.d + " " + m.s);
+
+        m.n = 5;
+        System.out.println(m.n + 1);
+        m.n = null;
+        System.out.println(m.n == null);
+
+        var p = new P(null);
+        System.out.println(p.a + " " + p.c);
+        p.clear();
+        System.out.println(p.a + " " + p.b + " " + new P().c);
+
+        p.a = null;
+        System.out.println(p.a);
+        p.a = 7;
+        System.out.println(p.a);
+
+        si = 4;
+        System.out.println(si);
+        si = null;
+        System.out.println(si);
+
+        Q.count = 2;
+        Q.count++;
+        System.out.println(Q.count);
+        Q.count = null;
+        System.out.println(Q.count);
+
+        System.out.println(Level.LOW.v + " " + Level.HIGH.v + " " + K.NONE + " " + new Box<Integer>().v);
+
+        try {
+            int x = p.b ? 1 : 2;
+        } catch (NullPointerException e) {
+            System.out.println("NPE1");
+        }
+
+        try {
+            int x = m.n;
+        } catch (NullPointerException e) {
+            System.out.println("NPE2");
+        }
+
+        try {
+            si++;
+        } catch (NullPointerException e) {
+            System.out.println("NPE3");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "null null null null null null null null\nnull null 0\n6\ntrue\n1 null\nnull null null\nnull\n7\n4\nnull\n3\nnull\nnull 3 null null\nNPE1\nNPE2\nNPE3\n",
+    },
+    PositiveCase {
+        name: "issue169_boxed_null_compact",
+        source: r#"
+Integer n = null;
+
+Boolean ok = null;
+
+static Double d = null;
+
+void main() {
+    IO.println(n + " " + ok + " " + d);
+    n = 1;
+    IO.println(n);
+    n = null;
+    IO.println(n);
+}
+"#,
+        expected_output: "null null null\n1\nnull\n",
+    },
+    PositiveCase {
+        name: "issue169_boxed_null_unbox",
+        source: r#"
+class Main {
+
+    Integer n = null;
+
+    int v = n;
+
+    public static void main(String[] args) {
+        try {
+            new Main();
+        } catch (NullPointerException e) {
+            System.out.println("NPE");
+        }
+    }
+
+}
+"#,
+        expected_output: "NPE\n",
+    },
+    PositiveCase {
+        name: "issue169_inner_other",
+        source: r#"
+class App {
+
+    class Ap {
+    }
+
+    public static void main(String[] a) {
+        System.out.println("app");
+    }
+
+}
+
+class Main {
+
+    class In {
+        int x;
+    }
+
+    public static void main(String[] a) {
+        In i = null;
+        System.out.println(i);
+    }
+
+}
+"#,
+        expected_output: "null\n",
+    },
+    PositiveCase {
+        name: "issue169_inner_unused",
+        source: r#"
+class Main {
+
+    static int total = 5;
+
+    static {
+        total++;
+    }
+
+    class Item {
+        int v;
+        Item(int v) {
+            this.v = v;
+        }
+        int twice() {
+            return v * 2;
+        }
+        class Deep {
+            int q = v;
+        }
+    }
+
+    static class Shelf {
+        int size() {
+            return 3;
+        }
+    }
+
+    public static void main(String[] args) {
+        System.out.println(total + " " + new Shelf().size());
+    }
+
+}
+"#,
+        expected_output: "6 3\n",
+    },
+    PositiveCase {
+        name: "issue169_iter_list",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var a = n.iterator();
+                var b = n.iterator();
+                a.next();
+                a.remove();
+                System.out.println(n);
+                System.out.println(b.next());
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                n.add(5);
+                System.out.println(it.hasNext());
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                while (it.hasNext()) {
+                    int x = it.next();
+                    if (x == 2) n.remove(Integer.valueOf(x));
+                }
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                while (it.hasNext()) {
+                    int x = it.next();
+                    if (x == 3) n.remove(0);
+                }
+                System.out.println("quiet " + n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.set(1, 9);
+                System.out.println(it.next());
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.removeAll(List.of(3));
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.addAll(List.of(3));
+                it.remove();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.clear();
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.removeIf(x -> x == 4);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.addFirst(0);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.removeLast();
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.remove(Integer.valueOf(99));
+                n.removeAll(List.of(77));
+                System.out.println(it.next());
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.listIterator();
+                it.next();
+                it.set(8);
+                it.add(7);
+                it.next();
+                it.remove();
+                System.out.println(n + " " + it.previous());
+                n.add(1);
+                it.previous();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.listIterator();
+                it.next();
+                n.add(1);
+                it.set(3);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.listIterator();
+                it.next();
+                n.add(1);
+                it.add(3);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                Iterator<Integer> it = n.iterator();
+                it.next();
+                it.forEachRemaining(x -> {
+                    if (x == 2) n.add(6);
+                });
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                for (int x : n) if (x == 1) n.removeAll(List.of(2));
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                for (int x : n) if (x == 1) n.addFirst(2);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                for (int x : n) {
+                    n.remove(Integer.valueOf(99));
+                    n.removeIf(y -> y > 50);
+                }
+                System.out.println("ok");
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new ArrayList<>(List.of(1, 2, 3, 4));
+
+            try {
+                for (int x : n) if (x == 1) n.removeIf(y -> y == 2);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var a = n.iterator();
+                var b = n.iterator();
+                a.next();
+                a.remove();
+                System.out.println(n);
+                System.out.println(b.next());
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                n.add(5);
+                System.out.println(it.hasNext());
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                while (it.hasNext()) {
+                    int x = it.next();
+                    if (x == 2) n.remove(Integer.valueOf(x));
+                }
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                while (it.hasNext()) {
+                    int x = it.next();
+                    if (x == 3) n.remove(0);
+                }
+                System.out.println("quiet " + n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.set(1, 9);
+                System.out.println(it.next());
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.removeAll(List.of(3));
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.addAll(List.of(3));
+                it.remove();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.clear();
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.removeIf(x -> x == 4);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.addFirst(0);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.removeLast();
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.remove(Integer.valueOf(99));
+                n.removeAll(List.of(77));
+                System.out.println(it.next());
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.listIterator();
+                it.next();
+                it.set(8);
+                it.add(7);
+                it.next();
+                it.remove();
+                System.out.println(n + " " + it.previous());
+                n.add(1);
+                it.previous();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.listIterator();
+                it.next();
+                n.add(1);
+                it.set(3);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.listIterator();
+                it.next();
+                n.add(1);
+                it.add(3);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                Iterator<Integer> it = n.iterator();
+                it.next();
+                it.forEachRemaining(x -> {
+                    if (x == 2) n.add(6);
+                });
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                for (int x : n) if (x == 1) n.removeAll(List.of(2));
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                for (int x : n) if (x == 1) n.addFirst(2);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                for (int x : n) {
+                    n.remove(Integer.valueOf(99));
+                    n.removeIf(y -> y > 50);
+                }
+                System.out.println("ok");
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            List<Integer> n = new LinkedList<>(List.of(1, 2, 3, 4));
+
+            try {
+                for (int x : n) if (x == 1) n.removeIf(y -> y == 2);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[2, 3, 4]\nCME [2, 3, 4]\ntrue\nCME [1, 2, 3, 4, 5]\nCME [1, 3, 4]\nquiet [2, 3, 4]\n9\nCME [1, 2, 4]\nCME [1, 2, 3, 4, 3]\nCME []\nCME [1, 2, 3]\nCME [0, 1, 2, 3, 4]\nCME [1, 2, 3]\n2\n[8, 7, 3, 4] 7\nCME [8, 7, 3, 4, 1]\nCME [1, 2, 3, 4, 1]\nCME [1, 2, 3, 4, 1]\nCME [1, 2, 3, 4, 6]\nCME [1, 3, 4]\nCME [2, 1, 2, 3, 4]\nok\nCME [1, 3, 4]\n[2, 3, 4]\nCME [2, 3, 4]\ntrue\nCME [1, 2, 3, 4, 5]\nCME [1, 3, 4]\nquiet [2, 3, 4]\n9\nCME [1, 2, 4]\nCME [1, 2, 3, 4, 3]\nCME []\nCME [1, 2, 3]\nCME [0, 1, 2, 3, 4]\nCME [1, 2, 3]\n2\n[8, 7, 3, 4] 7\nCME [8, 7, 3, 4, 1]\nCME [1, 2, 3, 4, 1]\nCME [1, 2, 3, 4, 1]\nCME [1, 2, 3, 4, 6]\nCME [1, 3, 4]\nCME [2, 1, 2, 3, 4]\nok\nCME [1, 3, 4]\n",
+    },
+    PositiveCase {
+        name: "issue169_iter_map",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.entrySet().iterator();
+                it.next();
+                n.put("d", 4);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                Iterator<String> it = n.keySet().iterator();
+                it.next();
+                n.put("b", 9);
+                System.out.println(it.next() + " " + n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                while (it.hasNext()) if (it.next().equals("b")) it.remove();
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                Iterator<Map.Entry<String, Integer>> it = n.entrySet().iterator();
+                while (it.hasNext()) {
+                    Map.Entry<String, Integer> e = it.next();
+                    if (e.getValue() > 1) it.remove();
+                    else e.setValue(8);
+                }
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.values().iterator();
+                while (it.hasNext()) if (it.next() < 3) it.remove();
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                it.next();
+                n.remove("c");
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.values().iterator();
+                it.next();
+                n.remove("c");
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                n.clear();
+                System.out.println(it.hasNext());
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.entrySet().iterator();
+                it.next();
+                n.put("d", 4);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                Iterator<String> it = n.keySet().iterator();
+                it.next();
+                n.put("b", 9);
+                System.out.println(it.next() + " " + n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                while (it.hasNext()) if (it.next().equals("b")) it.remove();
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                Iterator<Map.Entry<String, Integer>> it = n.entrySet().iterator();
+                while (it.hasNext()) {
+                    Map.Entry<String, Integer> e = it.next();
+                    if (e.getValue() > 1) it.remove();
+                    else e.setValue(8);
+                }
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.values().iterator();
+                while (it.hasNext()) if (it.next() < 3) it.remove();
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                it.next();
+                n.remove("c");
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.values().iterator();
+                it.next();
+                n.remove("c");
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                n.clear();
+                System.out.println(it.hasNext());
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.entrySet().iterator();
+                it.next();
+                n.put("d", 4);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                Iterator<String> it = n.keySet().iterator();
+                it.next();
+                n.put("b", 9);
+                System.out.println(it.next() + " " + n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                while (it.hasNext()) if (it.next().equals("b")) it.remove();
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                Iterator<Map.Entry<String, Integer>> it = n.entrySet().iterator();
+                while (it.hasNext()) {
+                    Map.Entry<String, Integer> e = it.next();
+                    if (e.getValue() > 1) it.remove();
+                    else e.setValue(8);
+                }
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.values().iterator();
+                while (it.hasNext()) if (it.next() < 3) it.remove();
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                it.next();
+                n.remove("c");
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.values().iterator();
+                it.next();
+                n.remove("c");
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            try {
+                var it = n.keySet().iterator();
+                n.clear();
+                System.out.println(it.hasNext());
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+    }
+
+}
+"#,
+        expected_output: "CME {a=1, b=2, c=3, d=4}\nb {a=1, b=9, c=3}\n{a=1, c=3}\n{a=8}\n{c=3}\nCME {a=1, b=2}\nCME {a=1, b=2}\ntrue\nCME {}\nCME {a=1, b=2, c=3, d=4}\nb {a=1, b=9, c=3}\n{a=1, c=3}\n{a=8}\n{c=3}\nCME {a=1, b=2}\nCME {a=1, b=2}\ntrue\nCME {}\nCME {a=1, b=2, c=3, d=4}\nb {a=1, b=9, c=3}\n{a=1, c=3}\n{a=8}\n{c=3}\nCME {a=1, b=2}\nCME {a=1, b=2}\ntrue\nCME {}\n",
+    },
+    PositiveCase {
+        name: "issue169_iter_set",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        {
+            Set<Integer> n = new HashSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var a = n.iterator();
+                var b = n.iterator();
+                a.next();
+                a.remove();
+                System.out.println(a.next());
+                b.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new HashSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.add(5);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new HashSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.add(1);
+                n.remove(99);
+                System.out.println(it.next());
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new HashSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                while (it.hasNext()) if (it.next() % 2 == 0) it.remove();
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new HashSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.add(5);
+                it.remove();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new HashSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                it.remove();
+                try {
+                    it.remove();
+                } catch (IllegalStateException e) {
+                    System.out.println("ISE");
+                }
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new TreeSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var a = n.iterator();
+                var b = n.iterator();
+                a.next();
+                a.remove();
+                System.out.println(a.next());
+                b.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new TreeSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.add(5);
+                it.next();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new TreeSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.add(1);
+                n.remove(99);
+                System.out.println(it.next());
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new TreeSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                while (it.hasNext()) if (it.next() % 2 == 0) it.remove();
+                System.out.println(n);
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new TreeSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                n.add(5);
+                it.remove();
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        {
+            Set<Integer> n = new TreeSet<>(List.of(1, 2, 3, 4));
+
+            try {
+                var it = n.iterator();
+                it.next();
+                it.remove();
+                try {
+                    it.remove();
+                } catch (IllegalStateException e) {
+                    System.out.println("ISE");
+                }
+            } catch (ConcurrentModificationException e) {
+                System.out.println("CME " + n);
+            }
+
+        }
+
+        List<Integer> base = new ArrayList<>(List.of(1, 2, 3, 4));
+        List<Integer> sub = base.subList(1, 4);
+
+        var it = sub.iterator();
+        while (it.hasNext()) if (it.next() == 3) it.remove();
+        System.out.println(base + " " + sub);
+
+        Collection<Integer> c = new ArrayList<>(List.of(1, 2));
+        Iterator<Integer> ci = c.iterator();
+        c.add(3);
+
+        try {
+            ci.next();
+        } catch (ConcurrentModificationException e) {
+            System.out.println("CME c");
+        }
+
+        TreeSet<Integer> t = new TreeSet<>(List.of(1, 2, 3));
+        var ti = t.descendingSet().iterator();
+        ti.next();
+        ti.remove();
+        System.out.println(ti.next() + " " + t);
+
+    }
+
+}
+"#,
+        expected_output: "2\nCME [2, 3, 4]\nCME [1, 2, 3, 4, 5]\n2\n[1, 3]\nCME [1, 2, 3, 4, 5]\nISE\n2\nCME [2, 3, 4]\nCME [1, 2, 3, 4, 5]\n2\n[1, 3]\nCME [1, 2, 3, 4, 5]\nISE\n[1, 2, 4] [2, 4]\nCME c\n2 [1, 2]\n",
+    },
+    PositiveCase {
+        name: "issue169_iter_uncaught",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<String> n = new ArrayList<>(List.of("a", "b", "c"));
+
+        Iterator<String> it = n.iterator();
+
+        try {
+            while (it.hasNext()) {
+                String s = it.next();
+                System.out.println(s);
+                if (s.equals("a")) n.remove(s);
+            }
+        }
+        catch (ConcurrentModificationException e) {
+            System.out.println("caught " + e.getMessage());
+        }
+
+    }
+
+}
+"#,
+        expected_output: "a\ncaught null\n",
+    },
+    PositiveCase {
+        name: "issue169_iter_userclass",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static class Bag implements Iterable<String> {
+        private final List<String> l = new ArrayList<>();
+        void add(String s) {
+            l.add(s);
+        }
+        public Iterator<String> iterator() {
+            return l.iterator();
+        }
+    }
+
+    public static void main(String[] args) {
+
+        Bag b = new Bag();
+        b.add("x");
+        b.add("y");
+        for (String s : b) System.out.println(s);
+
+        var it = b.iterator();
+        it.next();
+        b.add("z");
+        try {
+            it.next();
+        } catch (ConcurrentModificationException e) {
+            System.out.println("CME");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "x\ny\nCME\n",
+    },
+    PositiveCase {
+        name: "issue169_public_compact",
+        source: r#"
+public class Dog {
+    public String name;
+    public Dog(String name) {
+        this.name = name;
+    }
+}
+
+public record P(int x) {}
+
+public enum E {
+    A, B }
+
+public interface I {
+    int f();
+}
+
+public abstract class Base {
+    abstract int g();
+}
+
+public static class S {
+    int s = 9;
+}
+
+void main() {
+
+    IO.println(new Dog("pochi").name + new P(1) + E.B);
+
+    I i = () -> 3;
+    IO.println(i.f());
+
+    IO.println(new Base() {
+        int g() {
+            return 4;
+        }
+    }.g() + new S().s);
+
+}
+"#,
+        expected_output: "pochiP[x=1]B\n3\n13\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -31777,6 +33338,66 @@ void main() {
         source: r#"
 void main() {
     Logger l = Logger.getLogger("a");
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue169_inner_static_new",
+        source: r#"
+class Main {
+
+    class C {
+        int f() {
+            return 1;
+        }
+    }
+
+    public static void main(String[] args) {
+        System.out.println(new C().f());
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue169_prim_null",
+        source: r#"
+class Main {
+
+    int n = null;
+
+    public static void main(String[] args) {
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue169_prim_null_assign",
+        source: r#"
+class Main {
+
+    static class P {
+        int a;
+    }
+
+    public static void main(String[] args) {
+        new P().a = null;
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue169_prim_null_static",
+        source: r#"
+class Main {
+
+    static boolean b = null;
+
+    public static void main(String[] args) {
+    }
+
 }
 "#,
     },

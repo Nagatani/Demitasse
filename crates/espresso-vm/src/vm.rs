@@ -262,7 +262,39 @@ impl Vm {
         self.list_mutability.get(&(Rc::as_ptr(rc) as usize)) == Some(&ListMutability::Stack)
     }
 
-    fn current_list_mod_count(&self, rc: &Rc<RefCell<Vec<Value>>>) -> u64 {
+    fn iterator_mod_count(&self, state: &crate::value::IteratorState) -> u64 {
+        match &state.source_set {
+            Some(set) => set.borrow().current_mod_count(),
+            None => self.current_list_mod_count(&state.backing),
+        }
+    }
+
+    /// たどっている途中で、コレクションの要素が追加・削除されていないかを調べる
+    pub(crate) fn check_iterator(&mut self, it: &Rc<RefCell<crate::value::IteratorState>>, line: u32) -> Result<(), VmOutcome> {
+        let state = it.borrow();
+        if self.iterator_mod_count(&state) == state.expected_mod_count {
+            return Ok(());
+        }
+        drop(state);
+        Err(self.raise_and_stop(
+            "ConcurrentModificationException",
+            None,
+            "イテレータでたどっている途中で、コレクションの要素が追加・削除されました（ConcurrentModificationException）".to_string(),
+            line,
+        ))
+    }
+
+    /// イテレータ自身の `remove()` や `add()` による変更は、許される
+    pub(crate) fn accept_iterator_edit(&mut self, it: &Rc<RefCell<crate::value::IteratorState>>) {
+        let list = Some(it.borrow().backing.clone()).filter(|_| it.borrow().source_set.is_none());
+        if let Some(list) = list {
+            self.note_structural_change(&list);
+        }
+        let count = self.iterator_mod_count(&it.borrow());
+        it.borrow_mut().expected_mod_count = count;
+    }
+
+    pub(crate) fn current_list_mod_count(&self, rc: &Rc<RefCell<Vec<Value>>>) -> u64 {
         let ptr = Rc::as_ptr(rc) as usize;
         if let Some(set) = self.list_backing_set.get(&ptr) {
             return set.borrow().current_mod_count();
@@ -279,7 +311,7 @@ impl Vm {
         self.list_mutability.insert(ptr, m);
     }
 
-    pub(crate) fn check_list_structural_edit(
+    pub(crate) fn check_list_resizable(
         &mut self,
         rc: &Rc<RefCell<Vec<Value>>>,
         line: u32,
@@ -297,7 +329,17 @@ impl Vm {
                 line,
             ));
         }
-        *self.list_mod_count.entry(ptr).or_insert(0) += 1;
+        Ok(())
+    }
+
+    /// 要素を追加・削除できるリストかを調べ、変更した回数を数える
+    pub(crate) fn check_list_structural_edit(
+        &mut self,
+        rc: &Rc<RefCell<Vec<Value>>>,
+        line: u32,
+    ) -> Result<(), Option<VmOutcome>> {
+        self.check_list_resizable(rc, line)?;
+        self.note_structural_change(rc);
         Ok(())
     }
 
@@ -3146,7 +3188,7 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
-                if let Err(e) = self.check_list_structural_edit(&list, line) {
+                if let Err(e) = self.check_list_resizable(&list, line) {
                     return e;
                 }
                 let elems = list.borrow().clone();
@@ -3163,6 +3205,7 @@ impl Vm {
                 }
                 if let Some(pos) = found_pos {
                     list.borrow_mut().remove(pos);
+                    self.note_structural_change(&list);
                     self.stack.push(Value::Bool(true));
                 } else {
                     self.stack.push(Value::Bool(false));
@@ -4223,7 +4266,7 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
-                if let Err(e) = self.check_list_structural_edit(&list, line) {
+                if let Err(e) = self.check_list_resizable(&list, line) {
                     return e;
                 }
                 let elems = list.borrow().clone();
@@ -4239,6 +4282,9 @@ impl Vm {
                     }
                 }
                 *list.borrow_mut() = kept;
+                if removed_any {
+                    self.note_structural_change(&list);
+                }
                 self.stack.push(Value::Bool(removed_any));
                 None
             }

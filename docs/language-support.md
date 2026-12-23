@@ -91,6 +91,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |
+| `LinkedList` を `Iterator` でたどっている途中で、要素を減らしたとき | `hasNext()` が `true` になり、続く `next()` で `ConcurrentModificationException` になることがあります（`ArrayList` と同じ動作） |
 | `parallelStream` / `parallel` | 順番に処理します |
 
 ### `javac` ではエラーになるが、Espresso では通るもの

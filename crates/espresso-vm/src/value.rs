@@ -199,6 +199,8 @@ pub struct IteratorState {
     pub can_remove: bool,
     /// Set を走査しているとき、remove() で要素を取り除く先
     pub source_set: Option<Rc<RefCell<crate::hash_table::JavaHashSet>>>,
+    /// 作ったときの、たどっているコレクションの変更回数
+    pub expected_mod_count: u64,
 }
 
 #[derive(Debug, Clone)]

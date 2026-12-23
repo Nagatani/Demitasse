@@ -167,7 +167,8 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
                 if !prog.is_compact_source {
                     private_types.merge(names);
                 }
-                if let Some(filename) = filename_opt {
+                // クラスを書かない形では、型はどれも内部クラスなので、public の名前は自由
+                if let Some(filename) = filename_opt.filter(|_| !prog.is_compact_source) {
                     let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
                     let stem = base.strip_suffix(".java").unwrap_or(base);
                     for (pub_name, span) in &prog.public_top_level_types {

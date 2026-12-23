@@ -4656,3 +4656,15 @@ fn errors_in_multiple_files_have_file_names() {
     assert_eq!(first_error_place(&[("A.java", "class A {}"), ("B.java", b)]).0, None);
     assert_eq!(first_error_place(&[("Main.java", &call_f.replace("new B().f()", "int x = 1 / 0"))]), (None, 3));
 }
+
+#[test]
+fn public_types_are_checked_only_without_compact_main() {
+    // クラスを書かない形では、public な型も内部クラスなので、ファイル名と違っていてよい
+    let types = "public class Dog {}\npublic record P(int x) {}\npublic enum E { A }\npublic interface I {}\n";
+    assert!(compile_files(&[("Main.java", &format!("{types}void main() {{ IO.println(new P(1)); }}"))]).is_ok());
+
+    let with_class = format!("{types}class Main {{ public static void main(String[] args) {{}} }}");
+    let errors = compile_files(&[("Main.java", &with_class)]).unwrap_err();
+    assert_eq!(errors.len(), 4, "{errors:?}");
+    assert!(errors.iter().all(|e| e.to_string().contains("ファイル名")), "{errors:?}");
+}
