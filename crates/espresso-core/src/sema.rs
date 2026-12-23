@@ -449,7 +449,6 @@ struct ClassInfo {
     vtable_entries: Vec<(String, u16)>,
     static_methods: HashMap<String, Vec<ClassMethodInfo>>,
     private_fields: Vec<String>,
-    private_methods: Vec<String>,
     nest_host: String,
     jvm_name: String,
     is_sealed: bool,
@@ -792,7 +791,6 @@ impl Analyzer {
                 is_comparable: false,
                 enclosing: cls.enclosing_class.clone(),
                 private_fields: cls.private_fields.clone(),
-                private_methods: cls.private_methods.clone(),
                 nest_host: cls.name.clone(),
                 jvm_name: cls.name.clone(),
                 is_sealed: cls.is_sealed,
@@ -7794,7 +7792,8 @@ impl Analyzer {
                     }
                     _ => None,
                 };
-                if let Some(candidates) = self.classes[cid as usize].methods.get(name).cloned() {
+                if self.classes[cid as usize].methods.contains_key(name) {
+                    let candidates = self.method_overloads(cid, name);
                     let typed_args: Vec<TypedExpr> = args
                         .iter()
                         .enumerate()
@@ -8032,7 +8031,11 @@ impl Analyzer {
                 && self.exception_root(cid).is_some()
                 && matches!(name, "getMessage" | "getLocalizedMessage" | "getCause" | "printStackTrace");
             if self.classes[cid as usize].methods.contains_key(name) || is_throwable_method {
-                let candidates = self.classes[cid as usize].methods.get(name).cloned().unwrap_or_default();
+                let candidates = self.method_overloads(cid, name);
+                let typed_args = self.analyze_call_args(args, &candidates, 0);
+                if let Some(m) = self.static_overload(cid, name, &candidates, &typed_args) {
+                    return self.static_method_call(m, name, typed_args, args, span);
+                }
                 let this_slot = self.resolve_this_slot(span);
                 self.check_prologue(&format!("メソッド '{name}'"), span);
                 let receiver = TypedExpr {
@@ -8040,7 +8043,6 @@ impl Analyzer {
                     ty: Type::Class(cid),
                     line,
                 };
-                let typed_args = self.analyze_call_args(args, &candidates, 0);
                 return self.analyze_class_method_call(receiver, cid, name, typed_args, args, span);
             }
             let static_owner = self.enclosing_static_owner(name);
@@ -8050,7 +8052,7 @@ impl Analyzer {
             }
             if static_owner.is_none_or(|o| o != cid) {
                 if let Some((receiver, owner)) = self.resolve_outer_method(name, span) {
-                    let candidates = self.classes[owner as usize].methods[name].clone();
+                    let candidates = self.method_overloads(owner, name);
                     let typed_args = self.analyze_call_args(args, &candidates, 0);
                     return self.analyze_class_method_call(receiver, owner, name, typed_args, args, span);
                 }
@@ -8107,6 +8109,46 @@ impl Analyzer {
         self.analyze_user_call(name, typed_args, args, span)
     }
 
+    /// `name` という名前の、インスタンスメソッドと static メソッド
+    fn method_overloads(&self, cid: u16, name: &str) -> Vec<ClassMethodInfo> {
+        let mut found = self.classes[cid as usize].methods.get(name).cloned().unwrap_or_default();
+        found.extend(self.find_static_methods(cid, name).unwrap_or_default());
+        found
+    }
+
+    /// `candidates` から選ばれるのが static メソッドなら、そのメソッド
+    fn static_overload(
+        &self,
+        cid: u16,
+        name: &str,
+        candidates: &[ClassMethodInfo],
+        typed_args: &[TypedExpr],
+    ) -> Option<ClassMethodInfo> {
+        let statics = self.find_static_methods(cid, name)?;
+        let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+        let chosen = self.resolve_class_method_overload(candidates, &arg_types, &self.boxed_args(typed_args))?;
+        statics.iter().any(|m| m.func_id == chosen.func_id).then_some(chosen)
+    }
+
+    fn static_method_call(
+        &mut self,
+        m: ClassMethodInfo,
+        name: &str,
+        typed_args: Vec<TypedExpr>,
+        raw_args: &[Expr],
+        span: Span,
+    ) -> TypedExpr {
+        let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
+        self.check_call_throws(&m.throws, &m.generic, (m.func_id, None), &arg_types, span);
+        let ctx = format!("メソッド '{}' の引数", name);
+        let args = self.coerce_call_args(m.func_id, typed_args, raw_args, &m.params, m.is_varargs, &ctx, span.line);
+        TypedExpr {
+            kind: TypedExprKind::CallUser { func_id: m.func_id, args },
+            ty: self.infer_return_type(&m.generic, m.return_type, &arg_types, span),
+            line: span.line,
+        }
+    }
+
     fn analyze_class_method_call(
         &mut self,
         receiver: TypedExpr,
@@ -8117,10 +8159,14 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
-        if let Some(candidates) = self.classes[cid as usize].methods.get(name).cloned() {
-            if !self.can_access_private(cid)
-                && self.classes[cid as usize].private_methods.iter().any(|m| m == name)
-            {
+        if self.classes[cid as usize].methods.contains_key(name) {
+            let mut candidates = self.method_overloads(cid, name);
+            if !self.can_access_private(cid) {
+                // 外から見えない private のオーバーロードは、選ぶ対象にならない
+                candidates.retain(|m| m.access != crate::ast::Access::Private);
+            }
+            if candidates.is_empty() {
+                candidates = self.method_overloads(cid, name);
                 self.error(
                     format!(
                         "private メソッド '{}.{}' にはクラス外からアクセスできません",
@@ -8128,6 +8174,9 @@ impl Analyzer {
                     ),
                     span,
                 );
+            }
+            if let Some(m) = self.static_overload(cid, name, &candidates, &typed_args) {
+                return self.static_method_call(m, name, typed_args, raw_args, span);
             }
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
             let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
@@ -8193,14 +8242,7 @@ impl Analyzer {
         if let Some(candidates) = self.find_static_methods(cid, name) {
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
             if let Some(m) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
-                self.check_call_throws(&m.throws, &m.generic, (m.func_id, None), &arg_types, span);
-                let ctx = format!("メソッド '{}' の引数", name);
-                let args = self.coerce_call_args(m.func_id, typed_args, raw_args, &m.params, m.is_varargs, &ctx, line);
-                return TypedExpr {
-                    kind: TypedExprKind::CallUser { func_id: m.func_id, args },
-                    ty: self.infer_return_type(&m.generic, m.return_type, &arg_types, span),
-                    line,
-                };
+                return self.static_method_call(m, name, typed_args, raw_args, span);
             }
         }
 

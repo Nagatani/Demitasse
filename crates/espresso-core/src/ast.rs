@@ -43,7 +43,6 @@ pub struct ClassDecl {
     pub static_inits: Vec<Vec<Stmt>>,
     pub instance_inits: Vec<Vec<Stmt>>,
     pub private_fields: Vec<String>,
-    pub private_methods: Vec<String>,
     pub enclosing_class: Option<String>,
     /// 匿名クラスを囲むクラスとメソッドの型パラメータ
     pub outer_type_params: Vec<(String, Option<String>)>,

@@ -922,7 +922,6 @@ impl Parser {
             constructors,
             methods,
             private_fields: Vec::new(),
-            private_methods: Vec::new(),
             static_inits: Vec::new(),
             instance_inits: Vec::new(),
             enclosing_class: None,
@@ -1176,7 +1175,6 @@ impl Parser {
             constructors: Vec::new(),
             methods,
             private_fields: Vec::new(),
-            private_methods: Vec::new(),
             static_inits: Vec::new(),
             instance_inits: Vec::new(),
             enclosing_class: None,
@@ -1476,7 +1474,6 @@ impl Parser {
                     static_inits: Vec::new(),
             instance_inits: Vec::new(),
                     private_fields: Vec::new(),
-                    private_methods: Vec::new(),
             enclosing_class: None,
             outer_type_params: Vec::new(),
                     span: *cspan,
@@ -1774,7 +1771,6 @@ impl Parser {
             constructors: user_ctors,
             methods,
             private_fields,
-            private_methods: Vec::new(),
             static_inits,
             instance_inits: Vec::new(),
             enclosing_class: None,
@@ -1895,7 +1891,6 @@ impl Parser {
         let mut class_static_inits = Vec::new();
         let mut instance_inits = Vec::new();
         let mut private_fields = Vec::new();
-        let mut private_methods = Vec::new();
         let mut has_main = false;
         let mut launchers = Vec::new();
         let first_local = self.anon_classes.len();
@@ -2064,9 +2059,6 @@ impl Parser {
                                 m.access = mods.access();
                                 m.is_final = is_final && !mods.is_private;
                                 m.enclosing_class = Some(class_name.clone());
-                                if mods.is_private {
-                                    private_methods.push(m.name.clone());
-                                }
                                 if m.name == "main" && (m.is_static || is_abstract) {
                                     has_main = true;
                                     if m.is_static && self.called_mains.contains(&class_name) {
@@ -2175,7 +2167,6 @@ impl Parser {
                 static_inits: class_static_inits,
                 instance_inits,
                 private_fields,
-                private_methods,
                 enclosing_class: None,
             outer_type_params: Vec::new(),
                 span: start.merge(name_span),
@@ -4821,7 +4812,6 @@ impl Parser {
             static_inits: Vec::new(),
             instance_inits: Vec::new(),
             private_fields: Vec::new(),
-            private_methods: Vec::new(),
             enclosing_class: None,
             outer_type_params,
             span,
