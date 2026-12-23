@@ -49,6 +49,25 @@ fn uses_primitive_result(method: &str) -> bool {
     prefixes.iter().any(|p| method.strip_prefix(p).is_some_and(|kind| kinds.contains(&kind)))
 }
 
+/// 要素を `Integer` などのラッパー型で持つ、標準ライブラリの型か（`OptionalInt` は `int` で持つ）
+fn holds_elements(ty: Type) -> bool {
+    match ty {
+        Type::List(_) | Type::Collection(_) | Type::Set(_) | Type::Map(..) | Type::MapEntry(..) | Type::Optional(_) => true,
+        Type::Builtin(bc) => matches!(bc, BuiltinClass::Iterator | BuiltinClass::PriorityQueue),
+        _ => false,
+    }
+}
+
+/// `size` や `indexOf` のような `int` ではなく、入れておいた要素を返すメソッドか
+fn returns_element(method: &str) -> bool {
+    let prefixes = ["get", "peek", "poll", "remove", "first", "last", "orElse", "compute"];
+    let names = [
+        "pop", "push", "element", "floor", "ceiling", "higher", "lower", "next", "previous", "max", "min", "merge",
+        "put", "putIfAbsent", "replace", "set", "elementAt",
+    ];
+    prefixes.iter().any(|p| method.starts_with(p)) && method != "lastIndexOf" || names.contains(&method)
+}
+
 pub(super) fn is_value_type(ty: Type) -> bool {
     ty.is_numeric() || ty == Type::Boolean
 }
@@ -69,6 +88,43 @@ impl Analyzer {
             }
             TypedExprKind::CallBuiltin { builtin: BuiltinId::OptOrElse | BuiltinId::OptOrElseGet, .. } => true,
             _ => self.is_nullable_boxed(expr) || Self::is_boxed_int_element(expr),
+        }
+    }
+
+    /// `list.remove(x)` の `x` が、`int`（番号）ではなく `Integer`（値）か。`char` と `Character` も同じように見分ける。
+    /// `is_boxed_value` と違い、`int` を返すものを「かもしれない」で含めない。`source` は `expr` の元のコード
+    pub(super) fn is_wrapper_object(&self, expr: &TypedExpr, source: &Expr) -> bool {
+        if !matches!(expr.ty, Type::Int | Type::Char) {
+            return false;
+        }
+        match (&expr.kind, &source.kind) {
+            (TypedExprKind::UnboxCheck(_), _) => false,
+            // `Integer` の変数への代入や `++` は、式の型も `Integer`
+            (TypedExprKind::Assign { slot, .. } | TypedExprKind::Update { slot, .. }, _) => {
+                self.is_boxed_var_expr(&TypedExpr { kind: TypedExprKind::LocalGet(*slot), ty: expr.ty, line: expr.line })
+            }
+            (_, ExprKind::Cast { target_ty, .. }) => target_ty.is_boxed_primitive(),
+            // 片方が `int` なら、全体も `int` になる
+            (
+                TypedExprKind::Ternary { then_expr, else_expr, .. },
+                ExprKind::Ternary { then_expr: then_source, else_expr: else_source, .. },
+            ) => [(then_expr, then_source), (else_expr, else_source)]
+                .iter()
+                .all(|(e, s)| matches!(s.kind, ExprKind::NullLit) || self.is_wrapper_object(e, s)),
+            (_, ExprKind::MethodCall { name, args, .. }) => match &expr.kind {
+                TypedExprKind::CallClosure { .. } => matches!(name.as_str(), "get" | "call" | "apply"),
+                TypedExprKind::CallBuiltin { args: typed, .. } | TypedExprKind::CallNative { args: typed, .. } => {
+                    let receiver = typed.first().map(|a| a.ty);
+                    match name.as_str() {
+                        "valueOf" | "decode" => true,
+                        "requireNonNull" | "requireNonNullElse" | "requireNonNullElseGet" => true,
+                        "reduce" => args.len() > 1 && !typed.first().is_some_and(is_primitive_stream),
+                        _ => receiver.is_some_and(holds_elements) && returns_element(name),
+                    }
+                }
+                _ => self.is_boxed_value(expr),
+            },
+            _ => self.is_boxed_value(expr),
         }
     }
 

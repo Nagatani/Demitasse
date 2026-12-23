@@ -376,6 +376,20 @@ void main() {
 `,
       },
       {
+        id: "list-remove",
+        status: "ok",
+        title: "Integer を渡す List.remove",
+        note: "Integer なら値を、int なら番号を指定して取り除く",
+        code: String.raw`void main() {
+    List<Integer> numbers = new ArrayList<>(List.of(1, 2, 3));
+    for (Integer n : List.of(2)) numbers.remove(n);
+    IO.println(numbers);
+    for (int i : new int[] {0}) numbers.remove(i);
+    IO.println(numbers);
+}
+`,
+      },
+      {
         id: "object-arg",
         status: "ok",
         title: "違う型の値を探す",
@@ -900,18 +914,6 @@ void main() {
     public static void main(String[] args) {
         System.out.println(a);
     }
-}
-`,
-      },
-      {
-        id: "diff-list-remove",
-        status: "diff",
-        title: "Integer を渡す List.remove",
-        note: "値ではなく、その番号の要素を取り除くことがある。numbers.remove(Integer.valueOf(n)) と書けば、JDK と同じになる",
-        code: String.raw`void main() {
-    List<Integer> numbers = new ArrayList<>(List.of(1, 2, 3));
-    for (Integer n : List.of(2)) numbers.remove(n);
-    IO.println(numbers);
 }
 `,
       },

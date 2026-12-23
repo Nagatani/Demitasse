@@ -84,7 +84,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 
 | 内容 | Espresso の動作 |
 | --- | --- |
-| `List<Integer>` の `remove` に、`Integer` 型の値を渡したとき | 拡張 for 文の変数、ラムダ式の引数、フィールド、メソッドの戻り値などでは、値ではなく、その番号の要素を取り除きます。`list.remove(Integer.valueOf(n))` と書くと、JDK と同じになります |
+| `List<Integer>` の `remove` に、`Integer` 型の値を渡したとき（v0.3.5 まで。次のバージョンで直ります） | 拡張 for 文の変数、ラムダ式の引数、フィールド、メソッドの戻り値などでは、値ではなく、その番号の要素を取り除きます。`list.remove(Integer.valueOf(n))` と書くと、JDK と同じになります |
 | `ArrayDeque`・`PriorityQueue` への `null` の追加 | `NullPointerException` にならず、追加できます |
 | `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
