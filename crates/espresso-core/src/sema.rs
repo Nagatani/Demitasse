@@ -560,6 +560,8 @@ pub struct Analyzer {
     classes: Vec<ClassInfo>,
     class_name_to_id: HashMap<String, u16>,
     active_type_params: Vec<HashMap<String, Type>>,
+    /// `<T extends Number>` と書かれた型パラメータ
+    number_type_params: HashSet<String>,
     current_class: Option<u16>,
     current_nest_host: Option<String>,
     loop_break_inits: Vec<Vec<Vec<HashMap<String, bool>>>>,
@@ -677,6 +679,7 @@ impl Analyzer {
             classes: Vec::new(),
             class_name_to_id: HashMap::new(),
             active_type_params: Vec::new(),
+            number_type_params: HashSet::new(),
             current_class: None,
             current_nest_host: None,
             loop_break_inits: Vec::new(),
@@ -3555,7 +3558,15 @@ impl Analyzer {
                             line,
                         },
                         // `(T) e` は、実行時には何も調べない
-                        (Type::Exception(_) | Type::Class(_), Type::Any) => TypedExpr { kind: ti.kind, ty: Type::Any, line },
+                        (from, Type::Any)
+                            if (from.is_numeric() && from != Type::Char
+                                || !matches!(target_ty, TypeAnn::Named(n) if self.number_type_params.contains(n)))
+                                && (!is_value_type(from)
+                                    || self.is_boxed_value(&ti)
+                                    || matches!(&inner.kind, ExprKind::MethodCall { name, .. } if name == "valueOf")) =>
+                        {
+                            TypedExpr { kind: ti.kind, ty: Type::Any, line }
+                        }
                         _ => {
                             self.error(
                                 format!(
@@ -14948,6 +14959,11 @@ impl Analyzer {
     fn push_type_params(&mut self, tps: &[(String, Option<String>)]) {
         let mut map = HashMap::new();
         for (name, bound) in tps {
+            if bound.as_deref() == Some("Number") {
+                self.number_type_params.insert(name.clone());
+            } else {
+                self.number_type_params.remove(name);
+            }
             let ty = if let Some(bname) = bound {
                 if let Some(&cid) = self.class_name_to_id.get(bname) {
                     Type::Class(cid)

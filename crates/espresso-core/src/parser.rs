@@ -195,7 +195,9 @@ impl Parser {
         let mut public_top_level_types = Vec::new();
         let mut imports: Vec<String> = Vec::new();
         let mut has_compact_member = false;
-        let mut declared_top_level_names: Vec<String> = Vec::new();
+        let mut top_level_types: Vec<(String, Span)> = Vec::new();
+        // private など、内部クラスにだけ付けられる修飾子の付いた型
+        let mut nested_only = Vec::new();
 
         // Parse optional package / import declarations
         while matches!(self.peek_kind(), TokenKind::KwPackage | TokenKind::KwImport) {
@@ -244,14 +246,22 @@ impl Parser {
             let is_abstract = mods.is_abstract;
             let is_override = mods.is_override;
 
-            if self.peek_kind() == &TokenKind::KwClass {
-                if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
-                    declared_top_level_names.push(name.clone());
-                    if mods.is_public {
-                        let span = self.tokens.get(self.pos + 1).map(|t| t.span).unwrap_or_else(|| self.current_span());
-                        public_top_level_types.push((name, span));
-                    }
+            let is_type = matches!(
+                self.peek_kind(),
+                TokenKind::KwClass | TokenKind::KwInterface | TokenKind::KwRecord | TokenKind::KwEnum
+            );
+            if let (true, TokenKind::Ident(name)) = (is_type, self.peek_kind_at(1).clone()) {
+                let span = self.tokens[self.pos + 1].span;
+                if mods.is_private || mods.is_protected || mods.is_static {
+                    nested_only.push(span);
                 }
+                if mods.is_public {
+                    public_top_level_types.push((name.clone(), span));
+                }
+                top_level_types.push((name, span));
+            }
+
+            if self.peek_kind() == &TokenKind::KwClass {
                 let before_len = classes.len();
                 self.parse_class(is_abstract, is_final, mods.is_sealed, mods.is_non_sealed, &mut methods, &mut classes);
                 if mods.is_static {
@@ -260,39 +270,18 @@ impl Parser {
                     }
                 }
             } else if self.peek_kind() == &TokenKind::KwInterface {
-                if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
-                    declared_top_level_names.push(name.clone());
-                    if mods.is_public {
-                        let span = self.tokens.get(self.pos + 1).map(|t| t.span).unwrap_or_else(|| self.current_span());
-                        public_top_level_types.push((name, span));
-                    }
-                }
                 if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, &mut methods, &mut classes) {
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::KwRecord {
-                if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
-                    declared_top_level_names.push(name.clone());
-                    if mods.is_public {
-                        let span = self.tokens.get(self.pos + 1).map(|t| t.span).unwrap_or_else(|| self.current_span());
-                        public_top_level_types.push((name, span));
-                    }
-                }
                 if let Some(cls) = self.parse_record() {
                     classes.push(cls);
                 } else {
                     self.synchronize_top_level();
                 }
             } else if self.peek_kind() == &TokenKind::KwEnum {
-                if let TokenKind::Ident(name) = self.peek_kind_at(1).clone() {
-                    declared_top_level_names.push(name.clone());
-                    if mods.is_public {
-                        let span = self.tokens.get(self.pos + 1).map(|t| t.span).unwrap_or_else(|| self.current_span());
-                        public_top_level_types.push((name, span));
-                    }
-                }
                 if let Some(cls) = self.parse_enum() {
                     classes.push(cls);
                 } else {
@@ -355,15 +344,20 @@ impl Parser {
             }
         }
 
+        if !has_compact_member {
+            for span in nested_only {
+                self.error("一番外側のクラスやインターフェースに、private・protected・static は付けられません", span);
+            }
+        }
         classes.extend(self.anon_classes);
 
         // In class-based (non-compact) source files, require explicit imports for non-java.lang stdlib classes
-        if !has_compact_member && !declared_top_level_names.is_empty() {
+        if !has_compact_member && !top_level_types.is_empty() {
             let has_module_java_base = imports.iter().any(|im| im == "module java.base");
             if !has_module_java_base {
                 let mut reported = std::collections::HashSet::new();
                 for (ref_name, span) in &self.unqualified_stdlib_refs {
-                    if declared_top_level_names.iter().any(|d| d == ref_name)
+                    if top_level_types.iter().any(|(d, _)| d == ref_name)
                         || self.package_types.contains(ref_name)
                         || classes.iter().any(|c| &c.name == ref_name)
                     {
@@ -402,6 +396,7 @@ impl Parser {
                 methods,
                 classes,
                 public_top_level_types,
+                top_level_types,
                 is_compact_source: has_compact_member,
             })
         } else {
@@ -2642,8 +2637,13 @@ impl Parser {
     /// メソッドの中の class・record・enum・interface の宣言か
     fn is_local_type_start(&self) -> bool {
         let mut i = 0;
-        while matches!(self.peek_kind_at(i), TokenKind::KwFinal | TokenKind::KwAbstract | TokenKind::KwStatic) {
-            i += 1;
+        loop {
+            match self.peek_kind_at(i) {
+                TokenKind::KwFinal | TokenKind::KwAbstract | TokenKind::KwStatic => i += 1,
+                // ほかのアノテーションは、先に取り除いてある
+                TokenKind::At if matches!(self.peek_kind_at(i + 1), TokenKind::Ident(n) if n == "FunctionalInterface") => i += 2,
+                _ => break,
+            }
         }
         let is_name = matches!(self.peek_kind_at(i + 1), TokenKind::Ident(_));
         match self.peek_kind_at(i) {
@@ -2655,12 +2655,16 @@ impl Parser {
 
     fn parse_local_type(&mut self) -> Option<Stmt> {
         let start = self.current_span();
+        let functional_count = self.functional_types.len();
         let mods = self.parse_modifiers();
         self.rename_local_type();
         let name = match self.peek_kind_at(1) {
             TokenKind::Ident(name) => name.clone(),
             _ => String::new(),
         };
+        if let Some(functional) = self.functional_types.get_mut(functional_count) {
+            functional.clone_from(&name);
+        }
         let mut top_methods = Vec::new();
         let mut nested = Vec::new();
         let is_class = self.peek_kind() == &TokenKind::KwClass;
