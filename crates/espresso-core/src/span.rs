@@ -30,3 +30,21 @@ impl Span {
         }
     }
 }
+
+/// 複数ファイルのとき、行番号の上位に「何番目のファイルか」（1始まり）を入れておくための桁数
+const LINE_BITS: u32 = 20;
+
+/// トークンの行番号に、ファイルの番号を入れる。大きすぎて入らないときは、何もしない
+pub(crate) fn mark_file(tokens: &mut [crate::lexer::Token], number: usize) {
+    if number >= 1 << (u32::BITS - LINE_BITS) {
+        return;
+    }
+    for token in tokens.iter_mut().filter(|t| t.span.line < 1 << LINE_BITS) {
+        token.span.line |= (number as u32) << LINE_BITS;
+    }
+}
+
+/// （ファイルの番号, 元の行番号）。番号が 0 なら、ファイルは分からない
+pub(crate) fn split_line(line: u32) -> (usize, u32) {
+    ((line >> LINE_BITS) as usize, line & ((1 << LINE_BITS) - 1))
+}

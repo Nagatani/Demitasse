@@ -425,4 +425,6 @@ pub struct BytecodeProgram {
     pub global_owner_class: Vec<Option<u16>>,
     pub init_function: Option<u16>,
     pub entry_function: u16,
+    /// 複数ファイルのときのファイル名。実行時エラーが起きたファイルを示すのに使う
+    pub files: Vec<String>,
 }

@@ -4608,3 +4608,51 @@ fn types_in_other_files_win_over_library_types() {
     let main = "public class Main { public static void main(String[] args) { DayOfWeek day = null; } }";
     assert!(compile_files(&[("Main.java", main), ("A.java", "class A {}")]).is_err());
 }
+
+/// 複数ファイルを実行し、最初のエラーの（ファイル名, 行番号）を返す
+fn first_error_place(files: &[(&str, &str)]) -> (Option<String>, u32) {
+    let error = match compile_files(files) {
+        Err(errors) => errors[0].clone(),
+        Ok(program) => match Vm::new(program, VmConfig::default()).run_with_inputs(&[]) {
+            VmOutcome::RuntimeError(error) => error,
+            other => panic!("エラーを期待しましたが {other:?} になりました"),
+        },
+    };
+    (error.file, error.span.line)
+}
+
+#[test]
+fn errors_in_multiple_files_have_file_names() {
+    let call_f = "public class Main {\n    public static void main(String[] args) {\n        new B().f();\n    }\n}";
+    let place = |main: &str, b: &str| first_error_place(&[("Main.java", main), ("B.java", b)]);
+    let at = |file: &str, line: u32| (Some(file.to_string()), line);
+
+    // B.java のエラー
+    for (body, line) in [
+        ("int x = \"a\";", 3),
+        ("final int x = 1;\n        x = 2;", 4),
+        ("int x;\n        int y = x;", 4),
+        ("int x = 1 / 0;", 3),
+        ("String s = null;\n        s.length();", 4),
+        ("throw new IllegalStateException(\"a\");", 3),
+        ("Runnable r = () -> {\n            int[] a = new int[1];\n            a[1] = 0;\n        };\n        r.run();", 5),
+        ("java.util.List.of(1).forEach(n -> {\n            int x = n / 0;\n        });", 4),
+        ("while (true) {}", 3),
+        ("f();", 3),
+    ] {
+        let b = format!("class B {{\n    void f() {{\n        {body}\n    }}\n}}");
+        assert_eq!(place(call_f, &b), at("B.java", line), "{body}");
+    }
+    let throws_custom = "class B {\n    void f() {\n        throw new E();\n    }\n}\nclass E extends RuntimeException {}";
+    assert_eq!(place(call_f, throws_custom), at("B.java", 3));
+
+    // Main.java のエラー。B.java は正しい
+    let b = "class B {\n    void f() {}\n}";
+    assert_eq!(place(&call_f.replace("new B()", "int x = \"a\";"), b), at("Main.java", 3));
+    assert_eq!(place(&call_f.replace("new B().f()", "int x = 1 / 0"), b), at("Main.java", 3));
+    assert_eq!(place(&call_f.replace(".f()", ".g()"), b), at("Main.java", 3));
+
+    // どのファイルのエラーでもないものと、1ファイルだけのときは、ファイル名を付けない
+    assert_eq!(first_error_place(&[("A.java", "class A {}"), ("B.java", b)]).0, None);
+    assert_eq!(first_error_place(&[("Main.java", &call_f.replace("new B().f()", "int x = 1 / 0"))]), (None, 3));
+}
