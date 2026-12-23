@@ -182,6 +182,21 @@ pub struct JavaHashMap {
     pub eldest_rule: Option<Rc<crate::value::ClosureValue>>,
 }
 
+/// 深い入れ子の Map を片付けるときに、Rust のスタックがあふれないようにする
+impl Drop for JavaHashMap {
+    fn drop(&mut self) {
+        let mut nested = Vec::new();
+        let buckets = self.buckets.iter_mut().flatten().map(|(_, _, value, _)| value);
+        let tree = self.tree.iter_mut().flat_map(|tree| tree.entries.iter_mut().map(|(_, value)| value));
+        for value in buckets.chain(tree).filter(|v| !crate::value::is_flat(v)) {
+            nested.push(std::mem::replace(value, Value::Null));
+        }
+        if !nested.is_empty() {
+            crate::value::release(nested);
+        }
+    }
+}
+
 impl Default for JavaHashMap {
     fn default() -> Self {
         Self::new()

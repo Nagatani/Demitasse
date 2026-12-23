@@ -650,7 +650,8 @@ pub fn locale_constant(name: &str) -> Option<&'static str> {
 pub fn qualified_name(simple: &str) -> String {
     let package = match simple {
         "BigDecimal" | "BigInteger" | "RoundingMode" => "java.math",
-        "LocalDate" | "LocalTime" | "LocalDateTime" | "Instant" | "Duration" | "Period" | "DayOfWeek" | "Month" => {
+        "LocalDate" | "LocalTime" | "LocalDateTime" | "Instant" | "Duration" | "Period" | "DayOfWeek" | "Month" | "Year"
+        | "YearMonth" | "MonthDay" | "ZoneId" | "ZonedDateTime" => {
             "java.time"
         }
         "Pattern" | "Matcher" => "java.util.regex",

@@ -16,7 +16,8 @@ pub(crate) fn dispatch_text_time(
         "DecimalFormat::format" => {
             if let Some(Value::Native(NativeValue::DecimalFormat(pat))) = args.first() {
                 let num = extract_number(args.get(1));
-                return Some(Ok(Value::str(format_decimal_pattern(num, pat))));
+                let symbols = crate::locale::number_symbols(&vm.locale).unwrap_or((',', '.'));
+                return Some(Ok(Value::str(crate::locale::localize_number(&format_decimal_pattern(num, pat), symbols))));
             }
             Some(Ok(Value::str(String::new())))
         }
@@ -32,10 +33,9 @@ pub(crate) fn dispatch_text_time(
                 "NumberFormat::getCurrencyInstance" => crate::locale::currency(&locale),
                 _ => Some("number"),
             };
-            // 数の区切り方が、日本や米国と違う地域には対応しない
-            let is_supported = locale.is_empty() || ["ja", "en", "zh", "ko"].iter().any(|l| locale.starts_with(l));
+            let is_supported = crate::locale::number_format("0", false, &locale).is_some();
             match kind.filter(|_| is_supported) {
-                Some(kind) => Some(Ok(Value::Native(NativeValue::NumberFormat(kind.to_string())))),
+                Some(kind) => Some(Ok(Value::Native(NativeValue::NumberFormat(kind.to_string(), locale)))),
                 None => {
                     let method = name.replace("::", ".");
                     let message = format!("Demitasse の {method} は、この地域（{locale}）に対応していません");
@@ -44,12 +44,14 @@ pub(crate) fn dispatch_text_time(
             }
         }
         "NumberFormat::format" => {
-            if let Some(Value::Native(NativeValue::NumberFormat(kind))) = args.first() {
+            if let Some(Value::Native(NativeValue::NumberFormat(kind, locale))) = args.first() {
                 let num = extract_number(args.get(1));
+                let is_percent = kind == "percent";
+                let localize = |text: String| crate::locale::number_format(&text, is_percent, locale).unwrap_or(text);
                 let s = match kind.as_str() {
-                    "integer" => format_decimal_pattern(num, "#,##0"),
-                    "percent" => format!("{}%", format_decimal_pattern(num * 100.0, "#,##0")),
-                    "number" => format_decimal_pattern(num, "#,##0.###"),
+                    "integer" => localize(format_decimal_pattern(num, "#,##0")),
+                    "percent" => localize(format_decimal_pattern(num * 100.0, "#,##0")),
+                    "number" => localize(format_decimal_pattern(num, "#,##0.###")),
                     _ => {
                         let pattern = if kind == "￥" { "#,##0" } else { "#,##0.00" };
                         let text = format_decimal_pattern(num, pattern);
@@ -211,70 +213,51 @@ pub(crate) fn dispatch_text_time(
 
         // ===== ZoneId & ZonedDateTime =====
         "ZoneId::of" => {
-            let z = args.first().map(|v| vm.format_value(v)).unwrap_or_else(|| "UTC".to_string());
-            Some(Ok(Value::Native(NativeValue::ZoneId(z))))
+            let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            if let Some(id) = crate::zone::zone_id(&text) {
+                return Some(Ok(Value::Native(NativeValue::ZoneId(id))));
+            }
+            let message = format!("'{text}' は、存在しないか、Demitasse が対応していないタイムゾーンです");
+            Some(Err(vm.raise_and_stop("ZoneRulesException", Some(format!("Unknown time-zone ID: {text}")), message, line)))
         }
-        "ZoneId::systemDefault" => Some(Ok(Value::Native(NativeValue::ZoneId("Asia/Tokyo".to_string())))),
+        "ZoneId::systemDefault" => Some(Ok(Value::Native(NativeValue::ZoneId(SYSTEM_ZONE.to_string())))),
         "ZoneId::getId" => {
             if let Some(Value::Native(NativeValue::ZoneId(z))) = args.first() {
                 return Some(Ok(Value::str(z.clone())));
             }
             Some(Ok(Value::str("UTC".to_string())))
         }
-        "ZonedDateTime::of" => {
-            let (year, month, day, hour, minute, second, nano, zone) = if args.len() == 2 {
-                let zone = match &args[1] {
-                    Value::Native(NativeValue::ZoneId(z)) => z.clone(),
-                    other => vm.format_value(other),
-                };
-                match &args[0] {
-                    Value::Native(NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano }) => {
-                        (*year, *month, *day, *hour, *minute, *second, *nano, zone)
-                    }
-                    _ => (2025, 1, 1, 0, 0, 0, 0, zone),
-                }
+        "ZonedDateTime::of" | "LocalDateTime::atZone" => {
+            let local = if args.len() == 2 {
+                Ok(args[0].clone())
             } else {
-                let y = args.first().and_then(|v| v.as_int()).unwrap_or(2025);
-                let mo = args.get(1).and_then(|v| v.as_int()).unwrap_or(1) as u8;
-                let d = args.get(2).and_then(|v| v.as_int()).unwrap_or(1) as u8;
-                let h = args.get(3).and_then(|v| v.as_int()).unwrap_or(0) as u8;
-                let mi = args.get(4).and_then(|v| v.as_int()).unwrap_or(0) as u8;
-                let s = args.get(5).and_then(|v| v.as_int()).unwrap_or(0) as u8;
-                let ns = args.get(6).and_then(|v| v.as_int()).unwrap_or(0) as u32;
-                let z = match args.get(7) {
-                    Some(Value::Native(NativeValue::ZoneId(z))) => z.clone(),
-                    Some(other) => vm.format_value(other),
-                    None => "UTC".to_string(),
-                };
-                (y, mo, d, h, mi, s, ns, z)
+                crate::stdlib_time::dispatch_time(vm, "LocalDateTime::of", &args[..args.len().checked_sub(1)?], line)?
             };
-            Some(Ok(Value::Native(NativeValue::ZonedDateTime {
-                year,
-                month,
-                day,
-                hour,
-                minute,
-                second,
-                nano,
-                zone,
-            })))
+            Some(local.and_then(|local| zoned_of(vm, &local, args.last(), line)))
         }
-        "ZonedDateTime::now" => {
-            let (year, month, day) = current_ymd();
-            let zone = match args.first() {
-                Some(Value::Native(NativeValue::ZoneId(z))) => z.clone(),
-                _ => "UTC".to_string(),
+        "ZonedDateTime::now" | "Instant::atZone" => {
+            let (seconds, nano) = match args.first() {
+                Some(Value::Native(NativeValue::Instant { epoch_sec, nano })) => (*epoch_sec, *nano),
+                _ => {
+                    let millis = crate::clock::now_millis();
+                    (millis.div_euclid(1000), millis.rem_euclid(1000) as u32 * 1_000_000)
+                }
             };
-            Some(Ok(Value::Native(NativeValue::ZonedDateTime {
-                year,
-                month,
-                day,
-                hour: 0,
-                minute: 0,
-                second: 0,
-                nano: 0,
-                zone,
-            })))
+            let zone = match args.last() {
+                Some(Value::Native(NativeValue::ZoneId(zone))) => zone.clone(),
+                None => SYSTEM_ZONE.to_string(),
+                _ => return Some(Err(null_zone(vm, line))),
+            };
+            Some(zoned_at(vm, seconds, nano, &zone, line))
+        }
+        "ZonedDateTime::withZoneSameInstant" => {
+            let (seconds, nano) = instant_of(args.first()?)?;
+            let Some(Value::Native(NativeValue::ZoneId(zone))) = args.get(1) else { return Some(Err(null_zone(vm, line))) };
+            Some(zoned_at(vm, seconds, nano, zone, line))
+        }
+        "ZonedDateTime::toInstant" => {
+            let (epoch_sec, nano) = instant_of(args.first()?)?;
+            Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
         }
         "ZonedDateTime::toLocalDateTime" => {
             if let Some(Value::Native(NativeValue::ZonedDateTime { year, month, day, hour, minute, second, nano, .. })) = args.first() {
@@ -317,6 +300,11 @@ pub(crate) fn dispatch_text_time(
             }
             Some(Ok(Value::Native(NativeValue::ZoneId("UTC".to_string()))))
         }
+        // `getYear` など
+        _ if name.starts_with("ZonedDateTime::get") => {
+            let local = local_of(args.first()?)?;
+            crate::stdlib_time::dispatch_time(vm, &format!("LocalDateTime::{}", &name["ZonedDateTime::".len()..]), &[local], line)
+        }
 
         _ => None,
     }
@@ -324,13 +312,13 @@ pub(crate) fn dispatch_text_time(
 
 fn extract_number(v: Option<&Value>) -> f64 {
     match v {
-        Some(Value::Double(d)) => *d,
-        Some(Value::Int(n)) => *n as f64,
         Some(Value::Native(NativeValue::BigDecimal { digits, scale, negative })) => {
             let s = crate::value::format_big_decimal(digits, *scale, *negative);
             s.parse::<f64>().unwrap_or(0.0)
         }
-        _ => 0.0,
+        Some(Value::Native(n @ NativeValue::BigInteger { .. })) => n.to_java_string().parse().unwrap_or(0.0),
+        Some(number) => number.as_double().unwrap_or(0.0),
+        None => 0.0,
     }
 }
 
@@ -408,4 +396,89 @@ fn days_in_month(y: i32, m: u8) -> u8 {
 
 fn current_ymd() -> (i32, u8, u8) {
     crate::value::civil_from_days(crate::clock::now_millis().div_euclid(86_400_000))
+}
+
+/// `ZoneId.systemDefault()`
+const SYSTEM_ZONE: &str = "Asia/Tokyo";
+
+fn null_zone(vm: &mut Vm, line: u32) -> VmOutcome {
+    let message = "タイムゾーンに null は指定できません（NullPointerException）".to_string();
+    vm.raise_and_stop("NullPointerException", Some("zone".to_string()), message, line)
+}
+
+fn unknown_offset(vm: &mut Vm, zone: &str, line: u32) -> VmOutcome {
+    let message = format!("Demitasse は、古い年の {zone} の時差に対応していません");
+    vm.raise_and_stop("UnsupportedOperationException", None, message, line)
+}
+
+/// `ZonedDateTime` の、地域の時計での日時
+pub(crate) fn local_of(value: &Value) -> Option<Value> {
+    let Value::Native(NativeValue::ZonedDateTime { year, month, day, hour, minute, second, nano, .. }) = value else {
+        return None;
+    };
+    Some(Value::Native(NativeValue::LocalDateTime {
+        year: *year,
+        month: *month,
+        day: *day,
+        hour: *hour,
+        minute: *minute,
+        second: *second,
+        nano: *nano,
+    }))
+}
+
+fn local_seconds(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> i64 {
+    let days = crate::stdlib_time::days_from_civil(year, month, day);
+    days * 86_400 + i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second)
+}
+
+/// `ZonedDateTime` の、1970年からの秒とナノ秒
+fn instant_of(value: &Value) -> Option<(i64, u32)> {
+    let Value::Native(NativeValue::ZonedDateTime { year, month, day, hour, minute, second, nano, offset, .. }) = value else {
+        return None;
+    };
+    Some((local_seconds(*year, *month, *day, *hour, *minute, *second) - i64::from(*offset), *nano))
+}
+
+fn zoned_value(local: i64, nano: u32, zone: &str, offset: i32) -> Value {
+    let (year, month, day) = crate::value::civil_from_days(local.div_euclid(86_400));
+    let seconds = local.rem_euclid(86_400);
+    Value::Native(NativeValue::ZonedDateTime {
+        year,
+        month,
+        day,
+        hour: (seconds / 3600) as u8,
+        minute: (seconds / 60 % 60) as u8,
+        second: (seconds % 60) as u8,
+        nano,
+        zone: zone.to_string(),
+        offset,
+    })
+}
+
+fn zoned_at(vm: &mut Vm, seconds: i64, nano: u32, zone: &str, line: u32) -> Result<Value, VmOutcome> {
+    match crate::zone::offset_at(zone, seconds) {
+        Some(offset) => Ok(zoned_value(seconds + i64::from(offset), nano, zone, offset)),
+        None => Err(unknown_offset(vm, zone, line)),
+    }
+}
+
+fn zoned_of(vm: &mut Vm, local: &Value, zone: Option<&Value>, line: u32) -> Result<Value, VmOutcome> {
+    let Some(Value::Native(NativeValue::ZoneId(zone))) = zone else { return Err(null_zone(vm, line)) };
+    let Value::Native(NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano }) = local else {
+        let message = "日時に null は指定できません（NullPointerException）".to_string();
+        return Err(vm.raise_and_stop("NullPointerException", Some("localDateTime".to_string()), message, line));
+    };
+    match crate::zone::resolve(zone, local_seconds(*year, *month, *day, *hour, *minute, *second)) {
+        Some((local, offset)) => Ok(zoned_value(local, *nano, zone, offset)),
+        None => Err(unknown_offset(vm, zone, line)),
+    }
+}
+
+/// `value` を、`base` と同じタイムゾーンの日時に直す
+pub(crate) fn in_zone_of(value: &Value, base: &Value) -> Option<Value> {
+    let Value::Native(NativeValue::ZonedDateTime { zone, .. }) = base else { return None };
+    let (seconds, nano) = instant_of(value)?;
+    let offset = crate::zone::offset_at(zone, seconds)?;
+    Some(zoned_value(seconds + i64::from(offset), nano, zone, offset))
 }

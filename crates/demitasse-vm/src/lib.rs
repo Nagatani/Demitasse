@@ -10,6 +10,7 @@ macro_rules! try_vm {
 
 pub mod clock;
 pub mod locale;
+mod nested;
 pub mod random;
 pub mod hash_table;
 pub mod views;
@@ -25,6 +26,7 @@ pub mod stdlib_util;
 pub mod stdlib_util_extra;
 pub mod value;
 pub mod vm;
+mod zone;
 
 pub use value::Value;
 pub use vm::{Vm, VmConfig, VmOutcome};

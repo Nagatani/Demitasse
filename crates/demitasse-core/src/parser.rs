@@ -6370,6 +6370,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         "ConcurrentHashMap" | "ConcurrentMap" | "Callable" => Some("java.util.concurrent"),
         "MathContext" => Some("java.math"),
         "TemporalAdjuster" | "TemporalAdjusters" | "ChronoUnit" | "UnsupportedTemporalTypeException" => Some("java.time.temporal"),
+        "ZoneRulesException" => Some("java.time.zone"),
         "AtomicInteger" | "AtomicLong" | "AtomicBoolean" => Some("java.util.concurrent.atomic"),
         "StandardCharsets" | "Charset" => Some("java.nio.charset"),
         "BigDecimal" | "BigInteger" | "RoundingMode" => Some("java.math"),

@@ -203,3 +203,63 @@ pub(crate) fn locale_name(method: &str, locale: &str, shown_in: &str) -> Option<
         }
     }
 }
+
+/// 数の桁区切りと小数点の記号。JDK の値を確かめていない地域では `None`
+pub(crate) fn number_symbols(locale: &str) -> Option<(char, char)> {
+    const NO_BREAK_SPACE: char = '\u{a0}';
+    const NARROW_SPACE: char = '\u{202f}';
+    let (language, country) = split_locale(locale);
+    if !country.is_empty() && !COUNTRIES.iter().any(|(code, ..)| *code == country) {
+        return None;
+    }
+    Some(match (language, country) {
+        ("en" | "de" | "it", "CH") => ('\u{2019}', '.'),
+        ("en", "FR") => (NARROW_SPACE, ','),
+        ("en", "PT" | "SE") | ("fr", "CA") | ("de", "AT") | ("pt", "FR" | "PT" | "CH") => (NO_BREAK_SPACE, ','),
+        ("en", "DE" | "AT" | "IT" | "ES" | "ID" | "NL" | "BE") => ('.', ','),
+        ("es", "JP" | "US" | "BR" | "MX") => (',', '.'),
+        ("ja" | "en" | "ko" | "zh" | "hi" | "th" | "la" | "ar" | "", _) => (',', '.'),
+        ("de" | "it" | "es" | "pt" | "tr" | "vi" | "id" | "nl" | "el", _) => ('.', ','),
+        ("ru" | "pl" | "sv", _) => (NO_BREAK_SPACE, ','),
+        ("fr", _) => (NARROW_SPACE, ','),
+        _ => return None,
+    })
+}
+
+/// `1,234.5` の区切りの記号を置き換える
+pub(crate) fn localize_number(text: &str, (group, decimal): (char, char)) -> String {
+    if (group, decimal) == (',', '.') {
+        return text.to_string();
+    }
+    let localize = |c| match c {
+        ',' => group,
+        '.' => decimal,
+        _ => c,
+    };
+    text.chars().map(localize).collect()
+}
+
+/// `NumberFormat` の結果。`text` は `-1,234.5` の形
+pub(crate) fn number_format(text: &str, is_percent: bool, locale: &str) -> Option<String> {
+    let (language, country) = split_locale(locale);
+    // 向きを表す見えない文字が付くので、対応しない
+    if language == "ar" {
+        return None;
+    }
+    let text = localize_number(text, number_symbols(locale)?);
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(digits) if language == "sv" => ("\u{2212}", digits),
+        Some(digits) => ("-", digits),
+        None => ("", text.as_str()),
+    };
+    let has_space = match (language, country) {
+        ("de" | "fr", "CH") | ("es", "JP" | "US" | "BR" | "MX") => false,
+        ("en", "DE" | "AT" | "SE") => true,
+        _ => matches!(language, "de" | "es" | "fr" | "ru" | "sv"),
+    };
+    Some(match (is_percent, language) {
+        (false, _) => format!("{sign}{digits}"),
+        (true, "tr") => format!("{sign}%{digits}"),
+        (true, _) => format!("{sign}{digits}{}%", if has_space { "\u{a0}" } else { "" }),
+    })
+}

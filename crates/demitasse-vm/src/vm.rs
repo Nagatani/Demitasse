@@ -71,6 +71,14 @@ enum InputReader {
     SystemIn,
 }
 
+/// 並べ替えに使う、1つ目が2つ目より前に来るかの比較
+type IsLess<'a> = dyn FnMut(&mut Vm, &Value, &Value) -> Result<bool, VmOutcome> + 'a;
+
+/// `andThen` や `negate`、`Comparator.comparing` などで、ほかの関数を組み合わせた関数か
+fn is_combined(value: &Value) -> bool {
+    matches!(value, Value::Closure(f) if !matches!(**f, ClosureValue::Function { .. } | ClosureValue::Method { .. }))
+}
+
 #[derive(Debug, Clone)]
 struct CallFrame {
     func_id: u16,
@@ -113,7 +121,7 @@ struct Restart {
 }
 
 pub struct Vm {
-    program: BytecodeProgram,
+    pub(crate) program: Rc<BytecodeProgram>,
     config: VmConfig,
     stack: Vec<Value>,
     globals: Vec<Value>,
@@ -158,6 +166,8 @@ pub struct Vm {
     unwinding: bool,
     pending_calls: Vec<PendingCall>,
     restart: Option<Restart>,
+    /// 実行中の `values_equal_vm` の入れ子の深さ
+    pub(crate) nested_comparisons: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,7 +233,7 @@ impl Vm {
             .collect();
         let class_count = program.classes.len();
         Self {
-            program,
+            program: Rc::new(program),
             config,
             stack: Vec::with_capacity(64),
             globals: vec![Value::Null; global_count],
@@ -258,11 +268,12 @@ impl Vm {
             locale: crate::locale::DEFAULT_LOCALE.to_string(),
             pending_calls: Vec::new(),
             restart: None,
+            nested_comparisons: 0,
         }
     }
 
     /// `subList` や `reversed` の結果が変更できるかどうかは、元のリストと同じ
-    pub(crate) fn copy_list_mutability(&mut self, source: &Rc<RefCell<Vec<Value>>>, view: &Rc<RefCell<Vec<Value>>>) {
+    pub(crate) fn copy_list_mutability(&mut self, source: &Rc<crate::value::Fields>, view: &Rc<crate::value::Fields>) {
         let mutability = self.list_mutability.get(&(Rc::as_ptr(source) as usize)).copied();
         self.mark_list_mutable(view);
         if let Some(m) = mutability {
@@ -271,7 +282,7 @@ impl Vm {
     }
 
     /// 要素の数が変わったことを、反復中の検査のために数える
-    pub(crate) fn note_structural_change(&mut self, rc: &Rc<RefCell<Vec<Value>>>) {
+    pub(crate) fn note_structural_change(&mut self, rc: &Rc<crate::value::Fields>) {
         *self.list_mod_count.entry(Rc::as_ptr(rc) as usize).or_insert(0) += 1;
     }
 
@@ -298,14 +309,14 @@ impl Vm {
         None
     }
 
-    pub(crate) fn mark_list_mutable(&mut self, rc: &Rc<RefCell<Vec<Value>>>) {
+    pub(crate) fn mark_list_mutable(&mut self, rc: &Rc<crate::value::Fields>) {
         let ptr = Rc::as_ptr(rc) as usize;
         self.list_mutability.remove(&ptr);
         self.list_mod_count.remove(&ptr);
         self.list_backing_set.remove(&ptr);
     }
 
-    pub(crate) fn is_stack(&self, rc: &Rc<RefCell<Vec<Value>>>) -> bool {
+    pub(crate) fn is_stack(&self, rc: &Rc<crate::value::Fields>) -> bool {
         self.list_mutability.get(&(Rc::as_ptr(rc) as usize)) == Some(&ListMutability::Stack)
     }
 
@@ -341,7 +352,7 @@ impl Vm {
         it.borrow_mut().expected_mod_count = count;
     }
 
-    pub(crate) fn current_list_mod_count(&self, rc: &Rc<RefCell<Vec<Value>>>) -> u64 {
+    pub(crate) fn current_list_mod_count(&self, rc: &Rc<crate::value::Fields>) -> u64 {
         let ptr = Rc::as_ptr(rc) as usize;
         if let Some(set) = self.list_backing_set.get(&ptr) {
             return set.borrow().current_mod_count();
@@ -351,7 +362,7 @@ impl Vm {
 
     pub(crate) fn mark_list_mutability(
         &mut self,
-        rc: &Rc<RefCell<Vec<Value>>>,
+        rc: &Rc<crate::value::Fields>,
         m: ListMutability,
     ) {
         let ptr = Rc::as_ptr(rc) as usize;
@@ -360,7 +371,7 @@ impl Vm {
 
     pub(crate) fn check_list_resizable(
         &mut self,
-        rc: &Rc<RefCell<Vec<Value>>>,
+        rc: &Rc<crate::value::Fields>,
         line: u32,
     ) -> Result<(), Option<VmOutcome>> {
         let ptr = Rc::as_ptr(rc) as usize;
@@ -382,7 +393,7 @@ impl Vm {
     /// 要素を追加・削除できるリストかを調べ、変更した回数を数える
     pub(crate) fn check_list_structural_edit(
         &mut self,
-        rc: &Rc<RefCell<Vec<Value>>>,
+        rc: &Rc<crate::value::Fields>,
         line: u32,
     ) -> Result<(), Option<VmOutcome>> {
         self.check_list_resizable(rc, line)?;
@@ -392,7 +403,7 @@ impl Vm {
 
     pub(crate) fn check_list_element_edit(
         &mut self,
-        rc: &Rc<RefCell<Vec<Value>>>,
+        rc: &Rc<crate::value::Fields>,
         line: u32,
     ) -> Result<(), Option<VmOutcome>> {
         let ptr = Rc::as_ptr(rc) as usize;
@@ -2801,7 +2812,7 @@ impl Vm {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 match val {
                     Value::Array(rc) => {
-                        let mut elems = rc.borrow().clone();
+                        let mut elems = self.remember_items(rc.borrow().clone());
                         if let Err(e) = self.sort_values_natural(&mut elems, line) {
                             return Some(e);
                         }
@@ -4324,7 +4335,7 @@ impl Vm {
                 if let Err(e) = self.check_list_resizable(&list, line) {
                     return e;
                 }
-                let elems = list.borrow().clone();
+                let elems = self.remember_items(list.borrow().clone());
                 let mut kept = Vec::new();
                 let mut removed_any = false;
                 if let Value::Closure(ref c) = pred {
@@ -4352,7 +4363,7 @@ impl Vm {
                 if let Err(e) = self.check_list_element_edit(&list, line) {
                     return e;
                 }
-                let mut elems = list.borrow().clone();
+                let mut elems = self.remember_items(list.borrow().clone());
                 if let Err(e) = self.sort_values_with_comparator_value(&mut elems, &comp, line) {
                     return Some(e);
                 }
@@ -5077,7 +5088,7 @@ impl Vm {
             let arr = args.first().cloned().unwrap_or(Value::Null);
             let comp = args.get(1).cloned().unwrap_or(Value::Null);
             if let Value::Array(rc) = arr {
-                let mut elems = rc.borrow().clone();
+                let mut elems = self.remember_items(rc.borrow().clone());
                 self.sort_values_with_comparator_value(&mut elems, &comp, line)?;
                 *rc.borrow_mut() = elems;
             }
@@ -5373,6 +5384,7 @@ impl Vm {
             .remove_with_hash(h, item, |a, b| self.values_equal_vm(a, b, line))?;
         let map = set.borrow().backing_map.clone();
         if let (true, Some(map)) = (removed, map) {
+            self.stop_restarting();
             let key = match item {
                 Value::Native(crate::value::NativeValue::MapEntry(pair)) => &pair.key,
                 other => other,
@@ -5454,12 +5466,19 @@ impl Vm {
         key: &Value,
         line: u32,
     ) -> Result<Option<Value>, VmOutcome> {
+        let count = map.borrow().current_mod_count();
+        let before = self.remember_count(count);
+        self.check_mod_count(count == before, line)?;
         if !map.borrow().is_sorted() {
             map.borrow_mut().grow_before_compute();
         }
         let h = self.map_key_hash(map, key, line)?;
         map.borrow_mut().touch(h, key, |a, b| self.values_equal_vm(a, b, line))?;
-        self.map_get(map, key, line)
+        let existing = self.map_get(map, key, line)?;
+        Ok(match self.remember(Value::Optional(existing.map(Box::new))) {
+            Value::Optional(existing) => existing.map(|value| *value),
+            _ => None,
+        })
     }
 
     /// `merge` / `compute` / `computeIfAbsent` で、まだないキーを加える
@@ -5486,6 +5505,8 @@ impl Vm {
         let before = map.borrow().current_mod_count();
         let result = self.call_closure_sync(func, args, line)?;
         self.check_mod_count(map.borrow().current_mod_count() == before, line)?;
+        // このあと Map を書き換える
+        self.stop_restarting();
         Ok(result)
     }
 
@@ -5508,6 +5529,7 @@ impl Vm {
     ) -> Result<Value, VmOutcome> {
         let existing = self.map_get_for_compute(map, &key, line)?;
         if existing.is_none() {
+            self.stop_restarting();
             self.map_insert_computed(map, key, value.clone(), line)?;
             return Ok(value);
         }
@@ -5666,17 +5688,82 @@ impl Vm {
             items.sort_by(compare_sortable_values);
             return Ok(());
         }
-        for i in 1..items.len() {
-            let mut j = i;
-            while j > 0 {
-                if self.compare_values_natural(&items[j - 1], &items[j], line)?
-                    == std::cmp::Ordering::Greater
-                {
-                    items.swap(j - 1, j);
-                    j -= 1;
-                } else {
-                    break;
+        self.merge_sort(items, &mut |vm, a, b| Ok(vm.compare_values_natural(a, b, line)?.is_lt()))
+    }
+
+    /// 比較の結果が例外になることもある、安定な並べ替え。要素が32個より少なければ、比較の順番も JDK と同じ
+    fn merge_sort(&mut self, items: &mut [Value], is_less: &mut IsLess) -> Result<(), VmOutcome> {
+        const MIN_RUN: usize = 32;
+        // すでに並んでいる部分を見つけ、短ければ二分探索で要素を加えて伸ばす
+        let mut ends = Vec::new();
+        let mut start = 0;
+        while start < items.len() {
+            let rest = &mut items[start..];
+            let sorted = self.sorted_prefix(rest, is_less)?;
+            let len = sorted.max(MIN_RUN.min(rest.len()));
+            for i in sorted..len {
+                let (mut low, mut high) = (0, i);
+                while low < high {
+                    let middle = (low + high) / 2;
+                    if is_less(self, &rest[i], &rest[middle])? {
+                        high = middle;
+                    } else {
+                        low = middle + 1;
+                    }
                 }
+                rest[low..=i].rotate_right(1);
+            }
+            start += len;
+            ends.push(start);
+        }
+        while ends.len() > 1 {
+            let mut merged = Vec::with_capacity(ends.len().div_ceil(2));
+            let mut start = 0;
+            for pair in ends.chunks(2) {
+                if let [middle, end] = *pair {
+                    self.merge_runs(&mut items[start..end], middle - start, is_less)?;
+                }
+                start = pair[pair.len() - 1];
+                merged.push(start);
+            }
+            ends = merged;
+        }
+        Ok(())
+    }
+
+    /// 先頭から並んでいる要素の数。逆順に並んでいれば、反転する
+    fn sorted_prefix(&mut self, items: &mut [Value], is_less: &mut IsLess) -> Result<usize, VmOutcome> {
+        if items.len() < 2 {
+            return Ok(items.len());
+        }
+        let is_descending = is_less(self, &items[1], &items[0])?;
+        let mut len = 2;
+        while len < items.len() && is_less(self, &items[len], &items[len - 1])? == is_descending {
+            len += 1;
+        }
+        if is_descending {
+            items[..len].reverse();
+        }
+        Ok(len)
+    }
+
+    /// `middle` の前後がそれぞれ並んでいる `items` を、1つにまとめる
+    fn merge_runs(&mut self, items: &mut [Value], middle: usize, is_less: &mut IsLess) -> Result<(), VmOutcome> {
+        if !is_less(self, &items[middle], &items[middle - 1])? {
+            return Ok(());
+        }
+        let left = items[..middle].to_vec();
+        let (mut l, mut r) = (0, middle);
+        for i in 0..items.len() {
+            if l == left.len() {
+                break;
+            }
+            if r < items.len() && is_less(self, &items[r], &left[l])? {
+                items.swap(i, r);
+                r += 1;
+            } else {
+                items[i] = left[l].clone();
+                l += 1;
             }
         }
         Ok(())
@@ -5705,24 +5792,10 @@ impl Vm {
         comp: &ClosureValue,
         line: u32,
     ) -> Result<(), VmOutcome> {
-        // Stable insertion sort using VM closure comparator (safe with Result propagation)
-        for i in 1..items.len() {
-            let mut j = i;
-            while j > 0 {
-                let cmp = self.call_closure_sync(
-                    comp,
-                    vec![items[j - 1].clone(), items[j].clone()],
-                    line,
-                )?;
-                if cmp.as_int().unwrap_or(0) > 0 {
-                    items.swap(j - 1, j);
-                    j -= 1;
-                } else {
-                    break;
-                }
-            }
-        }
-        Ok(())
+        self.merge_sort(items, &mut |vm, a, b| {
+            let order = vm.call_closure_sync(comp, vec![a.clone(), b.clone()], line)?;
+            Ok(order.as_int().unwrap_or(0) < 0)
+        })
     }
 
     fn pop_non_null_set(
@@ -5761,7 +5834,7 @@ impl Vm {
         &mut self,
         line: u32,
         ctx: &str,
-    ) -> Result<std::rc::Rc<std::cell::RefCell<Vec<Value>>>, Option<VmOutcome>> {
+    ) -> Result<Rc<crate::value::Fields>, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
             Value::List(rc) => Ok(rc),
             _ => Err(self.raise_exception_jdk(
@@ -6237,10 +6310,39 @@ impl Vm {
     fn restartable_args(&self, op: OpCode) -> Option<usize> {
         let argc = match op {
             OpCode::ToString => 1,
+            // `andThen` や `negate` などで組み合わせた関数
+            OpCode::CallClosure(argc) => {
+                let callee = self.stack.get(self.stack.len().checked_sub(usize::from(argc) + 1)?);
+                return is_combined(callee?).then_some(usize::from(argc) + 1);
+            }
+            OpCode::CallVirtual(_, argc, NO_DEFAULT_METHOD) => {
+                let receiver = self.stack.get(self.stack.len().checked_sub(usize::from(argc))?);
+                return is_combined(receiver?).then_some(usize::from(argc));
+            }
             OpCode::CallBuiltin(
                 BuiltinId::IoPrintln
                 | BuiltinId::IoPrint
+                | BuiltinId::IoPrintf
+                | BuiltinId::StrFormat
+                | BuiltinId::ArraysToString
+                | BuiltinId::ArraysDeepToString
+                | BuiltinId::ArraysSort
                 | BuiltinId::ListForEach
+                | BuiltinId::ListRemoveIf
+                | BuiltinId::ListSortBy
+                | BuiltinId::ListAdd
+                | BuiltinId::ListContains
+                | BuiltinId::ListRemoveValue
+                | BuiltinId::SetCopy
+                | BuiltinId::SetAdd
+                | BuiltinId::SetContains
+                | BuiltinId::SetRemove
+                | BuiltinId::MapPut
+                | BuiltinId::MapGet
+                | BuiltinId::MapGetOrDefault
+                | BuiltinId::MapContainsKey
+                | BuiltinId::MapContainsValue
+                | BuiltinId::MapRemove
                 | BuiltinId::OptOrElseGet
                 | BuiltinId::OptIfPresent
                 | BuiltinId::OptIfPresentOrElse
@@ -6282,9 +6384,18 @@ impl Vm {
                         "toMap" => argc < 5,
                         _ => true,
                     },
-                    "Optional" => method == "or",
-                    "Set" | "Map" => method == "forEach",
-                    "Objects" => matches!(method, "equals" | "hash" | "toString"),
+                    // 要素を1つずつ書き換えるもの
+                    "Collections" => !matches!(method, "addAll" | "replaceAll"),
+                    "Set" => !matches!(method, "addAll" | "removeAll" | "retainAll" | "pollFirst" | "pollLast"),
+                    "Map" => !matches!(method, "putAll" | "putFirst" | "putLast" | "pollFirstEntry" | "pollLastEntry"),
+                    "List" => matches!(
+                        method,
+                        "indexOf" | "lastIndexOf" | "replaceAll" | "removeAll" | "retainAll" | "containsAll"
+                    ),
+                    "PriorityQueue" => matches!(method, "add" | "offer" | "poll" | "contains" | "remove"),
+                    "Dynamic" => matches!(method, "compareTo" | "test" | "apply"),
+                    "Object" => matches!(method, "equals" | "hashCode"),
+                    "Objects" | "Optional" | "Arrays" | "Boxed" => true,
                     _ => false,
                 };
                 if !is_restartable {
@@ -6294,10 +6405,15 @@ impl Vm {
             }
             _ => return None,
         };
-        // 乱数の Stream は、やり直すと違う値になる
         let args = &self.stack[self.stack.len().checked_sub(argc)?..];
-        let is_random = |v: &Value| matches!(v, Value::LazyStream(s) if matches!(s.source, StreamSource::Random(..)));
-        (!args.iter().any(is_random)).then_some(argc)
+        let is_unsafe = |value: &Value| match value {
+            // やり直すと違う値になる
+            Value::LazyStream(stream) => matches!(stream.source, StreamSource::Random(..)),
+            // 調べたり追加したりしたあとに、並び順や要素が変わる
+            Value::Map(map) => map.try_borrow().is_ok_and(|map| map.access_order || map.eldest_rule.is_some()),
+            _ => false,
+        };
+        (!args.iter().any(is_unsafe)).then_some(argc)
     }
 
     /// 命令を実行する。関数の呼び出しが深くなっていれば、中断してやり直せるようにする
@@ -6357,6 +6473,22 @@ impl Vm {
         }
         restart.recorded.push(value.clone());
         value
+    }
+
+    /// `remember` の、要素の一覧用
+    pub(crate) fn remember_items(&mut self, items: Vec<Value>) -> Vec<Value> {
+        if self.restart.is_none() {
+            return items;
+        }
+        match self.remember(Value::new_list(items)) {
+            Value::List(items) => items.borrow().clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// これから書き換えを始めるので、この命令はもうやり直さない
+    pub(crate) fn stop_restarting(&mut self) {
+        self.restart = None;
     }
 
     /// `remember` の、変更回数用
@@ -6642,7 +6774,7 @@ impl Vm {
         None
     }
 
-    fn find_vtable_method(&self, class_id: u16, name: &str) -> Option<u16> {
+    pub(crate) fn find_vtable_method(&self, class_id: u16, name: &str) -> Option<u16> {
         self.program
             .classes
             .get(class_id as usize)?
@@ -6666,88 +6798,21 @@ impl Vm {
         Ok(out)
     }
 
-    fn format_element_with_tostring(&mut self, val: &Value, line: u32) -> Result<String, VmOutcome> {
-        match val {
-            Value::Object { class_id, fields } => {
-                if let Some(fid) = self.find_vtable_method(*class_id, "toString()") {
-                    let closure = ClosureValue::Function {
-                        func_id: fid,
-                        captures: Vec::new(),
-                    };
-                    let res = self.call_closure_sync(&closure, vec![val.clone()], line)?;
-                    return Ok(self.format_value(&res));
-                }
-                if self.is_user_exception(*class_id) {
-                    return self.throwable_to_string(val, line);
-                }
-                let record = self.program.classes.get(*class_id as usize).filter(|meta| meta.is_record);
-                let Some((name, field_names)) = record.map(|meta| (meta.name.clone(), meta.field_names.clone())) else {
-                    return Ok(self.format_value(val));
-                };
-                // 成分に自作の toString() があれば、それを使う
-                let values = fields.borrow().clone();
-                let mut parts = Vec::with_capacity(field_names.len());
-                for (field, value) in field_names.iter().zip(&values) {
-                    parts.push(format!("{field}={}", self.format_element_with_tostring(value, line)?));
-                }
-                Ok(format!("{name}[{}]", parts.join(", ")))
-            }
-            Value::List(rc) => {
-                let elems = rc.borrow().clone();
-                let mut out = String::from("[");
-                for (i, el) in elems.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    out.push_str(&self.format_element_with_tostring(el, line)?);
-                }
-                out.push(']');
-                Ok(out)
-            }
-            Value::Set(rc) => {
-                let elems = rc.borrow().to_vec();
-                let mut out = String::from("[");
-                for (i, el) in elems.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    out.push_str(&self.format_element_with_tostring(el, line)?);
-                }
-                out.push(']');
-                Ok(out)
-            }
-            Value::Map(rc) => {
-                let entries = rc.borrow().entries();
-                let mut out = String::from("{");
-                for (i, (k, v)) in entries.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    out.push_str(&self.format_element_with_tostring(k, line)?);
-                    out.push('=');
-                    out.push_str(&self.format_element_with_tostring(v, line)?);
-                }
-                out.push('}');
-                Ok(out)
-            }
-            Value::Optional(opt) => match opt {
-                Some(v) => Ok(format!("Optional[{}]", self.format_element_with_tostring(v, line)?)),
-                None => Ok("Optional.empty".to_string()),
-            },
-            Value::Native(crate::value::NativeValue::PriorityQueue(pq)) => {
-                let elems = pq.borrow().items.clone();
-                let mut out = String::from("[");
-                for (i, el) in elems.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    out.push_str(&self.format_element_with_tostring(el, line)?);
-                }
-                out.push(']');
-                Ok(out)
-            }
-            _ => Ok(self.format_value(val)),
+    /// 自作の `toString()` や例外の表示。どちらでもなければ `None`
+    pub(crate) fn user_string(&mut self, value: &Value, line: u32) -> Result<Option<String>, VmOutcome> {
+        let Value::Object { class_id, .. } = value else { return Ok(None) };
+        if let Some(func_id) = self.find_vtable_method(*class_id, "toString()") {
+            let result = self.call_method_sync(func_id, vec![value.clone()], line)?;
+            return Ok(Some(self.format_value(&result)));
         }
+        if self.is_user_exception(*class_id) {
+            return self.throwable_to_string(value, line).map(Some);
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn call_method_sync(&mut self, func_id: u16, args: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
+        self.call_closure_sync(&ClosureValue::Function { func_id, captures: Vec::new() }, args, line)
     }
 
     fn format_array_to_string(&mut self, val: &Value, deep: bool, line: u32) -> Result<String, VmOutcome> {
@@ -6773,7 +6838,8 @@ impl Vm {
         }
     }
 
-    pub(crate) fn format_value(&self, val: &Value) -> String {
+    /// 中の要素をたどらずに表示できる値の文字列
+    pub(crate) fn format_leaf(&self, val: &Value) -> String {
         match val {
             Value::Exception { ex_type, message, .. } => {
                 let fqn = self.format_exception_fqn(ex_type);
@@ -6786,80 +6852,15 @@ impl Vm {
                 if *class_id == u16::MAX {
                     return format!("java.lang.Object@{:x}", crate::value::identity_hash(fields));
                 }
-                if let Some(meta) = self.program.classes.get(*class_id as usize) {
-                    if meta.is_record {
-                        let borrow = fields.borrow();
-                        let mut out = String::new();
-                        out.push_str(&meta.name);
-                        out.push('[');
-                        for (i, fname) in meta.field_names.iter().enumerate() {
-                            if i > 0 {
-                                out.push_str(", ");
-                            }
-                            out.push_str(fname);
-                            out.push('=');
-                            if let Some(fv) = borrow.get(i) {
-                                out.push_str(&self.format_value(fv));
-                            } else {
-                                out.push_str("null");
-                            }
-                        }
-                        out.push(']');
-                        out
-                    } else if self.is_user_exception(*class_id) {
-                        match fields.borrow().first() {
-                            None | Some(Value::Null) => meta.jvm_name.clone(),
-                            Some(m) => format!("{}: {}", meta.jvm_name, m.to_java_string()),
-                        }
-                    } else {
-                        format!("{}@{:x}", meta.jvm_name, crate::value::identity_hash(fields))
-                    }
-                } else {
-                    val.to_java_string()
+                let Some(meta) = self.program.classes.get(*class_id as usize) else { return val.to_java_string() };
+                if !self.is_user_exception(*class_id) {
+                    return format!("{}@{:x}", meta.jvm_name, crate::value::identity_hash(fields));
+                }
+                match fields.borrow().first() {
+                    None | Some(Value::Null) => meta.jvm_name.clone(),
+                    Some(m) => format!("{}: {}", meta.jvm_name, m.to_java_string()),
                 }
             }
-            Value::List(rc) => {
-                let borrow = rc.borrow();
-                let mut out = String::from("[");
-                for (i, el) in borrow.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    out.push_str(&self.format_value(el));
-                }
-                out.push(']');
-                out
-            }
-            Value::Set(rc) => {
-                let borrow = rc.borrow();
-                let mut out = String::from("[");
-                for (i, el) in borrow.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    out.push_str(&self.format_value(el));
-                }
-                out.push(']');
-                out
-            }
-            Value::Map(rc) => {
-                let borrow = rc.borrow();
-                let mut out = String::from("{");
-                for (i, (k, v)) in borrow.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    out.push_str(&self.format_value(k));
-                    out.push('=');
-                    out.push_str(&self.format_value(v));
-                }
-                out.push('}');
-                out
-            }
-            Value::Optional(opt) => match opt {
-                Some(v) => format!("Optional[{}]", self.format_value(v)),
-                None => "Optional.empty".to_string(),
-            },
             Value::Native(crate::value::NativeValue::Class(name)) => {
                 let is_interface = is_library_interface(name)
                     || self.program.classes.iter().any(|c| c.is_interface && c.jvm_name == *name);
@@ -6873,74 +6874,6 @@ impl Vm {
         match (a, b) {
             (Value::Str(sa), Value::Str(sb)) => Rc::ptr_eq(sa, sb),
             _ => a.equals(b),
-        }
-    }
-
-    pub(crate) fn values_equal_vm(&mut self, a: &Value, b: &Value, line: u32) -> Result<bool, VmOutcome> {
-        if let Value::Object { class_id, .. } = a {
-            if matches!(b, Value::Null) {
-                return Ok(false);
-            }
-            let cid = *class_id as usize;
-            let func_id = self.program.classes.get(cid).and_then(|c| {
-                c.vtable
-                    .iter()
-                    .find(|(k, _)| k == "equals(Object)")
-                    .map(|(_, fid)| *fid)
-            });
-            if let Some(fid) = func_id {
-                let closure = ClosureValue::Function {
-                    func_id: fid,
-                    captures: Vec::new(),
-                };
-                let res = self.call_closure_sync(&closure, vec![a.clone(), b.clone()], line)?;
-                return Ok(res.as_bool().unwrap_or(false));
-            }
-        }
-        let contents = (self.collection_contents(a), self.collection_contents(b));
-        if contents.0.is_some() || contents.1.is_some() {
-            let (a, b) = (contents.0.unwrap_or_else(|| a.clone()), contents.1.unwrap_or_else(|| b.clone()));
-            return self.values_equal_vm(&a, &b, line);
-        }
-        match (a, b) {
-            // `Double.equals` は `==` と違い、NaN どうしは等しく、0.0 と -0.0 は等しくない
-            (Value::Double(x), Value::Double(y)) => Ok(x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan())),
-            (Value::Float(x), Value::Float(y)) => Ok(x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan())),
-            (Value::List(x), Value::List(y)) => {
-                let (x, y) = (x.borrow().clone(), y.borrow().clone());
-                self.slices_equal(&x, &y, line)
-            }
-            (Value::Set(x), Value::Set(y)) => {
-                let (x, y) = (x.borrow().to_vec(), y.borrow().to_vec());
-                Ok(x.len() == y.len() && self.contains_all(&y, &x, line)?)
-            }
-            (Value::Map(x), Value::Map(y)) => {
-                if x.borrow().len() != y.borrow().len() {
-                    return Ok(false);
-                }
-                let entries = x.borrow().entries();
-                for (k, v) in &entries {
-                    match self.map_get(y, k, line)? {
-                        Some(other) if self.values_equal_vm(v, &other, line)? => {}
-                        _ => return Ok(false),
-                    }
-                }
-                Ok(true)
-            }
-            (Value::Object { class_id: ca, fields: fa }, Value::Object { class_id: cb, fields: fb })
-                if ca == cb && self.program.classes.get(*ca as usize).is_some_and(|m| m.is_record) =>
-            {
-                let (x, y) = (fa.borrow().clone(), fb.borrow().clone());
-                self.slices_equal(&x, &y, line)
-            }
-            (Value::Optional(Some(x)), Value::Optional(Some(y))) => self.values_equal_vm(x, y, line),
-            (
-                Value::Native(crate::value::NativeValue::MapEntry(x)),
-                Value::Native(crate::value::NativeValue::MapEntry(y)),
-            ) => {
-                Ok(self.values_equal_vm(&x.key, &y.key, line)? && self.values_equal_vm(&x.value(), &y.value(), line)?)
-            },
-            _ => Ok(a.equals(b)),
         }
     }
 
@@ -6995,72 +6928,6 @@ impl Vm {
     pub(crate) fn value_spread_hash_vm(&mut self, v: &Value, line: u32) -> Result<u32, VmOutcome> {
         let h = self.value_hash(v, line)? as u32;
         Ok(h ^ (h >> 16))
-    }
-
-    /// `hashCode()` の値。自作の `hashCode()` があれば呼び出し、record とコレクションは中の値から求める
-    pub(crate) fn value_hash(&mut self, v: &Value, line: u32) -> Result<i32, VmOutcome> {
-        match v {
-            Value::Object { class_id, fields } => {
-                let Some(class) = self.program.classes.get(*class_id as usize) else {
-                    return Ok(crate::hash_table::java_hash_code(v));
-                };
-                let is_record = class.is_record;
-                let func_id = class
-                    .vtable
-                    .iter()
-                    .find(|(k, _)| k == "hashCode()" || k == "hashCode")
-                    .map(|(_, fid)| *fid);
-                if let Some(func_id) = func_id {
-                    let closure = ClosureValue::Function {
-                        func_id,
-                        captures: Vec::new(),
-                    };
-                    let res = self.call_closure_sync(&closure, vec![v.clone()], line)?;
-                    return Ok(res.as_int().unwrap_or(0));
-                }
-                if let Some(contents) = self.collection_contents(v) {
-                    return self.value_hash(&contents, line);
-                }
-                if !is_record {
-                    return Ok(crate::hash_table::java_hash_code(v));
-                }
-                let items = fields.borrow().clone();
-                self.combined_hash(0, &items, line)
-            }
-            Value::List(rc) => {
-                let items = rc.borrow().clone();
-                self.combined_hash(1, &items, line)
-            }
-            Value::Set(rc) => {
-                let items = rc.borrow().to_vec();
-                let mut h: i32 = 0;
-                for item in &items {
-                    h = h.wrapping_add(self.value_hash(item, line)?);
-                }
-                Ok(h)
-            }
-            Value::Map(rc) => {
-                let entries = rc.borrow().entries();
-                let mut h: i32 = 0;
-                for (k, v) in &entries {
-                    h = h.wrapping_add(self.value_hash(k, line)? ^ self.value_hash(v, line)?);
-                }
-                Ok(h)
-            }
-            Value::Native(crate::value::NativeValue::MapEntry(pair)) => {
-                Ok(self.value_hash(&pair.key, line)? ^ self.value_hash(&pair.value(), line)?)
-            }
-            Value::Optional(Some(v)) => self.value_hash(v, line),
-            other => Ok(crate::hash_table::java_hash_code(other)),
-        }
-    }
-
-    pub(crate) fn combined_hash(&mut self, seed: i32, items: &[Value], line: u32) -> Result<i32, VmOutcome> {
-        let mut h = seed;
-        for item in items {
-            h = h.wrapping_mul(31).wrapping_add(self.value_hash(item, line)?);
-        }
-        Ok(h)
     }
 
     fn pop_bool(&mut self) -> bool {
@@ -7123,6 +6990,8 @@ fn java_boxed_type_name(val: &Value) -> String {
 /// `%tY` などの、日付と時刻の書式。使えない組み合わせなら `None`
 fn format_time_field(val: &Value, field: char, locale: &str) -> Option<String> {
     use crate::value::NativeValue as N;
+    let local = crate::stdlib_text_time::local_of(val);
+    let val = local.as_ref().unwrap_or(val);
     // `System.currentTimeMillis()` の値。`LocalDateTime.now()` と同じ時差で表す
     let from_millis = match val {
         Value::Long(millis) => {
@@ -7583,6 +7452,19 @@ where
         let raw = match raw.strip_prefix('-') {
             Some(digits) if parenthesize && matches!(spec, 'd' | 'f' | 'e' | 'E' | 'g' | 'G') => format!("({digits})"),
             _ => raw,
+        };
+        let raw = if matches!(spec, 'd' | 'f' | 'e' | 'E' | 'g' | 'G') && !matches!(val, Value::Null) {
+            match crate::locale::number_symbols(locale) {
+                Some(symbols) => crate::locale::localize_number(&raw, symbols),
+                // 環境から決まった地域なら、エラーにしない
+                None if with_locale.is_none() => raw,
+                None => {
+                    let message = format!("Demitasse は、この地域（{locale}）の数の表記に対応していません");
+                    return Err((out, "UnsupportedOperationException", message));
+                }
+            }
+        } else {
+            raw
         };
 
         if let Some(w) = width {

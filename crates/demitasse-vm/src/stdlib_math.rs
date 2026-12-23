@@ -282,7 +282,7 @@ pub(crate) fn dispatch_math(
                 Ok(value) => value,
                 Err(outcome) => return Some(Err(outcome)),
             };
-            Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(vec![quotient, remainder])))))
+            Some(Ok(Value::Array(std::rc::Rc::new(crate::value::Fields::new(vec![quotient, remainder])))))
         }
         "BigDecimal::signum" => {
             let a = extract_bd(args.first()?)?;

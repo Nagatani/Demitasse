@@ -181,6 +181,16 @@ export const EXPECTED = {
     "output": "2025年12月23日火曜日\nTuesday, December 23, 2025\n2025/12/23 火曜日\n日本語\n",
     "error": ""
   },
+  "zoned": {
+    "status": "finished",
+    "output": "2026-07-01T09:00+09:00[Asia/Tokyo]\n2026-06-30T20:00-04:00[America/New_York]\n2026-07-01 09:00 JST Asia/Tokyo +09:00\n",
+    "error": ""
+  },
+  "locale-number": {
+    "status": "finished",
+    "output": "1.234.567,89\n1,234,567.89\n25 %\n",
+    "error": ""
+  },
   "regex": {
     "status": "finished",
     "output": "a / x\nbob / home\n",
@@ -238,6 +248,11 @@ export const EXPECTED = {
   "deep-foreach": {
     "status": "finished",
     "output": "2000\n",
+    "error": ""
+  },
+  "deep-record": {
+    "status": "finished",
+    "output": "true\nfalse\n",
     "error": ""
   },
   "stack-overflow": {
@@ -332,11 +347,6 @@ export const EXPECTED = {
     "output": "",
     "exception": "ArrayStoreException",
     "error": "Exception in thread \"main\" java.lang.ArrayStoreException: java.lang.Integer\n"
-  },
-  "diff-zoned": {
-    "status": "finished",
-    "output": "2026-01-01T09:00+09:00[Asia/Tokyo]\n",
-    "error": ""
   },
   "diff-sbclass": {
     "status": "finished",

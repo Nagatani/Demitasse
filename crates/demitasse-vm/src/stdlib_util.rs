@@ -407,7 +407,7 @@ pub(crate) fn dispatch_util(
         // ===== java.util.Collections =====
         "Collections::sort" => {
             if let Some(Value::List(rc)) = args.first() {
-                let mut items = rc.borrow().clone();
+                let mut items = vm.remember_items(rc.borrow().clone());
                 if let Some(comp) = args.get(1) {
                     if let Err(outcome) = vm.sort_values_with_comparator_value(&mut items, comp, line) {
                         return Some(Err(outcome));
@@ -740,6 +740,8 @@ pub(crate) fn dispatch_util(
                 let len = rc.borrow().len();
                 for i in 0..len {
                     match vm.call_closure_sync(generator, vec![Value::Int(i as i32)], line) {
+                        // やり直しているときは、もう書き込んである
+                        Ok(_) if vm.is_replaying() => {}
                         Ok(v) => rc.borrow_mut()[i] = v,
                         Err(o) => return Some(Err(o)),
                     }
@@ -768,7 +770,7 @@ pub(crate) fn dispatch_util(
                 let message = "null に対して Arrays.sort を呼び出しました（NullPointerException）".to_string();
                 return Some(Err(vm.raise_and_stop("NullPointerException", None, message, line)));
             };
-            let mut items = array.borrow().clone();
+            let mut items = vm.remember_items(array.borrow().clone());
             let (from, to) = (args[1].as_int().unwrap_or(0), args[2].as_int().unwrap_or(0));
             if let Some(outcome) = check_array_range(vm, from, to, items.len(), line) {
                 return Some(outcome);
@@ -789,7 +791,9 @@ pub(crate) fn dispatch_util(
                 for i in 1..len {
                     let pair = array.borrow()[i - 1..=i].to_vec();
                     let combined = try_vm!(vm.call_closure_sync(op, pair, line));
-                    array.borrow_mut()[i] = combined;
+                    if !vm.is_replaying() {
+                        array.borrow_mut()[i] = combined;
+                    }
                 }
             }
             Some(Ok(Value::Null))
@@ -952,7 +956,7 @@ pub(crate) fn dispatch_util(
             if let Some(Value::List(rc)) = args.first() {
                 let mut rev = rc.borrow().clone();
                 rev.reverse();
-                let snap = Rc::new(RefCell::new(rev));
+                let snap = Rc::new(crate::value::Fields::new(rev));
                 return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(
                     RefCell::new(crate::value::IteratorState {
                         backing: snap,
@@ -1215,7 +1219,7 @@ pub(crate) fn dispatch_util(
         }
         "List::replaceAll" => {
             if let (Some(Value::List(rc)), Some(Value::Closure(func))) = (args.first(), args.get(1).cloned()) {
-                let items = rc.borrow().clone();
+                let items = vm.remember_items(rc.borrow().clone());
                 let mut out = Vec::with_capacity(items.len());
                 for item in items {
                     match vm.call_closure_sync(&func, vec![item], line) {
@@ -1433,7 +1437,7 @@ pub(crate) fn dispatch_util(
                 let mut items = rc.borrow().to_vec();
                 items.reverse();
                 let state = crate::value::IteratorState {
-                    backing: Rc::new(RefCell::new(items)),
+                    backing: Rc::new(crate::value::Fields::new(items)),
                     index: 0,
                     can_remove: false,
                     source_set: None,
@@ -1767,7 +1771,7 @@ pub(crate) fn dispatch_util(
         },
         "EnumSet::of" => Some(new_tree_set(vm, None, args.to_vec(), line)),
         "Stack::new" => {
-            let list = Rc::new(RefCell::new(Vec::new()));
+            let list = Rc::new(crate::value::Fields::new(Vec::new()));
             vm.mark_list_mutable(&list);
             vm.mark_list_mutability(&list, ListMutability::Stack);
             Some(Ok(Value::List(list)))
@@ -1815,7 +1819,7 @@ pub(crate) fn dispatch_util(
         }
         "Set::removeIf" => {
             if let (Some(Value::Set(rc)), Some(Value::Closure(pred))) = (args.first(), args.get(1).cloned()) {
-                let items = rc.borrow().to_vec();
+                let items = vm.remember_items(rc.borrow().to_vec());
                 let mut to_remove = Vec::new();
                 for item in items {
                     match vm.call_closure_sync(&pred, vec![item.clone()], line) {
@@ -1825,6 +1829,7 @@ pub(crate) fn dispatch_util(
                     }
                 }
                 let removed_any = !to_remove.is_empty();
+                vm.stop_restarting();
                 for item in to_remove {
                     try_vm!(vm.set_remove(rc, &item, line));
                 }
@@ -1966,7 +1971,7 @@ pub(crate) fn dispatch_util(
         }
         "Set::iterator" => {
             if let Some(Value::Set(rc)) = args.first() {
-                let snap = Rc::new(RefCell::new(rc.borrow().to_vec()));
+                let snap = Rc::new(crate::value::Fields::new(rc.borrow().to_vec()));
                 return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(
                     RefCell::new(crate::value::IteratorState {
                         backing: snap,

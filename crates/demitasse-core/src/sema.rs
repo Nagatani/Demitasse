@@ -4563,9 +4563,15 @@ impl Analyzer {
                     }
                     if q == "DateTimeFormatter" {
                         let pat = match name.as_str() {
-                            "ISO_LOCAL_DATE" | "ISO_DATE" => Some("\u{2}uuuu-MM-dd"),
-                            "ISO_LOCAL_TIME" | "ISO_TIME" => Some("HH:mm:ss"),
-                            "ISO_LOCAL_DATE_TIME" | "ISO_DATE_TIME" => Some("\u{2}uuuu-MM-dd'T'HH:mm:ss"),
+                            "ISO_LOCAL_DATE" => Some("\u{2}uuuu-MM-dd"),
+                            "ISO_DATE" => Some("\u{2}uuuu-MM-dd\u{4}"),
+                            // 制御文字は、必要なときだけ付ける部分（VM の `OPTIONAL_FRACTION` など）
+                            "ISO_LOCAL_TIME" => Some("HH:mm:ss\u{3}"),
+                            "ISO_TIME" => Some("HH:mm:ss\u{3}\u{4}"),
+                            "ISO_LOCAL_DATE_TIME" => Some("\u{2}uuuu-MM-dd'T'HH:mm:ss\u{3}"),
+                            "ISO_DATE_TIME" => Some("\u{2}uuuu-MM-dd'T'HH:mm:ss\u{3}\u{4}\u{5}"),
+                            "ISO_OFFSET_DATE_TIME" => Some("\u{2}uuuu-MM-dd'T'HH:mm:ss\u{3}XXXXX"),
+                            "ISO_ZONED_DATE_TIME" => Some("\u{2}uuuu-MM-dd'T'HH:mm:ss\u{3}XXXXX\u{5}"),
                             "BASIC_ISO_DATE" => Some("\u{2}uuuuMMdd"),
                             _ => None,
                         };
@@ -14982,6 +14988,17 @@ impl Analyzer {
             (BuiltinClass::ZonedDateTime, "toLocalDateTime") => Type::Builtin(BuiltinClass::LocalDateTime),
             (BuiltinClass::ZonedDateTime, "toLocalDate") => Type::Builtin(BuiltinClass::LocalDate),
             (BuiltinClass::ZonedDateTime, "toLocalTime") => Type::Builtin(BuiltinClass::LocalTime),
+            (BuiltinClass::ZonedDateTime, "format") => Type::String,
+            (
+                BuiltinClass::ZonedDateTime,
+                "getYear" | "getMonthValue" | "getDayOfMonth" | "getDayOfYear" | "getHour" | "getMinute" | "getSecond"
+                | "getNano",
+            ) => Type::Int,
+            (BuiltinClass::ZonedDateTime, "getMonth") => Type::Builtin(BuiltinClass::Month),
+            (BuiltinClass::ZonedDateTime, "getDayOfWeek") => Type::Builtin(BuiltinClass::DayOfWeek),
+            (BuiltinClass::ZonedDateTime, "withZoneSameInstant") => Type::Builtin(BuiltinClass::ZonedDateTime),
+            (BuiltinClass::LocalDateTime | BuiltinClass::Instant, "atZone") => Type::Builtin(BuiltinClass::ZonedDateTime),
+            (BuiltinClass::ZonedDateTime, "toInstant") => Type::Builtin(BuiltinClass::Instant),
             (BuiltinClass::ZonedDateTime, "getZone") => Type::Builtin(BuiltinClass::ZoneId),
             (BuiltinClass::MapEntry, "getKey" | "getValue") => Type::Any,
             (BuiltinClass::Iterator, "hasNext" | "hasPrevious") => Type::Boolean,

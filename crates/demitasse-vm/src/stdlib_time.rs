@@ -145,11 +145,11 @@ pub(crate) fn dispatch_time(
         }
         "DayOfWeek::values" => {
             let all = (1..=7).map(|v| Value::Native(NativeValue::DayOfWeek(v))).collect();
-            Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(all)))))
+            Some(Ok(Value::Array(std::rc::Rc::new(crate::value::Fields::new(all)))))
         }
         "Month::values" => {
             let all = (1..=12).map(|v| Value::Native(NativeValue::Month(v))).collect();
-            Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(all)))))
+            Some(Ok(Value::Array(std::rc::Rc::new(crate::value::Fields::new(all)))))
         }
         "DayOfWeek::plus" | "DayOfWeek::minus" | "Month::plus" | "Month::minus" => {
             let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
@@ -275,15 +275,8 @@ pub(crate) fn dispatch_time(
             };
             let d = args.get(2).and_then(|v| v.as_int()).unwrap_or(1);
             if !(1..=12).contains(&m) || d < 1 || d > i32::from(days_in_month(y, m as u8)) {
-                if let Some(o) = vm.raise_exception_jdk(
-                    "DateTimeException",
-                    Some(date_error(y, m, d)),
-                    format!("不正な日付です: {}-{:02}-{:02}", y, m, d),
-                    line,
-                ) {
-                    return Some(Err(o));
-                }
-                return Some(Ok(Value::Null));
+                let message = format!("不正な日付です: {}-{:02}-{:02}", y, m, d);
+                return Some(Err(vm.raise_and_stop("DateTimeException", Some(date_error(y, m, d)), message, line)));
             }
             Some(Ok(Value::Native(NativeValue::LocalDate { year: y, month: m as u8, day: d as u8 })))
         }
@@ -509,7 +502,7 @@ pub(crate) fn dispatch_time(
                 nano: 0,
             })))
         }
-        "LocalDate::format" | "LocalTime::format" | "LocalDateTime::format" => {
+        "LocalDate::format" | "LocalTime::format" | "LocalDateTime::format" | "ZonedDateTime::format" => {
             let [temporal, Value::Native(NativeValue::DateTimeFormatter(format))] = args else {
                 let message = "format に null は渡せません（NullPointerException）".to_string();
                 return Some(Err(vm.raise_and_stop("NullPointerException", Some("formatter".to_string()), message, line)));
@@ -526,11 +519,19 @@ pub(crate) fn dispatch_time(
             Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
         }
         "LocalTime::of" => {
-            let hour = args.first().and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 23) as u8;
-            let minute = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
-            let second = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
-            let nano = args.get(3).and_then(|v| v.as_int()).unwrap_or(0).max(0) as u32;
-            Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
+            let mut parts = [0; 4];
+            let limits = [("HourOfDay", 23), ("MinuteOfHour", 59), ("SecondOfMinute", 59), ("NanoOfSecond", 999_999_999)];
+            for (i, (field, max)) in limits.into_iter().enumerate() {
+                let value = args.get(i).and_then(|v| v.as_int()).unwrap_or(0);
+                if !(0..=max).contains(&value) {
+                    let jdk = format!("Invalid value for {field} (valid values 0 - {max}): {value}");
+                    let message = format!("不正な時刻です: {value} は 0〜{max} の範囲にありません");
+                    return Some(Err(vm.raise_and_stop("DateTimeException", Some(jdk), message, line)));
+                }
+                parts[i] = value as u32;
+            }
+            let [hour, minute, second, nano] = parts;
+            Some(Ok(Value::Native(NativeValue::LocalTime { hour: hour as u8, minute: minute as u8, second: second as u8, nano })))
         }
         "LocalTime::parse" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
@@ -604,26 +605,15 @@ pub(crate) fn dispatch_time(
                     })));
                 }
             }
-            let year = args.first().and_then(|v| v.as_int()).unwrap_or(1970);
-            let month = match args.get(1) {
-                Some(Value::Native(NativeValue::Month(mo))) => *mo,
-                Some(v) => v.as_int().unwrap_or(1) as u8,
-                None => 1,
+            let date = match dispatch_time(vm, "LocalDate::of", args.get(..3)?, line)? {
+                Ok(date) => date,
+                Err(outcome) => return Some(Err(outcome)),
             };
-            let day = args.get(2).and_then(|v| v.as_int()).unwrap_or(1) as u8;
-            let hour = args.get(3).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 23) as u8;
-            let minute = args.get(4).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
-            let second = args.get(5).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
-            let nano = args.get(6).and_then(|v| v.as_int()).unwrap_or(0).max(0) as u32;
-            Some(Ok(Value::Native(NativeValue::LocalDateTime {
-                year,
-                month,
-                day,
-                hour,
-                minute,
-                second,
-                nano,
-            })))
+            let time = match dispatch_time(vm, "LocalTime::of", &args[3..], line)? {
+                Ok(time) => time,
+                Err(outcome) => return Some(Err(outcome)),
+            };
+            dispatch_time(vm, name, &[date, time], line)
         }
         "LocalDateTime::parse" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
@@ -722,8 +712,10 @@ pub(crate) fn dispatch_time(
             Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
         }
         "Instant::ofEpochSecond" => {
-            let epoch_sec = args.first().and_then(Value::as_long).unwrap_or(0);
-            Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano: 0 })))
+            let seconds = args.first().and_then(Value::as_long).unwrap_or(0);
+            let nanos = args.get(1).and_then(Value::as_long).unwrap_or(0);
+            let epoch_sec = seconds + nanos.div_euclid(1_000_000_000);
+            Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano: nanos.rem_euclid(1_000_000_000) as u32 })))
         }
         "Instant::ofEpochMilli" => {
             let ms = args.first().and_then(Value::as_long).unwrap_or(0);
@@ -1183,6 +1175,8 @@ fn months_between(a: &Value, b: &Value) -> Option<i64> {
 
 /// `ChronoUnit.between` の結果。その型で使えない単位では `None`
 fn chrono_between(unit: &str, a: &Value, b: &Value) -> Option<i64> {
+    let same_zone = crate::stdlib_text_time::in_zone_of(b, a);
+    let b = same_zone.as_ref().unwrap_or(b);
     let months = match unit {
         "MONTHS" => 1,
         "YEARS" => 12,
@@ -1237,6 +1231,11 @@ fn unsupported_unit(vm: &mut Vm, unit: &str, line: u32) -> Option<Result<Value, 
 
 /// `ISO_LOCAL_DATE` などの書式の先頭に付いている、厳密に読み取ることを表す印
 const STRICT: char = '\u{2}';
+
+/// `ISO_LOCAL_TIME` などの書式の、必要なときだけ付ける部分。秒の小数部、時差、`[Asia/Tokyo]` のような地域
+const OPTIONAL_FRACTION: char = '\u{3}';
+const OPTIONAL_OFFSET: char = '\u{4}';
+const OPTIONAL_ZONE: char = '\u{5}';
 
 /// `String.format` に渡された地域を、書式の先頭に付けて渡すための区切り
 pub(crate) const FORMAT_LOCALE: char = '\u{1}';
@@ -1320,7 +1319,13 @@ struct ParsedTemporal {
 fn parse_temporal(text: &str, format: &DateFormat) -> Option<ParsedTemporal> {
     let is_strict = format.is_strict;
     let chars: Vec<char> = text.chars().collect();
-    let pat: Vec<char> = format.pattern.chars().collect();
+    // ISO の書式では、秒と小数部を省略できる
+    let iso_time = format!("HH:mm:ss{OPTIONAL_FRACTION}");
+    let mut pattern = format.pattern.replace([OPTIONAL_OFFSET, OPTIONAL_ZONE], "");
+    if pattern.contains(&iso_time) {
+        pattern = pattern.replace(&iso_time, &iso_time_pattern(text));
+    }
+    let pat: Vec<char> = pattern.chars().collect();
     // `names` のうち、`i` 文字目から始まるものの番号と文字数
     let find_name = |i: usize, names: &[Option<String>]| {
         let is_here = |name: &str| name.chars().enumerate().all(|(k, c)| chars.get(i + k) == Some(&c));
@@ -1459,6 +1464,12 @@ fn parse_local_datetime(s: &str, pat: Option<&DateFormat>) -> Result<(i32, u8, u
 }
 
 fn format_temporal(v: &Value, format: &DateFormat) -> Result<String, FormatFailure> {
+    let zone = match v {
+        Value::Native(NativeValue::ZonedDateTime { zone, offset, .. }) => Some((zone.as_str(), *offset)),
+        _ => None,
+    };
+    let local = crate::stdlib_text_time::local_of(v);
+    let v = local.as_ref().unwrap_or(v);
     let (date, time) = match extract_dt(v) {
         Some((year, month, day, hour, minute, second, nano)) => {
             (Some((year, month, day)), Some((hour, minute, second, nano)))
@@ -1527,7 +1538,37 @@ fn format_temporal(v: &Value, format: &DateFormat) -> Result<String, FormatFailu
                 out.push_str(&nanos[..count.min(9)]);
                 continue;
             }
-            'z' => return Err(FormatFailure::Zone),
+            OPTIONAL_FRACTION => {
+                let nanos = format!("{:09}", of_time("NanoOfSecond")?.3);
+                let digits = nanos.trim_end_matches('0');
+                if !digits.is_empty() {
+                    out.push_str(&format!(".{digits}"));
+                }
+                continue;
+            }
+            OPTIONAL_OFFSET | OPTIONAL_ZONE if zone.is_none() => continue,
+            OPTIONAL_ZONE => {
+                let (id, _) = zone.ok_or(FormatFailure::Zone)?;
+                if crate::zone::is_region(id) {
+                    out.push_str(&format!("[{id}]"));
+                }
+                continue;
+            }
+            'V' => {
+                out.push_str(zone.ok_or(FormatFailure::Zone)?.0);
+                continue;
+            }
+            'z' => {
+                let (id, offset) = zone.ok_or(FormatFailure::Zone)?;
+                let name = crate::zone::zone_name(id, offset, count >= 4, &format.locale);
+                out.push_str(&name.ok_or(FormatFailure::Locale)?);
+                continue;
+            }
+            'x' | 'X' | 'Z' | 'O' | OPTIONAL_OFFSET => {
+                let (_, offset) = zone.ok_or(FormatFailure::Field("OffsetSeconds"))?;
+                out.push_str(&offset_pattern(c, count, offset));
+                continue;
+            }
             _ => {
                 out.extend(std::iter::repeat_n(c, count));
                 continue;
@@ -1536,6 +1577,32 @@ fn format_temporal(v: &Value, format: &DateFormat) -> Result<String, FormatFailu
         out.push_str(&format!("{number:0count$}"));
     }
     Ok(out)
+}
+
+/// 書式の `x`・`X`・`Z`・`O`
+fn offset_pattern(letter: char, count: usize, offset: i32) -> String {
+    let is_gmt = letter == 'O' || (letter == 'Z' && count == 4);
+    // 秒まで表示するのは、一部の書式だけ
+    let has_seconds = is_gmt || letter == OPTIONAL_OFFSET || count >= 4;
+    let offset = if has_seconds { offset } else { offset / 60 * 60 };
+    if offset == 0 {
+        match letter {
+            _ if is_gmt => return "GMT".to_string(),
+            'X' | OPTIONAL_OFFSET => return "Z".to_string(),
+            'Z' if count == 5 => return "Z".to_string(),
+            _ => {}
+        }
+    }
+    let text = crate::zone::offset_text(offset, ":");
+    if is_gmt {
+        let short = text.replacen("+0", "+", 1).replacen("-0", "-", 1);
+        return format!("GMT{}", if count == 1 { short.trim_end_matches(":00") } else { &text });
+    }
+    match (letter, count) {
+        (OPTIONAL_OFFSET, _) | (_, 3 | 5) if letter != 'Z' || count == 5 => text,
+        ('x' | 'X', 1) => text.trim_end_matches(":00").replace(':', ""),
+        _ => text.replace(':', ""),
+    }
 }
 
 fn ord_to_int(o: Ordering) -> i32 {
