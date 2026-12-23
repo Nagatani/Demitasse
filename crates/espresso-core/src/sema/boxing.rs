@@ -95,7 +95,9 @@ impl Analyzer {
         span: Span,
         context: &str,
     ) -> TypedExpr {
-        if is_boxed {
+        if is_boxed && expr.ty == Type::Null {
+            TypedExpr { ty: target, ..expr }
+        } else if is_boxed {
             self.coerce_for_assignment(expr, target, span, context)
         } else {
             self.coerce_to_primitive(expr, target, span, context)

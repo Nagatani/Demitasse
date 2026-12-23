@@ -323,7 +323,16 @@ impl Vm {
     /// 標準ライブラリのメソッドを、ビューのつながりを保って呼ぶ
     pub(crate) fn call_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
         let target = self.before_call(args, line)?;
+        let list = match args.first() {
+            Some(Value::List(rc)) => Some((rc, rc.borrow().len())),
+            _ => None,
+        };
         let result = self.exec_native(name, args, line)?;
+        if let Some((rc, len)) = list {
+            if rc.borrow().len() != len {
+                self.note_structural_change(rc);
+            }
+        }
         if is_view_method(name) {
             self.register_view(name, args, &result);
         } else if let Some(target) = target {
@@ -331,6 +340,9 @@ impl Vm {
             if !is_walk {
                 self.after_call(target, line)?;
             }
+        }
+        if let (Some(Value::Native(NativeValue::Iterator(it))), "Iterator::remove" | "Iterator::add") = (args.first(), name) {
+            self.accept_iterator_edit(it);
         }
         Ok(result)
     }

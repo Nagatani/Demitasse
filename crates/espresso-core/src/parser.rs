@@ -1901,6 +1901,7 @@ impl Parser {
         let mut has_main = false;
         let mut launchers = Vec::new();
         let first_local = self.anon_classes.len();
+        let first_nested = classes.len();
 
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let start_pos = self.pos;
@@ -2133,8 +2134,13 @@ impl Parser {
         let creates_itself = self.tokens.windows(2).any(|w| {
             w[0].kind == TokenKind::KwNew && matches!(&w[1].kind, TokenKind::Ident(name) if *name == class_name)
         });
+        // 内部クラスは、外側のクラスのオブジェクトを指すフィールドを持つ
+        let has_inner = classes[first_nested..].iter().any(|c| {
+            c.enclosing_class.as_ref() == Some(&class_name) && c.fields.iter().any(|f| f.name == "__outer")
+        });
         if !has_main
             || creates_itself
+            || has_inner
             || !fields.is_empty()
             || !constructors.is_empty()
             || !class_methods.is_empty()

@@ -845,6 +845,7 @@ pub(crate) fn dispatch_util(
                         index: 0,
                         can_remove: false,
                         source_set: None,
+                        expected_mod_count: 0,
                     }),
                 )))));
             }
@@ -1316,7 +1317,8 @@ pub(crate) fn dispatch_util(
                     backing: Rc::new(RefCell::new(items)),
                     index: 0,
                     can_remove: false,
-                        source_set: None,
+                    source_set: None,
+                    expected_mod_count: 0,
                 };
                 return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(RefCell::new(state))))));
             }
@@ -1906,6 +1908,7 @@ pub(crate) fn dispatch_util(
                         index: 0,
                         can_remove: false,
                         source_set: None,
+                        expected_mod_count: vm.current_list_mod_count(rc),
                     }),
                 )))));
             }
@@ -1920,6 +1923,7 @@ pub(crate) fn dispatch_util(
                         index: 0,
                         can_remove: false,
                         source_set: Some(rc.clone()),
+                        expected_mod_count: rc.borrow().current_mod_count(),
                     }),
                 )))));
             }
@@ -1934,6 +1938,7 @@ pub(crate) fn dispatch_util(
                         index: start.min(rc.borrow().len()),
                         can_remove: false,
                         source_set: None,
+                        expected_mod_count: vm.current_list_mod_count(rc),
                     }),
                 )))));
             }
@@ -1944,6 +1949,7 @@ pub(crate) fn dispatch_util(
                 return None;
             };
             loop {
+                try_vm!(vm.check_iterator(it, line));
                 let item = {
                     let mut st = it.borrow_mut();
                     let Some(item) = st.backing.borrow().get(st.index).cloned() else { break };
@@ -1959,7 +1965,8 @@ pub(crate) fn dispatch_util(
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
                 let st = it.borrow();
                 let len = st.backing.borrow().len();
-                return Some(Ok(Value::Bool(st.index < len)));
+                // 要素が減って行き過ぎたときも `true` にし、next() で例外にする（`ArrayList` と同じ）
+                return Some(Ok(Value::Bool(st.index != len)));
             }
             Some(Ok(Value::Bool(false)))
         }
@@ -1983,6 +1990,7 @@ pub(crate) fn dispatch_util(
         }
         "Iterator::previous" => {
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                try_vm!(vm.check_iterator(it, line));
                 let mut st = it.borrow_mut();
                 if st.index > 0 {
                     st.index -= 1;
@@ -2019,6 +2027,9 @@ pub(crate) fn dispatch_util(
                     );
                     return Some(outcome.map_or(Ok(Value::Null), Err));
                 }
+                drop(st);
+                try_vm!(vm.check_iterator(it, line));
+                let st = it.borrow();
                 if st.index > 0 {
                     let idx = st.index - 1;
                     let mut b = st.backing.borrow_mut();
@@ -2031,6 +2042,7 @@ pub(crate) fn dispatch_util(
         }
         "Iterator::add" => {
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                try_vm!(vm.check_iterator(it, line));
                 let val = args.get(1).cloned().unwrap_or(Value::Null);
                 let mut st = it.borrow_mut();
                 let idx = st.index;
@@ -2042,6 +2054,7 @@ pub(crate) fn dispatch_util(
         }
         "Iterator::next" => {
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
+                try_vm!(vm.check_iterator(it, line));
                 let mut st = it.borrow_mut();
                 let item = st.backing.borrow().get(st.index).cloned();
                 if let Some(v) = item {
@@ -2063,7 +2076,7 @@ pub(crate) fn dispatch_util(
         }
         "Iterator::remove" => {
             if let Some(Value::Native(NativeValue::Iterator(it))) = args.first() {
-                let mut st = it.borrow_mut();
+                let st = it.borrow_mut();
                 if !st.can_remove {
                     drop(st);
                     let outcome = vm.raise_exception_jdk(
@@ -2074,6 +2087,9 @@ pub(crate) fn dispatch_util(
                     );
                     return Some(outcome.map_or(Ok(Value::Null), Err));
                 }
+                drop(st);
+                try_vm!(vm.check_iterator(it, line));
+                let mut st = it.borrow_mut();
                 if st.index > 0 {
                     st.index -= 1;
                     st.can_remove = false;
