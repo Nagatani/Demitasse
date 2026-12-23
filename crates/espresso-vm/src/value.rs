@@ -713,6 +713,9 @@ fn format_duration(seconds: i64, nanos: i32) -> String {
     if seconds == 0 && nanos == 0 {
         return "PT0S".to_string();
     }
+    // -5秒と3ナノ秒は、-4.999999997秒と表す
+    let is_borrowed = seconds < 0 && nanos > 0;
+    let (seconds, nanos) = if is_borrowed { (seconds + 1, 1_000_000_000 - nanos) } else { (seconds, nanos) };
     let hours = seconds / 3600;
     let minutes = (seconds % 3600) / 60;
     let secs = seconds % 60;
@@ -729,7 +732,8 @@ fn format_duration(seconds: i64, nanos: i32) -> String {
         } else {
             let frac = format!("{:09}", nanos.abs());
             let trimmed = frac.trim_end_matches('0');
-            s.push_str(&format!("{}.{}S", secs, trimmed));
+            let sign = if is_borrowed && secs == 0 { "-" } else { "" };
+            s.push_str(&format!("{sign}{secs}.{trimmed}S"));
         }
     }
     s

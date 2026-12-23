@@ -14,6 +14,14 @@ pub(crate) fn dispatch_time(
             let v = args.first().and_then(|x| x.as_int()).unwrap_or(1).clamp(1, 7) as u8;
             Some(Ok(Value::Native(NativeValue::DayOfWeek(v))))
         }
+        "DayOfWeek::values" => {
+            let all = (1..=7).map(|v| Value::Native(NativeValue::DayOfWeek(v))).collect();
+            Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(all)))))
+        }
+        "Month::values" => {
+            let all = (1..=12).map(|v| Value::Native(NativeValue::Month(v))).collect();
+            Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(all)))))
+        }
         "DayOfWeek::plus" | "DayOfWeek::minus" | "Month::plus" | "Month::minus" => {
             let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             let n = if name.ends_with("minus") { n.wrapping_neg() } else { n };
@@ -594,28 +602,19 @@ pub(crate) fn dispatch_time(
         "Instant::compareTo" => Some(Ok(Value::Int(ord_to_int(extract_instant(args.first()?)?.cmp(&extract_instant(args.get(1)?)?))))),
 
         // ===== Duration =====
-        "Duration::ofDays" => {
-            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
-            Some(Ok(Value::Native(NativeValue::Duration { seconds: n * 86400, nanos: 0 })))
-        }
-        "Duration::ofHours" => {
-            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
-            Some(Ok(Value::Native(NativeValue::Duration { seconds: n * 3600, nanos: 0 })))
-        }
-        "Duration::ofMinutes" => {
-            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
-            Some(Ok(Value::Native(NativeValue::Duration { seconds: n * 60, nanos: 0 })))
-        }
-        "Duration::ofSeconds" => {
-            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
-            Some(Ok(Value::Native(NativeValue::Duration { seconds: n, nanos: 0 })))
-        }
-        "Duration::ofMillis" => {
-            let n = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
-            Some(Ok(Value::Native(NativeValue::Duration {
-                seconds: n / 1000,
-                nanos: ((n % 1000) * 1_000_000) as i32,
-            })))
+        "Duration::ofDays" | "Duration::ofHours" | "Duration::ofMinutes" | "Duration::ofSeconds" | "Duration::ofMillis"
+        | "Duration::ofNanos" => {
+            let n = args.first().and_then(|v| v.as_long()).unwrap_or(0);
+            let (seconds, nanos) = match name {
+                "Duration::ofDays" => (n.wrapping_mul(86_400), 0),
+                "Duration::ofHours" => (n.wrapping_mul(3_600), 0),
+                "Duration::ofMinutes" => (n.wrapping_mul(60), 0),
+                "Duration::ofMillis" => (n.div_euclid(1_000), n.rem_euclid(1_000) * 1_000_000),
+                "Duration::ofNanos" => (0, n),
+                _ => (n, args.get(1).and_then(|v| v.as_long()).unwrap_or(0)),
+            };
+            let seconds = seconds.wrapping_add(nanos.div_euclid(1_000_000_000));
+            Some(Ok(Value::Native(NativeValue::Duration { seconds, nanos: nanos.rem_euclid(1_000_000_000) as i32 })))
         }
         "Duration::between" => {
             let (s1, n1) = temporal_to_epoch_sec_nano(args.first()?)?;
