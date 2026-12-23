@@ -65,7 +65,9 @@ fn jdk_compile_and_run(source: &str) -> Result<String, String> {
     let java_path = tmp.0.join("Main.java");
     fs::write(&java_path, source).expect("Main.java の書き込みに失敗しました");
 
+    // 並行して動く JVM が性能情報のファイルを取り合うと、標準出力に警告が混ざるので、使わせない
     let comp = Command::new("javac")
+        .arg("-J-XX:-UsePerfData")
         .arg("-encoding")
         .arg("UTF-8")
         .arg(&java_path)
@@ -78,6 +80,7 @@ fn jdk_compile_and_run(source: &str) -> Result<String, String> {
     }
 
     let run = Command::new("java")
+        .arg("-XX:-UsePerfData")
         .arg("-cp")
         .arg(&tmp.0)
         .arg("Main")
