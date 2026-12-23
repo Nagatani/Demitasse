@@ -24944,6 +24944,581 @@ class Main {
 "#,
         expected_output: "1970-01-01T00:00:00Z true 2024-02 STRICT 4\n3 false\nclosed\ns\n",
     },
+    PositiveCase {
+        name: "issue186_abstract_classes",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+abstract class F implements IntUnaryOperator {
+    int twice(int x) {
+        return applyAsInt(applyAsInt(x));
+    }
+}
+
+class G extends F {
+    public int applyAsInt(int x) {
+        return x * 3;
+    }
+}
+
+abstract class Conv<T> implements Function<String, T> {
+    T all(String... s) {
+        T r = null;
+        for (String x : s) r = apply(x);
+        return r;
+    }
+}
+
+class Len extends Conv<Integer> {
+    @Override public Integer apply(String s) {
+        return s.length();
+    }
+}
+
+abstract class Base implements Runnable {
+    public void run() {
+        System.out.println("base");
+    }
+}
+
+abstract class Mid extends Base implements Runnable {
+    void go() {
+        run();
+    }
+}
+
+class Leaf extends Mid {
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        F f = new G();
+        System.out.println(f.twice(2) + " " + f.applyAsInt(1));
+        IntUnaryOperator op = f;
+        System.out.println(op.applyAsInt(5));
+        Conv<Integer> c = new Len();
+        System.out.println(c.all("a", "bcd") + c.apply("xy") + " " + Stream.of("p", "qq").map(c).toList());
+
+        Mid m = new Leaf();
+        m.go();
+        m.run();
+        Runnable r = m;
+        r.run();
+        new F() {
+            public int applyAsInt(int x) {
+                return x + 1;
+            }
+        }.twice(0);
+
+    }
+
+}
+"#,
+        expected_output: "18 3\n15\n5 [1, 2]\nbase\nbase\nbase\n",
+    },
+    PositiveCase {
+        name: "issue186_enum_comparator",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+enum By implements Comparator<String> {
+    LEN {
+        public int compare(String a, String b) {
+            return a.length() - b.length();
+        }
+    }, NAT {
+        public int compare(String a, String b) {
+            return a.compareTo(b);
+        }
+    }
+}
+
+enum Kind implements Supplier<String> {
+    A {
+        @Override public String get() {
+            return "a!";
+        }
+    }, B {
+        @Override public String get() {
+            return "b!";
+        }
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<String> l = new ArrayList<>(List.of("ccc", "a", "bb"));
+        l.sort(By.LEN);
+        System.out.println(l);
+        l.sort(By.NAT.reversed());
+        System.out.println(l);
+
+        By b = By.NAT;
+        System.out.println(b.compare("a", "b") + " " + l.stream().max(By.LEN).get());
+        for (Kind k : Kind.values()) System.out.println(k.get());
+        Supplier<String> s = Kind.B;
+        System.out.println(s.get());
+
+    }
+
+}
+"#,
+        expected_output: "[a, bb, ccc]\n[ccc, bb, a]\n-1 ccc\na!\nb!\nb!\n",
+    },
+    PositiveCase {
+        name: "issue186_enum_operator",
+        source: r#"
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+enum Op implements IntBinaryOperator {
+    ADD("+") {
+        @Override public int applyAsInt(int a, int b) {
+            return a + b;
+        }
+    }, MUL("*") {
+        public int applyAsInt(int a, int b) {
+            return a * b;
+        }
+    };
+    final String s;
+    Op(String s) {
+        this.s = s;
+    }
+    int twice(int a) {
+        return applyAsInt(a, a);
+    }
+}
+
+enum Plain implements IntUnaryOperator {
+    NEG;
+    public int applyAsInt(int x) {
+        return -x;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        for (Op o : Op.values()) System.out.println(o + o.s + o.applyAsInt(3, 4) + o.twice(5));
+
+        IntBinaryOperator f = Op.MUL;
+        System.out.println(f.applyAsInt(6, 7) + " " + IntStream.of(1, 2, 3).reduce(0, Op.ADD) + " " + Op.valueOf("ADD").applyAsInt(1, 1) + Plain.NEG.applyAsInt(4) + IntStream.of(1, 2).map(Plain.NEG).sum());
+
+    }
+
+}
+"#,
+        expected_output: "ADD+710\nMUL*1225\n42 6 2-4-3\n",
+    },
+    PositiveCase {
+        name: "issue187_collections_object",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class A {
+    final int v;
+    A(int v) {
+        this.v = v;
+    }
+    @Override public boolean equals(Object o) {
+        return o instanceof A a && a.v == v;
+    }
+    @Override public int hashCode() {
+        return v;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object o = "a";
+        List<Integer> l = new ArrayList<>(List.of(1, 2));
+        List<String> t = new ArrayList<>(List.of("a", "b"));
+        System.out.println(l.contains("a") + " " + l.indexOf("x") + " " + t.contains(o) + " " + t.contains(1) + " " + t.remove(o) + t + l.remove("1") + l);
+
+        Set<String> s = new HashSet<>(List.of("a", "b"));
+        System.out.println(s.contains(o) + " " + s.contains(1) + " " + s.remove(o) + s + s.remove('b'));
+        Set<A> as = new HashSet<>(List.of(new A(1)));
+        Object oa = new A(1);
+        System.out.println(as.contains(oa) + " " + as.contains("1") + " " + List.of(new A(2)).contains(new A(2)));
+
+        Map<String, Integer> m = new HashMap<>(Map.of("a", 1));
+        System.out.println(m.get(o) + " " + m.get(1) + " " + m.containsKey(o) + m.containsKey('a') + m.containsValue("1") + m.getOrDefault(2, 9) + m.remove(3) + m.remove(o) + m);
+        Deque<Integer> d = new ArrayDeque<>(List.of(1));
+        System.out.println(d.contains("1"));
+
+    }
+
+}
+"#,
+        expected_output: "false -1 true false true[b]false[1, 2]\ntrue false true[b]false\ntrue false true\n1 null truefalsefalse9null1{}\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue187_equals_object",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class P {
+    final Object v;
+    P(Object v) {
+        this.v = v;
+    }
+    @Override public boolean equals(Object o) {
+        return o instanceof P p && "x".equals(p.v);
+    }
+    @Override public int hashCode() {
+        return 1;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object o = "a";
+        Integer n = null;
+        String s = "b";
+        System.out.println("a".equals(o) + " " + "a".equals(1) + " " + "1".equals(1) + " " + s.equals(new int[0]) + " " + "a".equals(null) + " " + "a".equals(n) + " " + "a".equals('a') + " " + "a".equals(new StringBuilder("a")) + " " + new P(3).equals(new P("x")));
+
+        String z = null;
+        try {
+            System.out.println(z.equals(o));
+        } catch (NullPointerException e) {
+            System.out.println("npe");
+        }
+
+    }
+
+}
+"#,
+        expected_output: "true false false false false false false false true\nnpe\n",
+    },
+    PositiveCase {
+        name: "issue188_class_argument",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class A {
+    int a = 1;
+}
+
+class U {
+    static <T> T make(Class<T> c, Supplier<T> f) {
+        System.out.println(c.getSimpleName());
+        return f.get();
+    }
+    static <T> void with(Class<T> c, T v, Consumer<T> f) {
+        f.accept(v);
+    }
+    <T> T first(List<?> l, Class<T> c) {
+        for (Object o : l) if (c.isInstance(o)) return c.cast(o);
+        return null;
+    }
+    static <T> List<T> filter(List<?> l, Class<T> c) {
+        List<T> r = new ArrayList<>();
+        for (Object o : l) if (c.isInstance(o)) r.add(c.cast(o));
+        return r;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        A x = U.make(A.class, A::new);
+        System.out.println(x.a + U.make(A.class, () -> new A()).a);
+        U.with(A.class, x, y -> System.out.println(y.a + 1));
+        List<Object> l = List.of(1, "abc", 2, x);
+
+        for (Integer i : U.filter(l, Integer.class)) System.out.println(i + 1);
+        System.out.println(new U().first(l, String.class).length() + " " + new U().first(l, A.class).a + " " + new U().first(l, Double.class));
+
+        Object o = "s";
+        String s = String.class.cast(o);
+        System.out.println(s + Integer.class.cast(null));
+        try {
+            Integer.class.cast(o);
+        } catch (ClassCastException e) {
+            System.out.println(e.getMessage());
+        }
+
+    }
+
+}
+"#,
+        expected_output: "A\nA\n2\n2\n2\n3\n3 1 null\nsnull\nCannot cast java.lang.String to java.lang.Integer\n",
+    },
+    PositiveCase {
+        name: "issue188_event_bus",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+abstract class Event {
+    final int t;
+    Event(int t) {
+        this.t = t;
+    }
+}
+
+class Click extends Event {
+    final String b;
+    Click(int t, String b) {
+        super(t);
+        this.b = b;
+    }
+}
+
+class Key extends Event {
+    final char c;
+    Key(int t, char c) {
+        super(t);
+        this.c = c;
+    }
+}
+
+interface Listener<E extends Event> {
+    void on(E e);
+}
+
+class Bus {
+    private final Map<Class<?>, List<Listener<? extends Event>>> m = new HashMap<>();
+    <E extends Event> void sub(Class<E> c, Listener<E> l) {
+        m.computeIfAbsent(c, k -> new ArrayList<>()).add(l);
+    }
+    @SuppressWarnings("unchecked") <E extends Event> void pub(E e) {
+        for (Listener<? extends Event> l : m.getOrDefault(e.getClass(), List.of())) ((Listener<E>) l).on(e);
+    }
+}
+
+class Log implements Listener<Click> {
+    int n;
+    @Override public void on(Click c) {
+        n++;
+        System.out.println("log " + c.b + c.t);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Bus b = new Bus();
+        Log g = new Log();
+        b.sub(Click.class, g);
+        b.sub(Key.class, k -> System.out.println("key " + k.c));
+        b.sub(Click.class, c -> System.out.println("again " + c.b));
+
+        b.pub(new Click(1, "OK"));
+        b.pub(new Key(2, 'x'));
+        System.out.println(g.n);
+
+    }
+
+}
+"#,
+        expected_output: "log OK1\nagain OK\nkey x\n1\n",
+    },
+    PositiveCase {
+        name: "issue188_instance_generic_method",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Box<T> {
+    final T v;
+    Box(T v) {
+        this.v = v;
+    }
+    <R> Box<R> map(Function<? super T, ? extends R> f) {
+        return new Box<>(f.apply(v));
+    }
+    <A, R> Box<R> zip(Box<A> o, BiFunction<T, A, R> f) {
+        return new Box<>(f.apply(v, o.v));
+    }
+}
+
+interface Act<E> {
+    void on(E e);
+}
+
+class Runner {
+    <E> void run(E e, Act<E> a) {
+        a.on(e);
+    }
+    <E> void each(List<E> l, Act<E> a) {
+        for (E e : l) a.on(e);
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Runner r = new Runner();
+        r.run("abc", s -> System.out.println(s.length()));
+        r.each(List.of(1, 2), i -> System.out.println(i * 2));
+        Box<String> b = new Box<>("hey");
+        System.out.println(b.map(String::length).v + b.map(s -> s + "!").v + b.zip(new Box<>(3), (s, n) -> s.repeat(n)).v.length());
+
+    }
+
+}
+"#,
+        expected_output: "3\n2\n4\n3hey!9\n",
+    },
+    PositiveCase {
+        name: "issue189_day_and_month",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        LocalDate d = LocalDate.of(2024, 2, 29);
+        System.out.println(d.getDayOfWeek().ordinal() + " " + d.getMonth().ordinal() + " " + d.getMonth().compareTo(Month.MAY) + " " + DayOfWeek.valueOf("FRIDAY") + Month.valueOf("MAY") + DayOfWeek.SUNDAY.compareTo(DayOfWeek.MONDAY));
+
+        try {
+            DayOfWeek.valueOf("Friday");
+        } catch (IllegalArgumentException e) {
+            System.out.println(e.getMessage());
+        }
+
+    }
+
+}
+"#,
+        expected_output: "3 1 -3 FRIDAYMAY6\nNo enum constant java.time.DayOfWeek.Friday\n",
+    },
+    PositiveCase {
+        name: "issue189_durations",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Duration d = Duration.ofMinutes(135).plusSeconds(7).plusMillis(250);
+        System.out.println(d + " " + d.toHours() + " " + d.toHoursPart() + ":" + d.toMinutesPart() + ":" + d.toSecondsPart() + "." + d.toMillisPart() + " " + d.toDaysPart() + " " + d.getNano());
+
+        System.out.println(d.plusMinutes(5) + " " + d.minusHours(1) + " " + d.plusDays(2) + " " + d.multipliedBy(2) + " " + d.negated() + " " + d.compareTo(Duration.ofHours(1)) + Duration.ZERO.compareTo(d) + d.compareTo(d) + " " + Duration.ZERO + Duration.ZERO.isZero() + " " + d.minusNanos(1) + " " + d.toNanos());
+
+        long ms = Duration.ofDays(100).toMillis();
+        System.out.println(ms + " " + Instant.ofEpochMilli(1700000000123L).toEpochMilli() + " " + Instant.ofEpochSecond(5000000000L).getEpochSecond() + " " + Instant.ofEpochSecond(5000000000L) + " " + LocalDate.of(2024, 1, 1).toEpochDay() + " " + ChronoUnit.SECONDS.between(LocalDateTime.of(1900, 1, 1, 0, 0), LocalDateTime.of(2024, 1, 1, 0, 0)));
+
+    }
+
+}
+"#,
+        expected_output: "PT2H15M7.25S 2 2:15:7.250 0 250000000\nPT2H20M7.25S PT1H15M7.25S PT50H15M7.25S PT4H30M14.5S PT-2H-15M-7.25S 1-10 PT0Strue PT2H15M7.249999999S 8107250000000\n8640000000 1700000000123 5000000000 2128-06-11T08:53:20Z 19723 3913056000\n",
+    },
+    PositiveCase {
+        name: "issue189_periods",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Period p = Period.of(1, 14, 3);
+        System.out.println(p.plusDays(4) + " " + p.minusMonths(2) + " " + p.plusYears(1) + " " + p.toTotalMonths() + " " + p.normalized() + " " + p.negated() + " " + p.multipliedBy(2) + " " + Period.ZERO + Period.ZERO.isZero());
+
+        LocalDate d = LocalDate.of(2024, 1, 31);
+        System.out.println(d.plus(p) + " " + d.plus(1, ChronoUnit.MONTHS) + " " + d.minus(2, ChronoUnit.WEEKS) + " " + d.plus(3, ChronoUnit.DAYS) + " " + d.minus(1, ChronoUnit.YEARS));
+
+    }
+
+}
+"#,
+        expected_output: "P1Y14M7D P1Y12M3D P2Y14M3D 26 P2Y2M3D P-1Y-14M-3D P2Y28M6D P0Dtrue\n2026-04-03 2024-02-29 2024-01-17 2024-02-03 2023-01-31\n",
+    },
+    PositiveCase {
+        name: "issue189_strings_and_arrays",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        String s = "abcabc";
+        System.out.println(s.indexOf(98) + " " + s.toUpperCase(Locale.ROOT) + "ABC".toLowerCase(Locale.ENGLISH) + s.contains(new StringBuilder("bc")) + s.replace(new StringBuilder("a"), new StringBuilder("X")) + s.replace("b", new StringBuilder("Y")));
+
+        StringBuilder sb = new StringBuilder("abc");
+        sb.insert(0, new char[]{'x', 'y'}).insert(1, 5);
+        System.out.println(sb + " " + sb.subSequence(0, 2));
+        Object[] a = {"p", 2, null};
+        String[] b = {"q", "r"};
+
+        System.out.println(String.format("%s %d %s", a) + String.format("%s-%s", b) + String.format("%s", new Object[]{"z"}) + String.format("%s%s", "t", "u"));
+        System.out.printf("%s=%s%n", b);
+        System.out.println(Arrays.deepHashCode(new int[][]{{1}, {2, 3}}) + " " + Arrays.deepHashCode(new String[][]{{"a", null}, {}}) + " " + Arrays.deepHashCode(new Integer[]{1, 2}));
+
+    }
+
+}
+"#,
+        expected_output: "1 ABCABCabctrueXbcXbcaYcaYc\nx5yabc x5\np 2 nullq-rztu\nq=r\n2979 123970 994\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -37844,6 +38419,385 @@ class Main {
             System.out.println(c.get());
         } catch (IOException e) {
         }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue186_abstract_not_implemented",
+        source: r#"
+import java.util.function.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+abstract class F implements IntUnaryOperator {
+}
+
+class G extends F {
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue186_enum_wrong_args",
+        source: r#"
+import java.util.function.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+enum Op implements IntBinaryOperator {
+    ADD {
+        public int applyAsInt(int a, int b) {
+            return a + b;
+        }
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println(Op.ADD.applyAsInt("1", 2));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue187_add_wrong",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<Integer> l = new ArrayList<>();
+        l.add("a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue187_contains_lambda",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        List<Integer> l = List.of(1);
+        System.out.println(l.contains(x -> true));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue187_map_replace",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Map<String, Integer> m = new HashMap<>();
+        m.replace("a", "b", 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue187_put_wrong",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Map<String, Integer> m = new HashMap<>();
+        m.put(1, 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue187_string_contains",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        System.out.println("abc".contains(1));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue187_string_equals_ignore_case",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Object o = "a";
+        System.out.println("a".equalsIgnoreCase(o));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue187_tree_floor",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        TreeMap<Integer, Integer> m = new TreeMap<>();
+        m.floorEntry("x");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue188_cast_no_args",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        String s = String.class.cast();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue188_event_wrong_field",
+        source: r#"
+import java.util.*;
+
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+abstract class Event {
+    final int t;
+    Event(int t) {
+        this.t = t;
+    }
+}
+
+class Click extends Event {
+    final String b;
+    Click(int t, String b) {
+        super(t);
+        this.b = b;
+    }
+}
+
+class Key extends Event {
+    final char c;
+    Key(int t, char c) {
+        super(t);
+        this.c = c;
+    }
+}
+
+interface Listener<E extends Event> {
+    void on(E e);
+}
+
+class Bus {
+    <E extends Event> void sub(Class<E> c, Listener<E> l) {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        new Bus().sub(Key.class, k -> System.out.println(k.b));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue188_make_wrong_type",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class U {
+    static <T> T make(Class<T> c) {
+        return null;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Integer i = U.make(String.class);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue189_between_to_int",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        LocalDate d = LocalDate.of(2024, 1, 1);
+        int m = ChronoUnit.DAYS.between(d, d);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue189_day_value_of",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        DayOfWeek d = DayOfWeek.valueOf(1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue189_duration_text",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Duration d = Duration.ZERO.plusMinutes("1");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue189_long_to_int",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        int m = Duration.ofHours(1).toMinutes();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue189_period_type",
+        source: r#"
+import java.time.*;
+
+import java.time.temporal.ChronoUnit;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Duration d = Period.ZERO;
 
     }
 

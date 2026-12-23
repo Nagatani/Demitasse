@@ -36,6 +36,11 @@ impl GenericSig {
         })
     }
 
+    /// メソッド自身が型パラメータを持つか
+    pub(super) fn has_type_params(&self) -> bool {
+        !self.type_params.is_empty()
+    }
+
     pub(super) fn with_class_args(&self, class_args: HashMap<String, Type>) -> Rc<Self> {
         Rc::new(Self {
             class_type_params: self.class_type_params.clone(),
@@ -777,7 +782,7 @@ impl Analyzer {
         if let Some(g) = &generic {
             for (r, t) in g.params.iter().zip(&typed) {
                 if let Some(t) = t {
-                    self.infer_from_ref(g, r, t.ty, &mut bindings);
+                    self.infer_from_ref(g, r, self.inference_type(t), &mut bindings);
                 }
             }
         }
@@ -794,7 +799,7 @@ impl Analyzer {
             let t = self.analyze_expr_with_expected(a, expected);
             if let Some(g) = &generic {
                 if let Some(r) = g.params.get(i) {
-                    self.infer_from_ref(g, r, t.ty, &mut bindings);
+                    self.infer_from_ref(g, r, self.inference_type(&t), &mut bindings);
                 }
             }
             typed[i] = Some(t);
@@ -804,6 +809,28 @@ impl Analyzer {
 
     /// ジェネリックメソッドの戻り値の型を、実引数の型から求める
     /// メソッドの型パラメータ `name` を、引数の型から決める
+    /// 型引数を決めるときに使う、引数の型。`A.class` は、型引数を持つ `Optional<A>` で代わりに表す
+    pub(super) fn inference_type(&self, arg: &TypedExpr) -> Type {
+        let TypedExprKind::CallNative { name, args } = &arg.kind else { return arg.ty };
+        let Some(TypedExprKind::StringLit(class)) = args.first().map(|a| &a.kind).filter(|_| name == "Class::of") else {
+            return arg.ty;
+        };
+        let ty = match class.strip_prefix("java.lang.").unwrap_or(class) {
+            "String" => Type::String,
+            "Integer" | "int" => Type::Int,
+            "Long" | "long" => Type::Long,
+            "Double" | "double" => Type::Double,
+            "Float" | "float" => Type::Float,
+            "Character" | "char" => Type::Char,
+            "Boolean" | "boolean" => Type::Boolean,
+            _ => match self.classes.iter().position(|c| &c.jvm_name == class) {
+                Some(cid) => Type::Class(cid as u16),
+                None => return arg.ty,
+            },
+        };
+        ElemType::from_type(ty).map_or(arg.ty, Type::Optional)
+    }
+
     pub(super) fn infer_type_param(&self, g: &GenericSig, name: &str, arg_types: &[Type]) -> Option<Type> {
         let mut bindings = Bindings::new();
         for (r, &t) in g.params.iter().zip(arg_types) {

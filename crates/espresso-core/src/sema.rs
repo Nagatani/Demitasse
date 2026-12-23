@@ -4405,6 +4405,12 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if matches!(q.as_str(), "Duration" | "Period") && name == "ZERO" {
+                        let zero = TypedExpr { kind: TypedExprKind::IntLit(0), ty: Type::Int, line };
+                        let class = if q == "Period" { BuiltinClass::Period } else { BuiltinClass::Duration };
+                        let kind = TypedExprKind::CallNative { name: format!("{q}::ofDays"), args: vec![zero] };
+                        return TypedExpr { kind, ty: Type::Builtin(class), line };
+                    }
                     if q == "DayOfWeek" {
                         let d = match name.as_str() {
                             "MONDAY" => Some(1),
@@ -6212,6 +6218,11 @@ impl Analyzer {
             _ => args,
         };
 
+        let args = match args {
+            [locale] if matches!(name, "toUpperCase" | "toLowerCase") && is_locale(locale) => &[],
+            _ => args,
+        };
+
         // Check `System.out.println` / `print` / `printf` and `System.err.*`
         if let Some(Expr {
             kind:
@@ -6974,6 +6985,10 @@ impl Analyzer {
                         self.error("String.format にはフォーマット文字列が必要です", span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
                     }
+                    if passes_array(&typed_args) {
+                        let kind = TypedExprKind::CallNative { name: "String::formatArray".to_string(), args: typed_args };
+                        return TypedExpr { kind, ty: Type::String, line };
+                    }
                     return TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin: BuiltinId::StrFormat,
@@ -7032,6 +7047,7 @@ impl Analyzer {
             if let Some(&cid) = self.class_name_to_id.get(q) {
                 if let Some(candidates) = self.find_static_methods(cid, name) {
                     let typed_args = self.analyze_call_args(args, &candidates, 0);
+                    let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
                     let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                     let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
                         Some(m) => m,
@@ -7072,7 +7088,7 @@ impl Analyzer {
                     } else {
                         minfo.return_type
                     };
-                    let ret_ty = self.infer_return_type(&minfo.generic, ret_ty, &arg_types, span);
+                    let ret_ty = self.infer_return_type(&minfo.generic, ret_ty, &inferred_types, span);
                     return TypedExpr {
                         kind: TypedExprKind::CallUser {
                             func_id: minfo.func_id,
@@ -7150,7 +7166,7 @@ impl Analyzer {
             if q == "Arrays"
                 && matches!(
                     name,
-                    "copyOf" | "copyOfRange" | "fill" | "equals" | "asList" | "binarySearch" | "hashCode" | "compare" | "mismatch"
+                    "copyOf" | "copyOfRange" | "fill" | "equals" | "asList" | "binarySearch" | "hashCode" | "deepHashCode" | "compare" | "mismatch"
                 )
             {
                 return self.analyze_util_static_call(q, name, args, expected, span);
@@ -7170,6 +7186,7 @@ impl Analyzer {
             if let Some(&cid) = self.class_name_to_id.get(q) {
                 if let Some(candidates) = self.find_static_methods(cid, name) {
                     let typed_args = self.analyze_call_args(args, &candidates, 0);
+                    let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
                     let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                     let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
                         Some(m) => m,
@@ -7210,7 +7227,7 @@ impl Analyzer {
                     } else {
                         minfo.return_type
                     };
-                    let ret_ty = self.infer_return_type(&minfo.generic, ret_ty, &arg_types, span);
+                    let ret_ty = self.infer_return_type(&minfo.generic, ret_ty, &inferred_types, span);
                     return TypedExpr {
                         kind: TypedExprKind::CallUser {
                             func_id: minfo.func_id,
@@ -7701,7 +7718,7 @@ impl Analyzer {
                     for (i, a) in args.iter().enumerate() {
                         let ty = if i == 0 { k.to_type() } else { v.to_type() };
                         let value = self.analyze_expr_with_expected(a, Some(ty));
-                        call_args.push(if name == "replace" && i == 2 {
+                        call_args.push(if name == "replace" {
                             self.coerce_element(value, ty, a.span, "Map.replace の値")
                         } else {
                             self.coerce_lookup_arg(value, ty, a.span, &format!("Map.{name} の引数"))
@@ -7821,6 +7838,13 @@ impl Analyzer {
                 };
                 if self.classes[cid as usize].methods.contains_key(name) {
                     let candidates = self.method_overloads(cid, name);
+                    let has_type_params = |c: &ClassMethodInfo| {
+                        c.params.len() == args.len() && c.generic.as_ref().is_some_and(|g| g.has_type_params())
+                    };
+                    if recv_generic_arg0.is_none() && candidates.iter().any(has_type_params) {
+                        let typed_args = self.analyze_call_args(args, &candidates, 0);
+                        return self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
+                    }
                     let typed_args: Vec<TypedExpr> = args
                         .iter()
                         .enumerate()
@@ -8086,6 +8110,7 @@ impl Analyzer {
             }
             if let Some(candidates) = static_owner.and_then(|o| self.find_static_methods(o, name)) {
                 let typed_args = self.analyze_call_args(args, &candidates, 0);
+                let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                 if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
                     self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
@@ -8117,7 +8142,7 @@ impl Analyzer {
                     } else {
                         minfo.return_type
                     };
-                    let ret_ty = self.infer_return_type(&minfo.generic, ret_ty, &arg_types, span);
+                    let ret_ty = self.infer_return_type(&minfo.generic, ret_ty, &inferred_types, span);
                     return TypedExpr {
                         kind: TypedExprKind::CallUser {
                             func_id: minfo.func_id,
@@ -8165,13 +8190,14 @@ impl Analyzer {
         raw_args: &[Expr],
         span: Span,
     ) -> TypedExpr {
+        let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
         let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
         self.check_call_throws(&m.throws, &m.generic, (m.func_id, None), &arg_types, span);
         let ctx = format!("メソッド '{}' の引数", name);
         let args = self.coerce_call_args(m.func_id, typed_args, raw_args, &m.params, m.is_varargs, &ctx, span.line);
         TypedExpr {
             kind: TypedExprKind::CallUser { func_id: m.func_id, args },
-            ty: self.infer_return_type(&m.generic, m.return_type, &arg_types, span),
+            ty: self.infer_return_type(&m.generic, m.return_type, &inferred_types, span),
             line: span.line,
         }
     }
@@ -8205,6 +8231,7 @@ impl Analyzer {
             if let Some(m) = self.static_overload(cid, name, &candidates, &typed_args) {
                 return self.static_method_call(m, name, typed_args, raw_args, span);
             }
+            let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
             let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
                 Some(m) => m,
@@ -8254,7 +8281,7 @@ impl Analyzer {
                     default_func: (self.classes[cid as usize].is_interface && !minfo.is_abstract)
                         .then_some(minfo.func_id),
                 },
-                ty: self.infer_return_type(&minfo.generic, minfo.return_type, &arg_types, span),
+                ty: self.infer_return_type(&minfo.generic, minfo.return_type, &inferred_types, span),
                 line,
             };
         }
@@ -8756,7 +8783,7 @@ impl Analyzer {
                     self.error("Map.containsValue の引数は 1個である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
                 }
-                let va = self.coerce_element(
+                let va = self.coerce_lookup_arg(
                     typed_args.into_iter().next().unwrap(),
                     v_ty,
                     raw_args[0].span,
@@ -8848,7 +8875,7 @@ impl Analyzer {
                 }
             }
             "floorEntry" | "ceilingEntry" | "higherEntry" | "lowerEntry" if typed_args.len() == 1 => {
-                let key = self.coerce_lookup_arg(
+                let key = self.coerce_element(
                     typed_args.into_iter().next().unwrap(),
                     k_ty,
                     raw_args[0].span,
@@ -9069,7 +9096,7 @@ impl Analyzer {
                         line,
                     }
                 } else {
-                    let coerced = self.coerce_element(
+                    let coerced = self.coerce_lookup_arg(
                         arg,
                         elem_ty,
                         raw_args[0].span,
@@ -10523,7 +10550,14 @@ impl Analyzer {
             }
             "insert" | "delete" | "deleteCharAt" | "replace" | "repeat" | "appendCodePoint" => {
                 let mut call_args = vec![receiver];
-                call_args.extend(typed_args);
+                call_args.extend(typed_args.into_iter().map(|a| match a.ty {
+                    Type::Array(ElemType::Char, 1) => TypedExpr {
+                        kind: TypedExprKind::CallNative { name: "String::fromBytesOrChars".to_string(), args: vec![a] },
+                        ty: Type::String,
+                        line,
+                    },
+                    _ => a,
+                }));
                 TypedExpr {
                     kind: TypedExprKind::CallNative {
                         name: format!("StringBuilder::{}", name),
@@ -10557,7 +10591,7 @@ impl Analyzer {
                     line,
                 }
             }
-            "substring" => {
+            "substring" | "subSequence" => {
                 let mut call_args = vec![receiver];
                 call_args.extend(typed_args);
                 TypedExpr {
@@ -10839,8 +10873,15 @@ impl Analyzer {
                     self.error(format!("String.{} の引数は 1個（String）である必要があります", name), span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Boolean, line };
                 }
+                let other = typed_args.into_iter().next().unwrap();
+                let is_value = type_to_elem_opt(other.ty).is_some() && self.expected_lambda_signature(Some(other.ty)).is_none();
+                if name == "equals" && is_value && !matches!(other.ty, Type::String | Type::Any) {
+                    let kind = TypedExprKind::CallNative { name: "Object::equals".to_string(), args: vec![receiver, other] };
+                    return TypedExpr { kind, ty: Type::Boolean, line };
+                }
+                let other = if name == "contains" && other.ty == Type::StringBuilder { to_string_if_needed(other) } else { other };
                 let other = self.coerce_for_assignment(
-                    typed_args.into_iter().next().unwrap(),
+                    other,
                     Type::String,
                     raw_args[0].span,
                     &format!("String.{} の引数", name),
@@ -10899,6 +10940,8 @@ impl Analyzer {
                 let arg = typed_args.into_iter().next().unwrap();
                 let arg = if arg.ty == Type::Char {
                     to_string_if_needed(arg)
+                } else if arg.ty == Type::Int {
+                    code_point_text(arg)
                 } else {
                     self.coerce_for_assignment(arg, Type::String, raw_args[0].span, "String.indexOf の引数")
                 };
@@ -10922,12 +10965,12 @@ impl Analyzer {
                 let a0 = if a0.ty == Type::Char {
                     to_string_if_needed(a0)
                 } else {
-                    self.coerce_for_assignment(a0, Type::String, raw_args[0].span, "String.replace の第1引数")
+                    self.coerce_for_assignment(char_sequence(a0), Type::String, raw_args[0].span, "String.replace の第1引数")
                 };
                 let a1 = if a1.ty == Type::Char {
                     to_string_if_needed(a1)
                 } else {
-                    self.coerce_for_assignment(a1, Type::String, raw_args[1].span, "String.replace の第2引数")
+                    self.coerce_for_assignment(char_sequence(a1), Type::String, raw_args[1].span, "String.replace の第2引数")
                 };
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
@@ -11247,6 +11290,12 @@ impl Analyzer {
                 if typed_args.is_empty() {
                     self.error(format!("{}.printf にはフォーマット文字列が必要です", prefix), span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
+                }
+                if passes_array(&typed_args) && !is_err {
+                    let kind = TypedExprKind::CallNative { name: "String::formatArray".to_string(), args: typed_args };
+                    let text = TypedExpr { kind, ty: Type::String, line };
+                    let kind = TypedExprKind::CallBuiltin { builtin: BuiltinId::IoPrint, args: vec![text] };
+                    return TypedExpr { kind, ty: Type::Void, line };
                 }
                 TypedExpr {
                     kind: if is_err {
@@ -11783,6 +11832,7 @@ impl Analyzer {
             }
         };
 
+        let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
         let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
         let arg_boxed = self.boxed_args(&typed_args);
         let sig = match self.resolve_func_overload(&candidates, &arg_types, &arg_boxed) {
@@ -11828,7 +11878,7 @@ impl Analyzer {
         } else {
             sig.return_type
         };
-        let ret_ty = self.infer_return_type(&sig.generic, ret_ty, &arg_types, span);
+        let ret_ty = self.infer_return_type(&sig.generic, ret_ty, &inferred_types, span);
 
         TypedExpr {
             kind: TypedExprKind::CallUser {
@@ -12133,6 +12183,11 @@ impl Analyzer {
     /// 引数の型は Object なので、int を Long のキーに合わせて変換したりはしない
     fn coerce_lookup_arg(&mut self, arg: TypedExpr, elem_ty: Type, span: Span, context: &str) -> TypedExpr {
         if arg.ty.is_numeric() && elem_ty.is_numeric() {
+            return arg;
+        }
+        // 引数は Object なので、要素と違う型の値も渡せる（見つからないだけ）。ラムダ式は渡せない
+        let is_value = type_to_elem_opt(arg.ty).is_some() && self.expected_lambda_signature(Some(arg.ty)).is_none();
+        if is_value && !self.is_assignable(arg.ty, elem_ty) {
             return arg;
         }
         self.coerce_element(arg, elem_ty, span, context)
@@ -14309,8 +14364,8 @@ impl Analyzer {
             }
             ("Arrays", "equals") => Type::Boolean,
             ("Arrays", "binarySearch") => Type::Int,
-            ("Arrays", "hashCode" | "compare" | "mismatch") => {
-                let count = if method == "hashCode" { 1 } else { 2 };
+            ("Arrays", "hashCode" | "deepHashCode" | "compare" | "mismatch") => {
+                let count = if method.ends_with("ashCode") { 1 } else { 2 };
                 if typed_args.len() != count {
                     self.error(format!("Arrays.{method} の引数は {count}個である必要があります"), span);
                 }
@@ -14358,8 +14413,8 @@ impl Analyzer {
                 Type::Builtin(BuiltinClass::Period)
             }
             ("DateTimeFormatter", "ofPattern") => Type::Builtin(BuiltinClass::DateTimeFormatter),
-            ("DayOfWeek", "of") => Type::Builtin(BuiltinClass::DayOfWeek),
-            ("Month", "of") => Type::Builtin(BuiltinClass::Month),
+            ("DayOfWeek", "of" | "valueOf") => Type::Builtin(BuiltinClass::DayOfWeek),
+            ("Month", "of" | "valueOf") => Type::Builtin(BuiltinClass::Month),
             ("DayOfWeek", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::DayOfWeek), 1),
             ("Month", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::Month), 1),
             ("Pattern", "compile") => Type::Builtin(BuiltinClass::Pattern),
@@ -14628,6 +14683,7 @@ impl Analyzer {
             (BuiltinClass::StringJoiner, "length") => Type::Int,
             (BuiltinClass::Class, "getName" | "getSimpleName") if args.is_empty() => Type::String,
             (BuiltinClass::Class, "isInstance") if args.len() == 1 => Type::Boolean,
+            (BuiltinClass::Class, "cast") if args.len() == 1 => Type::Any,
             (
                 BuiltinClass::BigDecimal,
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "pow" | "abs"
@@ -14668,8 +14724,9 @@ impl Analyzer {
             (
                 BuiltinClass::LocalDate,
                 "getYear" | "getMonthValue" | "getDayOfMonth" | "getDayOfYear"
-                | "lengthOfMonth" | "lengthOfYear" | "toEpochDay" | "compareTo",
+                | "lengthOfMonth" | "lengthOfYear" | "compareTo",
             ) => Type::Int,
+            (BuiltinClass::LocalDate, "toEpochDay") => Type::Long,
             (BuiltinClass::LocalDate, "getMonth") => Type::Builtin(BuiltinClass::Month),
             (BuiltinClass::LocalDate, "getDayOfWeek") => Type::Builtin(BuiltinClass::DayOfWeek),
             (BuiltinClass::LocalDate, "isLeapYear" | "isBefore" | "isAfter" | "isEqual") => Type::Boolean,
@@ -14680,7 +14737,11 @@ impl Analyzer {
                 | "withDayOfMonth",
             ) => Type::Builtin(BuiltinClass::LocalDate),
             (BuiltinClass::LocalDate, "plus" | "minus")
-                if matches!(call_args.get(1..), Some([a]) if a.ty == Type::Builtin(BuiltinClass::Period)) =>
+                if match call_args.get(1..) {
+                    Some([amount]) => amount.ty == Type::Builtin(BuiltinClass::Period),
+                    Some([_, unit]) => unit.ty == Type::Builtin(BuiltinClass::ChronoUnit),
+                    _ => false,
+                } =>
             {
                 Type::Builtin(BuiltinClass::LocalDate)
             }
@@ -14719,7 +14780,8 @@ impl Analyzer {
             ) => Type::Builtin(BuiltinClass::LocalDateTime),
             (BuiltinClass::LocalDateTime, "format") => Type::String,
 
-            (BuiltinClass::Instant, "getEpochSecond" | "toEpochMilli" | "compareTo") => Type::Int,
+            (BuiltinClass::Instant, "getEpochSecond" | "toEpochMilli") => Type::Long,
+            (BuiltinClass::Instant, "compareTo") => Type::Int,
             (BuiltinClass::Instant, "isBefore" | "isAfter") => Type::Boolean,
             (
                 BuiltinClass::Instant,
@@ -14728,26 +14790,42 @@ impl Analyzer {
 
             (
                 BuiltinClass::Duration,
-                "toDays" | "toHours" | "toMinutes" | "toSeconds" | "getSeconds" | "toMillis",
+                "toDays" | "toHours" | "toMinutes" | "toSeconds" | "getSeconds" | "toMillis" | "toNanos" | "toDaysPart",
+            ) => Type::Long,
+            (
+                BuiltinClass::Duration,
+                "toHoursPart" | "toMinutesPart" | "toSecondsPart" | "toMillisPart" | "toNanosPart" | "getNano" | "compareTo",
             ) => Type::Int,
             (BuiltinClass::Duration, "isNegative" | "isZero") => Type::Boolean,
-            (BuiltinClass::Duration, "plus" | "minus" | "abs") => {
+            (
+                BuiltinClass::Duration,
+                "plus" | "minus" | "abs" | "negated" | "multipliedBy" | "plusDays" | "minusDays" | "plusHours" | "minusHours"
+                | "plusMinutes" | "minusMinutes" | "plusSeconds" | "minusSeconds" | "plusMillis" | "minusMillis" | "plusNanos"
+                | "minusNanos",
+            ) => {
                 Type::Builtin(BuiltinClass::Duration)
             }
 
             (BuiltinClass::Period, "getYears" | "getMonths" | "getDays") => Type::Int,
             (BuiltinClass::Period, "isZero" | "isNegative") => Type::Boolean,
+            (BuiltinClass::Period, "toTotalMonths") => Type::Long,
+            (
+                BuiltinClass::Period,
+                "plusDays" | "minusDays" | "plusMonths" | "minusMonths" | "plusYears" | "minusYears" | "multipliedBy"
+                | "negated" | "normalized",
+            ) => Type::Builtin(BuiltinClass::Period),
 
             (BuiltinClass::DateTimeFormatter, "format") => Type::String,
             (BuiltinClass::DateTimeFormatter, "withResolverStyle" | "withLocale") => {
                 Type::Builtin(BuiltinClass::DateTimeFormatter)
             }
             (BuiltinClass::DayOfWeek | BuiltinClass::Month, "plus" | "minus") if args.len() == 1 => Type::Builtin(bc),
+            (BuiltinClass::DayOfWeek | BuiltinClass::Month, "ordinal" | "compareTo") => Type::Int,
             (BuiltinClass::DayOfWeek, "getValue") => Type::Int,
             (BuiltinClass::DayOfWeek, "name") => Type::String,
             (BuiltinClass::Month, "getValue" | "length") => Type::Int,
             (BuiltinClass::Month, "name") => Type::String,
-            (BuiltinClass::ChronoUnit, "between") => Type::Int,
+            (BuiltinClass::ChronoUnit, "between") => Type::Long,
             (BuiltinClass::Pattern, "matcher") => Type::Builtin(BuiltinClass::Matcher),
             (BuiltinClass::Pattern, "pattern") => Type::String,
             (BuiltinClass::Pattern, "flags") => Type::Int,
@@ -15382,6 +15460,30 @@ fn narrow_bits_of(ty: &TypeRef) -> u8 {
         TypeAnn::Short if ty.dims == 0 => 16,
         _ => 0,
     }
+}
+
+/// `CharSequence` の引数に渡した `StringBuilder` を、文字列にする
+fn char_sequence(expr: TypedExpr) -> TypedExpr {
+    if expr.ty == Type::StringBuilder {
+        to_string_if_needed(expr)
+    } else {
+        expr
+    }
+}
+
+/// `s.indexOf(97)` のように、文字コードで渡した文字
+fn code_point_text(expr: TypedExpr) -> TypedExpr {
+    let line = expr.line;
+    TypedExpr {
+        kind: TypedExprKind::CallNative { name: "Character::toString".to_string(), args: vec![expr] },
+        ty: Type::String,
+        line,
+    }
+}
+
+/// `String.format("%s %s", 配列)` のように、可変長引数へ配列をそのまま渡しているか
+fn passes_array(args: &[TypedExpr]) -> bool {
+    matches!(args, [_, a] if matches!(a.ty, Type::Array(ElemType::String | ElemType::Object | ElemType::Class(_), 1)))
 }
 
 fn to_string_if_needed(expr: TypedExpr) -> TypedExpr {

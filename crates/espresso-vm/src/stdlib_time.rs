@@ -14,6 +14,31 @@ pub(crate) fn dispatch_time(
             let v = args.first().and_then(|x| x.as_int()).unwrap_or(1).clamp(1, 7) as u8;
             Some(Ok(Value::Native(NativeValue::DayOfWeek(v))))
         }
+        "DayOfWeek::valueOf" | "Month::valueOf" => {
+            let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            let is_month = name == "Month::valueOf";
+            let found = if is_month {
+                (1..=12).find(|&v| month_name(v) == text).map(NativeValue::Month)
+            } else {
+                (1..=7).find(|&v| day_of_week_name(v) == text).map(NativeValue::DayOfWeek)
+            };
+            Some(match found {
+                Some(v) => Ok(Value::Native(v)),
+                None => {
+                    let class = if is_month { "Month" } else { "DayOfWeek" };
+                    let message = format!("No enum constant java.time.{class}.{text}");
+                    vm.raise_exception("IllegalArgumentException", message, line).map_or(Ok(Value::Null), Err)
+                }
+            })
+        }
+        "DayOfWeek::ordinal" | "Month::ordinal" | "DayOfWeek::compareTo" | "Month::compareTo" => {
+            let index = |v: Option<&Value>| match v {
+                Some(Value::Native(NativeValue::DayOfWeek(v) | NativeValue::Month(v))) => i32::from(*v) - 1,
+                _ => 0,
+            };
+            let other = if name.ends_with("compareTo") { index(args.get(1)) } else { 0 };
+            Some(Ok(Value::Int(index(args.first()) - other)))
+        }
         "DayOfWeek::values" => {
             let all = (1..=7).map(|v| Value::Native(NativeValue::DayOfWeek(v))).collect();
             Some(Ok(Value::Array(std::rc::Rc::new(std::cell::RefCell::new(all)))))
@@ -75,7 +100,7 @@ pub(crate) fn dispatch_time(
         "ChronoUnit::between" => {
             if let Some(Value::Native(NativeValue::ChronoUnit(unit))) = args.first() {
                 let res = chrono_between(unit, args.get(1), args.get(2));
-                return Some(Ok(Value::Int(res as i32)));
+                return Some(Ok(Value::Long(res)));
             }
             Some(Ok(Value::Int(0)))
         }
@@ -197,7 +222,22 @@ pub(crate) fn dispatch_time(
         }
         "LocalDate::toEpochDay" => {
             let (y, m, d) = extract_date(args.first()?)?;
-            Some(Ok(Value::Int(days_from_civil(y, m, d) as i32)))
+            Some(Ok(Value::Long(days_from_civil(y, m, d))))
+        }
+        "LocalDate::plus" | "LocalDate::minus" if args.len() == 3 => {
+            let Some(Value::Native(NativeValue::ChronoUnit(unit))) = args.get(2) else { return None };
+            let method = match unit.as_str() {
+                "DAYS" => "Days",
+                "WEEKS" => "Weeks",
+                "MONTHS" => "Months",
+                "YEARS" => "Years",
+                _ => {
+                    let message = format!("Unsupported unit: {}{}", &unit[..1], unit[1..].to_lowercase());
+                    let outcome = vm.raise_exception("UnsupportedOperationException", message, line);
+                    return Some(outcome.map_or(Ok(Value::Null), Err));
+                }
+            };
+            dispatch_time(vm, &format!("{name}{method}"), &args[..2], line)
         }
         "LocalDate::plus" | "LocalDate::minus" => {
             let (y, m, d) = extract_date(args.first()?)?;
@@ -548,11 +588,11 @@ pub(crate) fn dispatch_time(
             Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
         }
         "Instant::ofEpochSecond" => {
-            let epoch_sec = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let epoch_sec = args.first().and_then(Value::as_long).unwrap_or(0);
             Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano: 0 })))
         }
         "Instant::ofEpochMilli" => {
-            let ms = args.first().and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let ms = args.first().and_then(Value::as_long).unwrap_or(0);
             let epoch_sec = ms.div_euclid(1000);
             let nano = (ms.rem_euclid(1000) * 1_000_000) as u32;
             Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
@@ -575,25 +615,25 @@ pub(crate) fn dispatch_time(
         }
         "Instant::getEpochSecond" => {
             let (sec, _) = extract_instant(args.first()?)?;
-            Some(Ok(Value::Int(sec as i32)))
+            Some(Ok(Value::Long(sec)))
         }
         "Instant::toEpochMilli" => {
             let (sec, nano) = extract_instant(args.first()?)?;
-            Some(Ok(Value::Int((sec * 1000 + (nano / 1_000_000) as i64) as i32)))
+            Some(Ok(Value::Long(sec * 1000 + i64::from(nano / 1_000_000))))
         }
         "Instant::plusSeconds" => {
             let (sec, nano) = extract_instant(args.first()?)?;
-            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             Some(Ok(Value::Native(NativeValue::Instant { epoch_sec: sec + n, nano })))
         }
         "Instant::minusSeconds" => {
             let (sec, nano) = extract_instant(args.first()?)?;
-            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             Some(Ok(Value::Native(NativeValue::Instant { epoch_sec: sec - n, nano })))
         }
         "Instant::plusMillis" => {
             let (sec, nano) = extract_instant(args.first()?)?;
-            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             let total_ms = sec * 1000 + (nano / 1_000_000) as i64 + n;
             Some(Ok(Value::Native(NativeValue::Instant {
                 epoch_sec: total_ms.div_euclid(1000),
@@ -602,7 +642,7 @@ pub(crate) fn dispatch_time(
         }
         "Instant::minusMillis" => {
             let (sec, nano) = extract_instant(args.first()?)?;
-            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             let total_ms = sec * 1000 + (nano / 1_000_000) as i64 - n;
             Some(Ok(Value::Native(NativeValue::Instant {
                 epoch_sec: total_ms.div_euclid(1000),
@@ -639,13 +679,47 @@ pub(crate) fn dispatch_time(
             }
             Some(Ok(Value::Native(NativeValue::Duration { seconds: sec, nanos: ns })))
         }
-        "Duration::toDays" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 / 86400) as i32))),
-        "Duration::toHours" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 / 3600) as i32))),
-        "Duration::toMinutes" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 / 60) as i32))),
-        "Duration::toSeconds" | "Duration::getSeconds" => Some(Ok(Value::Int(extract_dur(args.first()?)?.0 as i32))),
+        "Duration::toDays" => Some(Ok(Value::Long(extract_dur(args.first()?)?.0 / 86400))),
+        "Duration::toHours" => Some(Ok(Value::Long(extract_dur(args.first()?)?.0 / 3600))),
+        "Duration::toMinutes" => Some(Ok(Value::Long(extract_dur(args.first()?)?.0 / 60))),
+        "Duration::toSeconds" | "Duration::getSeconds" => Some(Ok(Value::Long(extract_dur(args.first()?)?.0))),
         "Duration::toMillis" => {
             let (s, n) = extract_dur(args.first()?)?;
-            Some(Ok(Value::Int((s * 1000 + (n / 1_000_000) as i64) as i32)))
+            Some(Ok(Value::Long(s * 1000 + i64::from(n / 1_000_000))))
+        }
+        "Duration::toNanos" => Some(Ok(Value::Long(dur_nanos(args.first()?)? as i64))),
+        "Duration::getNano" | "Duration::toNanosPart" => Some(Ok(Value::Int(extract_dur(args.first()?)?.1))),
+        "Duration::toDaysPart" => Some(Ok(Value::Long(extract_dur(args.first()?)?.0 / 86_400))),
+        "Duration::toHoursPart" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 / 3_600 % 24) as i32))),
+        "Duration::toMinutesPart" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 / 60 % 60) as i32))),
+        "Duration::toSecondsPart" => Some(Ok(Value::Int((extract_dur(args.first()?)?.0 % 60) as i32))),
+        "Duration::toMillisPart" => Some(Ok(Value::Int(extract_dur(args.first()?)?.1 / 1_000_000))),
+        "Duration::compareTo" => {
+            let ((s1, n1), (s2, n2)) = (extract_dur(args.first()?)?, extract_dur(args.get(1)?)?);
+            Some(Ok(Value::Int(if s1 == s2 { n1 - n2 } else { ord_to_int(s1.cmp(&s2)) })))
+        }
+        "Duration::negated" => Some(Ok(duration_of(-dur_nanos(args.first()?)?))),
+        "Duration::multipliedBy" => {
+            let by = args.get(1).and_then(Value::as_long).unwrap_or(1);
+            Some(Ok(duration_of(dur_nanos(args.first()?)? * i128::from(by))))
+        }
+        "Duration::plusDays" | "Duration::plusHours" | "Duration::plusMinutes" | "Duration::plusSeconds"
+        | "Duration::plusMillis" | "Duration::plusNanos" | "Duration::minusDays" | "Duration::minusHours"
+        | "Duration::minusMinutes" | "Duration::minusSeconds" | "Duration::minusMillis" | "Duration::minusNanos" => {
+            let (sign, unit) = match name.strip_prefix("Duration::plus") {
+                Some(unit) => (1, unit),
+                None => (-1, name.trim_start_matches("Duration::minus")),
+            };
+            let nanos: i128 = match unit {
+                "Days" => 86_400_000_000_000,
+                "Hours" => 3_600_000_000_000,
+                "Minutes" => 60_000_000_000,
+                "Seconds" => 1_000_000_000,
+                "Millis" => 1_000_000,
+                _ => 1,
+            };
+            let count = i128::from(args.get(1).and_then(Value::as_long).unwrap_or(0));
+            Some(Ok(duration_of(dur_nanos(args.first()?)? + sign * count * nanos)))
         }
         "Duration::isNegative" => Some(Ok(Value::Bool(extract_dur(args.first()?)?.0 < 0))),
         "Duration::isZero" => {
@@ -713,6 +787,30 @@ pub(crate) fn dispatch_time(
         "Period::getYears" => Some(Ok(Value::Int(extract_period(args.first()?)?.0))),
         "Period::getMonths" => Some(Ok(Value::Int(extract_period(args.first()?)?.1))),
         "Period::getDays" => Some(Ok(Value::Int(extract_period(args.first()?)?.2))),
+        "Period::toTotalMonths" => {
+            let (y, m, _) = extract_period(args.first()?)?;
+            Some(Ok(Value::Long(i64::from(y) * 12 + i64::from(m))))
+        }
+        "Period::plusDays" | "Period::minusDays" | "Period::plusMonths" | "Period::minusMonths" | "Period::plusYears"
+        | "Period::minusYears" | "Period::multipliedBy" | "Period::negated" | "Period::normalized" => {
+            let (mut years, mut months, mut days) = extract_period(args.first()?)?;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0) as i32;
+            let step = if name.starts_with("Period::minus") { -n } else { n };
+            match name.trim_start_matches("Period::") {
+                "plusDays" | "minusDays" => days += step,
+                "plusMonths" | "minusMonths" => months += step,
+                "plusYears" | "minusYears" => years += step,
+                "normalized" => {
+                    let total = years * 12 + months;
+                    (years, months) = (total / 12, total % 12);
+                }
+                method => {
+                    let by = if method == "negated" { -1 } else { n };
+                    (years, months, days) = (years * by, months * by, days * by);
+                }
+            }
+            Some(Ok(Value::Native(NativeValue::Period { years, months, days })))
+        }
         "Period::isZero" => {
             let (y, m, d) = extract_period(args.first()?)?;
             Some(Ok(Value::Bool(y == 0 && m == 0 && d == 0)))
@@ -851,6 +949,15 @@ fn extract_instant(v: &Value) -> Option<(i64, u32)> {
         Value::Native(NativeValue::Instant { epoch_sec, nano }) => Some((*epoch_sec, *nano)),
         _ => None,
     }
+}
+
+fn dur_nanos(v: &Value) -> Option<i128> {
+    extract_dur(v).map(|(s, n)| i128::from(s) * 1_000_000_000 + i128::from(n))
+}
+
+fn duration_of(nanos: i128) -> Value {
+    let (seconds, nanos) = (nanos.div_euclid(1_000_000_000) as i64, nanos.rem_euclid(1_000_000_000) as i32);
+    Value::Native(NativeValue::Duration { seconds, nanos })
 }
 
 fn extract_dur(v: &Value) -> Option<(i64, i32)> {
