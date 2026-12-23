@@ -1,356 +1,11 @@
 import init, { EspressoSession } from "./pkg/espresso_wasm.js";
+import { formatDiagnostic } from "./compare.js";
+import { FEATURE_GROUPS } from "./data/features.js";
+import { SAMPLE_GROUPS } from "./data/samples.js";
 
-const SAMPLES = [
-  {
-    name: "Hello World (Java 25 Compact Source)",
-    code: `void main() {
-    var name = "Espresso";
-    IO.println("Hello, " + name + "!");
-    IO.println("Java 25 サブセットがブラウザで動いています。");
-}
-`,
-  },
-  {
-    name: "FizzBuzz (for / if-else)",
-    code: `void main() {
-    for (int i = 1; i <= 20; i++) {
-        if (i % 15 == 0) {
-            IO.println("FizzBuzz");
-        } else if (i % 3 == 0) {
-            IO.println("Fizz");
-        } else if (i % 5 == 0) {
-            IO.println("Buzz");
-        } else {
-            IO.println(i);
-        }
-    }
-}
-`,
-  },
-  {
-    name: "対話入力 (IO.readln & parseInt)",
-    code: `void main() {
-    var name = IO.readln("お名前を入力してください: ");
-    var ageStr = IO.readln("年齢を入力してください: ");
-    int age = Integer.parseInt(ageStr);
-    IO.println(name + "さんは来年で " + (age + 1) + " 歳ですね！");
-}
-`,
-  },
-  {
-    name: "メソッド & 再帰 (フィボナッチ数列)",
-    code: `void main() {
-    for (int i = 0; i <= 10; i++) {
-        IO.println("fib(" + i + ") = " + fib(i));
-    }
-}
-
-int fib(int n) {
-    if (n <= 1) {
-        return n;
-    }
-    return fib(n - 1) + fib(n - 2);
-}
-`,
-  },
-  {
-    name: "配列・ソート & 2次元配列 (Arrays)",
-    code: `void main() {
-    int[] scores = { 78, 92, 65, 88, 100 };
-    IO.println("ソート前: " + Arrays.toString(scores));
-    Arrays.sort(scores);
-    IO.println("ソート後: " + Arrays.toString(scores));
-
-    int[][] table = new int[3][3];
-    for (int r = 0; r < table.length; r++) {
-        for (int c = 0; c < table[r].length; c++) {
-            table[r][c] = (r + 1) * (c + 1);
-        }
-    }
-    IO.println("3x3 九九: " + Arrays.deepToString(table));
-}
-`,
-  },
-  {
-    name: "String メソッド & switch アロー構文",
-    code: `void main() {
-    String csv = "  Java, Rust, Wasm  ";
-    String[] langs = csv.trim().split(", ");
-    for (int i = 0; i < langs.length; i++) {
-        String lang = langs[i];
-        switch (lang.toLowerCase()) {
-            case "java" -> System.out.println(lang + " -> Espresso のターゲット言語！");
-            case "rust", "wasm" -> System.out.println(lang + " -> Espresso の実装技術！");
-            default -> System.out.println(lang);
-        }
-    }
-}
-`,
-  },
-  {
-    name: "Math & char (おみくじ・文字コード)",
-    code: `void main() {
-    int n = (int) (Math.random() * 4);
-    switch (n) {
-        case 0 -> IO.println("おみくじ: 大吉");
-        case 1 -> IO.println("おみくじ: 中吉");
-        case 2 -> IO.println("おみくじ: 小吉");
-        default -> IO.println("おみくじ: 吉");
-    }
-
-    char ch = 'A';
-    IO.println("文字 '" + ch + "' のコード = " + (int) ch);
-    IO.println("半径 5 の円の面積 = " + Math.round(Math.PI * Math.pow(5, 2)));
-}
-`,
-  },
-  {
-    name: "クラス・継承 & ポリモーフィズム (class / extends / super)",
-    code: `class Animal {
-    String name;
-
-    Animal(String name) {
-        this.name = name;
-    }
-
-    String speak() {
-        return name + " が鳴いた";
-    }
-}
-
-class Dog extends Animal {
-    String breed;
-
-    Dog(String name, String breed) {
-        super(name);
-        this.breed = breed;
-    }
-
-    @Override
-    String speak() {
-        return super.speak() + "「ワン！」(" + breed + ")";
-    }
-}
-
-void main() {
-    List<Animal> pets = new ArrayList<>();
-    pets.add(new Animal("タマ"));
-    pets.add(new Dog("ポチ", "柴犬"));
-
-    for (var pet : pets) {
-        IO.println(pet.speak());
-    }
-}
-`,
-  },
-  {
-    name: "record & List & 拡張 for 文",
-    code: `record Point(int x, int y) {
-    double distanceFromOrigin() {
-        return Math.sqrt(x * x + y * y);
-    }
-}
-
-void main() {
-    var points = List.of(new Point(3, 4), new Point(5, 12), new Point(8, 15));
-    for (var p : points) {
-        IO.println(p + " -> 原点からの距離 = " + p.distanceFromOrigin());
-    }
-}
-`,
-  },
-  {
-    name: "例外処理 (try-catch-finally)",
-    code: `void main() {
-    var inputs = List.of("42", "abc", "100");
-    for (var s : inputs) {
-        try {
-            int n = Integer.parseInt(s);
-            IO.println(s + " -> 2倍すると " + (n * 2));
-        } catch (NumberFormatException e) {
-            IO.println("変換エラー: " + e.getMessage());
-        } finally {
-            IO.println("---");
-        }
-    }
-}
-`,
-  },
-  {
-    name: "interface / enum / switch 式",
-    code: `enum Rank {
-    S("最高評価"), A("優秀"), B("良好");
-    private final String label;
-    Rank(String label) { this.label = label; }
-    String label() { return label; }
-}
-
-interface Scorable {
-    int score();
-    default Rank rank() {
-        return switch (score() / 10) {
-            case 10, 9 -> Rank.S;
-            case 8 -> Rank.A;
-            default -> Rank.B;
-        };
-    }
-}
-
-record Exam(String student, int score) implements Scorable {}
-
-void main() {
-    var exams = List.of(new Exam("Alice", 95), new Exam("Bob", 82), new Exam("Carol", 70));
-    Map<String, Integer> map = new HashMap<>();
-    for (var e : exams) {
-        map.put(e.student(), e.score());
-        IO.println("%s: %d点 -> %s (%s)".formatted(e.student(), e.score(), e.rank(), e.rank().label()));
-    }
-    IO.println("Map: " + map);
-}
-`,
-  },
-  {
-    name: "複数ファイル構成 (Main.java + Student.java)",
-    files: [
-      {
-        name: "Main.java",
-        code: `import java.util.List;
-
-public class Main {
-    public static void main(String[] args) {
-        var list = List.of(
-            new Student("田中", 88),
-            new Student("佐藤", 95),
-            new Student("鈴木", 74)
-        );
-        for (var s : list) {
-            IO.println(s.summary());
-        }
-    }
-}
-`,
-      },
-      {
-        name: "Student.java",
-        code: `public class Student {
-    String name;
-    int score;
-
-    public Student(String name, int score) {
-        this.name = name;
-        this.score = score;
-    }
-
-    public String summary() {
-        return "%sさん: %d点".formatted(name, score);
-    }
-}
-`,
-      },
-    ],
-  },
-  {
-    name: "ラムダ・Stream API・Optional",
-    code: `record Student(String name, int score) {}
-
-void main() {
-    var students = List.of(
-        new Student("Alice", 95),
-        new Student("Bob", 72),
-        new Student("Carol", 88),
-        new Student("Dave", 60)
-    );
-
-    var passed = students.stream()
-        .filter(s -> s.score() >= 70)
-        .sorted(Comparator.comparingInt(Student::score).reversed())
-        .map(s -> "%s(%d点)".formatted(s.name(), s.score()))
-        .collect(Collectors.joining(", "));
-    IO.println("合格者（高得点順）: " + passed);
-
-    var top = students.stream()
-        .max(Comparator.comparingInt(Student::score))
-        .map(Student::name)
-        .orElse("該当なし");
-    IO.println("トップ: " + top);
-
-    int evenSum = IntStream.rangeClosed(1, 10)
-        .filter(n -> n % 2 == 0)
-        .sum();
-    IO.println("1〜10 の偶数の合計: " + evenSum);
-}
-`,
-  },
-  {
-    name: "パターンマッチング・java.time・BigDecimal",
-    code: `import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.*;
-import java.time.format.DateTimeFormatter;
-
-record Item(String category, String name, int price) {}
-
-String describe(Object obj) {
-    return switch (obj) {
-        case null -> "null";
-        case String s when s.length() > 3 -> "長い文字列: " + s.toUpperCase();
-        case String s -> "短い文字列: " + s;
-        case Integer n when n > 0 -> "正の整数: " + n;
-        case Item it -> "商品: " + it.name() + " (" + it.price() + "円)";
-        default -> "その他";
-    };
-}
-
-void main() {
-    IO.println(describe("espresso"));
-    IO.println(describe(42));
-    IO.println(describe(new Item("drink", "Coffee", 450)));
-
-    var price = new BigDecimal("1980");
-    var tax = price.multiply(new BigDecimal("0.10")).setScale(0, RoundingMode.HALF_UP);
-    IO.println("税込価格: " + price.add(tax) + "円");
-
-    var date = LocalDate.of(2025, 12, 25);
-    var fmt = DateTimeFormatter.ofPattern("yyyy年MM月dd日 (E)");
-    IO.println("クリスマス: " + date.format(fmt));
-
-    var items = List.of(
-        new Item("drink", "Coffee", 450),
-        new Item("drink", "Tea", 380),
-        new Item("food", "Cake", 620)
-    );
-    var totals = items.stream()
-        .collect(Collectors.groupingBy(Item::category, Collectors.summingInt(Item::price)));
-    IO.println("カテゴリ別合計: " + totals);
-}
-`,
-  },
-  {
-    name: "従来クラス形式 (public class Main)",
-    code: `public class Main {
-    public static void main(String[] args) {
-        final double pi = 3.14159;
-        var r = 5;
-        var area = pi * r * r;
-        IO.println("半径 " + r + " の円の面積 = " + area);
-    }
-}
-`,
-  },
-  {
-    name: "安全装置デモ (無限ループ検知)",
-    code: `void main() {
-    IO.println("無限ループを開始します...");
-    int count = 0;
-    while (true) {
-        count++;
-    }
-}
-`,
-  },
-];
-
-const sampleSelect = document.getElementById("sample-select");
+const sampleList = document.getElementById("sample-list");
+const sidebar = document.getElementById("sidebar");
+const sidebarToggle = document.getElementById("sidebar-toggle");
 const maxStepsInput = document.getElementById("max-steps");
 const runBtn = document.getElementById("run-btn");
 const clearBtn = document.getElementById("clear-btn");
@@ -367,7 +22,7 @@ let stdinEcho = "";
 const fileTabsEl = document.getElementById("file-tabs");
 const addFileBtn = document.getElementById("add-file-btn");
 
-let files = [{ name: "Main.java", code: SAMPLES[0].code }];
+let files = [];
 let activeFileIndex = 0;
 let activeSession = null;
 let startTime = 0;
@@ -455,30 +110,63 @@ editor.addEventListener("keydown", (e) => {
   }
 });
 
-for (let i = 0; i < SAMPLES.length; i++) {
-  const opt = document.createElement("option");
-  opt.value = String(i);
-  opt.textContent = SAMPLES[i].name;
-  sampleSelect.appendChild(opt);
-}
-
-sampleSelect.addEventListener("change", () => {
-  const idx = Number(sampleSelect.value);
-  const sample = SAMPLES[idx];
-  if (sample.files) {
-    files = sample.files.map((f) => ({ name: f.name, code: f.code }));
-  } else {
-    files = [{ name: "Main.java", code: sample.code }];
-  }
+function openFiles(newFiles) {
+  stopSession();
+  clearConsole();
+  files = newFiles.map((f) => ({ name: f.name, code: f.code }));
   activeFileIndex = 0;
   editor.value = files[0].code;
+  editor.scrollTop = 0;
   updateLineNumbers();
   renderFileTabs();
-});
+}
 
-editor.value = files[0].code;
-updateLineNumbers();
-renderFileTabs();
+function renderSampleList() {
+  for (const group of SAMPLE_GROUPS) {
+    const heading = document.createElement("h2");
+    heading.textContent = group.title;
+    const list = document.createElement("ul");
+    for (const sample of group.samples) {
+      const link = document.createElement("a");
+      link.href = `#${sample.id}`;
+      link.textContent = sample.title;
+      const item = document.createElement("li");
+      item.appendChild(link);
+      list.appendChild(item);
+    }
+    sampleList.append(heading, list);
+  }
+}
+
+/** URL の `#…` が示すサンプル（`#feature-…` は「対応状況」の項目）を開く */
+function openFromHash() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const feature = FEATURE_GROUPS.flatMap((g) => g.features).find((f) => `feature-${f.id}` === id);
+  const samples = SAMPLE_GROUPS.flatMap((g) => g.samples);
+  const sample = samples.find((s) => s.id === id) ?? samples[0];
+  openFiles(feature ? [{ name: "Main.java", code: feature.code }] : sample.files);
+  for (const link of sampleList.querySelectorAll("a")) {
+    const isCurrent = !feature && link.hash === `#${sample.id}`;
+    if (isCurrent) link.setAttribute("aria-current", "true");
+    else link.removeAttribute("aria-current");
+  }
+  closeSidebar();
+}
+
+function closeSidebar() {
+  sidebar.classList.remove("open");
+  sidebarToggle.setAttribute("aria-expanded", "false");
+}
+
+sidebarToggle.addEventListener("click", () => {
+  const isOpen = sidebar.classList.toggle("open");
+  sidebarToggle.setAttribute("aria-expanded", String(isOpen));
+});
+sampleList.addEventListener("click", (e) => {
+  // 開いているサンプルをもう一度選んだら、元のコードに戻す
+  if (e.target instanceof HTMLAnchorElement && e.target.hash === location.hash) openFromHash();
+});
+window.addEventListener("hashchange", openFromHash);
 
 function clearConsole() {
   consoleOutput.textContent = "";
@@ -502,17 +190,23 @@ function appendText(text, className = "") {
 function appendError(diag) {
   const div = document.createElement("div");
   div.className = "console-line-error";
-  const filePart = diag.file ? `${diag.file}: ` : "";
-  const loc = diag.line > 0 ? `${diag.line}行目 ${diag.column}列目: ` : "";
-  div.textContent = `[${diag.label}] ${filePart}${loc}${diag.message}`;
+  div.textContent = formatDiagnostic(diag);
   consoleOutput.appendChild(div);
   consoleOutput.scrollTop = consoleOutput.scrollHeight;
+}
+
+function stopSession() {
+  activeSession?.free();
+  activeSession = null;
 }
 
 function handleResult(jsonStr) {
   const res = JSON.parse(jsonStr);
   if (res.output) {
     appendText(res.output);
+  }
+  if (res.stderr) {
+    appendText(res.stderr, "console-stderr");
   }
 
   if (res.status === "compile_error") {
@@ -521,12 +215,12 @@ function handleResult(jsonStr) {
       appendError(err);
     }
     execMeta.textContent = `コンパイルエラー (${res.errors.length}件)`;
-    activeSession = null;
+    stopSession();
   } else if (res.status === "runtime_error") {
     stdinForm.classList.add("hidden");
     appendError(res.error);
     execMeta.textContent = "実行時エラーで停止";
-    activeSession = null;
+    stopSession();
   } else if (res.status === "waiting_input") {
     // `Scanner` などには、プロンプトがない（`System.out.print` で先に表示されている）
     stdinPrompt.textContent = res.prompt ?? ">";
@@ -539,15 +233,12 @@ function handleResult(jsonStr) {
     stdinForm.classList.add("hidden");
     const elapsed = (performance.now() - startTime).toFixed(1);
     execMeta.textContent = `完了 (${res.steps.toLocaleString()} ステップ / ${elapsed} ms)`;
-    activeSession = null;
+    stopSession();
   }
 }
 
 function runProgram() {
-  if (activeSession) {
-    activeSession.free();
-    activeSession = null;
-  }
+  stopSession();
   clearConsole();
   files[activeFileIndex].code = editor.value;
   const maxSteps = Number(maxStepsInput.value) || 1_000_000;
@@ -564,7 +255,10 @@ function runProgram() {
 }
 
 runBtn.addEventListener("click", runProgram);
-clearBtn.addEventListener("click", clearConsole);
+clearBtn.addEventListener("click", () => {
+  stopSession();
+  clearConsole();
+});
 
 stdinForm.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -592,8 +286,7 @@ stdinInput.addEventListener("keydown", (e) => {
 async function boot() {
   try {
     await init();
-    wasmStatus.textContent = "Wasm 準備完了";
-    wasmStatus.classList.add("ready");
+    wasmStatus.textContent = "";
     runBtn.disabled = false;
   } catch (err) {
     wasmStatus.textContent = "Wasm 読み込み失敗";
@@ -609,4 +302,6 @@ async function boot() {
   }
 }
 
+renderSampleList();
+openFromHash();
 boot();

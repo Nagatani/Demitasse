@@ -48,3 +48,6 @@ jobs:
 
       - name: Smoke-test the JDK / Wasm comparison tool
         run: node tools/jdk-diff/compare.mjs tools/jdk-diff/samples
+
+      - name: Check the samples and feature results shown on the site
+        run: node tools/site-check/check.mjs
