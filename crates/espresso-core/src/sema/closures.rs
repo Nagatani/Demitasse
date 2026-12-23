@@ -607,10 +607,8 @@ impl Analyzer {
 
     /// 標準の関数型インターフェースを実装したクラスなら、その型と実装メソッドのキー
     pub(super) fn functional_type_of(&self, cid: u16) -> Option<(Type, String)> {
-        let mut cur = Some(cid);
-        while let Some(c) = cur {
-            let ci = &self.classes[c as usize];
-            for iface in &ci.builtin_interfaces {
+        for c in self.ancestors(cid) {
+            for iface in &self.classes[c as usize].builtin_interfaces {
                 let Some((mname, arity)) = functional::method_of(iface) else { continue };
                 let m = self.classes[cid as usize]
                     .methods
@@ -634,7 +632,6 @@ impl Analyzer {
                 };
                 return Some((ty, m.key.clone()));
             }
-            cur = ci.parent;
         }
         None
     }
@@ -644,7 +641,7 @@ impl Analyzer {
         let Type::Class(cid) = expr.ty else { return Err(expr) };
         match self.functional_type_of(cid) {
             Some((ty, key)) if self.functional_fits(ty, target) => {
-                Ok(Self::bind_functional(expr, ty, key))
+                Ok(self.bind_functional(expr, ty, key))
             }
             _ => Err(expr),
         }
@@ -689,14 +686,23 @@ impl Analyzer {
         }
     }
 
-    pub(super) fn bind_functional(expr: TypedExpr, ty: Type, key: String) -> TypedExpr {
+    pub(super) fn bind_functional(&self, expr: TypedExpr, ty: Type, key: String) -> TypedExpr {
         let line = expr.line;
+        // 中身がラムダ式のときは、default メソッドだけを番号で呼ぶ（なければ、ラムダ式がそのまま使える）
+        let default_method = match expr.ty {
+            Type::Class(cid) if self.classes[cid as usize].is_interface => {
+                let mut methods = self.classes[cid as usize].methods.values().flatten();
+                methods.find(|m| m.key == key && !m.is_abstract).map(|m| i32::from(m.func_id))
+            }
+            _ => None,
+        };
         TypedExpr {
             kind: TypedExprKind::CallNative {
                 name: "Functional::bind".to_string(),
                 args: vec![
                     expr,
                     TypedExpr { kind: TypedExprKind::StringLit(key), ty: Type::String, line },
+                    TypedExpr { kind: TypedExprKind::IntLit(default_method.unwrap_or(-1)), ty: Type::Int, line },
                 ],
             },
             ty,

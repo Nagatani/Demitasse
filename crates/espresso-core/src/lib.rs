@@ -150,6 +150,7 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         }
     }
 
+    functional::inherit_methods(&mut merged.classes);
     let typed = Analyzer::new().analyze(&merged)?;
     Ok(Compiler::new().compile(&typed))
 }

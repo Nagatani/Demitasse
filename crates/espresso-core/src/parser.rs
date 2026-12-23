@@ -708,7 +708,7 @@ impl Parser {
         if self.peek_kind() == &TokenKind::KwImplements {
             self.advance();
             loop {
-                if let Some((iname, _)) = self.expect_ident("インターフェース名") {
+                if let Some(iname) = self.parse_supertype_name("インターフェース名") {
                     self.parse_super_args(&iname, &mut super_args);
                     interfaces.push(iname);
                 } else {
@@ -907,7 +907,7 @@ impl Parser {
         if self.peek_kind() == &TokenKind::KwExtends {
             self.advance();
             loop {
-                if let Some((parent, _)) = self.expect_ident("親インターフェース名") {
+                if let Some(parent) = self.parse_supertype_name("親インターフェース名") {
                     self.parse_super_args(&parent, &mut super_args);
                     interfaces.push(parent);
                 } else {
@@ -1062,7 +1062,7 @@ impl Parser {
         if self.peek_kind() == &TokenKind::KwImplements {
             self.advance();
             loop {
-                if let Some((iname, _)) = self.expect_ident("インターフェース名") {
+                if let Some(iname) = self.parse_supertype_name("インターフェース名") {
                     self.parse_super_args(&iname, &mut super_args);
                     interfaces.push(iname);
                 } else {
@@ -1676,7 +1676,7 @@ impl Parser {
         let mut builtin_collection_super: Option<String> = None;
         let super_class = if self.peek_kind() == &TokenKind::KwExtends {
             self.advance();
-            let sup = self.expect_ident("親クラス名").map(|(n, _)| n);
+            let sup = self.parse_supertype_name("親クラス名");
             let is_builtin_coll = matches!(
                 sup.as_deref(),
                 Some(
@@ -1723,7 +1723,7 @@ impl Parser {
         if self.peek_kind() == &TokenKind::KwImplements {
             self.advance();
             loop {
-                if let Some((iname, _)) = self.expect_ident("インターフェース名") {
+                if let Some(iname) = self.parse_supertype_name("インターフェース名") {
                     self.parse_super_args(&iname, &mut super_args);
                     interfaces.push(iname);
                 } else {
@@ -5240,6 +5240,16 @@ impl Parser {
         }
     }
 
+    /// `extends` / `implements` に書く型の名前。`java.util.Comparator` や `Outer.Inner` では、最後の名前を使う
+    fn parse_supertype_name(&mut self, label: &str) -> Option<String> {
+        let (mut name, _) = self.expect_ident(label)?;
+        while self.peek_kind() == &TokenKind::Dot {
+            self.advance();
+            name = self.expect_ident(label)?.0;
+        }
+        Some(name)
+    }
+
     /// `extends Base<String>` などの型引数があれば、`out` に加える
     fn parse_super_args(&mut self, name: &str, out: &mut Vec<(String, Vec<TypeAnn>)>) {
         if self.peek_kind() != &TokenKind::Lt {
@@ -5647,6 +5657,34 @@ fn strip_annotations(tokens: Vec<Token>) -> (Vec<Token>, Vec<Diagnostic>) {
     while i < tokens.len() {
         let is_thread_modifier = match name_at(i) {
             Some("transient" | "volatile") => true,
+            // Java 17 からは、付けても付けなくても同じ
+            Some("strictfp") => {
+                let mut end = i + 1;
+                while tokens.get(end).is_some_and(|t| is_modifier(&t.kind)) {
+                    end += 1;
+                }
+                let is_type = matches!(
+                    tokens.get(end).map(|t| &t.kind),
+                    Some(TokenKind::KwClass | TokenKind::KwInterface | TokenKind::KwEnum | TokenKind::KwRecord)
+                );
+                let start = end;
+                while end < tokens.len()
+                    && !matches!(
+                        tokens[end].kind,
+                        TokenKind::LParen | TokenKind::Semicolon | TokenKind::Eq | TokenKind::LBrace | TokenKind::Eof
+                    )
+                {
+                    end += 1;
+                }
+                let is_method = end > start + 1
+                    && is(end, &TokenKind::LParen)
+                    && !is(skip_group(end, &TokenKind::LParen, &TokenKind::RParen), &TokenKind::Semicolon);
+                if !is_type && !is_method {
+                    let message = "strictfp は、クラス・インターフェースと、本体のあるメソッドにだけ付けられます";
+                    errors.push(Diagnostic::parse(message, tokens[i].span));
+                }
+                true
+            }
             Some("synchronized") => !is(i + 1, &TokenKind::LParen),
             _ => false,
         };

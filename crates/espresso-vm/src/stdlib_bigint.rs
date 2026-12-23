@@ -76,13 +76,26 @@ pub(crate) fn dispatch_bigint(
             if modulus_negative || modulus == "0" {
                 return fail(vm, "BigInteger: modulus not positive");
             }
+            let m = to_words(&modulus);
+            let mut base = modulo(&a, negative, &m);
             if exponent_negative {
-                return fail(vm, "負の指数の modPow には対応していません");
+                match inverse(&base, &m) {
+                    Some(inverse) => base = inverse,
+                    None => return fail(vm, "BigInteger not invertible."),
+                }
+            }
+            big(pow_mod(&base, &to_words(&exponent), &m), false)
+        }
+        "modInverse" => {
+            let (modulus, modulus_negative) = extract_bi(args.get(1)?)?;
+            if modulus_negative || modulus == "0" {
+                return fail(vm, "BigInteger: modulus not positive");
             }
             let m = to_words(&modulus);
-            let power = pow_mod(&a, &to_words(&exponent), &m);
-            let is_odd = to_words(&exponent).first().is_some_and(|w| w & 1 == 1);
-            big(if negative && is_odd && !is_zero(&power) { sub(&m, &power) } else { power }, false)
+            match inverse(&modulo(&a, negative, &m), &m) {
+                Some(inverse) => big(inverse, false),
+                None => return fail(vm, "BigInteger not invertible."),
+            }
         }
         "isProbablePrime" => Value::Bool(is_prime(&a)),
         "nextProbablePrime" if negative => return fail(vm, "start < 0: -"),
@@ -264,6 +277,38 @@ fn pow_mod(base: &[u32], exponent: &[u32], m: &[u32]) -> Vec<u32> {
         }
     }
     result
+}
+
+/// 0 以上 `m` 未満にした余り
+fn modulo(a: &[u32], negative: bool, m: &[u32]) -> Vec<u32> {
+    let rest = rem(a, m);
+    if negative && !is_zero(&rest) {
+        sub(m, &rest)
+    } else {
+        rest
+    }
+}
+
+/// `a * x` を `m` で割った余りが 1 になる `x`（拡張ユークリッドの互除法）
+fn inverse(a: &[u32], m: &[u32]) -> Option<Vec<u32>> {
+    let one = rem(&[1], m);
+    let (mut r0, mut r1) = (m.to_vec(), a.to_vec());
+    let (mut x0, mut x1) = (vec![0], one.clone());
+    // `r = a * x (mod m)` を保ったまま、`r0` を最大公約数にする
+    while !is_zero(&r1) {
+        while compare(&r0, &r1).is_ge() {
+            let mut shift = bit_length(&r0) - bit_length(&r1);
+            if compare(&shift_left(&r1, shift), &r0).is_gt() {
+                shift -= 1;
+            }
+            r0 = sub(&r0, &shift_left(&r1, shift));
+            let y = rem(&shift_left(&x1, shift), m);
+            x0 = if compare(&x0, &y).is_ge() { sub(&x0, &y) } else { sub(m, &sub(&y, &x0)) };
+        }
+        std::mem::swap(&mut r0, &mut r1);
+        std::mem::swap(&mut x0, &mut x1);
+    }
+    compare(&r0, &[1]).is_eq().then_some(x0)
 }
 
 fn sqrt(n: &[u32]) -> Vec<u32> {

@@ -203,7 +203,7 @@ impl Analyzer {
         span: Span,
     ) -> Option<TypedExpr> {
         let is_throwable = match receiver.ty {
-            Type::Exception => true,
+            Type::Exception(_) => true,
             Type::Class(cid) => {
                 self.exception_root(cid).is_some() && !self.classes[cid as usize].methods.contains_key(name)
             }
@@ -212,17 +212,17 @@ impl Analyzer {
         if !is_throwable {
             return None;
         }
-        let elem = ElemType::from_type(Type::Exception).unwrap_or(ElemType::Object);
+        let elem = ElemType::from_type(Type::THROWABLE).unwrap_or(ElemType::Object);
         let ty = match (name, args.len()) {
             ("addSuppressed", 1) => Type::Void,
             ("getSuppressed", 0) => Type::Array(elem, 1),
-            ("initCause", 1) => Type::Exception,
+            ("initCause", 1) => Type::THROWABLE,
             _ => return None,
         };
         let mut typed = vec![receiver.clone()];
         for arg in args {
             let value = self.analyze_expr(arg);
-            typed.push(self.coerce_for_assignment(value, Type::Exception, arg.span, &format!("{name} の引数")));
+            typed.push(self.coerce_for_assignment(value, Type::THROWABLE, arg.span, &format!("{name} の引数")));
         }
         Some(native(&format!("Exception::{name}"), typed, ty, span.line))
     }

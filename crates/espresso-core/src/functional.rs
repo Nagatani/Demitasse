@@ -3,6 +3,7 @@
 //! プリミティブ向けの派生（`IntPredicate` など）は、専用の型を増やさず
 //! 総称版の型（`Predicate<Integer>` など）として扱う。
 
+use crate::ast::{Access, ClassDecl, MethodDecl, Param, TypeAnn, TypeRef};
 use crate::types::{ElemType, Type};
 
 /// 抽象メソッドの名前と引数の数
@@ -100,7 +101,9 @@ pub fn type_argument(interface: &str, i: usize, ty: Type) -> Option<ElemType> {
 
 /// 関数型インターフェースの値同士として代入できるか。`Object` は型が分からない部分を表す
 pub fn is_assignable(from: Type, to: Type) -> bool {
-    let ok = |f: ElemType, t: ElemType| f == t || t == ElemType::Object;
+    // 例外どうしは、ラムダ式の型を推論するときにどのクラスになるか決まらないことがあるので、区別しない
+    let is_exception = |e: ElemType| matches!(e.to_type(), Type::Exception(_));
+    let ok = |f: ElemType, t: ElemType| f == t || t == ElemType::Object || (is_exception(f) && is_exception(t));
     match (from, to) {
         (Type::Predicate(a), Type::Predicate(b))
         | (Type::Consumer(a), Type::Consumer(b))
@@ -110,5 +113,83 @@ pub fn is_assignable(from: Type, to: Type) -> bool {
         (Type::Function(_, _), Type::Function(ElemType::Object, _) | Type::Function(_, ElemType::Object)) => true,
         (Type::BiFunction(a, b, r), Type::BiFunction(c, d, s)) => ok(a, c) && ok(b, d) && ok(r, s),
         _ => false,
+    }
+}
+
+/// 抽象メソッドの戻り値と引数の型（ソースに書かれた形）
+fn signature(interface: &str, args: &[TypeAnn]) -> Option<(TypeAnn, Vec<TypeAnn>)> {
+    use TypeAnn::{Boolean, Double, Int, Long, Void};
+    let (_, arity) = method_of(interface)?;
+    let arg = |i: usize| args.get(i).cloned().unwrap_or(TypeAnn::Object);
+    // `Int` などで始まる名前なら引数が、`ToInt` などを含む名前なら戻り値が基本型
+    let primitive = |name: &str| {
+        [("Int", Int), ("Long", Long), ("Double", Double), ("Boolean", Boolean)]
+            .into_iter()
+            .find(|(prefix, _)| name.starts_with(prefix))
+            .map(|(_, ty)| ty)
+    };
+    let input = primitive(interface);
+    let output = interface.find("To").and_then(|i| primitive(&interface[i + 2..]));
+    let params = (0..arity).map(|i| input.clone().unwrap_or_else(|| arg(i)));
+    let mut params: Vec<TypeAnn> = params.collect();
+    let ret = match interface {
+        "Runnable" => Void,
+        "Comparator" => {
+            params[1] = arg(0);
+            Int
+        }
+        "BinaryOperator" => {
+            params[1] = arg(0);
+            arg(0)
+        }
+        _ if interface.ends_with("Consumer") => Void,
+        _ if interface.ends_with("Predicate") => Boolean,
+        _ => match (output, input) {
+            (Some(ty), _) => ty,
+            (None, Some(ty)) if interface.ends_with("Operator") || interface.ends_with("Supplier") => ty,
+            (None, Some(_)) => arg(0),
+            (None, None) if interface == "UnaryOperator" => arg(0),
+            (None, None) => arg(arity),
+        },
+    };
+    Some((ret, params))
+}
+
+/// 標準の関数型インターフェースを継承したインターフェースに、受け継いだ抽象メソッドを書き加える
+pub fn inherit_methods(classes: &mut [ClassDecl]) {
+    let names: Vec<String> = classes.iter().map(|c| c.name.clone()).collect();
+    for cls in classes.iter_mut().filter(|c| c.is_interface) {
+        for parent in cls.interfaces.iter().filter(|p| !names.contains(p)) {
+            let Some((name, arity)) = method_of(parent) else { continue };
+            if cls.methods.iter().any(|m| m.name == name && m.params.len() == arity) {
+                continue;
+            }
+            let args = cls.super_args.iter().find(|(n, _)| n == parent).map_or(&[][..], |(_, a)| a);
+            let Some((ret, params)) = signature(parent, args) else { continue };
+            let param = |(i, ty): (usize, TypeAnn)| Param {
+                name: format!("arg{i}"),
+                ty: TypeRef::scalar(ty),
+                is_varargs: false,
+                is_final: false,
+                has_wildcard: false,
+                type_name: String::new(),
+                span: cls.span,
+            };
+            cls.methods.push(MethodDecl {
+                name: name.to_string(),
+                type_params: Vec::new(),
+                params: params.into_iter().enumerate().map(param).collect(),
+                return_type: TypeRef::scalar(ret),
+                throws: if parent == "Callable" { vec!["Exception".to_string()] } else { Vec::new() },
+                body: Vec::new(),
+                access: Access::Public,
+                is_static: false,
+                is_override: false,
+                is_final: false,
+                is_abstract: true,
+                enclosing_class: None,
+                span: cls.span,
+            });
+        }
     }
 }
