@@ -766,7 +766,7 @@ impl Analyzer {
             } else {
                 self.class_name_to_id.insert(cls.name.clone(), id);
             }
-            push_class_name(source_name(&cls.name).to_string());
+            push_class_name(crate::nested_names::displayed(&cls.name));
             self.classes.push(ClassInfo {
                 name: cls.name.clone(),
                 origin: id,
@@ -830,10 +830,13 @@ impl Analyzer {
                     .and_then(|c| c.enclosing_class.clone());
             }
             self.classes[i].nest_host = host;
-            let is_local = |c: &str| c.contains('#') || self.local_classes.contains(c);
+            let is_local = |c: &str| (c.contains('#') && !c.contains("#$")) || self.local_classes.contains(c);
             self.classes[i].jvm_name = if is_local(&cls.name) {
                 let host = if self.is_compact_source { "Main" } else { cls.enclosing_class.as_deref().unwrap_or("Main") };
                 format!("{host}$1{}", source_name(&cls.name))
+            } else if let Some((name, outer)) = cls.name.split_once("#$") {
+                let host = if self.is_compact_source { "Main$" } else { "" };
+                format!("{host}{outer}${name}")
             } else if self.is_compact_source && !cls.name.contains('$') {
                 format!("Main${}", cls.name)
             } else if let Some(ref enc) = cls.enclosing_class {
@@ -971,6 +974,7 @@ impl Analyzer {
         // 1. Register top-level method signatures
         let mut entry_function: Option<u16> = None;
         let mut entry_is_top_level = false;
+        let mut entry_is_main_class = false;
         let mut next_func_id: u16 = 0;
 
         let mut top_func_sigs: Vec<FuncSig> = Vec::with_capacity(program.methods.len());
@@ -1048,8 +1052,12 @@ impl Analyzer {
                 && (method.params.is_empty() || is_main_with_args)
             {
                 // compact source file では、トップレベルの main が起動される
-                if entry_function.is_none() || !entry_is_top_level || method.enclosing_class.is_none() {
+                // `main` を持つクラスが複数あれば、`Main` という名前のクラスのものを選ぶ
+                let is_main_class = method.enclosing_class.as_deref() == Some("Main");
+                let replaces = !entry_is_top_level && (is_main_class || !entry_is_main_class);
+                if entry_function.is_none() || replaces || method.enclosing_class.is_none() {
                     entry_function = Some(func_id);
+                    entry_is_main_class = is_main_class;
                     entry_is_top_level = method.enclosing_class.is_none();
                 }
             }
@@ -1759,6 +1767,7 @@ impl Analyzer {
                 ClassMeta {
                     name: source_name(&c.name).to_string(),
                     jvm_name: c.jvm_name.clone(),
+                    unique_name: c.name.clone(),
                     parent: c.parent,
                     interfaces: c.interfaces.clone(),
                     is_record: c.is_record,
@@ -2443,7 +2452,9 @@ impl Analyzer {
                     let width = self.int_width_of(e);
                     let is_read_only = self.is_read_only(e);
                     let kind = init.as_ref().and_then(|raw| self.inferred_array_kind(raw, e));
+                    let iterated = self.iterated_type(e);
                     if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
+                        v.generic_arg0 = v.generic_arg0.or(iterated);
                         v.int_width = width;
                         v.array_kind = kind;
                         v.is_read_only = is_read_only;
@@ -13825,6 +13836,21 @@ impl Analyzer {
         None
     }
 
+    /// イテレータの式が返す要素の型。分からなければ `None`
+    fn iterated_type(&self, iterator: &TypedExpr) -> Option<Type> {
+        if iterator.ty != Type::Builtin(BuiltinClass::Iterator) {
+            return None;
+        }
+        match &iterator.kind {
+            TypedExprKind::LocalGet(slot) => self.lookup_local_generic_arg0(*slot),
+            TypedExprKind::CallNative { args, .. } => match args.first()?.ty {
+                Type::List(elem) | Type::Set(elem) | Type::Collection(elem) => Some(elem.to_type()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     fn lookup_local_generic_arg0(&self, slot: u16) -> Option<Type> {
         for scope in self.scopes.iter().rev() {
             for v in scope.values() {
@@ -14456,14 +14482,7 @@ impl Analyzer {
         let line = span.line;
         let lambda_target = match (bc, method) {
             (BuiltinClass::Iterator, "forEachRemaining") => {
-                let elem = match &receiver.kind {
-                    TypedExprKind::LocalGet(slot) => self.lookup_local_generic_arg0(*slot).and_then(ElemType::from_type),
-                    TypedExprKind::CallNative { args, .. } => match args.first().map(|a| a.ty) {
-                        Some(Type::List(elem) | Type::Set(elem)) => Some(elem),
-                        _ => None,
-                    },
-                    _ => None,
-                };
+                let elem = self.iterated_type(&receiver).and_then(ElemType::from_type);
                 Some(Type::Consumer(elem.unwrap_or(ElemType::Object)))
             }
             (BuiltinClass::Matcher, "replaceAll" | "replaceFirst") => {
@@ -14760,14 +14779,9 @@ impl Analyzer {
             (BuiltinClass::ZonedDateTime, "getZone") => Type::Builtin(BuiltinClass::ZoneId),
             (BuiltinClass::MapEntry, "getKey" | "getValue") => Type::Any,
             (BuiltinClass::Iterator, "hasNext" | "hasPrevious") => Type::Boolean,
-            (BuiltinClass::Iterator, "next" | "previous") => match &call_args[0].kind {
-                // `list.iterator().next()` のように続けて書いたとき
-                TypedExprKind::CallNative { args, .. } => match args.first().map(|a| a.ty) {
-                    Some(Type::List(elem) | Type::Set(elem)) if elem != ElemType::Object => elem.to_type(),
-                    _ => Type::Any,
-                },
-                _ => Type::Any,
-            },
+            (BuiltinClass::Iterator, "next" | "previous") => {
+                self.iterated_type(&call_args[0]).filter(|&t| t != Type::Object).unwrap_or(Type::Any)
+            }
             (BuiltinClass::Iterator, "nextIndex" | "previousIndex") => Type::Int,
             (BuiltinClass::Iterator, "remove" | "set" | "add" | "forEachRemaining") => Type::Void,
             (BuiltinClass::PriorityQueue, "add" | "offer" | "addAll" | "contains" | "isEmpty") => Type::Boolean,
@@ -15039,17 +15053,11 @@ impl Analyzer {
     }
 
     fn error(&mut self, message: impl Into<String>, span: Span) {
-        let mut message = message.into();
-        // 同名のローカルクラスに付けた `#番号` は見せない
-        while let Some(i) = message.find('#').filter(|&i| message[i + 1..].starts_with(|c: char| c.is_ascii_digit())) {
-            let digits = message[i + 1..].bytes().take_while(u8::is_ascii_digit).count();
-            message.replace_range(i..=i + digits, "");
-        }
         self.diagnostics.push(Diagnostic::type_err(message, span));
     }
 }
 
-/// ソースに書かれたとおりのクラス名（同名のローカルクラスに付けた `#番号` を除く）
+/// ソースに書かれたとおりのクラス名（同名のクラスに付けた `#番号` や `#$外側の名前` を除く）
 fn source_name(name: &str) -> &str {
     name.split('#').next().unwrap_or(name)
 }

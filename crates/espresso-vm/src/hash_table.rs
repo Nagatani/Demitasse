@@ -779,6 +779,7 @@ impl JavaHashSet {
                     key: k.clone(),
                     value: RefCell::new(v.clone()),
                     map: Some(map.clone()),
+                    seen: std::cell::Cell::new(m.version),
                     is_immutable: m.immutable,
                 })));
                 s.add_with(entry, |a, b| a.equals(b));

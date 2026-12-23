@@ -439,7 +439,7 @@ impl Analyzer {
                     BuiltinId::MapGet | BuiltinId::MapRemove | BuiltinId::MapPut | BuiltinId::ListGet
                 ),
                 TypedExprKind::CallNative { name, .. } => {
-                    matches!(name.as_str(), "List::poll" | "List::peek" | "List::pollFirst" | "List::pollLast"
+                    matches!(name.as_str(), "Iterator::next" | "Iterator::previous" | "List::poll" | "List::peek" | "List::pollFirst" | "List::pollLast"
                         | "List::peekFirst" | "List::peekLast" | "PriorityQueue::poll" | "PriorityQueue::peek"
                         | "Map.Entry::getValue" | "Map::merge" | "Map::compute" | "Map::computeIfAbsent")
                 }

@@ -396,6 +396,8 @@ pub struct FunctionChunk {
 pub struct ClassMeta {
     pub name: String,
     pub jvm_name: String,
+    /// 同じ名前のクラスも区別できる名前。`catch` に書かれた型と比べる
+    pub unique_name: String,
     pub parent: Option<u16>,
     pub interfaces: Vec<u16>,
     pub is_record: bool,

@@ -5,6 +5,7 @@ pub mod diagnostic;
 pub mod exceptions;
 pub mod functional;
 pub mod lexer;
+mod nested_names;
 pub mod parser;
 pub mod sema;
 pub mod span;
@@ -49,6 +50,20 @@ fn top_level_types(tokens: &[lexer::Token]) -> Vec<String> {
         }
     }
     names
+}
+
+/// `App.main(args)` や `App::main` と書かれた `App`
+fn called_mains(tokens: &[lexer::Token]) -> Vec<String> {
+    use lexer::TokenKind;
+    let calls = tokens.windows(4).filter_map(|w| match (&w[0].kind, &w[1].kind, &w[2].kind, &w[3].kind) {
+        (TokenKind::Ident(class), TokenKind::Dot | TokenKind::ColonColon, TokenKind::Ident(name), next)
+            if name == "main" && (w[1].kind == TokenKind::ColonColon || *next == TokenKind::LParen) =>
+        {
+            Some(class.clone())
+        }
+        _ => None,
+    });
+    calls.collect()
 }
 
 /// `Iterable` や `Iterator` を自作のクラスで実装するプログラムか。
@@ -107,7 +122,17 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
     let names: Vec<String> = files.iter().filter(|_| files.len() > 1).filter_map(|(name, _)| name.map(String::from)).collect();
     match compile_marked(files) {
         Ok(program) => Ok(BytecodeProgram { files: names, ..program }),
-        Err(errors) => Err(errors.into_iter().map(|e| e.resolve_file(&names)).collect()),
+        Err(errors) => {
+            let mut shown: Vec<Diagnostic> = Vec::new();
+            for mut error in errors {
+                error.message = nested_names::displayed(&error.message);
+                // ほかのクラスから呼ばれる `main` は2回調べるので、同じエラーは1つにまとめる
+                if !shown.iter().any(|e| e.span == error.span && e.message == error.message) {
+                    shown.push(error);
+                }
+            }
+            Err(shown.into_iter().map(|e| e.resolve_file(&names)).collect())
+        }
     }
 }
 
@@ -132,11 +157,13 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
     let mut all_errors = Vec::new();
     let multi = files.len() > 1;
     let mut package_types = std::collections::HashSet::new();
-    for (_, source) in files.iter().filter(|_| multi) {
-        if let Ok(tokens) = Lexer::new(source).tokenize() {
-            package_types.extend(top_level_types(&tokens));
-        }
+    let all_tokens: Vec<_> = files.iter().filter_map(|(_, source)| Lexer::new(source).tokenize().ok()).collect();
+    for tokens in all_tokens.iter().filter(|_| multi) {
+        package_types.extend(top_level_types(tokens));
     }
+    let nested_names = nested_names::NestedNames::collect(all_tokens.iter().map(Vec::as_slice));
+    // `App.main(args)` のように呼ばれている `main` を持つクラス
+    let called_mains: std::collections::HashSet<String> = all_tokens.iter().flat_map(|t| called_mains(t)).collect();
 
     for (index, &(filename_opt, source)) in files.iter().enumerate() {
         let mut tokens = match Lexer::new(source).tokenize() {
@@ -162,7 +189,8 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
         }
         let mut names = parser::PrivateTypes::default();
         names.add_file(index, &tokens);
-        match Parser::new(tokens).with_package_types(&package_types).with_file_index(index).parse_program() {
+        nested_names.rename(&mut tokens);
+        match Parser::new(tokens).with_package_types(&package_types).with_called_mains(&called_mains).with_file_index(index).parse_program() {
             Ok(prog) => {
                 // compact source file では、すべての型が同じクラスの中にある
                 if !prog.is_compact_source {

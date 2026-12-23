@@ -22555,6 +22555,960 @@ class App {
 "#,
         expected_output: "1\n",
     },
+    PositiveCase {
+        name: "issue173_call_main",
+        source: r#"
+import java.util.function.*;
+
+class App {
+
+    static int runs = 0;
+
+    public static void main(String[] args) {
+        runs++;
+        System.out.println("app " + args.length + (args.length > 0 ? args[0] : ""));
+    }
+
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        App.main(args);
+        App.main(new String[] {"x"});
+        App.main(null == null ? new String[0] : args);
+        System.out.println(App.runs);
+
+        Consumer<String[]> c = App::main;
+        c.accept(new String[] {"y", "z"});
+        if (depth++ < 2) Main.main(args);
+
+    }
+
+    static int depth = 0;
+
+}
+"#,
+        expected_output: "app 0\napp 1x\napp 0\n3\napp 2y\napp 0\napp 1x\napp 0\n7\napp 2y\napp 0\napp 1x\napp 0\n11\napp 2y\n",
+    },
+    PositiveCase {
+        name: "issue173_call_main_body",
+        source: r#"
+class App {
+
+    interface Greeter {
+        String greet(String n);
+    }
+
+    public static void main(String[] args) {
+
+        Greeter g = new Greeter() {
+            public String greet(String n) {
+                return "hi " + n;
+            }
+        };
+        Greeter h = n -> "yo " + n;
+
+        class Local {
+            int v = 3;
+        }
+        record R(int a) {}
+        enum E {
+            X }
+
+        System.out.println(g.greet("a") + h.greet("b") + new Local().v + new R(1) + E.X);
+
+    }
+
+}
+
+class Main {
+    public static void main(String[] args) {
+        App.main(new String[0]);
+        App.main(null);
+        try {
+            Bad.main(args);
+        } catch (Exception e) {
+            System.out.println(e.getMessage());
+        }
+    }
+}
+
+class Bad {
+    public static void main(String[] args) throws Exception {
+        throw new Exception("bad");
+    }
+}
+"#,
+        expected_output: "hi ayo b3R[a=1]X\nhi ayo b3R[a=1]X\nbad\n",
+    },
+    PositiveCase {
+        name: "issue173_call_main_last",
+        source: r#"
+class Main {
+    public static void main(String[] args) {
+        System.out.println("m");
+        App.main(args);
+    }
+}
+
+class App {
+    public static void main(String... args) {
+        System.out.println("app");
+    }
+}
+
+class Sub {
+    public static void main(String[] args) {
+        System.out.println("sub");
+    }
+}
+"#,
+        expected_output: "m\napp\n",
+    },
+    PositiveCase {
+        name: "issue173_entry_live",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    record K(int i) {
+        public int hashCode() {
+            return i * 31;
+        }
+    }
+
+    public static void main(String[] args) {
+
+        {
+            Map<String, Integer> n = new HashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            for (Map.Entry<String, Integer> e : n.entrySet()) {
+                if (e.getKey().equals("b")) {
+                    n.put("a", 10);
+                    n.put("b", 20);
+                    n.put("c", 30);
+                }
+                System.out.print(e.getValue() + " " + e + ";");
+            }
+            System.out.println(n);
+
+            Iterator<Map.Entry<String, Integer>> it = n.entrySet().iterator();
+            Map.Entry<String, Integer> f = it.next();
+            n.merge(f.getKey(), 5, Integer::sum);
+            System.out.println(f.getValue() + " " + f.setValue(7) + " " + f.getValue() + n.get(f.getKey()));
+
+            n.put(f.getKey(), null);
+            System.out.println(f.getValue());
+            n.replaceAll((k, v) -> 1);
+            System.out.println(f.getValue() + " " + it.next());
+            n.remove(f.getKey());
+            System.out.println(f.getValue() + " " + f.getKey());
+        }
+
+        {
+            Map<String, Integer> n = new LinkedHashMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            for (Map.Entry<String, Integer> e : n.entrySet()) {
+                if (e.getKey().equals("b")) {
+                    n.put("a", 10);
+                    n.put("b", 20);
+                    n.put("c", 30);
+                }
+                System.out.print(e.getValue() + " " + e + ";");
+            }
+            System.out.println(n);
+
+            Iterator<Map.Entry<String, Integer>> it = n.entrySet().iterator();
+            Map.Entry<String, Integer> f = it.next();
+            n.merge(f.getKey(), 5, Integer::sum);
+            System.out.println(f.getValue() + " " + f.setValue(7) + " " + f.getValue() + n.get(f.getKey()));
+
+            n.put(f.getKey(), null);
+            System.out.println(f.getValue());
+            n.replaceAll((k, v) -> 1);
+            System.out.println(f.getValue() + " " + it.next());
+            n.remove(f.getKey());
+            System.out.println(f.getValue() + " " + f.getKey());
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>();
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            for (Map.Entry<String, Integer> e : n.entrySet()) {
+                if (e.getKey().equals("b")) {
+                    n.put("a", 10);
+                    n.put("b", 20);
+                    n.put("c", 30);
+                }
+                System.out.print(e.getValue() + " " + e + ";");
+            }
+            System.out.println(n);
+
+            Iterator<Map.Entry<String, Integer>> it = n.entrySet().iterator();
+            Map.Entry<String, Integer> f = it.next();
+            n.merge(f.getKey(), 5, Integer::sum);
+            System.out.println(f.getValue() + " " + f.setValue(7) + " " + f.getValue() + n.get(f.getKey()));
+
+            n.put(f.getKey(), null);
+            System.out.println(f.getValue());
+            n.replaceAll((k, v) -> 1);
+            System.out.println(f.getValue() + " " + it.next());
+            n.remove(f.getKey());
+            System.out.println(f.getValue() + " " + f.getKey());
+        }
+
+        {
+            Map<String, Integer> n = new TreeMap<>(Comparator.reverseOrder());
+            n.put("a", 1);
+            n.put("b", 2);
+            n.put("c", 3);
+
+            for (Map.Entry<String, Integer> e : n.entrySet()) {
+                if (e.getKey().equals("b")) {
+                    n.put("a", 10);
+                    n.put("b", 20);
+                    n.put("c", 30);
+                }
+                System.out.print(e.getValue() + " " + e + ";");
+            }
+            System.out.println(n);
+
+            Iterator<Map.Entry<String, Integer>> it = n.entrySet().iterator();
+            Map.Entry<String, Integer> f = it.next();
+            n.merge(f.getKey(), 5, Integer::sum);
+            System.out.println(f.getValue() + " " + f.setValue(7) + " " + f.getValue() + n.get(f.getKey()));
+
+            n.put(f.getKey(), null);
+            System.out.println(f.getValue());
+            n.replaceAll((k, v) -> 1);
+            System.out.println(f.getValue() + " " + it.next());
+            n.remove(f.getKey());
+            System.out.println(f.getValue() + " " + f.getKey());
+        }
+
+        Map<K, String> m = new HashMap<>();
+        m.put(new K(1), "x");
+        m.put(new K(2), "y");
+
+        for (var e : m.entrySet()) {
+            m.put(new K(2), "z");
+            m.put(new K(1), "w");
+            System.out.println(e.getKey().i() + e.getValue());
+        }
+
+        for (var e : Map.of("q", 1).entrySet()) System.out.println(e.getValue());
+
+    }
+
+}
+"#,
+        expected_output: "1 a=1;20 b=20;30 c=30;{a=10, b=20, c=30}\n15 15 77\nnull\n1 b=1\n1 a\n1 a=1;20 b=20;30 c=30;{a=10, b=20, c=30}\n15 15 77\nnull\n1 b=1\n1 a\n1 a=1;20 b=20;30 c=30;{a=10, b=20, c=30}\n15 15 77\nnull\n1 b=1\n1 a\n3 c=3;20 b=20;10 a=10;{c=30, b=20, a=10}\n35 35 77\nnull\n1 b=1\n1 c\n2z\n1w\n1\n",
+    },
+    PositiveCase {
+        name: "issue173_nested_builder",
+        source: r#"
+class Pizza {
+    private final String s;
+    private Pizza(Builder b) {
+        s = b.s;
+    }
+    static Builder builder() {
+        return new Builder();
+    }
+    static class Builder {
+        private String s = "";
+        Builder size(String s) {
+            this.s = s;
+            return this;
+        }
+        Pizza build() {
+            return new Pizza(this);
+        }
+    }
+    public String toString() {
+        return "Pizza " + s;
+    }
+}
+
+class Car {
+    private final int w;
+    private Car(Builder b) {
+        w = b.w;
+    }
+    static class Builder {
+        private int w;
+        public Builder wheels(int w) {
+            this.w = w;
+            return this;
+        }
+        public Car build() {
+            return new Car(this);
+        }
+    }
+    public String toString() {
+        return "Car " + w;
+    }
+}
+
+class Main {
+    static int Builder = 5;
+    public static void main(String[] args) {
+        System.out.println(Pizza.builder().size("L").build());
+        System.out.println(new Car.Builder().wheels(4).build() + " " + Builder);
+        Car.Builder b = new Car.Builder();
+        System.out.println(b.wheels(3).build());
+    }
+}
+"#,
+        expected_output: "Pizza L\nCar 4 5\nCar 3\n",
+    },
+    PositiveCase {
+        name: "issue173_nested_compact",
+        source: r#"
+class A {
+    static class Node {
+        int v = 1;
+    }
+    int f() {
+        return new Node().v;
+    }
+}
+
+class B {
+    class Node {
+        int v = 2;
+    }
+    int f() {
+        return new Node().v;
+    }
+}
+
+record Node(int v) {}
+
+void main() {
+    IO.println(new A().f() + " " + new B().f() + " " + new Node(3) + " " + new A.Node().v + " " + new A.Node().getClass().getName());
+    var b = new B();
+    B.Node n = b.new Node();
+    IO.println(n.v);
+}
+"#,
+        expected_output: "1 2 Node[v=3] 1 Main$A$Node\n2\n",
+    },
+    PositiveCase {
+        name: "issue173_nested_exception",
+        source: r#"
+class A {
+    static class Failure extends RuntimeException {
+        Failure(String m) {
+            super(m);
+        }
+    }
+    static void run() {
+        throw new Failure("a");
+    }
+}
+
+class B {
+    static class Failure extends Exception {
+        Failure(String m) {
+            super(m);
+        }
+    }
+    static void run() throws Failure {
+        throw new Failure("b");
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+
+        try {
+            A.run();
+        } catch (A.Failure e) {
+            System.out.println(e.getMessage() + " " + e);
+        }
+
+        try {
+            B.run();
+        } catch (B.Failure e) {
+            System.out.println(e.getMessage() + " " + e);
+        }
+    }
+}
+"#,
+        expected_output: "a A$Failure: a\nb B$Failure: b\n",
+    },
+    PositiveCase {
+        name: "issue173_nested_generic_outer",
+        source: r#"
+import java.util.*;
+
+class LinkedQ<T> implements Iterable<T> {
+
+    private class Node {
+        T v;
+        Node next;
+        Node(T v) {
+            this.v = v;
+        }
+    }
+
+    private class Iter implements Iterator<T> {
+        Node cur = head;
+        public boolean hasNext() {
+            return cur != null;
+        }
+        public T next() {
+            T v = cur.v;
+            cur = cur.next;
+            return v;
+        }
+    }
+
+    private Node head, tail;
+    void add(T v) {
+        Node n = new Node(v);
+        if (head == null) head = tail = n;
+        else {
+            tail.next = n;
+            tail = n;
+        }
+    }
+
+    public Iterator<T> iterator() {
+        return new Iter();
+    }
+
+}
+
+class Table<K, V> implements Iterable<K> {
+
+    static class Node<K, V> {
+        final K k;
+        V v;
+        Node<K, V> next;
+        Node(K k, V v, Node<K, V> next) {
+            this.k = k;
+            this.v = v;
+            this.next = next;
+        }
+    }
+
+    @SuppressWarnings("unchecked") private final Node<K, V>[] b = (Node<K, V>[]) new Node[4];
+
+    void put(K k, V v) {
+        int i = Math.floorMod(k.hashCode(), 4);
+        for (Node<K, V> n = b[i]; n != null; n = n.next) if (n.k.equals(k)) {
+            n.v = v;
+            return;
+        }
+        b[i] = new Node<>(k, v, b[i]);
+    }
+
+    V get(K k) {
+        for (Node<K, V> n = b[Math.floorMod(k.hashCode(), 4)]; n != null; n = n.next) if (n.k.equals(k)) return n.v;
+        return null;
+    }
+
+    class Iter implements Iterator<K> {
+        int i = 0;
+        Node<K, V> n = b[0];
+        void skip() {
+            while (n == null && ++i < 4) n = b[i];
+        }
+        public boolean hasNext() {
+            skip();
+            return n != null;
+        }
+        public K next() {
+            skip();
+            K k = n.k;
+            n = n.next;
+            return k;
+        }
+    }
+
+    public Iterator<K> iterator() {
+        return new Iter();
+    }
+
+}
+
+class Main {
+    public static void main(String[] args) {
+
+        LinkedQ<String> q = new LinkedQ<>();
+        q.add("x");
+        q.add("yy");
+        for (String s : q) System.out.print(s.length() + " ");
+        System.out.println();
+
+        Table<Integer, String> t = new Table<>();
+        for (int i = 0; i < 6; i++) t.put(i, "v" + i);
+        t.put(3, "new");
+        System.out.println(t.get(3) + t.get(5) + t.get(9));
+        int sum = 0;
+        for (int k : t) sum += k;
+        System.out.println(sum);
+
+        Table.Node<String, Integer> n = new Table.Node<>("k", 1, null);
+        System.out.println(n.k + n.v);
+
+    }
+}
+"#,
+        expected_output: "1 2 \nnewv5null\n15\nk1\n",
+    },
+    PositiveCase {
+        name: "issue173_nested_inherit",
+        source: r#"
+class Base {
+    static class Item {
+        String n() {
+            return "base";
+        }
+    }
+    Item make() {
+        return new Item();
+    }
+}
+
+class Child extends Base {
+    Item mine() {
+        return new Item();
+    }
+}
+
+class Other {
+    static class Item {
+        String n() {
+            return "other";
+        }
+    }
+    static class Deep {
+        static class Item {
+            String n() {
+                return "deep";
+            }
+        }
+        Item get() {
+            return new Item();
+        }
+    }
+    Item get() {
+        return new Item();
+    }
+}
+
+class Main {
+
+    static class Item {
+        String n() {
+            return "main";
+        }
+    }
+
+    public static void main(String[] args) {
+
+        System.out.println(new Child().mine().n() + " " + new Child().make().n() + " " + new Other().get().n() + " " + new Other.Deep().get().n() + " " + new Item().n());
+
+        System.out.println(new Other.Deep.Item().n() + " " + new Child.Item().n() + " " + new Other.Deep.Item().getClass().getName());
+
+        class Tmp {
+            Item i = new Item();
+        }
+        System.out.println(new Tmp().i.n());
+
+        {
+            class Item {
+                String n() {
+                    return "local";
+                }
+            }
+            System.out.println(new Item().n());
+        }
+
+        System.out.println(new Item().n());
+
+    }
+
+}
+"#,
+        expected_output: "base base other deep main\ndeep base Other$Deep$Item\nmain\nlocal\nmain\n",
+    },
+    PositiveCase {
+        name: "issue173_nested_kinds",
+        source: r#"
+import java.util.*;
+
+interface Shape {
+    record Point(int x, int y) {}
+    enum Kind {
+        ROUND, SQUARE }
+    Kind kind();
+    default Kind same() {
+        return Kind.ROUND;
+    }
+
+}
+
+class Game {
+    record Point(int score) {
+        static Point zero() {
+            return new Point(0);
+        }
+    }
+    enum Kind {
+        WIN, LOSE;
+        Kind flip() {
+            return this == WIN ? LOSE : WIN;
+        }
+    }
+    interface Rule {
+        boolean ok(Point p);
+    }
+}
+
+class Chart {
+    interface Rule {
+        String name();
+    }
+    static class Point implements Rule {
+        public String name() {
+            return "chart";
+        }
+    }
+}
+
+class Point {
+    public String toString() {
+        return "top";
+    }
+}
+
+class Main {
+
+    static String show(Object o) {
+        return switch (o) {
+            case Game.Point(int s) -> "game " + s;
+            case Chart.Point p -> p.name();
+            case Point p -> p.toString();
+            default -> "?";
+        };
+    }
+
+    public static void main(String[] args) {
+
+        System.out.println(new Game.Point(3) + " " + Game.Point.zero() + " " + new Point() + " " + new Chart.Point().name());
+
+        System.out.println(show(new Game.Point(5)) + show(new Chart.Point()) + show(new Point()));
+
+        Game.Kind k = Game.Kind.WIN;
+        System.out.println(k.flip() + " " + Shape.Kind.valueOf("SQUARE") + " " + Arrays.toString(Game.Kind.values()));
+
+        switch (k) {
+            case WIN -> System.out.println("win");
+            case LOSE -> System.out.println("lose");
+        }
+
+        Game.Rule r = p -> p.score() > 1;
+        System.out.println(r.ok(new Game.Point(2)));
+
+        Map<Shape.Kind, Integer> m = new EnumMap<>(Shape.Kind.class);
+        m.put(Shape.Kind.SQUARE, 1);
+        System.out.println(m);
+
+        System.out.println(new Game.Point(1).equals(new Game.Point(1)) + " " + Game.Point.class.getSimpleName() + " " + Chart.Point.class.getName());
+
+    }
+
+}
+"#,
+        expected_output: "Point[score=3] Point[score=0] top chart\ngame 5charttop\nLOSE SQUARE [WIN, LOSE]\nwin\ntrue\n{SQUARE=1}\ntrue Point Chart$Point\n",
+    },
+    PositiveCase {
+        name: "issue173_nested_local_exception",
+        source: r#"
+class Main {
+
+    static void a() {
+        class Oops extends RuntimeException {
+            Oops(String m) {
+                super(m);
+            }
+        }
+        try {
+            throw new Oops("a");
+        } catch (Oops e) {
+            System.out.println("a " + e.getMessage());
+        }
+    }
+
+    static void b() {
+        class Oops extends RuntimeException {
+            Oops(String m) {
+                super(m);
+            }
+        }
+        try {
+            throw new Oops("b");
+        } catch (Oops e) {
+            System.out.println("b " + e.getMessage());
+        }
+    }
+
+    public static void main(String[] args) {
+        a();
+        b();
+    }
+
+}
+"#,
+        expected_output: "a a\nb b\n",
+    },
+    PositiveCase {
+        name: "issue173_nested_node",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+class MyList<T> {
+
+    private static class Node<T> {
+        T value;
+        Node<T> next;
+        Node(T value) {
+            this.value = value;
+        }
+    }
+
+    private Node<T> head;
+    private int size;
+
+    void add(T v) {
+        Node<T> n = new Node<>(v);
+        if (head == null) head = n;
+        else {
+            Node<T> c = head;
+            while (c.next != null) c = c.next;
+            c.next = n;
+        }
+        size++;
+    }
+
+    @Override public String toString() {
+        StringBuilder sb = new StringBuilder("[");
+        for (Node<T> n = head; n != null; n = n.next) sb.append(n.value).append(n.next == null ? "" : ", ");
+        return sb.append("]").toString();
+    }
+
+}
+
+class MyStack {
+
+    class Node {
+        int value;
+        Node below;
+        Node(int value, Node below) {
+            this.value = value;
+            this.below = below;
+            count++;
+        }
+    }
+
+    private Node top;
+    int count;
+
+    void push(int v) {
+        top = new Node(v, top);
+    }
+
+    int pop() {
+        int v = top.value;
+        top = top.below;
+        return v;
+    }
+
+}
+
+class Tree {
+
+    static class Node {
+        int key;
+        Node left, right;
+        Node(int key) {
+            this.key = key;
+        }
+        boolean isLeaf() {
+            return left == null && right == null;
+        }
+    }
+
+    Node root;
+
+    void insert(int k) {
+        root = insertAt(root, k);
+    }
+
+    private static Node insertAt(Node n, int k) {
+        if (n == null) return new Node(k);
+        if (k < n.key) n.left = insertAt(n.left, k);
+        else n.right = insertAt(n.right, k);
+        return n;
+    }
+
+    static void walk(Node n, StringBuilder sb) {
+        if (n == null) return;
+        walk(n.left, sb);
+        sb.append(n.key).append(n.isLeaf() ? "* " : " ");
+        walk(n.right, sb);
+    }
+
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        MyList<String> l = new MyList<>();
+        l.add("a");
+        l.add("b");
+        System.out.println(l);
+
+        MyStack s = new MyStack();
+        s.push(1);
+        s.push(2);
+        System.out.println(s.pop() + s.pop() * 10 + " " + s.count);
+
+        Tree t = new Tree();
+        for (int k : new int[] {5, 2, 8, 9}) t.insert(k);
+        StringBuilder sb = new StringBuilder();
+        Tree.walk(t.root, sb);
+        System.out.println(sb);
+
+        Tree.Node n = t.root;
+        System.out.println(n.key + " " + new Tree.Node(3).key + " " + n.getClass().getName() + " " + n.getClass().getSimpleName());
+
+        MyStack.Node m = new MyStack().new Node(7, null);
+        System.out.println(m.value);
+        MyStack.Node m2 = s.new Node(8, m);
+        System.out.println(m2.below.value + " " + s.count);
+
+        Object o = n;
+        System.out.println(o instanceof Tree.Node);
+        System.out.println(o instanceof MyStack.Node x ? x.value : -1);
+
+        Function<Integer, Tree.Node> f = Tree.Node::new;
+        System.out.println(f.apply(4).key);
+        List<Tree.Node> ns = new ArrayList<>();
+        ns.add(n);
+        for (Tree.Node q : ns) System.out.println(q.key);
+
+    }
+
+}
+"#,
+        expected_output: "[a, b]\n12 2\n2* 5 8 9* \n5 3 Tree$Node Node\n7\n7 3\ntrue\n-1\n4\n5\n",
+    },
+    PositiveCase {
+        name: "issue173_var_iterator",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new TreeMap<>(Map.of("a", 1, "b", 2));
+
+        var it = m.entrySet().iterator();
+        while (it.hasNext()) {
+            var e = it.next();
+            if (e.getValue() == 1) e.setValue(5);
+            else it.remove();
+        }
+        System.out.println(m);
+
+        var l = new ArrayList<>(List.of(1, 2, 3));
+        var li = l.iterator();
+        int sum = 0;
+        while (li.hasNext()) sum += li.next() * 2;
+        System.out.println(sum);
+
+        var fr = l.iterator();
+        fr.next();
+        fr.forEachRemaining(x -> {
+            if (x == 2) System.out.println(x + 1);
+        });
+
+        var si = Set.of("abc").iterator();
+        System.out.println(si.next().length());
+        var ki = m.keySet().iterator();
+        System.out.println(ki.next() + m);
+
+        var vi = m.values().iterator();
+        System.out.println(vi.next() + 1);
+        var lit = l.listIterator();
+        while (lit.hasNext()) {
+            var v = lit.next();
+            lit.set(v * v);
+        }
+        System.out.println(l + " " + (lit.previous() + 1));
+
+        Iterator<Map.Entry<String, Integer>> ex = m.entrySet().iterator();
+        var e = ex.next();
+        e.setValue(9);
+        System.out.println(e.getKey().toUpperCase() + m);
+
+        Iterator<String> st = List.of("x", "yy").iterator();
+        String s = st.next();
+        System.out.println(s + st.next().length());
+        Iterator<Object> os = new ArrayList<Object>(List.of("o", 1)).iterator();
+        System.out.println(os.next() + "" + os.next());
+
+        List<Integer> nu = new ArrayList<>();
+        nu.add(null);
+        var ni = nu.iterator();
+        Integer z = ni.next();
+        System.out.println(z);
+        var n2 = nu.iterator();
+        try {
+            int q = n2.next();
+            System.out.println(q);
+        } catch (NullPointerException ex2) {
+            System.out.println("NPE");
+        }
+
+        Iterator<Integer> big = List.of(1000, 1000).iterator();
+        System.out.println(big.next().equals(big.next()));
+        var copy = l.iterator();
+        var c2 = copy;
+        System.out.println(c2.next() + 1);
+
+        var lam = new ArrayList<Supplier<String>>(List.of(() -> "sup")).iterator();
+        System.out.println(lam.next().get());
+
+    }
+
+}
+"#,
+        expected_output: "{a=5}\n12\n3\n3\na{a=5}\n6\n[1, 4, 9] 10\nA{a=9}\nx2\no1\nnull\nNPE\ntrue\n2\nsup\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -33896,6 +34850,158 @@ static class Dog {}
 
 class Main {
     public static void main(String[] a) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_call_main_args",
+        source: r#"
+class App {
+    public static void main(String[] a) {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        App.main(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_call_main_body_error",
+        source: r#"
+class App {
+    public static void main(String[] a) {
+        int x = "s";
+    }
+}
+
+class Main {
+    public static void main(String[] a) {
+        App.main(a);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_call_main_missing",
+        source: r#"
+class App {
+    static void run() {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        App.main(a);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_nested_dup",
+        source: r#"
+class A {
+    static class Node {}
+    static class Node {}
+}
+
+class B {
+    static class Node {}
+}
+
+class Main {
+    public static void main(String[] a) {}
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_nested_mixed",
+        source: r#"
+class A {
+    static class Node {}
+    static Node f() {
+        return new Node();
+    }
+}
+
+class B {
+    static class Node {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        B.Node n = A.f();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_nested_out_of_scope",
+        source: r#"
+class A {
+    static class Node {}
+}
+
+class B {
+    static class Node {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        Node n = null;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_nested_private",
+        source: r#"
+class A {
+    private static class Node {}
+}
+
+class B {
+    static class Node {}
+}
+
+class Main {
+    public static void main(String[] a) {
+        new A.Node();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_var_iterator_method",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        var it = List.of(1).iterator();
+        it.next().length();
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue173_var_iterator_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        var it = List.of("a").iterator();
+        int x = it.next();
+
+    }
+
 }
 "#,
     },

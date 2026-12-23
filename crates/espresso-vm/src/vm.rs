@@ -5285,6 +5285,21 @@ impl Vm {
         map.get_with_hash(h, key, |a, b| self.values_equal_vm(a, b, line))
     }
 
+    /// `Map.Entry` の今の値
+    pub(crate) fn entry_value(&mut self, entry: &crate::value::MapEntry, line: u32) -> Result<Value, VmOutcome> {
+        if let Some(map) = entry.map.as_ref().filter(|m| m.borrow().is_sorted() || matches!(entry.key, Value::Object { .. })) {
+            // 自作の `hashCode` や `compareTo`、`Comparator` を呼んで探す
+            let version = map.borrow().version;
+            if entry.seen.get() != version {
+                if let Some(value) = self.map_get(map, &entry.key, line)? {
+                    entry.value.replace(value);
+                }
+                entry.seen.set(version);
+            }
+        }
+        Ok(entry.value())
+    }
+
     pub(crate) fn map_put(
         &mut self,
         map: &Rc<RefCell<crate::hash_table::JavaHashMap>>,
@@ -5313,6 +5328,7 @@ impl Vm {
             key: key.clone(),
             value: RefCell::new(value),
             map: Some(map.clone()),
+            seen: std::cell::Cell::new(map.borrow().version),
             is_immutable: false,
         };
         let entry = Value::Native(crate::value::NativeValue::MapEntry(Rc::new(entry)));
@@ -5917,7 +5933,7 @@ impl Vm {
             Value::Object { class_id, .. } => {
                 let mut cur = Some(*class_id);
                 while let Some(meta) = cur.and_then(|c| self.program.classes.get(c as usize)) {
-                    if meta.name == t {
+                    if meta.unique_name == t {
                         return true;
                     }
                     if let Some(sup) = &meta.super_exception {
