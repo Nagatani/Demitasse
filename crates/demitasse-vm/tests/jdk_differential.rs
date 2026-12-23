@@ -81,6 +81,8 @@ fn jdk_compile_and_run(source: &str) -> Result<String, String> {
 
     let run = Command::new("java")
         .arg("-XX:-UsePerfData")
+        // 既定の大きさは環境によって違うので、深い再帰のケースのために大きくする
+        .arg("-Xss16m")
         // Demitasse の既定のロケールに合わせる
         .args(["-Duser.language=ja", "-Duser.country=JP"])
         .arg("-cp")
