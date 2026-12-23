@@ -1,6 +1,6 @@
 # サポート言語仕様・標準ライブラリ一覧
 
-Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは**最新版（v0.3.5）の仕様**です。以前のバージョンの仕様は、そのバージョンのタグで見られます。
+Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは**最新版（v0.3.6）の仕様**です。以前のバージョンの仕様は、そのバージョンのタグで見られます。
 
 | 知りたいこと | 場所 |
 | --- | --- |
@@ -84,7 +84,6 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 
 | 内容 | Espresso の動作 |
 | --- | --- |
-| `List<Integer>` の `remove` に、`Integer` 型の値を渡したとき（v0.3.5 まで。次のバージョンで直ります） | 拡張 for 文の変数、ラムダ式の引数、フィールド、メソッドの戻り値などでは、値ではなく、その番号の要素を取り除きます。`list.remove(Integer.valueOf(n))` と書くと、JDK と同じになります |
 | `ArrayDeque`・`PriorityQueue` への `null` の追加 | `NullPointerException` にならず、追加できます |
 | `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
@@ -92,7 +91,6 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
-| `ChronoUnit` の表示（v0.3.5 まで。次のバージョンで直ります） | `Days` ではなく、定数名の `DAYS` を表示します。`LocalDateTime`・`YearMonth` などの `YEARS`・`MONTHS` の `between` は、`0` になります |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |
 | `LinkedList` を `Iterator` でたどっている途中で、要素を減らしたとき | `hasNext()` が `true` になり、続く `next()` で `ConcurrentModificationException` になることがあります（`ArrayList` と同じ動作） |
 | `parallelStream` / `parallel` | 順番に処理します |
