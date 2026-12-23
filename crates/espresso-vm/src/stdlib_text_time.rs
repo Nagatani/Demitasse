@@ -5,7 +5,7 @@ pub(crate) fn dispatch_text_time(
     vm: &mut Vm,
     name: &str,
     args: &[Value],
-    _line: u32,
+    line: u32,
 ) -> Option<Result<Value, VmOutcome>> {
     match name {
         // ===== DecimalFormat & NumberFormat =====
@@ -20,25 +20,48 @@ pub(crate) fn dispatch_text_time(
             }
             Some(Ok(Value::str(String::new())))
         }
-        "NumberFormat::getNumberInstance" | "NumberFormat::getInstance" => {
-            Some(Ok(Value::Native(NativeValue::NumberFormat("number".to_string()))))
-        }
-        "NumberFormat::getIntegerInstance" => {
-            Some(Ok(Value::Native(NativeValue::NumberFormat("integer".to_string()))))
-        }
-        "NumberFormat::getPercentInstance" => {
-            Some(Ok(Value::Native(NativeValue::NumberFormat("percent".to_string()))))
-        }
-        "NumberFormat::getCurrencyInstance" => {
-            Some(Ok(Value::Native(NativeValue::NumberFormat("currency".to_string()))))
+        "NumberFormat::getNumberInstance"
+        | "NumberFormat::getInstance"
+        | "NumberFormat::getIntegerInstance"
+        | "NumberFormat::getPercentInstance"
+        | "NumberFormat::getCurrencyInstance" => {
+            let locale = args.first().map_or_else(|| "ja_JP".to_string(), |v| vm.format_value(v));
+            let kind = match name {
+                "NumberFormat::getIntegerInstance" => Some("integer"),
+                "NumberFormat::getPercentInstance" => Some("percent"),
+                "NumberFormat::getCurrencyInstance" => match locale.as_str() {
+                    "ja_JP" => Some("￥"),
+                    "en_US" => Some("$"),
+                    "en_GB" => Some("£"),
+                    _ => None,
+                },
+                _ => Some("number"),
+            };
+            // 数の区切り方が、日本や米国と違う地域には対応しない
+            let is_supported = locale.is_empty() || ["ja", "en", "zh", "ko"].iter().any(|l| locale.starts_with(l));
+            match kind.filter(|_| is_supported) {
+                Some(kind) => Some(Ok(Value::Native(NativeValue::NumberFormat(kind.to_string())))),
+                None => {
+                    let method = name.replace("::", ".");
+                    let message = format!("Espresso の {method} は、この地域（{locale}）に対応していません");
+                    Some(Err(vm.raise_and_stop("UnsupportedOperationException", None, message, line)))
+                }
+            }
         }
         "NumberFormat::format" => {
             if let Some(Value::Native(NativeValue::NumberFormat(kind))) = args.first() {
                 let num = extract_number(args.get(1));
                 let s = match kind.as_str() {
-                    "integer" => format_decimal_pattern(num.round(), "#,##0"),
-                    "percent" => format!("{}%", format_decimal_pattern((num * 100.0).round(), "#,##0")),
-                    "currency" => format!("¥{}", format_decimal_pattern(num.round(), "#,##0")),
+                    "integer" => format_decimal_pattern(num, "#,##0"),
+                    "percent" => format!("{}%", format_decimal_pattern(num * 100.0, "#,##0")),
+                    "￥" | "$" | "£" => {
+                        let pattern = if kind == "￥" { "#,##0" } else { "#,##0.00" };
+                        let text = format_decimal_pattern(num, pattern);
+                        match text.strip_prefix('-') {
+                            Some(digits) => format!("-{kind}{digits}"),
+                            None => format!("{kind}{text}"),
+                        }
+                    }
                     _ => format_decimal_pattern(num, "#,##0.###"),
                 };
                 return Some(Ok(Value::str(s)));

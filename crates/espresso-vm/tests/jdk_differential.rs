@@ -26756,6 +26756,655 @@ class Main {
 "#,
         expected_output: "Days DAYS\nHours HOURS\nMinutes MINUTES\nSeconds SECONDS\nWeeks WEEKS\nMonths MONTHS\nYears YEARS\n単位: Days MillisDecadesDays[Nanos]\nHalfDays 91369 -91369\nDays 45684 -45684\nWeeks 6526 -6526\nHours 1096439 -1096439\nDecades 12 -12\nCenturies 1 -1\nMicros 3947183970000005 -3947183970000005\n60000000000\n2034-02-28 1924-02-29\nUnsupported unit: Hours\n{Days=1} 1false\n",
     },
+    PositiveCase {
+        name: "issue200_display_name",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(DayOfWeek.MONDAY.getDisplayName(TextStyle.SHORT, Locale.JAPANESE) + " " + Month.MARCH.getDisplayName(TextStyle.FULL, Locale.US));
+
+        for (TextStyle s : TextStyle.values()) {
+
+            for (Locale l : new Locale[] {Locale.JAPANESE, Locale.JAPAN, Locale.US, Locale.ENGLISH, Locale.UK, Locale.ROOT, Locale.CANADA}) {
+
+                StringBuilder text = new StringBuilder(s + " " + l + ":");
+
+                for (DayOfWeek d : DayOfWeek.values()) text.append(d.getDisplayName(s, l)).append(',');
+
+                for (Month m : Month.values()) text.append(m.getDisplayName(s, l)).append(',');
+
+                System.out.println(text);
+
+            }
+
+        }
+
+        LocalDate date = LocalDate.of(2026, 12, 23);
+
+        System.out.println(date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.JAPAN) + date.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH));
+
+    }
+
+}
+"#,
+        expected_output: "月 March\nFULL ja:月曜日,火曜日,水曜日,木曜日,金曜日,土曜日,日曜日,1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月,\nFULL ja_JP:月曜日,火曜日,水曜日,木曜日,金曜日,土曜日,日曜日,1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月,\nFULL en_US:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,January,February,March,April,May,June,July,August,September,October,November,December,\nFULL en:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,January,February,March,April,May,June,July,August,September,October,November,December,\nFULL en_GB:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,January,February,March,April,May,June,July,August,September,October,November,December,\nFULL :Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nFULL en_CA:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,January,February,March,April,May,June,July,August,September,October,November,December,\nFULL_STANDALONE ja:月曜日,火曜日,水曜日,木曜日,金曜日,土曜日,日曜日,1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月,\nFULL_STANDALONE ja_JP:月曜日,火曜日,水曜日,木曜日,金曜日,土曜日,日曜日,1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月,\nFULL_STANDALONE en_US:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,January,February,March,April,May,June,July,August,September,October,November,December,\nFULL_STANDALONE en:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,January,February,March,April,May,June,July,August,September,October,November,December,\nFULL_STANDALONE en_GB:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,January,February,March,April,May,June,July,August,September,October,November,December,\nFULL_STANDALONE :Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nFULL_STANDALONE en_CA:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,January,February,March,April,May,June,July,August,September,October,November,December,\nSHORT ja:月,火,水,木,金,土,日,1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月,\nSHORT ja_JP:月,火,水,木,金,土,日,1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月,\nSHORT en_US:Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nSHORT en:Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nSHORT en_GB:Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sept,Oct,Nov,Dec,\nSHORT :Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nSHORT en_CA:Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nSHORT_STANDALONE ja:月,火,水,木,金,土,日,1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月,\nSHORT_STANDALONE ja_JP:月,火,水,木,金,土,日,1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月,\nSHORT_STANDALONE en_US:Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nSHORT_STANDALONE en:Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nSHORT_STANDALONE en_GB:Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sept,Oct,Nov,Dec,\nSHORT_STANDALONE :Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nSHORT_STANDALONE en_CA:Mon,Tue,Wed,Thu,Fri,Sat,Sun,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,\nNARROW ja:月,火,水,木,金,土,日,1,2,3,4,5,6,7,8,9,10,11,12,\nNARROW ja_JP:月,火,水,木,金,土,日,1,2,3,4,5,6,7,8,9,10,11,12,\nNARROW en_US:M,T,W,T,F,S,S,J,F,M,A,M,J,J,A,S,O,N,D,\nNARROW en:M,T,W,T,F,S,S,J,F,M,A,M,J,J,A,S,O,N,D,\nNARROW en_GB:M,T,W,T,F,S,S,J,F,M,A,M,J,J,A,S,O,N,D,\nNARROW :M,T,W,T,F,S,S,1,2,3,4,5,6,7,8,9,10,11,12,\nNARROW en_CA:M,T,W,T,F,S,S,J,F,M,A,M,J,J,A,S,O,N,D,\nNARROW_STANDALONE ja:月,火,水,木,金,土,日,1,2,3,4,5,6,7,8,9,10,11,12,\nNARROW_STANDALONE ja_JP:月,火,水,木,金,土,日,1,2,3,4,5,6,7,8,9,10,11,12,\nNARROW_STANDALONE en_US:M,T,W,T,F,S,S,J,F,M,A,M,J,J,A,S,O,N,D,\nNARROW_STANDALONE en:M,T,W,T,F,S,S,J,F,M,A,M,J,J,A,S,O,N,D,\nNARROW_STANDALONE en_GB:M,T,W,T,F,S,S,J,F,M,A,M,J,J,A,S,O,N,D,\nNARROW_STANDALONE :M,T,W,T,F,S,S,1,2,3,4,5,6,7,8,9,10,11,12,\nNARROW_STANDALONE en_CA:M,T,W,T,F,S,S,J,F,M,A,M,J,J,A,S,O,N,D,\n水曜日Dec\n",
+    },
+    PositiveCase {
+        name: "issue200_narrow_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Short s = 1;
+        Byte b = 2;
+
+        System.out.println(s.getClass() + " " + b.getClass().getSimpleName() + " " + Short.valueOf((short) 1).getClass() + " " + Byte.valueOf((byte) 1).getClass());
+
+        List.of(1, 2).forEach(x -> System.out.println(x.getClass()));
+
+        var v = Integer.valueOf(1);
+
+        System.out.println(v.getClass());
+
+    }
+
+}
+"#,
+        expected_output: "class java.lang.Short Byte class java.lang.Short class java.lang.Byte\nclass java.lang.Integer\nclass java.lang.Integer\nclass java.lang.Integer\n",
+    },
+    PositiveCase {
+        name: "issue200_text_style",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(java.time.format.TextStyle.FULL + " " + TextStyle.valueOf("SHORT") + " " + TextStyle.NARROW.name() + " " + TextStyle.SHORT.ordinal() + " " + Arrays.toString(TextStyle.values()));
+
+        java.time.format.TextStyle q = java.time.format.TextStyle.SHORT_STANDALONE;
+
+        System.out.println((q == TextStyle.SHORT_STANDALONE) + " " + q.equals(TextStyle.FULL) + " " + q.compareTo(TextStyle.FULL) + " " + q.getClass());
+
+        try {
+            TextStyle.valueOf("LONG");
+        } catch (IllegalArgumentException e) {
+            System.out.println(e.getMessage());
+        }
+
+        System.out.println(java.time.temporal.ChronoUnit.DAYS + " " + java.nio.charset.StandardCharsets.UTF_8 + " " + java.math.RoundingMode.HALF_UP + " " + java.time.DayOfWeek.MONDAY);
+
+        System.out.println(java.time.temporal.ChronoUnit.HOURS.getClass().getName() + " " + q.getClass().getName());
+
+    }
+
+}
+"#,
+        expected_output: "FULL SHORT NARROW 2 [FULL, FULL_STANDALONE, SHORT, SHORT_STANDALONE, NARROW, NARROW_STANDALONE]\ntrue false 3 class java.time.format.TextStyle\nNo enum constant java.time.format.TextStyle.LONG\nDays UTF-8 HALF_UP MONDAY\njava.time.temporal.ChronoUnit java.time.format.TextStyle\n",
+    },
+    PositiveCase {
+        name: "issue200_wrapper_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    static Double field = 2.0;
+
+    Character own = 'z';
+
+    static Integer boxed(int v) {
+        return v;
+    }
+
+    public static void main(String[] args) {
+
+        Integer i = 5;
+        Long l = 5L;
+        Double d = 1.5;
+        Float f = 1f;
+        Character c = 'c';
+        Boolean b = true;
+
+        System.out.println(i.getClass().getSimpleName() + l.getClass().getSimpleName() + d.getClass().getSimpleName() + f.getClass().getSimpleName() + c.getClass().getSimpleName() + b.getClass().getSimpleName());
+
+        System.out.println(Integer.valueOf(1).getClass() + " " + Double.valueOf(1).getClass().getName() + " " + Boolean.valueOf(true).getClass() + " " + Long.valueOf(3).getClass() + " " + Character.valueOf('x').getClass());
+
+        List<Integer> list = List.of(1);
+        Map<String, Double> map = Map.of("a", 1.0);
+        Integer[] array = {1, 2};
+
+        System.out.println(list.get(0).getClass() + " " + map.get("a").getClass() + " " + array[1].getClass() + " " + ((Integer) 3).getClass());
+
+        for (Long x : List.of(1L)) System.out.println(x.getClass() == Long.class);
+
+        System.out.println(boxed(4).getClass() + " " + field.getClass() + " " + new Main().own.getClass() + " " + i.getClass().equals(Integer.class));
+
+        Integer none = null;
+
+        try {
+            none.getClass();
+        } catch (NullPointerException e) {
+            System.out.println("NPE");
+        }
+
+        Object o = i;
+        Number n = d;
+
+        System.out.println(o.getClass() + " " + n.getClass().getSimpleName());
+
+    }
+
+}
+"#,
+        expected_output: "IntegerLongDoubleFloatCharacterBoolean\nclass java.lang.Integer java.lang.Double class java.lang.Boolean class java.lang.Long class java.lang.Character\nclass java.lang.Integer class java.lang.Double class java.lang.Integer class java.lang.Integer\ntrue\nclass java.lang.Integer class java.lang.Double class java.lang.Character true\nNPE\nclass java.lang.Integer Double\n",
+    },
+    PositiveCase {
+        name: "issue199_cme_compute",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    static void run(String name, Runnable r) {
+
+        try {
+            r.run();
+            System.out.println(name + " ok");
+        } catch (ConcurrentModificationException e) {
+            System.out.println(name + " CME " + e.getMessage());
+        }
+
+    }
+
+    public static void main(String[] args) {
+
+        for (Map<String, Integer> m : List.of(new HashMap<String, Integer>(), new LinkedHashMap<String, Integer>(), new TreeMap<String, Integer>(), new Hashtable<String, Integer>())) {
+
+            m.put("a", 1);
+
+            run("absent put", () -> m.computeIfAbsent("x", k -> {
+                m.put("b", 2);
+                return 1;
+            }));
+
+            run("absent null", () -> m.computeIfAbsent("y", k -> {
+                m.put("c", 2);
+                return null;
+            }));
+
+            run("absent update", () -> m.computeIfAbsent("z", k -> {
+                m.put("a", 5);
+                return 1;
+            }));
+
+            run("absent present", () -> m.computeIfAbsent("a", k -> {
+                m.put("d", 2);
+                return 1;
+            }));
+
+            run("compute remove", () -> m.compute("a", (k, v) -> {
+                m.remove("b");
+                return 1;
+            }));
+
+            run("compute remove missing", () -> m.compute("a", (k, v) -> {
+                m.remove("none");
+                return 7;
+            }));
+
+            run("compute new", () -> m.compute("n", (k, v) -> {
+                m.put("e", 1);
+                return 1;
+            }));
+
+            run("present", () -> m.computeIfPresent("a", (k, v) -> {
+                m.put("f", 1);
+                return v;
+            }));
+
+            run("present missing", () -> m.computeIfPresent("none", (k, v) -> {
+                m.put("g", 1);
+                return v;
+            }));
+
+            run("merge", () -> m.merge("a", 1, (p, q) -> {
+                m.put("h", 1);
+                return p + q;
+            }));
+
+            run("merge new", () -> m.merge("w", 1, (p, q) -> {
+                m.put("i", 1);
+                return p + q;
+            }));
+
+            run("clear", () -> m.computeIfAbsent("q", k -> {
+                m.clear();
+                return 1;
+            }));
+
+            System.out.println(m);
+
+        }
+
+        Map<String, List<String>> groups = new TreeMap<>();
+
+        for (String s : "one two three four five".split(" ")) groups.computeIfAbsent(s.substring(0, 1), k -> new ArrayList<>()).add(s);
+
+        System.out.println(groups);
+
+    }
+
+}
+"#,
+        expected_output: "absent put CME null\nabsent null CME null\nabsent update ok\nabsent present ok\ncompute remove CME null\ncompute remove missing ok\ncompute new CME null\npresent CME null\npresent missing ok\nmerge CME null\nmerge new ok\nclear CME null\n{}\nabsent put CME null\nabsent null CME null\nabsent update ok\nabsent present ok\ncompute remove CME null\ncompute remove missing ok\ncompute new CME null\npresent CME null\npresent missing ok\nmerge CME null\nmerge new ok\nclear CME null\n{}\nabsent put CME null\nabsent null CME null\nabsent update ok\nabsent present ok\ncompute remove CME null\ncompute remove missing ok\ncompute new CME null\npresent CME null\npresent missing ok\nmerge CME null\nmerge new ok\nclear CME null\n{}\nabsent put CME null\nabsent null CME null\nabsent update ok\nabsent present ok\ncompute remove CME null\ncompute remove missing ok\ncompute new CME null\npresent CME null\npresent missing ok\nmerge CME null\nmerge new ok\nclear CME null\n{}\n{f=[four, five], o=[one], t=[two, three]}\n",
+    },
+    PositiveCase {
+        name: "issue199_cme_fib",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    static void run(String name, Runnable r) {
+
+        try {
+            r.run();
+            System.out.println(name + " ok");
+        } catch (ConcurrentModificationException e) {
+            System.out.println(name + " CME " + e.getMessage());
+        }
+
+    }
+
+    static final Map<Integer, Long> memo = new HashMap<>();
+
+    static final Map<Integer, Long> sorted = new TreeMap<>();
+
+    static final Map<Integer, Long> cache = new HashMap<>();
+
+    static long fib(int n) {
+        if (n < 2) return n;
+        return memo.computeIfAbsent(n, k -> fib(k - 1) + fib(k - 2));
+    }
+
+    static long tree(int n) {
+        if (n < 2) return n;
+        return sorted.computeIfAbsent(n, k -> tree(k - 1) + tree(k - 2));
+    }
+
+    static long safe(int n) {
+
+        if (n < 2) return n;
+
+        Long known = cache.get(n);
+
+        if (known != null) return known;
+
+        long v = safe(n - 1) + safe(n - 2);
+
+        cache.put(n, v);
+
+        return v;
+
+    }
+
+    public static void main(String[] args) {
+
+        run("fib1", () -> System.out.println(fib(1)));
+
+        run("fib2", () -> System.out.println(fib(2)));
+
+        memo.clear();
+
+        run("fib30", () -> System.out.println(fib(30)));
+
+        run("tree", () -> System.out.println(tree(10)));
+
+        System.out.println(safe(50));
+
+    }
+
+}
+"#,
+        expected_output: "1\nfib1 ok\n1\nfib2 ok\nfib30 CME null\ntree CME null\n12586269025\n",
+    },
+    PositiveCase {
+        name: "issue199_cme_foreach",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    static void run(String name, Runnable r) {
+
+        try {
+            r.run();
+            System.out.println(name + " ok");
+        } catch (ConcurrentModificationException e) {
+            System.out.println(name + " CME " + e.getMessage());
+        }
+
+    }
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> h = new HashMap<>(Map.of("a", 1, "b", 2, "c", 3));
+
+        run("hash", () -> h.forEach((k, v) -> {
+            System.out.println(k);
+            h.remove("b");
+        }));
+
+        run("update", () -> h.forEach((k, v) -> h.put(k, v + 1)));
+
+        System.out.println(h);
+
+        Map<String, Integer> t = new TreeMap<>(Map.of("a", 1, "b", 2));
+
+        run("tree", () -> t.forEach((k, v) -> {
+            System.out.println(k);
+            t.put("c", 3);
+        }));
+
+        run("tree last", () -> t.forEach((k, v) -> {
+            if (k.equals("c")) t.put("d", 4);
+        }));
+
+        run("replaceAll", () -> h.replaceAll((k, v) -> {
+            h.put("z", 0);
+            return v;
+        }));
+
+        run("replaceAll ok", () -> h.replaceAll((k, v) -> v * 2));
+
+        Set<Integer> s = new TreeSet<>(Set.of(1, 2, 3));
+
+        run("set", () -> s.forEach(x -> {
+            System.out.println(x);
+            s.remove(3);
+        }));
+
+        run("set last", () -> s.forEach(x -> {
+            if (x == 2) s.add(9);
+        }));
+
+        Set<Integer> u = new HashSet<>(Set.of(1, 2));
+
+        run("hash set", () -> u.forEach(x -> u.add(x + 10)));
+
+        System.out.println(h + " " + t + " " + s);
+
+    }
+
+}
+"#,
+        expected_output: "a\nc\nhash CME null\nupdate ok\n{a=2, c=4}\na\ntree CME null\ntree last CME null\nreplaceAll CME null\nreplaceAll ok ok\n1\nset CME null\nset last ok\nhash set CME null\n{a=4, z=0, c=8} {a=1, b=2, c=3, d=4} [1, 2, 9]\n",
+    },
+    PositiveCase {
+        name: "issue199_concurrent_map",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+import java.util.function.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new ConcurrentHashMap<>(Map.of("a", 1, "b", 2, "c", 3));
+
+        for (String k : m.keySet()) if (!k.equals("b")) m.remove(k);
+
+        System.out.println(m + " " + m.getClass().getSimpleName() + " " + m.getClass().getName());
+
+        m.forEach((k, v) -> m.remove(k));
+
+        System.out.println(m.size());
+
+        ConcurrentHashMap<String, Integer> n = new ConcurrentHashMap<>();
+
+        n.merge("x", 1, Integer::sum);
+        n.merge("x", 1, Integer::sum);
+
+        Supplier<Map<String, Integer>> make = ConcurrentHashMap::new;
+
+        Map<String, Integer> made = make.get();
+        made.put("k", 1);
+
+        System.out.println(n + " " + made + " " + new ConcurrentHashMap<String, Integer>(32).isEmpty() + " " + n.equals(Map.of("x", 2)));
+
+    }
+
+}
+"#,
+        expected_output: "{b=2} ConcurrentHashMap java.util.concurrent.ConcurrentHashMap\n0\n{x=2} {k=1} true true\n",
+    },
+    PositiveCase {
+        name: "issue199_deep_lambda",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    static int sum(int n) {
+        return n == 0 ? 0 : Optional.of(n).map(k -> k + sum(k - 1)).get();
+    }
+
+    static int count(int n) {
+        return n == 0 ? 0 : new HashMap<Integer, Integer>().computeIfAbsent(n, k -> 1 + count(k - 1));
+    }
+
+    static String text(int n) {
+        StringBuilder b = new StringBuilder("x");
+        if (n > 0) List.of(n - 1).forEach(k -> b.append(text(k)));
+        return b.toString();
+    }
+
+    static int endless(int n) {
+        return new TreeMap<Integer, Integer>().computeIfAbsent(n, k -> endless(k + 1));
+    }
+
+    static int sort(int n) {
+        List<Integer> l = new ArrayList<>(List.of(1, 2));
+        l.sort((a, b) -> sort(n + 1));
+        return n;
+    }
+
+    public String toString() {
+        return "" + List.of(1).stream().map(x -> this.toString()).toList();
+    }
+
+    public static void main(String[] args) {
+
+        System.out.println(sum(150) + " " + count(150) + " " + text(150).length());
+
+        for (Runnable r : List.<Runnable>of(() -> endless(1), () -> sort(1), () -> System.out.println(new Main()))) {
+
+            try {
+                r.run();
+                System.out.println("no");
+            } catch (StackOverflowError e) {
+                System.out.println("SOE");
+            }
+
+        }
+
+        System.out.println(sum(100));
+
+    }
+
+}
+"#,
+        expected_output: "11325 150 151\nSOE\nSOE\nSOE\n5050\n",
+    },
+    PositiveCase {
+        name: "issue199_locale_text",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    static final Locale US = Locale.US;
+
+    public static void main(String[] args) {
+
+        System.out.println(Locale.JAPAN + " " + Locale.US + " " + Locale.JAPANESE + " " + Locale.ROOT + "|" + Locale.ENGLISH);
+
+        System.out.println(List.of(Locale.CHINA, Locale.KOREA, Locale.FRANCE, Locale.GERMANY, Locale.ITALY, Locale.UK, Locale.CANADA, Locale.CANADA_FRENCH, Locale.TAIWAN, Locale.PRC));
+
+        System.out.println(List.of(Locale.CHINESE, Locale.KOREAN, Locale.FRENCH, Locale.GERMAN, Locale.ITALIAN, Locale.SIMPLIFIED_CHINESE, Locale.TRADITIONAL_CHINESE));
+
+        Locale l = Locale.JAPAN;
+
+        System.out.println(l.getLanguage() + " " + l.getCountry() + " " + l.toLanguageTag() + " " + l.toString().length() + " [" + Locale.ROOT.getLanguage() + Locale.JAPANESE.getCountry() + "]");
+
+        System.out.println(l.equals(Locale.of("ja", "JP")) + " " + Locale.of("EN", "gb") + " " + Locale.of("fr") + " " + Locale.forLanguageTag("fr-FR") + " " + new Locale("en", "US"));
+
+        Object o = l;
+
+        System.out.println((o instanceof Locale) + " " + (o instanceof String) + " " + o + " " + l.getClass().getName());
+
+        Map<Locale, String> names = new HashMap<>();
+
+        names.put(Locale.JAPAN, "日本");
+        names.put(Locale.of("ja", "JP"), "にほん");
+
+        System.out.println(names);
+
+        System.out.println(String.format(l, "%,d", 1234567) + " " + "abc".toUpperCase(l) + " " + String.format(US, "%.1f", 2.25) + " " + String.format(Locale.of("en"), "%s", l));
+
+        System.out.printf(l, "%05d%n", 42);
+
+        System.out.println(LocalDate.of(2024, 1, 1).format(DateTimeFormatter.ofPattern("E MMM", l)) + LocalDate.of(2024, 1, 1).format(DateTimeFormatter.ofPattern("EEEE MMMM").withLocale(US)));
+
+    }
+
+}
+"#,
+        expected_output: "ja_JP en_US ja |en\n[zh_CN, ko_KR, fr_FR, de_DE, it_IT, en_GB, en_CA, fr_CA, zh_TW, zh_CN]\n[zh, ko, fr, de, it, zh_CN, zh_TW]\nja JP ja-JP 5 []\ntrue en_GB fr fr_FR en_US\ntrue false ja_JP java.util.Locale\n{ja_JP=にほん}\n1,234,567 ABC 2.3 ja_JP\n00042\n月 1月Monday January\n",
+    },
+    PositiveCase {
+        name: "issue199_number_format_locale",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        for (Locale l : List.of(Locale.JAPAN, Locale.US, Locale.UK)) {
+
+            NumberFormat c = NumberFormat.getCurrencyInstance(l);
+
+            System.out.println(c.format(1234567) + " " + c.format(-1234.5) + " " + c.format(2.5) + " " + c.format(0.125));
+
+        }
+
+        System.out.println(NumberFormat.getInstance(Locale.US).format(1234.5678) + " " + NumberFormat.getPercentInstance(Locale.JAPAN).format(0.125) + " " + NumberFormat.getPercentInstance(Locale.US).format(0.135) + " " + NumberFormat.getIntegerInstance(Locale.US).format(2.5) + " " + NumberFormat.getIntegerInstance(Locale.US).format(-3.5));
+
+    }
+
+}
+"#,
+        expected_output: "￥1,234,567 -￥1,234 ￥2 ￥0\n$1,234,567.00 -$1,234.50 $2.50 $0.12\n£1,234,567.00 -£1,234.50 £2.50 £0.12\n1,234.568 12% 14% 2 -4\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -40155,6 +40804,379 @@ class Main {
 }
 "#,
     },
+    NegativeCase {
+        name: "issue200_boolean_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        boolean b = true;
+        System.out.println(b.getClass());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_display_one_arg",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(Month.MAY.getDisplayName(TextStyle.FULL));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_display_swapped",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(DayOfWeek.MONDAY.getDisplayName(Locale.JAPAN, TextStyle.FULL));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_double_array_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        double[] d = {1};
+        System.out.println(d[0].getClass());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_int_expr_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Integer i = 5;
+        System.out.println((i + 1).getClass());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_int_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        int i = 5;
+        System.out.println(i.getClass());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_lambda_int_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        java.util.stream.IntStream.range(0, 2).forEach(x -> System.out.println(x.getClass()));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_short_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        short s = 1;
+        System.out.println(s.getClass());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_style_unknown",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(TextStyle.LONG);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue200_unbox_method_get_class",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Integer i = 5;
+        System.out.println(i.intValue().getClass());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue199_compute_bad_arity",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new HashMap<>();
+        m.computeIfAbsent("a", (k, v) -> 1);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue199_formatter_string_locale",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(DateTimeFormatter.ofPattern("yyyy", "ja"));
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue199_locale_from_string",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Locale l = "ja";
+        System.out.println(l);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue199_locale_string_method",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(Locale.JAPAN.length());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue199_locale_to_string",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = Locale.JAPAN;
+        System.out.println(s);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue199_locale_unknown",
+        source: r#"
+import java.text.NumberFormat;
+
+import java.time.*;
+
+import java.time.format.*;
+
+import java.util.*;
+
+import java.util.concurrent.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(Locale.JP);
+
+    }
+
+}
+"#,
+    },
 ];
 
 /// ケースごとに JVM を起動するので、いくつかを並行して調べる
@@ -40164,11 +41186,13 @@ fn check_all<T: Sync>(cases: &[T], check: impl Fn(&T) + Sync) {
     let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            scope.spawn(|| {
+            // デバッグビルドはスタックを多く使うので、深い再帰のケースのために大きくする
+            let worker = std::thread::Builder::new().stack_size(256 << 20).spawn_scoped(scope, || {
                 while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
                     check(case);
                 }
             });
+            worker.expect("テスト用のスレッドを作れませんでした");
         }
     });
 }
