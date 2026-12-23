@@ -20,7 +20,7 @@ Rust 環境がない場合でも、[GitHub Releases](https://github.com/Nagatani
 `.tar.gz` は npm パッケージ形式（`package/` ルート）になっているため、Node.js / Vite プロジェクトから直接インストールできます。
 
 ```bash
-npm install https://github.com/Nagatani/Espresso/releases/download/v0.3.3/espresso-wasm-web-v0.3.3.tar.gz
+npm install https://github.com/Nagatani/Espresso/releases/download/v0.3.4/espresso-wasm-web-v0.3.4.tar.gz
 ```
 
 静的サイトに配置する場合は `.zip` を展開し、`espresso_wasm.js` と `espresso_wasm_bg.wasm` を公開ディレクトリへコピーしてください。
