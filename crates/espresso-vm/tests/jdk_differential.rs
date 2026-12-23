@@ -20354,6 +20354,232 @@ class Main {
 "#,
         expected_output: "0,1,2,\nf!\n1q\npr\n[0,1,2,-]\n0,1,2,-\ncba\n1\nvv\nbf ntrue\n",
     },
+    PositiveCase {
+        name: "issue162_boxed",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BitSet b=new BitSet(64);
+        Integer i=3;
+        Boolean t=true;
+        b.set(i);
+        b.set(i,t);
+        b.set(1,i);
+        b.set('a');
+        byte y=5;
+        b.set(y,Integer.valueOf(7));
+        System.out.println(b);
+        Integer z=null;
+        try{
+            b.set(z);
+        }catch(NullPointerException e){
+            System.out.println("NPE");
+        }
+        BitSet c=new BitSet();
+        c.set(1);
+        c.set(200);
+        c.clear(200);
+        BitSet d=new BitSet();
+        d.set(1);
+        System.out.println(c.equals(d));
+        System.out.println(d.equals(c));
+        c.or(b);
+        c.and(b);
+        c.xor(d);
+        c.andNot(d);
+        System.out.println(c);
+        System.out.println(b.get(1,4).cardinality());
+    }
+}
+"#,
+        expected_output: "{1, 2, 3, 5, 6, 97}\nNPE\ntrue\ntrue\n{2, 3, 5, 6, 97}\n3\n",
+    },
+    PositiveCase {
+        name: "issue162_error",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BitSet b=new BitSet();
+        try{
+            b.set(-1);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.set(3,1);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.set(-1,2);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.set(1,-2);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.flip(-1);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.flip(4,2);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.clear(-3);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.clear(5,1);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.get(-1);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.get(2,1);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.set(-1,true);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.set(3,1,true);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        try{
+            b.nextSetBit(-1);
+            System.out.println("ok");
+        }catch(RuntimeException e){
+            System.out.println(e);
+        }
+        System.out.println(b);
+    }
+}
+"#,
+        expected_output: "java.lang.IndexOutOfBoundsException: bitIndex < 0: -1\njava.lang.IndexOutOfBoundsException: fromIndex: 3 > toIndex: 1\njava.lang.IndexOutOfBoundsException: fromIndex < 0: -1\njava.lang.IndexOutOfBoundsException: toIndex < 0: -2\njava.lang.IndexOutOfBoundsException: bitIndex < 0: -1\njava.lang.IndexOutOfBoundsException: fromIndex: 4 > toIndex: 2\njava.lang.IndexOutOfBoundsException: bitIndex < 0: -3\njava.lang.IndexOutOfBoundsException: fromIndex: 5 > toIndex: 1\njava.lang.IndexOutOfBoundsException: bitIndex < 0: -1\njava.lang.IndexOutOfBoundsException: fromIndex: 2 > toIndex: 1\njava.lang.IndexOutOfBoundsException: bitIndex < 0: -1\njava.lang.IndexOutOfBoundsException: fromIndex: 3 > toIndex: 1\njava.lang.IndexOutOfBoundsException: fromIndex < 0: -1\n{}\n",
+    },
+    PositiveCase {
+        name: "issue162_range",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BitSet b=new BitSet();
+        b.set(5,8);
+        System.out.println(b);
+        b.set(0,4,true);
+        System.out.println(b);
+        b.set(1,3,false);
+        System.out.println(b);
+        b.flip(1,3);
+        System.out.println(b);
+        b.flip(2,10);
+        System.out.println(b);
+        System.out.println(b.length());
+        b.clear(0,2);
+        System.out.println(b);
+        System.out.println(b.cardinality());
+        b.clear(8,100);
+        System.out.println(b);
+        System.out.println(b.length());
+        b.set(3,3);
+        b.flip(4,4);
+        b.clear(2,2);
+        System.out.println(b);
+        b.set(1);
+        b.set(2,false);
+        b.set(6,true);
+        b.flip(7);
+        b.flip(7);
+        b.clear(5);
+        System.out.println(b);
+        System.out.println(b.get(1));
+        System.out.println(b.get(99));
+        System.out.println(b.get(0,4));
+        System.out.println(b.get(1,7));
+        System.out.println(b.get(3,3));
+        System.out.println(b.get(4,200));
+        System.out.println(b);
+        System.out.println(b.equals(b.get(0,99)));
+        b.clear();
+        System.out.println(b);
+        System.out.println(b.isEmpty());
+        int i=1,j=4;
+        b.set(i,j);
+        b.set(i,j==4);
+        System.out.println(b);
+    }
+}
+"#,
+        expected_output: "{5, 6, 7}\n{0, 1, 2, 3, 5, 6, 7}\n{0, 3, 5, 6, 7}\n{0, 1, 2, 3, 5, 6, 7}\n{0, 1, 4, 8, 9}\n10\n{4, 8, 9}\n3\n{4}\n5\n{4}\n{1, 4, 6}\ntrue\nfalse\n{1}\n{0, 3, 5}\n{}\n{0, 2}\n{1, 4, 6}\ntrue\n{}\ntrue\n{1, 2, 3}\n",
+    },
+    PositiveCase {
+        name: "issue162_sieve",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int n=50;
+        BitSet p=new BitSet(n+1);
+        p.set(2,n+1);
+        for(int i=2;i*i<=n;i++) if(p.get(i)) for(int j=i*i;j<=n;j+=i) p.clear(j);
+        System.out.println(p);
+        System.out.println(p.cardinality());
+        for(int i=p.nextSetBit(0);i>=0;i=p.nextSetBit(i+1)) System.out.print(i+" ");
+        System.out.println();
+    }
+}
+"#,
+        expected_output: "{2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47}\n15\n2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 \n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -31304,6 +31530,118 @@ class Main {
     public static void main(String[] args) {
         StringBuffer s;
         s.append(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue162_boolfirst",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        new BitSet().set(true,1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue162_clr",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        new BitSet().clear(1,true);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue162_getret",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        boolean x=new BitSet().get(1,2);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue162_noarg",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        new BitSet().set();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue162_setint",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        new BitSet().set(1,2,3);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue162_str",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        new BitSet().set("a");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue162_three",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        new BitSet().flip(1,2,3);
     }
 }
 "#,

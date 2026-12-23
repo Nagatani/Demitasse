@@ -579,7 +579,12 @@ impl NativeValue {
             (NativeValue::MapEntry(a), NativeValue::MapEntry(b)) => {
                 a.key.equals(&b.key) && a.value().equals(&b.value())
             }
-            (NativeValue::BitSet(a), NativeValue::BitSet(b)) => a.borrow().bits == b.borrow().bits,
+            (NativeValue::BitSet(a), NativeValue::BitSet(b)) => {
+                // 末尾の 0 の数は、比較に関係しない
+                let (a, b) = (a.borrow(), b.borrow());
+                let used = |bits: &[bool]| bits.iter().rposition(|&bit| bit).map_or(0, |i| i + 1);
+                a.bits[..used(&a.bits)] == b.bits[..used(&b.bits)]
+            }
             (NativeValue::OptionalInt(a), NativeValue::OptionalInt(b)) => a == b,
             (NativeValue::OptionalLong(a), NativeValue::OptionalLong(b)) => a == b,
             (NativeValue::OptionalDouble(a), NativeValue::OptionalDouble(b)) => a == b,

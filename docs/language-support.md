@@ -1,6 +1,6 @@
 # サポート言語仕様・標準ライブラリ一覧
 
-Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは **v0.3.0 時点の仕様**です。
+Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応しています。このページは**最新の開発版（v0.3.0 以降）の仕様**です。リリース版の仕様は、そのバージョンのタグで見られます。
 
 | 知りたいこと | 場所 |
 | --- | --- |
@@ -45,7 +45,7 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 | パッケージ | 主な対応クラス・API |
 | --- | --- |
 | `java.lang` | `IO` (`println`, `print`, `readln`), `System.out` / `System.err`, `System` (`currentTimeMillis`, `nanoTime`, `lineSeparator`, `exit`, `arraycopy`, `in`, `getProperty`（`line.separator` など一部だけ）, `getenv`（常に `null`）), `AutoCloseable`, `Thread.sleep`（実際には待たず、`currentTimeMillis` などの時計だけを進める）, `String`, `CharSequence`（`String` として扱う）, `StringBuilder` / `StringBuffer`, `Math`, `Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Boolean`, `Character`, `Number`, `Iterable`（自作クラスでの実装と拡張 for 文に対応）, `Object` (`equals`, `hashCode`, `toString`, `getClass`), 標準例外クラス群 |
-| `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
+| `java.util` | `Collection`, `List` / `ArrayList` / `LinkedList`, `Set` / `HashSet` / `LinkedHashSet` / `TreeSet` / `SortedSet` / `NavigableSet` / `EnumSet`, `Map` / `HashMap` / `LinkedHashMap`（アクセス順と `removeEldestEntry` に対応） / `TreeMap` / `SortedMap` / `NavigableMap` / `EnumMap` / `Map.Entry` / `AbstractMap.SimpleEntry`, `Queue` / `Deque` / `ArrayDeque` / `Stack` / `Vector`, `Hashtable`, `Iterator`, `Optional` / `OptionalInt`, `OptionalLong` / `OptionalDouble`, `Arrays`, `Collections`, `Objects`, `Comparator`, `Random`, `UUID`, `StringJoiner`, `Scanner`, `Base64`, `HexFormat`, `BitSet`（範囲指定も可）, `IntSummaryStatistics` / `LongSummaryStatistics` / `DoubleSummaryStatistics`, `Locale` |
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ動作）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
 | `java.util.logging` | `Logger`, `Level`, `Handler`, `ConsoleHandler`, `LogRecord`（標準エラー出力には、日時を付けず `WARNING: メッセージ` の形で表示） |
@@ -84,7 +84,6 @@ Espresso は、Java 25 の入門〜中級で使う構文と標準 API に対応�
 
 | 内容 | Espresso の動作 |
 | --- | --- |
-| `BitSet` の範囲指定（`set(5, 8)`・`set(0, 4, true)`・`flip(1, 3)`） | 2つ目以降の引数を無視し、1ビットだけ変えます |
 | `ArrayDeque`・`PriorityQueue` への `null` の追加 | `NullPointerException` にならず、追加できます |
 | `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
