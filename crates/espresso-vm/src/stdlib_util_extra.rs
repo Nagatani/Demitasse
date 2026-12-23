@@ -478,49 +478,57 @@ pub(crate) fn dispatch_util_extra(
         "BitSet::new" => Some(Ok(Value::Native(NativeValue::BitSet(Rc::new(RefCell::new(
             BitSetState { bits: Vec::new() },
         )))))),
-        "BitSet::set" => {
-            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
-                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
-                let val = args.get(2).and_then(|v| v.as_bool()).unwrap_or(true);
-                let mut st = rc.borrow_mut();
-                if idx >= st.bits.len() {
-                    st.bits.resize(idx + 1, false);
+        "BitSet::set" | "BitSet::clear" | "BitSet::flip" | "BitSet::get" => {
+            let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() else {
+                return Some(Ok(Value::Null));
+            };
+            if args.len() == 1 {
+                rc.borrow_mut().bits.clear();
+                return Some(Ok(Value::Null));
+            }
+            // 1ビットだけの指定は、長さ1の範囲として扱う
+            let from = args[1].as_int().unwrap_or(0);
+            let end = args.get(2).and_then(|v| v.as_int());
+            let to = end.unwrap_or(from.saturating_add(1));
+            let error = match end {
+                None if from < 0 => Some(format!("bitIndex < 0: {from}")),
+                _ if from < 0 => Some(format!("fromIndex < 0: {from}")),
+                _ if to < 0 => Some(format!("toIndex < 0: {to}")),
+                _ if from > to => Some(format!("fromIndex: {from} > toIndex: {to}")),
+                _ => None,
+            };
+            if let Some(message) = error {
+                let shown = format!("BitSet の範囲が正しくありません（{message}）");
+                let outcome = vm.raise_exception_jdk("IndexOutOfBoundsException", Some(message), shown, line);
+                return Some(outcome.map_or(Ok(Value::Null), Err));
+            }
+            let (from, to) = (from as usize, to as usize);
+            let value = args.last().and_then(|v| v.as_bool()).unwrap_or(true);
+            let mut state = rc.borrow_mut();
+            let used = to.min(state.bits.len());
+            if name == "BitSet::get" {
+                if end.is_none() {
+                    return Some(Ok(Value::Bool(state.bits.get(from).copied().unwrap_or(false))));
                 }
-                st.bits[idx] = val;
+                let bits = state.bits.get(from..used).unwrap_or_default().to_vec();
+                return Some(Ok(Value::Native(NativeValue::BitSet(Rc::new(RefCell::new(BitSetState { bits }))))));
+            }
+            if name == "BitSet::clear" || (name == "BitSet::set" && !value) {
+                if let Some(bits) = state.bits.get_mut(from..used) {
+                    bits.fill(false);
+                }
+                return Some(Ok(Value::Null));
+            }
+            if from < to && to > state.bits.len() {
+                if let Err(outcome) = vm.check_length("BitSet のビット数", to, line) {
+                    return Some(Err(outcome));
+                }
+                state.bits.resize(to, false);
+            }
+            for bit in state.bits.iter_mut().take(to).skip(from) {
+                *bit = name == "BitSet::set" || !*bit;
             }
             Some(Ok(Value::Null))
-        }
-        "BitSet::clear" => {
-            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                if let Some(idx) = args.get(1).and_then(|v| v.as_int()) {
-                    let i = idx.max(0) as usize;
-                    if i < st.bits.len() {
-                        st.bits[i] = false;
-                    }
-                } else {
-                    st.bits.clear();
-                }
-            }
-            Some(Ok(Value::Null))
-        }
-        "BitSet::flip" => {
-            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
-                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
-                let mut st = rc.borrow_mut();
-                if idx >= st.bits.len() {
-                    st.bits.resize(idx + 1, false);
-                }
-                st.bits[idx] = !st.bits[idx];
-            }
-            Some(Ok(Value::Null))
-        }
-        "BitSet::get" => {
-            if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
-                let idx = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
-                return Some(Ok(Value::Bool(rc.borrow().bits.get(idx).copied().unwrap_or(false))));
-            }
-            Some(Ok(Value::Bool(false)))
         }
         "BitSet::cardinality" => {
             if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
@@ -566,9 +574,15 @@ pub(crate) fn dispatch_util_extra(
         }
         "BitSet::nextSetBit" => {
             if let Some(Value::Native(NativeValue::BitSet(rc))) = args.first() {
-                let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+                let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+                if from < 0 {
+                    let message = format!("fromIndex < 0: {from}");
+                    let shown = format!("BitSet の範囲が正しくありません（{message}）");
+                    let outcome = vm.raise_exception_jdk("IndexOutOfBoundsException", Some(message), shown, line);
+                    return Some(outcome.map_or(Ok(Value::Null), Err));
+                }
                 let st = rc.borrow();
-                for i in from..st.bits.len() {
+                for i in from as usize..st.bits.len() {
                     if st.bits[i] {
                         return Some(Ok(Value::Int(i as i32)));
                     }

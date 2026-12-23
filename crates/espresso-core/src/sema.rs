@@ -14673,9 +14673,15 @@ impl Analyzer {
             (BuiltinClass::HexFormat, "parseHex") => Type::Array(ElemType::Int, 1),
             (BuiltinClass::HexFormat, "fromHexDigits") => Type::Int,
 
-            (BuiltinClass::BitSet, "set" | "clear" | "flip" | "and" | "or" | "xor" | "andNot") => Type::Void,
-            (BuiltinClass::BitSet, "get" | "isEmpty") => Type::Boolean,
-            (BuiltinClass::BitSet, "cardinality" | "length" | "nextSetBit") => Type::Int,
+            (BuiltinClass::BitSet, _) if bitset_method(method, &call_args[1..]).is_some() => {
+                let (params, ret) = bitset_method(method, &call_args[1..]).unwrap_or((Vec::new(), Type::Error));
+                let mut params = params.into_iter().zip(args);
+                for (value, (ty, arg)) in call_args[1..].iter_mut().zip(&mut params) {
+                    let context = format!("BitSet.{method} の引数");
+                    *value = self.coerce_to_primitive(value.clone(), ty, arg.span, &context);
+                }
+                ret
+            }
 
             (BuiltinClass::IntSummaryStatistics, "accept" | "combine") => Type::Void,
             (BuiltinClass::IntSummaryStatistics, "getMin" | "getMax") => Type::Int,
@@ -15402,6 +15408,25 @@ fn to_primitive_optional(expr: TypedExpr) -> TypedExpr {
 }
 
 /// `Random` のメソッドの、引数の型と戻り値の型
+/// `BitSet` のメソッドの（引数の型, 戻り値の型）
+fn bitset_method(method: &str, args: &[TypedExpr]) -> Option<(Vec<Type>, Type)> {
+    let bit_set = Type::Builtin(BuiltinClass::BitSet);
+    Some(match (method, args.len()) {
+        ("set" | "clear" | "flip", 1) => (vec![Type::Int], Type::Void),
+        ("set", 2) if args[1].ty == Type::Boolean => (vec![Type::Int, Type::Boolean], Type::Void),
+        ("set" | "clear" | "flip", 2) => (vec![Type::Int, Type::Int], Type::Void),
+        ("set", 3) => (vec![Type::Int, Type::Int, Type::Boolean], Type::Void),
+        ("clear", 0) => (Vec::new(), Type::Void),
+        ("get", 1) => (vec![Type::Int], Type::Boolean),
+        ("get", 2) => (vec![Type::Int, Type::Int], bit_set),
+        ("and" | "or" | "xor" | "andNot", 1) => (vec![bit_set], Type::Void),
+        ("isEmpty", 0) => (Vec::new(), Type::Boolean),
+        ("cardinality" | "length", 0) => (Vec::new(), Type::Int),
+        ("nextSetBit", 1) => (vec![Type::Int], Type::Int),
+        _ => return None,
+    })
+}
+
 fn random_method(method: &str, arg_count: usize) -> Option<(Type, Type)> {
     Some(match (method, arg_count) {
         ("setSeed", 1) => (Type::Long, Type::Void),

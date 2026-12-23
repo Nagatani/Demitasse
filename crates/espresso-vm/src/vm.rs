@@ -5119,12 +5119,17 @@ impl Vm {
     /// 例外を送出し、途中の処理をやめるための値を返す（同じメソッドの catch で捕まる場合も含む）
     /// `IntStream.range` などで、一度に作る要素の数が多すぎないか調べる
     pub(crate) fn check_stream_length(&mut self, count: usize, line: u32) -> Result<(), VmOutcome> {
+        self.check_length("Stream の要素数", count, line)
+    }
+
+    /// メモリを使いすぎないように、一度に確保する要素の数を調べる
+    pub(crate) fn check_length(&mut self, what: &str, count: usize, line: u32) -> Result<(), VmOutcome> {
         let limit = self.config.max_array_length;
         if count <= limit {
             return Ok(());
         }
         self.finished = true;
-        let message = format!("Stream の要素数（{count}）が上限（{limit}）を超えています");
+        let message = format!("{what}（{count}）が上限（{limit}）を超えています");
         Err(VmOutcome::RuntimeError(Diagnostic::runtime(message, line).with_exception("OutOfMemoryError")))
     }
 
