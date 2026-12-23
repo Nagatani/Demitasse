@@ -290,7 +290,9 @@ pub(crate) fn dispatch_time(
         "LocalDate::compareTo" => {
             let a = extract_date(args.first()?)?;
             let b = extract_date(args.get(1)?)?;
-            Some(Ok(Value::Int(ord_to_int(a.cmp(&b)))))
+            // JDK と同じく、最初に違った年・月・日の差を返す
+            let days = [a.0 as i32 - b.0 as i32, a.1 as i32 - b.1 as i32, a.2 as i32 - b.2 as i32];
+            Some(Ok(Value::Int(days.into_iter().find(|&d| d != 0).unwrap_or(0))))
         }
         "LocalDate::atStartOfDay" => {
             let (year, month, day) = extract_date(args.first()?)?;

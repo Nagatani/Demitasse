@@ -18,6 +18,7 @@ mod checks;
 mod collections;
 mod generics;
 mod library;
+mod signatures;
 use boxing::{is_value_type, ArrayKind};
 use checks::int_width;
 use flow::{pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
@@ -3204,7 +3205,11 @@ impl Analyzer {
         let te = match &expr.kind {
             ExprKind::MethodCall { name, args, .. } if name == LOCK_CHECK => self.analyze_lock(&args[0]),
             ExprKind::MethodCall { target, name, args } => {
+                let reported = self.diagnostics.len();
                 let call = self.analyze_method_call(target.as_deref(), name, args, expected, expr.span);
+                if self.diagnostics.len() == reported {
+                    self.check_library_args(target.as_deref(), name, args.len(), &call, expr.span);
+                }
                 self.check_ambiguous(args, expr.span);
                 self.check_lambda_args(name, &call);
                 call
@@ -4809,17 +4814,22 @@ impl Analyzer {
                     };
                 }
                 if let Some(ty) = Type::exception(class_name) {
+                    let mut typed: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                    self.check_exception_args(class_name, &typed, expr.span);
                     let (msg, cause) = match args.len() {
                         0 => (
                             TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
                             TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Null, line },
                         ),
                         1 => {
-                            let te = self.analyze_expr(&args[0]);
-                            if self.is_throwable_type(te.ty) {
+                            let te = typed.swap_remove(0);
+                            let is_index = matches!(te.ty, Type::Int | Type::Long | Type::Char)
+                                && class_name.ends_with("IndexOutOfBoundsException");
+                            if is_index || self.is_throwable_type(te.ty) {
+                                let native = if is_index { "Exception::newFromIndex" } else { "Exception::newFromCause" };
                                 return TypedExpr {
                                     kind: TypedExprKind::CallNative {
-                                        name: "Exception::newFromCause".to_string(),
+                                        name: native.to_string(),
                                         args: vec![
                                             TypedExpr {
                                                 kind: TypedExprKind::StringLit(class_name.clone()),
@@ -4840,9 +4850,8 @@ impl Analyzer {
                             }
                         }
                         _ => {
-                            let m = to_string_if_needed(self.analyze_expr(&args[0]));
-                            let c = self.analyze_expr(&args[1]);
-                            (m, c)
+                            let c = typed.swap_remove(1);
+                            (to_string_if_needed(typed.swap_remove(0)), c)
                         }
                     };
                     return TypedExpr {
@@ -6189,6 +6198,15 @@ impl Analyzer {
     ) -> TypedExpr {
         let line = span.line;
         let target = target.filter(|t| !self.is_compact_this(t));
+        // `String.format(Locale.US, "%.1f", x)` の書式は、どの地域でも同じ
+        let is_locale = |a: &Expr| {
+            matches!(&a.kind, ExprKind::FieldAccess { target, .. }
+                if matches!(&target.kind, ExprKind::Ident(n) if n == "Locale" && !self.class_name_to_id.contains_key(n)))
+        };
+        let args = match args {
+            [locale, rest @ ..] if matches!(name, "format" | "printf") && !rest.is_empty() && is_locale(locale) => rest,
+            _ => args,
+        };
 
         // Check `System.out.println` / `print` / `printf` and `System.err.*`
         if let Some(Expr {
@@ -9262,7 +9280,7 @@ impl Analyzer {
             "ensureCapacity" => TypedExpr {
                 kind: TypedExprKind::CallNative {
                     name: "List::ensureCapacity".to_string(),
-                    args: vec![receiver],
+                    args: std::iter::once(receiver).chain(typed_args).collect(),
                 },
                 ty: Type::Void,
                 line,
