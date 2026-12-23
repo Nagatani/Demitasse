@@ -66,6 +66,8 @@ pub struct Parser {
     anon_classes: Vec<ClassDecl>,
     static_inits: Vec<Vec<Stmt>>,
     user_defined_types: std::collections::HashSet<String>,
+    /// 一緒にコンパイルするほかのファイルで宣言されたクラス
+    package_types: std::collections::HashSet<String>,
     unqualified_stdlib_refs: Vec<(String, Span)>,
     /// `import static` の（クラス名, メンバー名か `*`）
     static_imports: Vec<(String, String)>,
@@ -107,7 +109,8 @@ impl Parser {
     }
 
     pub fn new(tokens: Vec<Token>) -> Self {
-        let (tokens, annotation_errors) = strip_annotations(tokens);
+        let (mut tokens, annotation_errors) = strip_annotations(tokens);
+        rename_contextual_keywords(&mut tokens);
         let mut user_defined_types = std::collections::HashSet::new();
         for i in 0..tokens.len().saturating_sub(1) {
             if matches!(
@@ -127,7 +130,7 @@ impl Parser {
                 }
             }
         }
-        for (names, _) in crate::JAVA_LIBRARIES.iter().filter(|(names, _)| crate::uses_any(&tokens, names)) {
+        for (names, _) in crate::JAVA_LIBRARIES.iter().filter(|(names, _)| crate::uses_library(&tokens, names)) {
             for name in *names {
                 if user_defined_types.insert(name.to_string()) {
                     prelude_types.push(name);
@@ -180,6 +183,7 @@ impl Parser {
             anon_classes: Vec::new(),
             static_inits: Vec::new(),
             user_defined_types,
+            package_types: std::collections::HashSet::new(),
             unqualified_stdlib_refs: Vec::new(),
         }
     }
@@ -360,6 +364,7 @@ impl Parser {
                 let mut reported = std::collections::HashSet::new();
                 for (ref_name, span) in &self.unqualified_stdlib_refs {
                     if declared_top_level_names.iter().any(|d| d == ref_name)
+                        || self.package_types.contains(ref_name)
                         || classes.iter().any(|c| &c.name == ref_name)
                     {
                         continue;
@@ -2124,7 +2129,12 @@ impl Parser {
         }
 
         // Register user-defined class unless it's purely a static Main wrapper with no fields/ctors/instance methods
+        // main だけのクラスでも、`new Main()` と書いていればクラスとして扱う
+        let creates_itself = self.tokens.windows(2).any(|w| {
+            w[0].kind == TokenKind::KwNew && matches!(&w[1].kind, TokenKind::Ident(name) if *name == class_name)
+        });
         if !has_main
+            || creates_itself
             || !fields.is_empty()
             || !constructors.is_empty()
             || !class_methods.is_empty()
@@ -2554,6 +2564,20 @@ impl Parser {
         }
         self.expect(&TokenKind::RBrace, "'}'");
         Some(stmts)
+    }
+
+    /// ほかのファイルのクラスは、標準ライブラリの同じ名前のクラスより優先する（import したものを除く）
+    pub(crate) fn with_package_types(mut self, names: &std::collections::HashSet<String>) -> Self {
+        let mut imported = std::collections::HashSet::new();
+        for (i, _) in self.tokens.iter().enumerate().filter(|(_, t)| t.kind == TokenKind::KwImport) {
+            let end = self.tokens[i..].iter().position(|t| t.kind == TokenKind::Semicolon).unwrap_or(1);
+            if let TokenKind::Ident(name) = &self.tokens[i + end - 1].kind {
+                imported.insert(name.clone());
+            }
+        }
+        self.package_types = names.difference(&imported).cloned().collect();
+        self.user_defined_types.extend(self.package_types.iter().cloned());
+        self
     }
 
     pub fn with_file_index(mut self, index: usize) -> Self {
@@ -4053,6 +4077,8 @@ impl Parser {
                         }
                     }
                 }
+                // `Map.Entry<String, Long>::getValue`
+                TokenKind::Lt if self.is_type_args_before_method_ref() => self.skip_type_args(),
                 TokenKind::ColonColon => {
                     self.advance(); // '::'
                     let (method, method_span) = if self.peek_kind() == &TokenKind::KwNew {
@@ -4105,6 +4131,8 @@ impl Parser {
                         self.advance();
                         let name = match &expr.kind {
                             ExprKind::Ident(s) => s.clone(),
+                            // `java.io.IOException.class`・`Outer.Inner.class`
+                            ExprKind::FieldAccess { name, .. } => name.clone(),
                             _ => "Object".to_string(),
                         };
                         expr = Expr {
@@ -4229,6 +4257,31 @@ impl Parser {
             .iter()
             .find(|(class, member)| member == name || (member == "*" && has_static_member(class, name, is_call)))
             .map(|(class, _)| class.clone())
+    }
+
+    /// 今の位置が、`::` の前に書かれた型引数の始まりか
+    fn is_type_args_before_method_ref(&self) -> bool {
+        let (mut k, mut depth) = (0, 0);
+        loop {
+            match self.peek_kind_at(k) {
+                TokenKind::Lt => depth += 1,
+                TokenKind::Gt => depth -= 1,
+                TokenKind::Ident(_)
+                | TokenKind::Comma
+                | TokenKind::Dot
+                | TokenKind::Question
+                | TokenKind::KwExtends
+                | TokenKind::KwSuper
+                | TokenKind::LBracket
+                | TokenKind::RBracket => {}
+                kind if is_primitive_keyword(kind) => {}
+                _ => return false,
+            }
+            k += 1;
+            if depth == 0 {
+                return self.peek_kind_at(k) == &TokenKind::ColonColon;
+            }
+        }
     }
 
     fn parse_primary(&mut self) -> Option<Expr> {
@@ -5945,6 +5998,43 @@ fn redeclares_object_method(m: &MethodDecl) -> bool {
             ("toString" | "hashCode", []) => true,
             _ => false,
         }
+}
+
+/// `record`・`sealed`・`permits` は、宣言の中でだけキーワードになる。変数名などに使ったものは、名前にする
+fn rename_contextual_keywords(tokens: &mut [Token]) {
+    for i in 0..tokens.len() {
+        let next = |n: usize| tokens.get(i + n).map(|t| &t.kind);
+        let starts_type = |kind: Option<&TokenKind>| {
+            kind.is_some_and(|k| is_modifier(k) || matches!(k, TokenKind::KwClass | TokenKind::KwInterface))
+        };
+        let (name, is_keyword) = match tokens[i].kind {
+            TokenKind::KwRecord => {
+                let is_header = matches!(next(1), Some(TokenKind::Ident(_)))
+                    && matches!(next(2), Some(TokenKind::LParen | TokenKind::Lt));
+                ("record", is_header)
+            }
+            TokenKind::KwSealed => ("sealed", starts_type(next(1))),
+            TokenKind::KwPermits => ("permits", matches!(next(1), Some(TokenKind::Ident(_)))),
+            _ => continue,
+        };
+        if !is_keyword {
+            tokens[i].kind = TokenKind::Ident(name.to_string());
+        }
+    }
+}
+
+fn is_primitive_keyword(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::KwInt
+            | TokenKind::KwLong
+            | TokenKind::KwShort
+            | TokenKind::KwByte
+            | TokenKind::KwDouble
+            | TokenKind::KwFloat
+            | TokenKind::KwChar
+            | TokenKind::KwBoolean
+    )
 }
 
 /// record のすべての成分を、順に受け取るコンストラクタか

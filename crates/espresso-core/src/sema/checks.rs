@@ -51,6 +51,11 @@ fn standard_method(cls: &ClassDecl, name: &str, params: &[Type]) -> Option<(Stri
             ("AutoCloseable", "close", 0) | ("Callable", "call", 0) => &["Exception"],
             ("Closeable", "close", 0) => &["IOException"],
             ("Runnable", "run", 0) | ("Comparable", "compareTo", 1) => &[],
+            (_, "getMessage" | "getLocalizedMessage" | "getCause" | "printStackTrace", 0)
+                if is_builtin_exception_name(owner) =>
+            {
+                &[]
+            }
             _ if functional::method_of(owner) == Some((name, params.len())) => &[],
             _ => return None,
         };

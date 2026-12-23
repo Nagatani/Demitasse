@@ -1358,7 +1358,9 @@ impl Analyzer {
                             })
                         })
                         && mname != "compareTo"
-                        && !(mname == "getMessage" && self.exception_root(cid as u16).is_some())
+                        && !(matches!(mname.as_str(), "getMessage" | "getLocalizedMessage" | "getCause" | "printStackTrace")
+                            && minfo.params.is_empty()
+                            && self.exception_root(cid as u16).is_some())
                     {
                         let message = if is_anon_class_name(&program.classes[i].name) {
                             format!(
@@ -4490,10 +4492,10 @@ impl Analyzer {
                     }
                     if q == "DateTimeFormatter" {
                         let pat = match name.as_str() {
-                            "ISO_LOCAL_DATE" | "ISO_DATE" => Some("yyyy-MM-dd"),
+                            "ISO_LOCAL_DATE" | "ISO_DATE" => Some("\u{2}uuuu-MM-dd"),
                             "ISO_LOCAL_TIME" | "ISO_TIME" => Some("HH:mm:ss"),
-                            "ISO_LOCAL_DATE_TIME" | "ISO_DATE_TIME" => Some("yyyy-MM-dd'T'HH:mm:ss"),
-                            "BASIC_ISO_DATE" => Some("yyyyMMdd"),
+                            "ISO_LOCAL_DATE_TIME" | "ISO_DATE_TIME" => Some("\u{2}uuuu-MM-dd'T'HH:mm:ss"),
+                            "BASIC_ISO_DATE" => Some("\u{2}uuuuMMdd"),
                             _ => None,
                         };
                         if let Some(p) = pat {
@@ -12214,7 +12216,8 @@ impl Analyzer {
             "getMessage" | "getLocalizedMessage" if is_super => {
                 native("Exception::superGetMessage", vec![recv], Type::String)
             }
-            "getMessage" | "getLocalizedMessage" => native("Exception::getMessage", vec![recv], Type::String),
+            "getLocalizedMessage" => native("Exception::getLocalizedMessage", vec![recv], Type::String),
+            "getMessage" => native("Exception::getMessage", vec![recv], Type::String),
             "getCause" => native("Exception::getCause", vec![recv], Type::THROWABLE),
             "getClass" => native("Object::getClass", vec![recv], Type::Builtin(BuiltinClass::Class)),
             "toString" if is_super => native("Exception::superToString", vec![recv], Type::String),
@@ -12223,6 +12226,7 @@ impl Analyzer {
                 ty: Type::String,
                 line,
             },
+            "printStackTrace" if !is_super => native("Exception::printStackTrace", vec![recv], Type::Void),
             "printStackTrace" => {
                 let text = TypedExpr {
                     kind: TypedExprKind::ToString(Box::new(recv)),
@@ -13549,6 +13553,7 @@ impl Analyzer {
         }
 
         let is_static_target = match target {
+            [a] if type_ann_of_name(a).is_boxed_primitive() && method.ends_with("Value") => false,
             [a] if matches!(a.as_str(), "IO" | "Integer" | "Double" | "Long" | "Float" | "Character" | "Boolean" | "Short" | "Byte" | "Math" | "Arrays" | "Objects" | "Collections" | "UUID") => true,
             [a] if a == "String" && matches!(method, "valueOf" | "format" | "join") => true,
             [a, b] if a == "System" && (b == "out" || b == "err") => true,
@@ -13594,6 +13599,11 @@ impl Analyzer {
             } else {
                 let args: Vec<Expr> =
                     param_names.iter().map(|p| Expr { kind: ExprKind::Ident(p.clone()), span }).collect();
+                if matches!(class_name.as_str(), "StringBuilder" | "StringBuffer") {
+                    let init = args.into_iter().next().map(Box::new);
+                    let body = LambdaBody::Expr(Box::new(Expr { kind: ExprKind::NewStringBuilder { init }, span }));
+                    return self.analyze_lambda(&param_names, &[], &body, refined_expected, span);
+                }
                 if class_name.ends_with("[]") {
                     // `int[][]::new` は、いちばん外側の大きさだけを受け取る
                     let base = class_name.trim_end_matches("[]");
@@ -14501,6 +14511,7 @@ impl Analyzer {
             }
             (BuiltinClass::StringJoiner, "length") => Type::Int,
             (BuiltinClass::Class, "getName" | "getSimpleName") if args.is_empty() => Type::String,
+            (BuiltinClass::Class, "isInstance") if args.len() == 1 => Type::Boolean,
             (
                 BuiltinClass::BigDecimal,
                 "add" | "subtract" | "multiply" | "divide" | "remainder" | "pow" | "abs"

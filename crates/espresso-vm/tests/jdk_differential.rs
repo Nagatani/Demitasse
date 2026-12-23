@@ -19678,6 +19678,554 @@ class Main {
 "#,
         expected_output: "I1\nSs\nfalls\nd\n",
     },
+    PositiveCase {
+        name: "issue155_clsfq",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static class X{}
+    public static void main(String[] args) {
+        System.out.println(java.io.IOException.class.getName());
+        System.out.println(Map.Entry.class.getSimpleName());
+        System.out.println(Main.X.class.getSimpleName());
+    }
+}
+"#,
+        expected_output: "java.io.IOException\nEntry\nX\n",
+    },
+    PositiveCase {
+        name: "issue155_ctxkw",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class R{
+    int v;
+    void f(int x){
+        v=x;
+    }
+    public String toString(){
+        return "R"+v;
+    }
+}
+record Q(int record){
+}
+sealed interface S permits T1,T2{}
+final class T1 implements S{}
+non-sealed class T2 implements S{}
+sealed abstract class U permits V{}
+final class V extends U{}
+
+class Main {
+    static int rec(int record){
+        return record;
+    }
+    static void each(){
+        for(String record:List.of("b")) System.out.println(record);
+        System.out.println(Stream.of(1,2).filter(record->record>1).toList());
+    }
+    public static void main(String[] args) {
+        R record=new R();
+        record.f(3);
+        System.out.println(record.v);
+        record.v=4;
+        record.v++;
+        R r2=record;
+        System.out.println(record.v+r2.v);
+        System.out.println(record);
+        record=null;
+        int[] sealed={1};
+        sealed[0]=2;
+        int permits=1;
+        permits++;
+        System.out.println(sealed[0]+permits);
+        System.out.println(new Q(5).record()+rec(1));
+        for(Q q:List.of(new Q(1))){
+            var record1=q;
+        }
+        for(String record2:List.of("a")) System.out.println(record2);
+        Function<Integer,Integer> f=sealed1->sealed1+1;
+        System.out.println(f.apply(1));
+        List<Integer> l=Stream.of(1,2).filter(x->x>1).toList();
+        System.out.println(l);
+        S s=new T1();
+        record Lc(int a){}
+        System.out.println(new Lc(1)+""+(s instanceof T1));
+        each();
+    }
+}
+"#,
+        expected_output: "3\n10\nR5\n4\n6\na\n2\n[2]\nLc[a=1]true\nb\n[2]\n",
+    },
+    PositiveCase {
+        name: "issue155_date",
+        source: r#"
+import java.time.format.*;
+
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        LocalDate d=LocalDate.of(2026,4,1);
+        for(Locale l:new Locale[]{Locale.JAPANESE,Locale.ENGLISH,Locale.JAPAN,Locale.US}) System.out.println(d.format(DateTimeFormatter.ofPattern("yyyy年M月d日(E) EEEE MMM MMMM",l)));
+        LocalDateTime t=LocalDateTime.of(2026,4,5,15,7);
+        System.out.println(t.format(DateTimeFormatter.ofPattern("a h:mm E",Locale.JAPAN)));
+        System.out.println(t.format(DateTimeFormatter.ofPattern("h:mm a",Locale.ENGLISH)));
+        System.out.println(DateTimeFormatter.ofPattern("E").withLocale(Locale.JAPANESE).format(d));
+        DateTimeFormatter sm=DateTimeFormatter.ofPattern("yyyy/MM/dd"),st=DateTimeFormatter.ofPattern("uuuu/MM/dd").withResolverStyle(ResolverStyle.STRICT),yy=sm.withResolverStyle(ResolverStyle.STRICT);
+        try{
+            System.out.println(LocalDate.parse("2026/02/28",sm));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/02/28",st));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/02/28",yy));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/02/30",sm));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/02/30",st));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/02/30",yy));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2024/02/30",sm));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2024/02/30",st));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2024/02/30",yy));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/04/31",sm));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/04/31",st));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/04/31",yy));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/04/32",sm));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/04/32",st));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/04/32",yy));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/13/01",sm));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/13/01",st));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026/13/01",yy));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026-02-30"));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("2026-02-30",DateTimeFormatter.ISO_LOCAL_DATE));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            System.out.println(LocalDate.parse("20260228",DateTimeFormatter.BASIC_ISO_DATE));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        System.out.println(d.format(DateTimeFormatter.ISO_LOCAL_DATE));
+        try{
+            System.out.println(LocalDateTime.parse("2026-02-30T10:00"));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+    }
+}
+"#,
+        expected_output: "2026年4月1日(水) 水曜日 4月 4月\n2026年4月1日(Wed) Wednesday Apr April\n2026年4月1日(水) 水曜日 4月 4月\n2026年4月1日(Wed) Wednesday Apr April\n午後 3:07 日\n3:07 PM\n水\n2026-02-28\n2026-02-28\nDateTimeParseException\n2026-02-28\nDateTimeParseException\nDateTimeParseException\n2024-02-29\nDateTimeParseException\nDateTimeParseException\n2026-04-30\nDateTimeParseException\nDateTimeParseException\nDateTimeParseException\nDateTimeParseException\nDateTimeParseException\nDateTimeParseException\nDateTimeParseException\nDateTimeParseException\nDateTimeParseException\nDateTimeParseException\n2026-02-28\n2026-04-01\nDateTimeParseException\n",
+    },
+    PositiveCase {
+        name: "issue155_isinst",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+interface I{}
+class A implements I{}
+class B extends A{}
+class Ex extends IllegalStateException{}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(String.class.isInstance("a"));
+        System.out.println(Integer.class.isInstance("a"));
+        System.out.println(Object.class.isInstance(1));
+        System.out.println(Object.class.isInstance(null));
+        System.out.println(Number.class.isInstance(1.5));
+        System.out.println(A.class.isInstance(new B()));
+        System.out.println(B.class.isInstance(new A()));
+        System.out.println(I.class.isInstance(new B()));
+        System.out.println(Exception.class.isInstance(new IllegalStateException()));
+        System.out.println(RuntimeException.class.isInstance(new Ex()));
+        System.out.println(Error.class.isInstance(new Ex()));
+        System.out.println(Ex.class.isInstance(new Ex()));
+        Class<? extends Exception> k=java.io.IOException.class;
+        System.out.println(k.isInstance(new java.io.FileNotFoundException("x")));
+        System.out.println(k.isInstance(new RuntimeException()));
+    }
+}
+"#,
+        expected_output: "true\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue155_logger",
+        source: r#"
+import java.util.logging.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    private static final Logger LG=Logger.getLogger(Main.class.getName());
+    public static void main(String[] args) {
+        Logger root=Logger.getLogger("");
+        for(Handler h:root.getHandlers()) root.removeHandler(h);
+        root.addHandler(new Handler(){
+            @Override public void publish(LogRecord r){
+                if(!isLoggable(r)) return;
+                System.out.println("["+r.getLevel()+"] "+r.getMessage()+" "+r.getLoggerName()+" "+r.getThrown());
+            }
+            @Override public void flush(){}
+            @Override public void close(){}
+        });
+        LG.info("i");
+        LG.warning("w");
+        LG.severe("s");
+        LG.fine("f");
+        LG.log(Level.WARNING,"x",new RuntimeException("e"));
+        LG.log(Level.INFO,"y");
+        LG.setLevel(Level.WARNING);
+        LG.info("no");
+        LG.warning("yes");
+        System.out.println(LG.isLoggable(Level.INFO));
+        System.out.println(LG.getName());
+        System.out.println(LG.getLevel());
+        System.out.println(Logger.getLogger("a")==Logger.getLogger("a"));
+        System.out.println(Level.INFO.intValue());
+        System.out.println(LG==Logger.getLogger(Main.class.getName()));
+        LG.setUseParentHandlers(false);
+        LG.severe("none");
+    }
+}
+"#,
+        expected_output: "[INFO] i Main null\n[WARNING] w Main null\n[SEVERE] s Main null\n[WARNING] x Main java.lang.RuntimeException: e\n[INFO] y Main null\n[WARNING] yes Main null\nfalse\nMain\nWARNING\ntrue\n800\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue155_logname",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum Level{
+    LOW,HIGH }
+class Logger{
+    void log(Level l,String s){
+        System.out.println(l+s);
+    }
+}
+record Handler(){}
+
+class Main {
+    public static void main(String[] args) {
+        Logger l=new Logger();
+        l.log(Level.HIGH,"m");
+        System.out.println(new Handler());
+    }
+}
+"#,
+        expected_output: "HIGHm\nHandler[]\n",
+    },
+    PositiveCase {
+        name: "issue155_main_new",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    class In{
+        int n;
+    }
+    static class St{
+        int v=4;
+    }
+    public static void main(String[] args) {
+        Main m=new Main();
+        Main.In i=m.new In();
+        i.n++;
+        System.out.println(i.n+new St().v);
+        System.out.println(new Main().new In().n);
+    }
+}
+"#,
+        expected_output: "5\n0\n",
+    },
+    PositiveCase {
+        name: "issue155_mref",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Function<String,StringBuilder> f=StringBuilder::new;
+        Supplier<StringBuilder> s=StringBuilder::new;
+        System.out.println(f.apply("abc").reverse());
+        System.out.println(s.get().append(1));
+        List<Integer> l=List.of(1,2,3);
+        System.out.println(l.stream().mapToLong(Integer::longValue).sum());
+        System.out.println(l.stream().mapToDouble(Integer::doubleValue).sum());
+        System.out.println(Stream.of(1.5,2.5).mapToInt(Double::intValue).sum());
+        System.out.println(l.stream().mapToInt(Integer::intValue).sum());
+        System.out.println(Stream.of(1L,2L).mapToInt(Long::intValue).sum());
+        System.out.println(l.stream().map(Integer::valueOf).toList());
+        Map<String,Long> m=new TreeMap<>(Map.of("a",1L,"b",5L));
+        System.out.println(m.entrySet().stream().max(Comparator.comparingLong(Map.Entry<String,Long>::getValue)).get().getKey());
+        System.out.println(m.entrySet().stream().map(Map.Entry<String,Long>::getKey).toList());
+        Supplier<List<String>> q=ArrayList<String>::new;
+        System.out.println(q.get());
+        int a=1,b=2,c=3;
+        System.out.println(a<b);
+        System.out.println((a<b)==(c>b));
+    }
+}
+"#,
+        expected_output: "cba\n1\n6\n6.0\n3\n6\n3\n[1, 2, 3]\nb\n[a, b]\n[]\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue155_pst",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Ag extends Exception{
+    Ag(String m){
+        super(m);
+    }
+    @Override public void printStackTrace(){
+        System.out.println("custom "+getMessage());
+        super.printStackTrace();
+    }
+    @Override public Throwable getCause(){
+        return new Error("c");
+    }
+    @Override public String getLocalizedMessage(){
+        return "loc";
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        try{
+            throw new Ag("m");
+        }catch(Ag e){
+            e.printStackTrace();
+        }
+        try{
+            throw new Ag("m");
+        }catch(Exception e){
+            e.printStackTrace();
+            System.out.println(e.getCause()+" "+e.getLocalizedMessage()+" "+e);
+        }
+        Throwable t=new Ag("q");
+        t.printStackTrace();
+        new Exception("plain").printStackTrace();
+    }
+}
+"#,
+        expected_output: "custom m\ncustom m\njava.lang.Error: c loc Ag: loc\ncustom q\n",
+    },
+    PositiveCase {
+        name: "issue155_rec_str",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+enum C{
+    A("x"),B("y"){
+        public String toString(){
+            return "bb";
+        }
+    };
+    final String s;
+    C(String s){
+        this.s=s;
+    }
+}
+record M(int a){
+    public String toString(){
+        return a+"円";
+    }
+}
+class K{
+    public String toString(){
+        return "K!";
+    }
+}
+class Bad{
+    public String toString(){
+        throw new IllegalStateException("x");
+    }
+}
+record R(String n,C c,M m,List<C> l,Optional<M> o,K k,M z,double d){}
+record N(M m,N n){}
+record G<T>(T t){}
+
+class Main {
+    public static void main(String[] args) {
+        R r=new R("p",C.A,new M(3),List.of(C.B),Optional.of(new M(1)),new K(),null,1.5);
+        System.out.println(r);
+        System.out.println(""+r);
+        System.out.println(r.toString());
+        System.out.println(String.valueOf(r));
+        System.out.println(List.of(r));
+        System.out.println(Map.of(1,r));
+        System.out.println(new N(r.m(),new N(null,null)));
+        System.out.println(new G<>(new M(2)));
+        System.out.printf("%s %s%n",r,new G<>(C.A));
+        StringBuilder b=new StringBuilder();
+        b.append(new G<>(new K()));
+        System.out.println(b);
+        try{
+            System.out.println(new G<>(new Bad()));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+    }
+}
+"#,
+        expected_output: "R[n=p, c=A, m=3円, l=[bb], o=Optional[1円], k=K!, z=null, d=1.5]\nR[n=p, c=A, m=3円, l=[bb], o=Optional[1円], k=K!, z=null, d=1.5]\nR[n=p, c=A, m=3円, l=[bb], o=Optional[1円], k=K!, z=null, d=1.5]\nR[n=p, c=A, m=3円, l=[bb], o=Optional[1円], k=K!, z=null, d=1.5]\n[R[n=p, c=A, m=3円, l=[bb], o=Optional[1円], k=K!, z=null, d=1.5]]\n{1=R[n=p, c=A, m=3円, l=[bb], o=Optional[1円], k=K!, z=null, d=1.5]}\nN[m=3円, n=N[m=null, n=null]]\nG[t=2円]\nR[n=p, c=A, m=3円, l=[bb], o=Optional[1円], k=K!, z=null, d=1.5] G[t=A]\nG[t=K!]\nIllegalStateException\n",
+    },
+    PositiveCase {
+        name: "issue155_retry",
+        source: r#"
+import java.util.concurrent.Callable;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static int n;
+    static <V> V run(Callable<V> c,Class<? extends Exception> k) throws Exception{
+        for(int i=0;i<5;i++){
+            try{
+                return c.call();
+            }catch(Exception e){
+                if(!k.isInstance(e)) throw e;
+                System.out.println(e.getMessage());
+            }
+        }
+        return null;
+    }
+    public static void main(String[] args) {
+        try{
+            System.out.println(run(()->{
+                if(++n<3) throw new java.io.IOException("x"+n);
+                return "ok"+n;
+            },java.io.IOException.class));
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+        try{
+            run(()->{
+                throw new IllegalStateException("q");
+            },java.io.IOException.class);
+        }catch(Exception e){
+            System.out.println(e.getClass().getSimpleName());
+        }
+    }
+}
+"#,
+        expected_output: "x1\nx2\nok3\nIllegalStateException\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -30288,6 +30836,253 @@ import java.time.*;
 class Main {
     public static void main(String[] args) {
         yield 1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_dow",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        DayOfWeek2 d=null;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_exw",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class A extends Exception{
+    String getMessage(){
+        return "";
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_exw2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class A extends Exception{
+    public String getMessage() throws java.io.IOException{
+        return "";
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_hnd",
+        source: r#"
+import java.util.logging.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Handler h=new Handler(){
+            public void publish(LogRecord r){}
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_isi",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=String.class.isInstance("a");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_kw1",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int sealed=1;
+        int sealed=2;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_kw2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        record Q{}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_lg",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Logger l=null;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_lg2",
+        source: r#"
+import java.util.logging.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Logger l=new Logger("x");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_lg3",
+        source: r#"
+import java.util.logging.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Logger.getLogger("x").info(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_mr1",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Function<Integer,StringBuilder> f=StringBuilder::foo;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_mr2",
+        source: r#"
+import java.util.stream.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Stream.of("a").mapToLong(Integer::longValue).sum();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_mr3",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Function<Map.Entry<String,Long>,String> f=Map.Entry<String,Long>::getValue;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_pst2",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class A{
+    @Override public void printStackTrace(){}
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue155_pst3",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class A extends Exception{
+    @Override void printStackTrace(){}
+}
+
+class Main {
+    public static void main(String[] args) {
     }
 }
 "#,

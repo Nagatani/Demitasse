@@ -4811,7 +4811,13 @@ impl Vm {
             }
             return Ok(Value::Null);
         }
+        if name == "Exception::getLocalizedMessage" {
+            return self.localized_message(args.first().unwrap_or(&Value::Null), line);
+        }
         if name == "Exception::getCause" {
+            if let Some(result) = self.call_override(args.first(), "getCause()", line) {
+                return result;
+            }
             return match args.first() {
                 Some(Value::Object { fields, .. }) => Ok(fields.borrow().get(1).cloned().unwrap_or(Value::Null)),
                 Some(Value::Exception { cause: Some(c), .. }) => Ok((**c).clone()),
@@ -4835,6 +4841,13 @@ impl Vm {
         }
         if name == "Exception::getMessage" {
             return self.throwable_message(args.first().unwrap_or(&Value::Null), line);
+        }
+        if name == "Exception::printStackTrace" {
+            if let Some(result) = self.call_override(args.first(), "printStackTrace()", line) {
+                return result;
+            }
+            let text = self.format_element_with_tostring(args.first().unwrap_or(&Value::Null), line)?;
+            return self.call_native("System.err::println", &[Value::str(text)], line);
         }
         if name == "Exception::superToString" {
             return match args.first() {
@@ -4874,6 +4887,10 @@ impl Vm {
             match name {
                 "Class::getName" => return Ok(Value::str(class.clone())),
                 "Class::getSimpleName" => return Ok(Value::str(simple_class_name(class))),
+                "Class::isInstance" => {
+                    let class = class.clone();
+                    return Ok(Value::Bool(args.get(1).is_some_and(|v| self.is_instance_of_name(v, &class))));
+                }
                 "Class::getSuperclass" => {
                     let parent = self.superclass_name(class);
                     let class = |name| Value::Native(crate::value::NativeValue::Class(name));
@@ -5884,16 +5901,69 @@ impl Vm {
         }
     }
 
+    /// 自作のクラスが `key`（`getCause()` など）をオーバーライドしていれば、それを呼ぶ
+    fn call_override(&mut self, value: Option<&Value>, key: &str, line: u32) -> Option<Result<Value, VmOutcome>> {
+        let Some(value @ Value::Object { class_id, .. }) = value else { return None };
+        let func_id = self.find_vtable_method(*class_id, key)?;
+        let closure = ClosureValue::Function { func_id, captures: Vec::new() };
+        Some(self.call_closure_sync(&closure, vec![value.clone()], line))
+    }
+
+    fn localized_message(&mut self, value: &Value, line: u32) -> Result<Value, VmOutcome> {
+        match self.call_override(Some(value), "getLocalizedMessage()", line) {
+            Some(result) => result,
+            None => self.throwable_message(value, line),
+        }
+    }
+
     /// `Throwable.toString()`：「クラス名: メッセージ」
     fn throwable_to_string(&mut self, val: &Value, line: u32) -> Result<String, VmOutcome> {
         let Value::Object { class_id, .. } = val else {
             return Ok(self.format_value(val));
         };
         let name = self.program.classes[*class_id as usize].jvm_name.clone();
-        Ok(match self.throwable_message(val, line)? {
+        Ok(match self.localized_message(val, line)? {
             Value::Null => name,
             m => format!("{}: {}", name, m.to_java_string()),
         })
+    }
+
+    /// `Class.isInstance()`。`target` は `java.lang.String` のような名前
+    fn is_instance_of_name(&self, value: &Value, target: &str) -> bool {
+        if matches!(value, Value::Null) {
+            return false;
+        }
+        if target == "java.lang.Object" {
+            return true;
+        }
+        let simple = simple_class_name(target);
+        let mut queue = Vec::new();
+        match value {
+            Value::Object { class_id, .. } => queue.push(*class_id),
+            Value::Exception { ex_type, .. } => return espresso_core::exceptions::is_subtype(ex_type, &simple),
+            _ => {}
+        }
+        while let Some(meta) = queue.pop().and_then(|id| self.program.classes.get(id as usize)) {
+            let inherits = |root: &String| espresso_core::exceptions::is_subtype(root, &simple);
+            if meta.jvm_name == target || meta.super_exception.as_ref().is_some_and(inherits) {
+                return true;
+            }
+            queue.extend(meta.parent.iter().chain(&meta.interfaces));
+        }
+        let class = self.class_name_of(value);
+        let is_number = |name: &str| {
+            matches!(simple_class_name(name).as_str(), "Integer" | "Long" | "Double" | "Float" | "Short" | "Byte" | "BigDecimal" | "BigInteger")
+        };
+        class == target
+            || match target {
+                "java.lang.Number" => is_number(&class),
+                "java.lang.CharSequence" => class == "java.lang.String",
+                "java.lang.Comparable" => is_number(&class) || matches!(class.as_str(), "java.lang.String" | "java.lang.Character" | "java.lang.Boolean"),
+                "java.util.List" | "java.util.Collection" => matches!(value, Value::List(_)),
+                "java.util.Set" => matches!(value, Value::Set(_)),
+                "java.util.Map" => matches!(value, Value::Map(_)),
+                _ => false,
+            }
     }
 
     /// `Class.getSuperclass()`。`Object` とインターフェースには親クラスがない
@@ -6216,7 +6286,7 @@ impl Vm {
 
     fn format_element_with_tostring(&mut self, val: &Value, line: u32) -> Result<String, VmOutcome> {
         match val {
-            Value::Object { class_id, .. } => {
+            Value::Object { class_id, fields } => {
                 if let Some(fid) = self.find_vtable_method(*class_id, "toString()") {
                     let closure = ClosureValue::Function {
                         func_id: fid,
@@ -6228,7 +6298,17 @@ impl Vm {
                 if self.is_user_exception(*class_id) {
                     return self.throwable_to_string(val, line);
                 }
-                Ok(self.format_value(val))
+                let record = self.program.classes.get(*class_id as usize).filter(|meta| meta.is_record);
+                let Some((name, field_names)) = record.map(|meta| (meta.name.clone(), meta.field_names.clone())) else {
+                    return Ok(self.format_value(val));
+                };
+                // 成分に自作の toString() があれば、それを使う
+                let values = fields.borrow().clone();
+                let mut parts = Vec::with_capacity(field_names.len());
+                for (field, value) in field_names.iter().zip(&values) {
+                    parts.push(format!("{field}={}", self.format_element_with_tostring(value, line)?));
+                }
+                Ok(format!("{name}[{}]", parts.join(", ")))
             }
             Value::List(rc) => {
                 let elems = rc.borrow().clone();
