@@ -328,6 +328,7 @@
 .copyOf A,i|A,i,R
 .copyOfRange A,i,i|A,i,i,R
 .deepEquals A,A
+.deepHashCode A
 .deepToString A
 .equals A,A|A,A,R|A,i,i,A,i,i|A,i,i,A,i,i,R
 .fill A,*|A,b|A,c|A,d|A,f|A,i|A,i,i,*|A,i,i,b|A,i,i,c|A,i,i,d|A,i,i,f|A,i,i,i|A,i,i,j|A,i,i,s|A,i,i,z|A,j|A,s|A,z
@@ -433,10 +434,12 @@
 #minus R|j,R
 #minusHours j
 #minusMinutes j
+#minusNanos j
 #minusSeconds j
 #plus R|j,R
 #plusHours j
 #plusMinutes j
+#plusNanos j
 #plusSeconds j
 #range R
 #toSecondOfDay
@@ -471,6 +474,7 @@
 #minusHours j
 #minusMinutes j
 #minusMonths j
+#minusNanos j
 #minusSeconds j
 #minusWeeks j
 #minusYears j
@@ -479,6 +483,7 @@
 #plusHours j
 #plusMinutes j
 #plusMonths j
+#plusNanos j
 #plusSeconds j
 #plusWeeks j
 #plusYears j
@@ -510,18 +515,29 @@
 #minusHours j
 #minusMillis j
 #minusMinutes j
+#minusNanos j
 #minusSeconds j
+#multipliedBy j
+#negated
 #plus R|j,R
 #plusDays j
 #plusHours j
 #plusMillis j
 #plusMinutes j
+#plusNanos j
 #plusSeconds j
 #toDays
+#toDaysPart
 #toHours
+#toHoursPart
 #toMillis
+#toMillisPart
 #toMinutes
+#toMinutesPart
+#toNanos
+#toNanosPart
 #toSeconds
+#toSecondsPart
 #toString
 .between R,R
 .of j,R
@@ -545,11 +561,15 @@
 #minusDays j
 #minusMonths j
 #minusYears j
+#multipliedBy i
+#negated
+#normalized
 #plus R
 #plusDays j
 #plusMonths j
 #plusYears j
 #toString
+#toTotalMonths
 .between LocalDate,LocalDate
 .of i,i,i
 .ofDays i
@@ -569,9 +589,11 @@
 #isBefore R
 #minus R|j,R
 #minusMillis j
+#minusNanos j
 #minusSeconds j
 #plus R|j,R
 #plusMillis j
+#plusNanos j
 #plusSeconds j
 #range R
 #toEpochMilli
@@ -592,6 +614,7 @@
 #hashCode
 #minus j
 #name
+#ordinal
 #plus j
 #range R
 #toString
@@ -609,6 +632,7 @@
 #length z
 #minus j
 #name
+#ordinal
 #plus j
 #range R
 #toString
@@ -689,6 +713,7 @@
 #getDeclaringClass
 #hashCode
 #name
+#ordinal
 #toString
 .valueOf R,S|S
 .values

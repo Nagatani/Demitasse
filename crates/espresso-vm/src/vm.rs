@@ -4954,6 +4954,18 @@ impl Vm {
                 Some(v) => Ok(Value::Native(crate::value::NativeValue::Class(self.class_name_of(v)))),
             };
         }
+        if name == "String::formatArray" {
+            let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
+            let items = match args.get(1) {
+                Some(Value::Array(items)) => items.borrow().clone(),
+                _ => vec![Value::Null],
+            };
+            let items = self.printf_args(&items, line)?;
+            return match format_java_printf(&fmt, &items, |v| self.format_value(v)) {
+                Ok(text) => Ok(Value::str(text)),
+                Err((_, ex_type, msg)) => self.raise_exception(ex_type, msg, line).map_or(Ok(Value::Null), Err),
+            };
+        }
         if let Some(Value::Str(s)) = args.first().filter(|_| name == "Class::of") {
             return Ok(Value::Native(crate::value::NativeValue::Class(s.to_string())));
         }
@@ -4964,6 +4976,16 @@ impl Vm {
                 "Class::isInstance" => {
                     let class = class.clone();
                     return Ok(Value::Bool(args.get(1).is_some_and(|v| self.is_instance_of_name(v, &class))));
+                }
+                "Class::cast" => {
+                    let class = class.clone();
+                    let value = args.get(1).cloned().unwrap_or(Value::Null);
+                    if matches!(value, Value::Null) || self.is_instance_of_name(&value, &class) {
+                        return Ok(value);
+                    }
+                    let message = format!("Cannot cast {} to {class}", self.class_name_of(&value));
+                    let outcome = self.raise_exception("ClassCastException", message, line);
+                    return outcome.map_or(Ok(Value::Null), Err);
                 }
                 "Class::getSuperclass" => {
                     let parent = self.superclass_name(class);
@@ -5682,6 +5704,10 @@ impl Vm {
             _ => None,
         };
         let val = contents.as_ref().unwrap_or(val);
+        // ラムダ式は、どのインターフェースのものかを覚えていないので、インターフェースへのキャストはすべて許す
+        if let (Value::Closure(_), TypeTag::Class(cid), true) = (val, tag, allow_null) {
+            return self.program.classes.get(cid as usize).is_some_and(|c| c.is_interface);
+        }
         match tag {
             TypeTag::Object => true,
             TypeTag::Number => match val {

@@ -724,6 +724,10 @@ pub(crate) fn dispatch_util(
         "Exception::addSuppressed" | "Exception::getSuppressed" | "Exception::initCause" => {
             throwable_state(vm, name, args, line)
         }
+        "Arrays::deepHashCode" => match args.first() {
+            Some(array @ Value::Array(_)) => Some(deep_hash(vm, array, line).map(Value::Int)),
+            _ => Some(Ok(Value::Int(0))),
+        },
         "Arrays::hashCode" => match args.first() {
             Some(Value::Array(items)) => {
                 let items = items.borrow().clone();
@@ -2556,4 +2560,10 @@ fn heap_remove(vm: &mut Vm, queue: &Queue, i: usize, line: u32) -> Result<Value,
     }
     queue.borrow_mut().items = items;
     Ok(removed)
+}
+
+fn deep_hash(vm: &mut Vm, value: &Value, line: u32) -> Result<i32, VmOutcome> {
+    let Value::Array(items) = value else { return vm.combined_hash(0, std::slice::from_ref(value), line) };
+    let items = items.borrow().clone();
+    items.iter().try_fold(1i32, |h, item| Ok(h.wrapping_mul(31).wrapping_add(deep_hash(vm, item, line)?)))
 }

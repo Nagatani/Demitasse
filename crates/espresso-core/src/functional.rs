@@ -155,15 +155,35 @@ fn signature(interface: &str, args: &[TypeAnn]) -> Option<(TypeAnn, Vec<TypeAnn>
     Some((ret, params))
 }
 
-/// 標準の関数型インターフェースを継承したインターフェースに、受け継いだ抽象メソッドを書き加える
+/// `cls` か、その親クラスが、引数の数が同じメソッドを宣言しているか
+fn declares(classes: &[ClassDecl], cls: &ClassDecl, name: &str, arity: usize) -> bool {
+    let mut current = Some(cls);
+    for _ in 0..64 {
+        let Some(c) = current else { return false };
+        if c.methods.iter().any(|m| m.name == name && m.params.len() == arity) {
+            return true;
+        }
+        current = c.super_class.as_ref().and_then(|s| classes.iter().find(|o| &o.name == s));
+    }
+    false
+}
+
+/// 標準の関数型インターフェースを継承したインターフェース・抽象クラス・enum に、受け継いだ抽象メソッドを書き加える
 pub fn inherit_methods(classes: &mut [ClassDecl]) {
     let names: Vec<String> = classes.iter().map(|c| c.name.clone()).collect();
-    for cls in classes.iter_mut().filter(|c| c.is_interface) {
-        for parent in cls.interfaces.iter().filter(|p| !names.contains(p)) {
-            let Some((name, arity)) = method_of(parent) else { continue };
-            if cls.methods.iter().any(|m| m.name == name && m.params.len() == arity) {
-                continue;
-            }
+    let inherits = |c: &ClassDecl| {
+        c.is_interface || c.is_abstract || (c.is_enum && classes.iter().any(|o| o.super_class.as_ref() == Some(&c.name)))
+    };
+    let missing: Vec<Vec<bool>> = classes
+        .iter()
+        .map(|c| {
+            let lacks = |p: &String| method_of(p).is_some_and(|(name, arity)| !declares(classes, c, name, arity));
+            c.interfaces.iter().map(|p| inherits(c) && lacks(p)).collect()
+        })
+        .collect();
+    for (cls, missing) in classes.iter_mut().zip(missing) {
+        for (parent, _) in cls.interfaces.iter().zip(missing).filter(|(p, missing)| *missing && !names.contains(p)) {
+            let Some((name, _)) = method_of(parent) else { continue };
             let args = cls.super_args.iter().find(|(n, _)| n == parent).map_or(&[][..], |(_, a)| a);
             let Some((ret, params)) = signature(parent, args) else { continue };
             let param = |(i, ty): (usize, TypeAnn)| Param {
