@@ -12,6 +12,7 @@ use crate::types::{push_class_name, qualified_name, reset_tables, BuiltinClass, 
 mod closures;
 mod flow;
 mod boxing;
+mod assign;
 mod checks;
 mod collections;
 mod generics;
@@ -550,6 +551,14 @@ pub struct Analyzer {
     max_slot: u16,
     current_return_type: Type,
     read_only_vars: HashSet<(usize, u32, u32)>,
+    /// そのような型で宣言した static フィールド（番号）・フィールド（クラス, 名前）・メソッドの戻り値（関数番号）
+    read_only_globals: HashSet<u16>,
+    read_only_fields: HashSet<(u16, String)>,
+    read_only_funcs: HashSet<u16>,
+    /// 解析中の catch の変数。`throw e` で投げ直す例外は、try の中で起きたものに限られる
+    catch_params: Vec<String>,
+    /// `Callable` を使っている（`Supplier` と同じ型として扱うので、ラムダ式の中で投げてよい例外が決まらない）
+    uses_callable: bool,
     /// コンストラクタから、その中の `this(...)` が呼ぶコンストラクタへの対応
     ctor_calls: HashMap<u16, (u16, Span)>,
     current_ctor: u16,
@@ -657,6 +666,11 @@ impl Analyzer {
             max_slot: 0,
             current_return_type: Type::Void,
             read_only_vars: HashSet::new(),
+            read_only_globals: HashSet::new(),
+            read_only_fields: HashSet::new(),
+            read_only_funcs: HashSet::new(),
+            catch_params: Vec::new(),
+            uses_callable: false,
             ctor_calls: HashMap::new(),
             current_ctor: 0,
             prologue_of: None,
@@ -714,6 +728,7 @@ impl Analyzer {
     pub fn analyze(mut self, program: &Program) -> Result<TypedProgram, Vec<Diagnostic>> {
         self.is_compact_source = program.is_compact_source;
         self.has_prelude = program.has_prelude;
+        self.uses_callable = program.uses_callable;
         self.local_classes = program.local_classes.iter().cloned().collect();
         self.read_only_vars = program.read_only_vars.iter().map(|s| (s.start, s.line, s.column)).collect();
         reset_tables();
@@ -943,6 +958,9 @@ impl Analyzer {
             }
             self.note_invariant_params(func_id, &method.params);
             self.note_return_width(func_id, &method.return_type);
+            if self.is_read_only_span(method.span) {
+                self.read_only_funcs.insert(func_id);
+            }
             self.pop_type_params();
             if method.return_type.dims == 0 && method.return_type.base.is_primitive() {
                 self.primitive_funcs.insert(func_id);
@@ -1085,6 +1103,9 @@ impl Analyzer {
                     let slot = self.next_global_slot;
                     self.next_global_slot += 1;
                     self.note_global_width(slot, &f.ty, f.is_final);
+                    if self.is_read_only_span(f.span) {
+                        self.read_only_globals.insert(slot);
+                    }
                     if let Some(kind) = ArrayKind::of(&f.ty) {
                         self.global_arrays.insert(slot, kind);
                     }
@@ -1127,6 +1148,9 @@ impl Analyzer {
                     }
                 } else {
                     let is_boxed = f.ty.dims == 0 && f.ty.base.is_boxed_primitive();
+                    if self.is_read_only_span(f.span) {
+                        self.read_only_fields.insert((i as u16, f.name.clone()));
+                    }
                     if let Some(kind) = ArrayKind::of(&f.ty) {
                         self.field_arrays.insert((i as u16, f.name.clone()), kind);
                     }
@@ -1159,6 +1183,9 @@ impl Analyzer {
                 }
                 self.note_invariant_params(mid, &m.params);
                 self.note_return_width(mid, &m.return_type);
+                if self.is_read_only_span(m.span) {
+                    self.read_only_funcs.insert(mid);
+                }
                 self.pop_type_params();
                 if m.return_type.dims == 0 && m.return_type.base.is_primitive() {
                     self.primitive_funcs.insert(mid);
@@ -1291,13 +1318,14 @@ impl Analyzer {
                         && mname != "compareTo"
                         && !(mname == "getMessage" && self.exception_root(cid as u16).is_some())
                     {
-                        self.error(
+                        let message = if is_anon_class_name(&program.classes[i].name) {
                             format!(
-                                "@Override が指定されたメソッド '{}' は親クラスまたはインターフェースに存在しません",
-                                mname
-                            ),
-                            *span,
-                        );
+                                "メソッド '{mname}' は、親クラスまたはインターフェースに存在しません（@Override を付けたメソッドや、<> を使った匿名クラスの private でないメソッドには、オーバーライドするメソッドが必要です）"
+                            )
+                        } else {
+                            format!("@Override が指定されたメソッド '{mname}' は親クラスまたはインターフェースに存在しません")
+                        };
+                        self.error(message, *span);
                     }
                     for bk in generic_bridge_keys {
                         vtable_by_key.insert(bk, (mname.clone(), minfo.clone()));
@@ -1700,6 +1728,9 @@ impl Analyzer {
             })
             .collect();
 
+        if self.diagnostics.is_empty() {
+            self.diagnostics = assign::check(program);
+        }
         if self.diagnostics.is_empty() {
             Ok(TypedProgram {
                 functions: typed_functions,
@@ -2363,10 +2394,12 @@ impl Analyzer {
                 }
                 if let (TypeAnn::Var, Some(e)) = (&ty.base, &typed_init) {
                     let width = self.int_width_of(e);
+                    let is_read_only = self.is_read_only(e);
                     let kind = init.as_ref().and_then(|raw| self.inferred_array_kind(raw, e));
                     if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
                         v.int_width = width;
                         v.array_kind = kind;
+                        v.is_read_only = is_read_only;
                     }
                 }
                 let is_constant_type = ty.dims == 0 && (ty.base.is_primitive() || resolved_ty == Type::String);
@@ -2460,7 +2493,6 @@ impl Analyzer {
                 let tb = Box::new(self.analyze_stmt(body));
                 let breaks = self.loop_break_inits.pop().unwrap_or_default();
                 self.loop_depth -= 1;
-                self.check_final_in_loop(&pre_init, &tb, stmt.span);
                 self.pop_scope();
                 self.restore_initialized(&pre_init);
                 if is_const_true && !breaks.is_empty() {
@@ -2480,13 +2512,19 @@ impl Analyzer {
                 self.loop_depth -= 1;
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "do-while 文の条件");
-                if !matches!(tc.kind, TypedExprKind::BoolLit(false)) {
-                    self.check_final_in_loop(&pre_init, &tb, stmt.span);
-                }
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
                 self.pop_scope();
                 if breaks.is_empty() {
                     self.show_vars(when_false);
+                } else {
+                    // 条件が false になって終わるときと、break で抜けるとき
+                    let mut ends = breaks;
+                    let reaches_cond = stmt_completes(&tb) || flow::has_continue(&tb);
+                    if reaches_cond && !matches!(tc.kind, TypedExprKind::BoolLit(true)) {
+                        ends.push(self.snapshot_initialized());
+                    }
+                    self.restore_initialized(&pre_init);
+                    self.apply_intersection_initialized(&ends);
                 }
                 TypedStmtKind::DoWhile { body: tb, cond: tc }
             }
@@ -2513,7 +2551,6 @@ impl Analyzer {
                 let tb = Box::new(self.analyze_stmt(body));
                 let breaks = self.loop_break_inits.pop().unwrap_or_default();
                 self.loop_depth -= 1;
-                self.check_final_in_loop(&pre_init, &tb, stmt.span);
                 self.restore_initialized(&pre_init);
                 if is_const_true && !breaks.is_empty() {
                     self.apply_intersection_initialized(&breaks);
@@ -2618,7 +2655,6 @@ impl Analyzer {
                 self.loop_depth += 1;
                 let tb = Box::new(self.analyze_stmt(body));
                 self.loop_depth -= 1;
-                self.check_final_in_loop(&pre_init, &tb, stmt.span);
                 self.pop_scope();
                 self.restore_initialized(&pre_init);
                 self.next_slot -= 3;
@@ -2933,10 +2969,12 @@ impl Analyzer {
                     self.restore_initialized(&before);
                     self.push_scope();
                     let var_slot = self.declare_var(&c.var_name, var_ty, false, true, c.span);
+                    self.catch_params.push(c.var_name.clone());
                     let mut typed_body = Vec::with_capacity(c.body.len());
                     for s in &c.body {
                         typed_body.push(self.analyze_stmt(s));
                     }
+                    self.catch_params.pop();
                     self.pop_scope();
                     let after_catch = self.snapshot_initialized();
                     self.mark_maybe_assigned(&after_catch);
@@ -2981,14 +3019,13 @@ impl Analyzer {
             }
             StmtKind::Throw(expr) => {
                 let value = self.analyze_expr(expr);
-                if matches!(value.ty, Type::Exception(_)) && !matches!(expr.kind, ExprKind::NewObject { .. }) {
-                    // 変数の中身の型は分からないので、どの例外もありうるとみなす
+                let is_rethrow = matches!(&expr.kind, ExprKind::Ident(n) if n.starts_with("__") || self.catch_params.contains(n));
+                if is_rethrow && matches!(value.ty, Type::Exception(_)) {
+                    // try の中でどの例外が起きたかまでは調べない
                     self.note_thrown("Throwable");
-                }
-                if let ExprKind::NewObject { class_name, .. } = &expr.kind {
+                } else if let ExprKind::NewObject { class_name, .. } = &expr.kind {
                     self.check_thrown_exception(class_name, stmt.span);
-                } else if let Type::Class(cid) = value.ty {
-                    let name = self.classes[cid as usize].name.clone();
+                } else if let Some(name) = self.exception_name(value.ty) {
                     self.check_thrown_exception(&name, stmt.span);
                 }
                 if !self.is_throwable_type(value.ty) && !matches!(value.ty, Type::Null | Type::Any | Type::Error) {
@@ -3103,7 +3140,6 @@ impl Analyzer {
         // 深く入れ子になりやすい式は、スタックを多く使う analyze_expr_inner を通さない
         let te = match &expr.kind {
             ExprKind::MethodCall { target, name, args } => {
-                self.check_read_only(target.as_deref(), name, args, expr.span);
                 let call = self.analyze_method_call(target.as_deref(), name, args, expected, expr.span);
                 self.check_ambiguous(args, expr.span);
                 self.check_lambda_args(name, &call);
@@ -3458,6 +3494,8 @@ impl Analyzer {
                             ty: Type::Object,
                             line,
                         },
+                        // `(T) e` は、実行時には何も調べない
+                        (Type::Exception(_) | Type::Class(_), Type::Any) => TypedExpr { kind: ti.kind, ty: Type::Any, line },
                         _ => {
                             self.error(
                                 format!(
@@ -6058,6 +6096,7 @@ impl Analyzer {
                             let typed_args = self.analyze_call_args(args, &candidates, 0);
                             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                             if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+                                self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
                                 let mut final_args = Vec::with_capacity(1 + typed_args.len());
                                 let this_slot = self.resolve_this_slot(span);
                                 final_args.push(TypedExpr {
@@ -6113,9 +6152,7 @@ impl Analyzer {
                             let typed_args = self.analyze_call_args(args, &candidates, 0);
                             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                             if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
-                                for ex in &minfo.throws {
-                        self.check_thrown_exception(ex, span);
-                    }
+                                self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
                     let mut final_args = Vec::with_capacity(typed_args.len());
                                 for (i, a) in typed_args.into_iter().enumerate() {
                                     let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
@@ -6867,9 +6904,7 @@ impl Analyzer {
                             return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                         }
                     };
-                    for ex in &minfo.throws {
-                        self.check_thrown_exception(ex, span);
-                    }
+                    self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
                     let checked = self.coerce_call_args(
                         minfo.func_id,
                         typed_args,
@@ -7007,9 +7042,7 @@ impl Analyzer {
                             return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                         }
                     };
-                    for ex in &minfo.throws {
-                        self.check_thrown_exception(ex, span);
-                    }
+                    self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
                     let checked = self.coerce_call_args(
                         minfo.func_id,
                         typed_args,
@@ -7113,6 +7146,7 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
             };
+            self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, Some(cid)), &arg_types, span);
             let this_slot = self.resolve_this_slot(span);
             let mut call_args = vec![TypedExpr {
                 kind: TypedExprKind::LocalGet(this_slot),
@@ -7170,6 +7204,7 @@ impl Analyzer {
                 "removeAllElements" => "clear",
                 _ => name,
             };
+            self.check_read_only(target_expr, &tt, name, args, span);
             if let Some(call) = self.analyze_library_instance(&tt, name, args, span) {
                 return call;
             }
@@ -7907,9 +7942,7 @@ impl Analyzer {
                 let typed_args = self.analyze_call_args(args, &candidates, 0);
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
                 if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
-                    for ex in &minfo.throws {
-                        self.check_thrown_exception(ex, span);
-                    }
+                    self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
                     let mut final_args = Vec::with_capacity(typed_args.len());
                     for (i, a) in typed_args.into_iter().enumerate() {
                         let target_ty = minfo.params.get(i).copied().unwrap_or(Type::Any);
@@ -8008,9 +8041,7 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                 }
             };
-            for ex in &minfo.throws {
-                self.check_thrown_exception(ex, span);
-            }
+            self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, Some(cid)), &arg_types, span);
             self.check_invariance(minfo.func_id, &minfo.params, &typed_args, span);
             let checked = self.coerce_call_args(
                 minfo.func_id,
@@ -8045,9 +8076,7 @@ impl Analyzer {
         if let Some(candidates) = self.find_static_methods(cid, name) {
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
             if let Some(m) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
-                for ex in &m.throws {
-                    self.check_thrown_exception(ex, span);
-                }
+                self.check_call_throws(&m.throws, &m.generic, (m.func_id, None), &arg_types, span);
                 let ctx = format!("メソッド '{}' の引数", name);
                 let args = self.coerce_call_args(m.func_id, typed_args, raw_args, &m.params, m.is_varargs, &ctx, line);
                 return TypedExpr {
@@ -10082,7 +10111,13 @@ impl Analyzer {
             "orElseThrow" => {
                 let mut cargs = vec![receiver];
                 if let Some(a0) = raw_args.first() {
-                    cargs.push(self.analyze_expr_with_expected(a0, Some(Type::Supplier(ElemType::Object))));
+                    let supplier = self.analyze_expr_with_expected(a0, Some(Type::Supplier(ElemType::Object)));
+                    if let Type::Supplier(e) = supplier.ty {
+                        if let Some(name) = self.exception_name(e.to_type()) {
+                            self.check_thrown_exception(&name, span);
+                        }
+                    }
+                    cargs.push(supplier);
                 }
                 TypedExpr {
                     kind: TypedExprKind::CallNative {
@@ -11568,9 +11603,7 @@ impl Analyzer {
             }
         };
 
-        for ex in &sig.throws {
-            self.check_thrown_exception(ex, span);
-        }
+        self.check_call_throws(&sig.throws, &sig.generic, (sig.id, None), &arg_types, span);
 
         self.check_invariance(sig.id, &sig.params, &typed_args, span);
         let checked_args = self.coerce_call_args(
@@ -12190,13 +12223,28 @@ impl Analyzer {
         }
     }
 
+    /// `throws E` の E のような、呼び出しごとに決まる型パラメータか
+    fn is_thrown_type_param(&self, name: &str) -> bool {
+        !is_builtin_exception_name(name)
+            && !self.class_name_to_id.contains_key(name)
+            && !name.ends_with("Exception")
+            && !name.ends_with("Error")
+    }
+
+    /// 例外の型なら、そのクラスの名前
+    fn exception_name(&self, ty: Type) -> Option<String> {
+        match ty {
+            Type::Exception(i) => Some(exceptions::BUILTIN_EXCEPTIONS[i as usize].name.to_string()),
+            Type::Class(cid) if self.exception_root(cid).is_some() => {
+                Some(self.classes[self.origin(cid) as usize].name.clone())
+            }
+            _ => None,
+        }
+    }
+
     fn check_thrown_exception(&mut self, ex_name: &str, span: Span) {
-        // `throws E` の E は、呼び出しごとに決まる型パラメータなので、どの例外もありうるとみなす
-        let is_type_param = !is_builtin_exception_name(ex_name)
-            && !self.class_name_to_id.contains_key(ex_name)
-            && !ex_name.ends_with("Exception")
-            && !ex_name.ends_with("Error");
-        if is_type_param {
+        // 型が分からない型パラメータなら、どの例外もありうるとみなす
+        if self.is_thrown_type_param(ex_name) {
             self.note_thrown("Throwable");
             return;
         }
@@ -12885,6 +12933,7 @@ impl Analyzer {
         if self.next_slot > self.max_slot {
             self.max_slot = self.next_slot;
         }
+        let is_read_only = self.is_read_only_span(span);
         if let Some(current) = self.scopes.last_mut() {
             current.insert(
                 name.to_string(),
@@ -12905,7 +12954,7 @@ impl Analyzer {
                     maybe_assigned: false,
                     constant: None,
                     int_width: 0,
-                    is_read_only: self.read_only_vars.contains(&(span.start, span.line, span.column)),
+                    is_read_only,
                 },
             );
         }
@@ -13170,6 +13219,8 @@ impl Analyzer {
         let saved_loop = self.loop_depth;
         let saved_labels = std::mem::take(&mut self.labels);
         let saved_switch = self.switch_depth;
+        let lambda_throws = self.lambda_throws(expected);
+        let saved_handled = lambda_throws.map(|t| std::mem::replace(&mut self.handled_exceptions, vec![t]));
 
         let is_class = std::mem::take(&mut self.next_lambda_is_class);
         let takes_primitive = std::mem::take(&mut self.next_lambda_takes_primitive);
@@ -13269,6 +13320,9 @@ impl Analyzer {
         self.loop_depth = saved_loop;
         self.labels = saved_labels;
         self.switch_depth = saved_switch;
+        if let Some(handled) = saved_handled {
+            self.handled_exceptions = handled;
+        }
 
         let func_id = self.next_func_id;
         self.next_func_id += 1;

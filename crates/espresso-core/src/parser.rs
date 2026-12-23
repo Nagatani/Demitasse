@@ -358,6 +358,7 @@ impl Parser {
                 local_classes: self.local_classes,
                 read_only_vars: self.read_only_vars,
                 has_prelude: false,
+                uses_callable: false,
                 static_inits: self.static_inits,
                 methods,
                 classes,
@@ -2211,6 +2212,9 @@ impl Parser {
         is_override: bool,
         allow_abstract: bool,
     ) -> Option<MethodDecl> {
+        if self.type_is_read_only {
+            self.read_only_vars.push(span);
+        }
         if !self.expect(&TokenKind::LParen, "'('") {
             return None;
         }
@@ -2266,6 +2270,9 @@ impl Parser {
         out: &mut Vec<FieldDecl>,
     ) {
         let has_wildcard = self.type_has_wildcard;
+        if self.type_is_read_only {
+            self.read_only_vars.push(span);
+        }
         let mut next = Some((name, span));
         while let Some((name, name_span)) = next.take() {
             let mut var_ty = ty.clone();
@@ -4332,6 +4339,7 @@ impl Parser {
                 | TypeAnn::Consumer
                 | TypeAnn::Supplier
         ) {
+            let is_diamond = self.peek_kind() == &TokenKind::Lt && self.peek_kind_at(1) == &TokenKind::Gt;
             if self.peek_kind() == &TokenKind::Lt {
                 self.skip_type_args();
             }
@@ -4339,7 +4347,8 @@ impl Parser {
                 let _ = self.parse_arg_list()?;
             }
             if self.peek_kind() == &TokenKind::LBrace {
-                let (fields, methods) = self.parse_anon_body()?;
+                let (fields, mut methods) = self.parse_anon_body()?;
+                require_overrides(is_diamond, &mut methods);
                 // フィールドや補助メソッドを持つものは、ラムダにはできない
                 if !fields.is_empty() || methods.len() != 1 {
                     let name = match base {
@@ -4390,6 +4399,7 @@ impl Parser {
         // Object construction: `new ClassName<...>(args...)` or anonymous class `new ClassName(args...) { ... }`
         if let TypeAnn::Named(ref class_name) = base {
             let mut type_args = Vec::new();
+            let is_diamond = self.peek_kind() == &TokenKind::Lt && self.peek_kind_at(1) == &TokenKind::Gt;
             if self.peek_kind() == &TokenKind::Lt {
                 self.advance();
                 while !self.is_eof() && self.peek_kind() != &TokenKind::Gt {
@@ -4404,7 +4414,8 @@ impl Parser {
             if self.peek_kind() == &TokenKind::LParen {
                 let args = self.parse_arg_list()?;
                 if self.peek_kind() == &TokenKind::LBrace {
-                    let (fields, methods) = self.parse_anon_body()?;
+                    let (fields, mut methods) = self.parse_anon_body()?;
+                    require_overrides(is_diamond, &mut methods);
                     return Some(self.push_anon_class(class_name, type_args, args, fields, methods, start));
                 }
                 let end = self.prev_span();
@@ -4497,11 +4508,13 @@ impl Parser {
         let span = start.merge(self.prev_span());
         let name = format!("__Anon_{}_{}", self.file_index, self.anon_classes.len());
         let outer_type_params = self.type_scope[self.visible_from..].to_vec();
+        let is_interface = matches!(base, "Comparable" | "AutoCloseable" | "Closeable" | "Cloneable" | "Serializable")
+            && !self.user_defined_types.contains(base);
         self.anon_classes.push(ClassDecl {
             name: name.clone(),
             type_params: Vec::new(),
-            super_class: Some(base.to_string()).filter(|b| b != "Object"),
-            interfaces: Vec::new(),
+            super_class: Some(base.to_string()).filter(|b| b != "Object" && !is_interface),
+            interfaces: if is_interface { vec![base.to_string()] } else { Vec::new() },
             super_args: vec![(base.to_string(), type_args)],
             is_record: false,
             is_enum: false,
@@ -5305,7 +5318,7 @@ impl Parser {
             self.advance(); // '<'
             if self.peek_kind() != &TokenKind::Gt {
                 loop {
-                    is_read_only = type_args.is_empty()
+                    is_read_only |= (type_args.is_empty() || base == TypeAnn::Map)
                         && self.peek_kind() == &TokenKind::Question
                         && self.peek_kind_at(1) != &TokenKind::KwSuper;
                     let arg = self.parse_type_arg()?;
@@ -5617,6 +5630,75 @@ fn closing_try(body: Vec<Stmt>, name: &str, span: Span, id: &str) -> Vec<Stmt> {
         }
     }
     stmts
+}
+
+/// `<>` を使った匿名クラスには、オーバーライドするメソッドと private なメソッドしか書けない（JLS 15.9.5）
+fn require_overrides(is_diamond: bool, methods: &mut [MethodDecl]) {
+    for m in methods.iter_mut().filter(|m| is_diamond && m.access != Access::Private && !m.is_static) {
+        m.is_override = true;
+    }
+}
+
+/// 型の宣言の中身を順に見て、`private` な入れ子の型を外側のクラスの外から使っている場所を探す。
+/// 入れ子の型は名前だけで区別しているので、構文解析のあとでは調べられない
+#[derive(Default)]
+pub struct PrivateTypes {
+    /// （一番外側の型, すぐ外側の型, 名前）
+    declared: Vec<(String, String, String)>,
+    /// `Outer.In` と書かれた場所（ファイル, 書かれた場所の一番外側の型, `Outer`, `In`, 位置）
+    used: Vec<(usize, String, String, String, Span)>,
+}
+
+impl PrivateTypes {
+    pub fn add_file(&mut self, file: usize, tokens: &[Token]) {
+        // 開いている `{` ごとの、型の名前（型の本体でなければ `None`）
+        let mut blocks: Vec<Option<String>> = Vec::new();
+        let mut pending: Option<String> = None;
+        for (i, token) in tokens.iter().enumerate() {
+            let after_dot = i > 0 && tokens[i - 1].kind == TokenKind::Dot;
+            match &token.kind {
+                TokenKind::KwClass | TokenKind::KwInterface | TokenKind::KwEnum | TokenKind::KwRecord if !after_dot => {
+                    let Some(TokenKind::Ident(name)) = tokens.get(i + 1).map(|t| &t.kind) else { continue };
+                    let modifiers = tokens[..i].iter().rev().take_while(|t| is_modifier(&t.kind));
+                    let mut outer = blocks.iter().flatten();
+                    if let Some(host) = outer.next().filter(|_| modifiers.clone().any(|t| t.kind == TokenKind::KwPrivate)) {
+                        let parent = outer.next_back().unwrap_or(host);
+                        self.declared.push((host.clone(), parent.clone(), name.clone()));
+                    }
+                    pending = Some(name.clone());
+                }
+                TokenKind::LBrace => blocks.push(pending.take()),
+                TokenKind::RBrace => {
+                    blocks.pop();
+                }
+                TokenKind::Ident(name) if after_dot && i > 1 => {
+                    if let TokenKind::Ident(outer) = &tokens[i - 2].kind {
+                        // 型の `extends` などは、その型の中とみなす
+                        let host = blocks.iter().flatten().next().or(pending.as_ref()).cloned().unwrap_or_default();
+                        self.used.push((file, host, outer.clone(), name.clone(), token.span));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.declared.extend(other.declared);
+        self.used.extend(other.used);
+    }
+
+    /// 使えない場所で使っているもの（ファイル, エラー）
+    pub fn errors(&self) -> Vec<(usize, Diagnostic)> {
+        let check = |(file, host, outer, name, span): &(usize, String, String, String, Span)| {
+            let hidden = self.declared.iter().find(|(_, o, n)| o == outer && n == name)?;
+            (&hidden.0 != host).then(|| {
+                let message = format!("'{outer}.{name}' は private なので、'{}' の外からは使えません", hidden.0);
+                (*file, Diagnostic::type_err(message, *span))
+            })
+        };
+        self.used.iter().filter_map(check).collect()
+    }
 }
 
 /// 動作に影響しないアノテーションと `@interface` の宣言を取り除く。

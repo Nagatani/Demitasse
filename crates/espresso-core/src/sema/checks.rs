@@ -123,6 +123,65 @@ impl Analyzer {
     }
 
     /// `throws` に書けるのは例外だけ
+    /// メソッドの `throws` に書かれた検査例外が、処理されているか。
+    /// `throws E` の E は、引数や、レシーバーの型引数から決める
+    pub(super) fn check_call_throws(
+        &mut self,
+        throws: &[String],
+        generic: &Option<Rc<GenericSig>>,
+        (func_id, receiver): (u16, Option<u16>),
+        arg_types: &[Type],
+        span: Span,
+    ) {
+        for ex in throws {
+            if !self.is_thrown_type_param(ex) {
+                self.check_thrown_exception(ex, span);
+                continue;
+            }
+            let inferred = generic.as_ref().and_then(|g| self.infer_type_param(g, ex, arg_types));
+            let class_arg = || {
+                let (arg, bound) = self.class_type_arg(receiver?, func_id, ex)?;
+                match self.exception_name(arg) {
+                    Some(name) => Some(name),
+                    // 自分のクラスの中では、E のまま投げられる
+                    None if self.lookup_type_param(ex).is_some() && !self.is_exception_handled(ex) => bound,
+                    None => None,
+                }
+            };
+            let thrown = inferred.and_then(|ty| self.exception_name(ty)).or_else(class_arg);
+            self.check_thrown_exception(thrown.as_ref().unwrap_or(ex), span);
+        }
+    }
+
+    /// `target` に代入するラムダ式の中で、投げてよい検査例外。決まらなければ `None`
+    pub(super) fn lambda_throws(&self, target: Option<Type>) -> Option<Vec<String>> {
+        match target? {
+            Type::Supplier(_) if self.uses_callable => Some(vec!["Exception".to_string()]),
+            Type::Class(cid) => {
+                let mut methods = self.classes[cid as usize].methods.values().flatten();
+                let method = methods.find(|m| m.is_abstract)?;
+                let thrown = |ex: &String| {
+                    if !self.is_thrown_type_param(ex) {
+                        return Some(ex.clone());
+                    }
+                    self.exception_name(self.class_type_arg(cid, method.func_id, ex)?.0)
+                };
+                method.throws.iter().map(thrown).collect()
+            }
+            Type::Any | Type::Object | Type::Error => None,
+            _ => Some(Vec::new()),
+        }
+    }
+
+    /// メソッド `func_id` を宣言したクラスの型パラメータ `name` に、`receiver` で当てはめた型と、その上限
+    fn class_type_arg(&self, receiver: u16, func_id: u16, name: &str) -> Option<(Type, Option<String>)> {
+        self.ancestors(receiver).into_iter().find_map(|c| {
+            let (index, bound) = self.generic_decls.get(&c)?.type_param_of(func_id, name)?;
+            let args = self.type_args_as(receiver, c)?;
+            Some((args.get(index).copied().unwrap_or(Type::Any), bound))
+        })
+    }
+
     fn check_throws(&mut self, throws: &[String], span: Span) {
         for name in throws {
             let is_other_class = match self.class_name_to_id.get(name) {
@@ -178,22 +237,6 @@ impl Analyzer {
         }
     }
 
-    /// ループの2回目以降にもう一度代入することになる、final 変数への代入
-    pub(super) fn check_final_in_loop(&mut self, before: &[HashMap<String, bool>], body: &TypedStmt, span: Span) {
-        if !flow::stmt_completes(body) {
-            return;
-        }
-        let mut names: Vec<String> = Vec::new();
-        for (scope, snap) in self.scopes.iter().zip(before) {
-            let assigned = scope.iter().filter(|(n, v)| v.is_final && v.initialized && snap.get(*n) == Some(&false));
-            names.extend(assigned.map(|(n, _)| n.trim_start_matches(BLANK_FIELD).to_string()));
-        }
-        names.sort();
-        for name in names {
-            self.error(format!("final 変数 '{name}' に、ループの中で繰り返し代入される可能性があります"), span);
-        }
-    }
-
     /// `case` に書けるのは定数だけ
     pub(super) fn check_case_constant(&mut self, label: &TypedExpr, span: Span) {
         if self.is_not_constant(label) {
@@ -245,14 +288,49 @@ impl Analyzer {
         }
     }
 
-    /// `List<? extends Number>` 型の変数には、null 以外を追加できない
-    pub(super) fn check_read_only(&mut self, target: Option<&Expr>, method: &str, args: &[Expr], span: Span) {
-        let Some(ExprKind::Ident(name)) = target.map(|t| &t.kind) else { return };
-        let adds = matches!(method, "add" | "addFirst" | "addLast" | "offer" | "push" | "set");
-        let is_null = args.last().is_none_or(|a| matches!(a.kind, ExprKind::NullLit));
-        let is_read_only = self.lookup_var(name).is_some_and(|v| v.is_read_only && !matches!(v.ty, Type::Class(_)));
-        if adds && !is_null && is_read_only {
-            self.error(format!("'{name}' の型引数は ? なので、要素の型が決まらず {method} は使えません"), span);
+    pub(super) fn is_read_only_span(&self, span: Span) -> bool {
+        self.read_only_vars.contains(&(span.start, span.line, span.column))
+    }
+
+    /// `List<? extends Number>` のように、要素の型が決まらない型で宣言した変数・フィールド・戻り値か
+    pub(super) fn is_read_only(&self, value: &TypedExpr) -> bool {
+        match &value.kind {
+            TypedExprKind::LocalGet(slot) => {
+                self.scopes.iter().flat_map(|s| s.values()).any(|v| v.slot == *slot && v.is_read_only)
+            }
+            TypedExprKind::GlobalGet(slot) => self.read_only_globals.contains(slot),
+            TypedExprKind::GetField { target, field_idx } => {
+                let Type::Class(cid) = target.ty else { return false };
+                let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx);
+                field.is_some_and(|f| self.read_only_fields.contains(&(f.owner, f.name.clone())))
+            }
+            TypedExprKind::CallUser { func_id, .. } => self.read_only_funcs.contains(func_id),
+            TypedExprKind::CallVirtual { receiver, method_name, .. } => {
+                let Type::Class(cid) = receiver.ty else { return false };
+                let mut methods = self.classes[cid as usize].methods.values().flatten();
+                methods.any(|m| &m.key == method_name && self.read_only_funcs.contains(&m.func_id))
+            }
+            _ => false,
+        }
+    }
+
+    /// `List<? extends Number>` 型の値には、null 以外を追加できない
+    pub(super) fn check_read_only(&mut self, raw: &Expr, value: &TypedExpr, method: &str, args: &[Expr], span: Span) {
+        let is_null = |a: &Expr| matches!(a.kind, ExprKind::NullLit);
+        let adds = match value.ty {
+            Type::Map(_, _) => matches!(method, "put" | "putIfAbsent" | "replace") && !args.iter().any(is_null),
+            Type::Class(_) => false,
+            _ => {
+                matches!(method, "add" | "addFirst" | "addLast" | "offer" | "push" | "set")
+                    && args.last().is_some_and(|a| !is_null(a))
+            }
+        };
+        if adds && self.is_read_only(value) {
+            let shown = match &raw.kind {
+                ExprKind::Ident(name) => format!("'{name}'"),
+                _ => "この値".to_string(),
+            };
+            self.error(format!("{shown} の型引数は ? なので、要素の型が決まらず {method} は使えません"), span);
         }
     }
 
@@ -350,6 +428,10 @@ impl Analyzer {
 
     /// `m` が宣言する検査例外のうち、`allowed` に含まれないもの
     fn extra_throw(&self, m: &ClassMethodInfo, allowed: &[String]) -> Option<String> {
+        // `throws E` をオーバーライドするときは、E に当てはめた例外を書ける
+        if allowed.iter().any(|a| self.is_thrown_type_param(a)) {
+            return None;
+        }
         let is_extra = |ex: &&String| {
             self.is_checked_exception(ex) && !allowed.iter().any(|a| self.exception_is_subtype_of(ex, a))
         };

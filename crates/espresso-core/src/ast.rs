@@ -14,6 +14,7 @@ pub struct Program {
     pub read_only_vars: Vec<Span>,
     /// `Iterable` と `Iterator` の宣言（`prelude.java`）を加えた
     pub has_prelude: bool,
+    pub uses_callable: bool,
 }
 
 #[derive(Debug, Clone)]

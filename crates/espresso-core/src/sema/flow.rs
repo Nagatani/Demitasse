@@ -58,7 +58,7 @@ fn breaks_out(stmt: &TypedStmt, label: Option<&String>, nested: bool) -> bool {
     })
 }
 
-fn has_continue(stmt: &TypedStmt) -> bool {
+pub(super) fn has_continue(stmt: &TypedStmt) -> bool {
     any_jump(stmt, false, &|s, _| matches!(s.kind, TypedStmtKind::Continue(_)))
 }
 

@@ -799,6 +799,15 @@ impl Analyzer {
     }
 
     /// ジェネリックメソッドの戻り値の型を、実引数の型から求める
+    /// メソッドの型パラメータ `name` を、引数の型から決める
+    pub(super) fn infer_type_param(&self, g: &GenericSig, name: &str, arg_types: &[Type]) -> Option<Type> {
+        let mut bindings = Bindings::new();
+        for (r, &t) in g.params.iter().zip(arg_types) {
+            self.infer_from_ref(g, r, t, &mut bindings);
+        }
+        bindings.get(name).copied()
+    }
+
     pub(super) fn infer_return_type(
         &mut self,
         generic: &Option<Rc<GenericSig>>,

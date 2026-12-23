@@ -59,6 +59,15 @@ impl GenericDecl {
     }
 }
 
+impl GenericDecl {
+    /// メソッド `func_id` を宣言したクラスなら、型パラメータ `name` の位置と上限
+    pub(super) fn type_param_of(&self, func_id: u16, name: &str) -> Option<(usize, Option<String>)> {
+        self.methods.iter().find(|m| m.0 == func_id)?;
+        let index = self.type_params.iter().position(|(n, _)| n == name)?;
+        Some((index, self.type_params[index].1.clone()))
+    }
+}
+
 impl Analyzer {
     pub(super) fn origin(&self, cid: u16) -> u16 {
         self.classes[cid as usize].origin

@@ -77,8 +77,10 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         local_classes: Vec::new(),
         read_only_vars: Vec::new(),
         has_prelude: false,
+        uses_callable: false,
     };
     let mut has_atomic = false;
+    let mut private_types = parser::PrivateTypes::default();
     let mut all_errors = Vec::new();
     let multi = files.len() > 1;
 
@@ -96,9 +98,17 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
             }
         };
         merged.has_prelude |= uses_prelude(&tokens);
+        merged.uses_callable |=
+            tokens.iter().any(|t| matches!(&t.kind, lexer::TokenKind::Ident(name) if name == "Callable"));
         has_atomic |= uses_atomic(&tokens);
+        let mut names = parser::PrivateTypes::default();
+        names.add_file(index, &tokens);
         match Parser::new(tokens).with_file_index(index).parse_program() {
             Ok(prog) => {
+                // compact source file では、すべての型が同じクラスの中にある
+                if !prog.is_compact_source {
+                    private_types.merge(names);
+                }
                 if let Some(filename) = filename_opt {
                     let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
                     let stem = base.strip_suffix(".java").unwrap_or(base);
@@ -134,6 +144,12 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         }
     }
 
+    for (index, error) in private_types.errors() {
+        all_errors.push(match files[index].0.filter(|_| multi) {
+            Some(f) => error.with_file(f),
+            None => error,
+        });
+    }
     if !all_errors.is_empty() {
         return Err(all_errors);
     }
