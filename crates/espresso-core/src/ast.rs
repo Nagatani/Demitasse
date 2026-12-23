@@ -12,6 +12,8 @@ pub struct Program {
     pub local_classes: Vec<String>,
     /// `List<? extends Number>` のように、要素を追加できない型で宣言した変数の位置
     pub read_only_vars: Vec<Span>,
+    /// `@FunctionalInterface` を付けたインターフェースの名前
+    pub functional_types: Vec<String>,
     /// `Iterable` と `Iterator` の宣言（`prelude.java`）を加えた
     pub has_prelude: bool,
     pub uses_callable: bool,

@@ -18889,6 +18889,795 @@ class Main {
 "#,
         expected_output: "e1\n6\n0\n[]\n0\n[4]\n{}\nfalse\n",
     },
+    PositiveCase {
+        name: "issue151_cmp",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+interface I1{}
+enum E implements I1{
+    A,B}
+class P1{}
+class P2 extends P1{}
+
+class Main {
+    static <T extends P1> boolean g(T a,P2 b){
+        return a==b;
+    }
+    public static void main(String[] args) {
+        E e=E.A;
+        Object o=e;
+        I1 i=e;
+        System.out.println((e==E.A)+" "+(o==E.A)+" "+(i==E.A)+" "+(e!=E.B)+" "+(e==null));
+        P1 p=new P1();
+        P2 q=new P2();
+        P1 r=q;
+        System.out.println((p==q)+" "+(r==q));
+        I1 z=null;
+        System.out.println(z==p);
+        System.out.println(g(q,q));
+        if(q instanceof P2 w && w==r) System.out.println("w");
+    }
+}
+"#,
+        expected_output: "true true true true false\nfalse true\nfalse\ntrue\nw\n",
+    },
+    PositiveCase {
+        name: "issue151_decl",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        boolean a=true;
+        if(a){
+            int x=1;
+            System.out.println(x);
+        } else {
+            int y;
+        }
+        if(a) a=false;
+        else ;
+        for(int i=0,j=5;i<j;i++,j--) System.out.println(i+j);
+        var p=1;
+        var q=2;
+        int s=1,t=2;
+        l: for(;;){
+            break l;
+        } while(a) {
+            class Z{}
+        }
+        do {
+            int u=3;
+            System.out.println(u);
+        } while(a);
+        for(var e:List.of(1)) System.out.println(e);
+        System.out.println(p+q+s+t);
+    }
+}
+"#,
+        expected_output: "1\n5\n5\n5\n3\n1\n6\n",
+    },
+    PositiveCase {
+        name: "issue151_enumc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum E{
+    A(1),B;
+    final int v;
+    private E(int v){
+        this.v=v;
+    }
+    E(){
+        this(9);
+    }
+}
+interface I{
+    private int p(){
+        return 3;
+    }
+    private static int q(){
+        return 4;
+    }
+    default int d(){
+        return p();
+    }
+    static void s(){
+        System.out.println(q());
+    }
+}
+class Gx<T>{
+    static class Ex extends Exception{}
+}
+class M1 implements Comparable<M1>,I{
+    public int compareTo(M1 o){
+        return 0;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(E.A.v+E.B.v);
+        I.s();
+        System.out.println(new I(){}
+        .d());
+    }
+}
+"#,
+        expected_output: "10\n4\n3\n",
+    },
+    PositiveCase {
+        name: "issue151_enumc2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum Op{
+    ADD("+"){
+        int ap(int x){
+            return x+n;
+        }
+    },NEG{
+        int ap(int x){
+            return -x;
+        }
+    },MUL("*",5){
+        int ap(int x){
+            return x*n;
+        }
+    };
+    final String s;
+    final int n;
+    Op(){
+        this("neg");
+        System.out.println("d");
+    }
+    Op(String s){
+        this(s,s.length());
+    }
+    Op(String s,int n){
+        this.s=s;
+        this.n=n;
+    }
+    abstract int ap(int x);
+}
+enum Lv{
+    LO,HI(5),V(1,2,3);
+    int v=7;
+    Lv(){
+    }
+    Lv(int x){
+        v=x;
+    }
+    Lv(int... x){
+        v+=x.length;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        for(Op o:Op.values()) System.out.println(o+" "+o.s+" "+o.n+" "+o.ap(3)+" "+o.ordinal()+" "+o.getDeclaringClass().getSimpleName());
+        System.out.println(Lv.valueOf("HI").v+Lv.LO.v+Lv.V.v+" "+Lv.HI.compareTo(Lv.LO));
+    }
+}
+"#,
+        expected_output: "d\nADD + 1 4 0 Op\nNEG neg 3 -3 1 Op\nMUL * 5 15 2 Op\n22 1\n",
+    },
+    PositiveCase {
+        name: "issue151_fi",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+@FunctionalInterface interface F1{
+    int ap(int x);
+    default int tw(int x){
+        return ap(ap(x));
+    }
+    static void z(){}
+    boolean equals(Object o);
+    String toString();
+    private void p(){}
+}
+@FunctionalInterface interface F2<T>{
+    int go(T t);
+}
+@FunctionalInterface interface F3 extends Runnable{}
+@FunctionalInterface interface Cmp extends Comparator<Integer>{}
+interface Ba{
+    int v();
+}
+@FunctionalInterface interface F4 extends Ba{}
+@FunctionalInterface interface F5 extends Ba{
+    int v();
+}
+
+class Main {
+    public static void main(String[] args) {
+        F1 f=x->x+1;
+        System.out.println(f.ap(1)+" "+f.tw(2));
+        F2<String> g=String::length;
+        System.out.println(g.go("abc"));
+        F3 h=()->System.out.println("h");
+        h.run();
+        F4 j=()->5;
+        System.out.println(j.v());
+    }
+}
+"#,
+        expected_output: "2 4\n3\nh\n5\n",
+    },
+    PositiveCase {
+        name: "issue151_fi_obj",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+interface F{
+    int ap(int x);
+    boolean equals(Object o);
+    String toString();
+    int hashCode();
+}
+class Im implements F{
+    public int ap(int x){
+        return 0;
+    }
+    public String toString(){
+        return "Im";
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        F f=new Im();
+        F g=x->x;
+        System.out.println(f.equals(f)+" "+f+" "+(f.hashCode()==f.hashCode())+" "+g.ap(1)+" "+g.equals(f));
+        List<F> l=List.of(f,g);
+        System.out.println(l.contains(g)+" "+l.indexOf(g));
+    }
+}
+"#,
+        expected_output: "true Im true 1 false\ntrue 1\n",
+    },
+    PositiveCase {
+        name: "issue151_gen",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Box<T>{
+    T v;
+    Box(T v){
+        this.v=v;
+    }
+    boolean same(T o){
+        return o instanceof T t && t.equals(v);
+    }
+    static class Ex extends RuntimeException{
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        List<?>[] a=new List<?>[2];
+        List<String>[] b=new List[2];
+        b[0]=List.of("x");
+        Map<?,?>[] m=new Map<?,?>[1];
+        Box<?>[] c=new Box<?>[3];
+        System.out.println(a.length+b[0].get(0)+m.length+c.length);
+        List<List<?>> l=new ArrayList<List<?>>();
+        l.add(List.of(1));
+        Map<String,List<? extends Number>> mm=new HashMap<String,List<? extends Number>>();
+        mm.put("k",List.of(1));
+        Box<Class<?>> bx=new Box<Class<?>>(String.class);
+        System.out.println(l+""+mm+bx.v+Box.class.getSimpleName());
+        Object o="s";
+        System.out.println(o instanceof Box<?>);
+        System.out.println(new Box<>("u").same("u"));
+    }
+}
+"#,
+        expected_output: "2x13\n[[1]]{k=[1]}class java.lang.StringBox\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue151_lam",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BiFunction<Integer,Integer,Integer> f=(Integer a,Integer b)->a+b, g=(a,b)->a*b, h=(var a,var b)->a-b, k=(final var a,final var b)->a;
+        System.out.println(f.apply(2,3)+" "+g.apply(2,3)+" "+h.apply(2,3)+" "+k.apply(2,3));
+        BinaryOperator<int[]> z=(int[] a,int[] b)->a;
+        System.out.println(z.apply(new int[]{1},null)[0]);
+        Runnable[] rs={()->System.out.println("r")};
+        rs[0].run();
+        int x=((Supplier<Integer>)()->1).get();
+        System.out.println(x);
+    }
+}
+"#,
+        expected_output: "5 6 -1 2\n1\nr\n1\n",
+    },
+    PositiveCase {
+        name: "issue151_misc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class R implements AutoCloseable{
+    int n;
+    public void close(){
+        System.out.println("cl");
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Integer i=5;
+        String s="k";
+        synchronized(i){
+            System.out.println("i");
+        }
+        synchronized(s){
+            System.out.println("s");
+        }
+        synchronized(Main.class){
+            System.out.println("c");
+        }
+        synchronized(new int[1]){
+            System.out.println("a");
+        }
+        Object n=null;
+        try{
+            synchronized(n){}
+        }catch(NullPointerException e){
+            System.out.println("npe");
+        }
+        System.out.println(1_000+0x1_F+0b1_0+1_0.2_5+0_7+1_0L+1__0+0xF_FL+1_0e1_0);
+        try{
+            throw new IllegalStateException("q");
+        }catch(IllegalStateException|IllegalArgumentException e){
+            System.out.println(e.getMessage());
+        }catch(RuntimeException e){
+            e=null;
+        }
+        try(R r=new R();final R r2=new R()){
+            r.n=5;
+            System.out.println(r.n+r2.n);
+            Runnable q=()->System.out.println(r.n);
+            q.run();
+        }
+    }
+}
+"#,
+        expected_output: "i\ns\nc\na\nnpe\n1.0000000132525E11\nq\n5\n5\ncl\ncl\n",
+    },
+    PositiveCase {
+        name: "issue151_rec",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+record A(int a,int b){
+    A(int a,int b){
+        if(a>4){
+            this.a=0;
+        } else {
+            this.a=a;
+        }
+        this.b=b;
+    }
+    A(int q){
+        this(q,q+1);
+    }
+    A(){
+        int z=3;
+        this(z);
+    }
+}
+record B(int x){
+    public B{
+        if(x<0) throw new IllegalArgumentException();
+        x=x*2;
+        Runnable r=()->{
+            return;
+        };
+        r.run();
+    }
+    B(String s){
+        this(Integer.parseInt(s));
+    }
+    @Override public int x(){
+        return x+100;
+    }
+    int x(int y){
+        return y;
+    }
+}
+record C(int... v){
+    C(int... v){
+        this.v=v.clone();
+    }
+}
+record D<T>(T t){
+    public T t(){
+        return t;
+    }
+}
+record E(List<String> l){
+    E{
+        l=List.copyOf(l);
+    }
+    public List<String> l(){
+        return l;
+    }
+}
+record F(int n){
+    static int c;
+    F{
+        if(n<0) n=0;
+        var o=new Object(){
+            int n2;
+            void s(){
+                this.n2=1;
+            }
+        };
+        o.s();
+    }
+}
+record G(int a,String b){
+    G(String b,int a){
+        this(a,b);
+    }
+}
+interface I2{
+    record H(int x){
+        public H{
+            System.out.println("H"+x);
+        }
+    }
+}
+record Lz(Integer a){
+    public Integer a(){
+        return a;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A(1,2)+" "+new A(5)+" "+new B(3).x()+" "+new B("4")+" "+new C(new int[]{1,2}).v().length+" "+new C(1,2,3).v().length+" "+new D<>("q").t()+" "+new E(List.of("a")).l()+" "+new F(-1)+" "+new G(1,"b"));
+        new I2.H(3);
+        System.out.println(new Lz(3).a());
+    }
+}
+"#,
+        expected_output: "A[a=1, b=2] A[a=0, b=6] 106 B[x=8] 2 3 q [a] F[n=0] G[a=1, b=b]\nH3\n3\n",
+    },
+    PositiveCase {
+        name: "issue151_rec_acc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public record Q(int a){
+        public Q{
+        }
+    }
+    private record W(int a){
+        W{
+        }
+        private int h(){
+            return 1;
+        }
+    }
+    private record Z(int a){
+        private Z(int a){
+            this.a=a;
+        }
+    }
+    protected record Y(int a){
+        protected Y{
+        }
+    }
+    public static void main(String[] args) {
+        System.out.println(new Main.Q(1)+""+new Main.W(2)+new Main.Z(3));
+    }
+}
+"#,
+        expected_output: "Q[a=1]W[a=2]Z[a=3]\n",
+    },
+    PositiveCase {
+        name: "issue151_rp",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R1(int a,String b,R2 c){}
+record R2(long v){}
+record G1<T>(T t){}
+sealed interface Sh{}
+record Ci(int r) implements Sh{}
+record Sq(int r) implements Sh{}
+
+class Main {
+    public static void main(String[] args) {
+        Object o=new R1(1,"a",new R2(2L));
+        if(o instanceof R1(int a,String b,R2(long c))) System.out.println(a+b+c);
+        if(o instanceof R1(var a,Object b,var c)) System.out.println(a+""+b+c);
+        G1<Integer> g=new G1<>(5);
+        if(g instanceof G1<Integer>(Integer v)) System.out.println(v);
+        if(g instanceof G1(var v)) System.out.println(v+1);
+        Object x=new G1<>("s");
+        if(x instanceof G1<?>(String s)) System.out.println(s);
+        record L(Sh s){}
+        L l=new L(new Ci(3));
+        switch(l){
+            case L(Ci(int r))->System.out.println("ci"+r);
+            case L(Sq q)->System.out.println(q);
+        }
+    }
+}
+"#,
+        expected_output: "1a2\n1aR2[v=2]\n5\n6\ns\nci3\n",
+    },
+    PositiveCase {
+        name: "issue151_seal",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+sealed interface S permits A1,B1,K{}
+final class A1 implements S{}
+non-sealed class B1 implements S{}
+class B2 extends B1{}
+enum K implements S{
+    V}
+class O{
+    sealed interface S2 permits O.P,O.R{}
+    static final class P implements S2{}
+    record R() implements S2{}
+}
+sealed interface U{}
+enum T implements U{
+    X}
+sealed abstract class V permits V1{}
+sealed class V1 extends V permits V2{}
+final class V2 extends V1{}
+
+class Main {
+    public static void main(String[] args) {
+        S s=new A1();
+        System.out.println(switch(s){
+            case A1 a->"A";
+            case B1 b->"B";
+            case K k->"K";
+        });
+        O.S2 q=new O.P();
+        System.out.println(q instanceof O.P);
+        T t=T.X;
+        System.out.println(t instanceof U);
+    }
+}
+"#,
+        expected_output: "A\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue151_sw",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static boolean k2(){
+        return true;
+    }
+    static int f(int x){
+        switch(x){
+            case 2: return 3;
+            default: return switch(x){
+                case 1->1;
+                default->0;
+            };
+        }
+    }
+    public static void main(String[] args) {
+        int k=2;
+        switch(k){
+            case 1: case 2: System.out.println("a");
+            break;
+            default: }
+        switch(k){
+            case 1->System.out.println("x");
+            case 2->{
+                System.out.println("y");
+            }
+            default->throw new RuntimeException();
+        }
+        int v=switch(k){
+            case 1: yield 5;
+            default: int z=k;
+            yield z+1;
+        };
+        System.out.println(v+f(2));
+        Runnable r=switch(k){
+            case 2->()->{
+                if(k2()) return;
+                System.out.println("no");
+            };
+            default->()->{};
+        };
+        r.run();
+        Supplier<Integer> s=()->{
+            return switch(k){
+                case 2->{
+                    int q=switch(3){
+                        case 3->{
+                            yield 7;
+                        }
+                        default->0;
+                    };
+                    yield q;
+                }
+                default->1;
+            };
+        };
+        System.out.println(s.get());
+        int w=switch(k){
+            case 2->{
+                var c=new Object(){
+                    int g(){
+                        return 9;
+                    }
+                };
+                yield c.g();
+            }
+            default->0;
+        };
+        System.out.println(w);
+    }
+}
+"#,
+        expected_output: "a\ny\n6\n7\n9\n",
+    },
+    PositiveCase {
+        name: "issue151_sw_null",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static void f(Integer p){
+        System.out.println(switch(p){
+            case null->"fn";
+            case 3->"three";
+            default->"o";
+        });
+    }
+    public static void main(String[] args) {
+        Integer i=null;
+        switch(i){
+            case null->System.out.println("n");
+            default->System.out.println("d");
+        }
+        String s=null;
+        System.out.println(switch(s){
+            case null->"N";
+            case "a"->"A";
+            default->"D";
+        });
+        List<Integer> l=new ArrayList<>();
+        l.add(null);
+        switch(l.get(0)){
+            case null->System.out.println("n2");
+            default->{}
+        }
+        f(null);
+        f(3);
+        Integer[] a={null};
+        switch(a[0]){
+            case null->System.out.println("n3");
+            default->{}
+        }
+        for(Integer x:l) switch(x){
+            case null->System.out.println("n4");
+            default->{}
+        }
+        var m=new HashMap<String,Integer>();
+        switch(m.get("q")){
+            case null->System.out.println("n5");
+            case 1->{}
+            default->{}
+        }
+        var y=i;
+        switch(y){
+            case null->System.out.println("n6");
+            default->{}
+        }
+        Function<Integer,String> g=q->switch(q){
+            case null->"ln";
+            default->"ld";
+        };
+        System.out.println(g.apply(null));
+        Character c=null;
+        switch(c){
+            case null,default->System.out.println("n7");
+        }
+    }
+}
+"#,
+        expected_output: "n\nN\nn2\nfn\nthree\nn3\nn4\nn5\nn6\nln\nn7\n",
+    },
+    PositiveCase {
+        name: "issue151_sw_pat",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static void return0(){}
+    public static void main(String[] args) {
+        for(Object o:new Object[]{1,"s",2.0,'c'}) {
+            switch(o){
+                case String s: System.out.println("S"+s);
+                break;
+                case Integer i when i>5: System.out.println("big");
+                case Double _: System.out.println("falls");
+                break;
+                case Integer i: System.out.println("I"+i);
+                return0();
+                break;
+                default: System.out.println("d");
+            }
+        }
+    }
+}
+"#,
+        expected_output: "I1\nSs\nfalls\nd\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -27781,6 +28570,1724 @@ import java.time.*;
 class Main {
     public static void main(String[] args) {
         LocalDate d=LocalDate.now().with("x");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_arr",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String>[] a=new List<String>[2];
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_arr2",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,Integer>[] a=new HashMap<String,Integer>[2];
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_arr3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Box<T>{}
+
+class Main {
+    public static void main(String[] args) {
+        Object a=new Box<String>[2];
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_arr4",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String>[] a=new List<>[2];
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_cmpc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class A{}
+class B{}
+
+class Main {
+    public static void main(String[] args) {
+        if(new A()!=new B()){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_cmpe",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum E{
+    A}
+enum F{
+    A}
+
+class Main {
+    public static void main(String[] args) {
+        if(E.A==F.A){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_cmps",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class A{}
+
+class Main {
+    public static void main(String[] args) {
+        if(new A()=="a"){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_d_cls",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        if(true) class A{}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_d_do",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        do int x=1;
+        while(true);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_d_each",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        for(int i:new int[1]) int x=i;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_d_else",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        if(true);
+        else int x;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_d_for",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        for(;;) String s;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_d_if",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        if(true) int x=1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_d_while",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        while(true) int x=1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_enprot",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum E{
+    A;
+    protected E(){}
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_enpub",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum E{
+    A;
+    public E(){}
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_enumbl",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum E{
+    A,B(1);
+    final int v;
+    E(){
+    }
+    E(int v){
+        this.v=v;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_enumct",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+enum E{
+    A("x");
+    E(int a){}
+    E(int a,int b){}
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_fi0",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+@FunctionalInterface interface I{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_fi2",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+@FunctionalInterface interface I{
+    void f();
+    void g();
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_fic",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+@FunctionalInterface class I{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_fid",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+@FunctionalInterface interface I{
+    default void f(){}
+    boolean equals(Object o);
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_fiin",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+interface J{
+    void a();
+}
+@FunctionalInterface interface I extends J{
+    void b();
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_fim",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class I{
+    @FunctionalInterface void f(){}
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_gexc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class A<T> extends Exception{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_gexc2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class B extends RuntimeException{}
+class A<T> extends B{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_idef",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+interface I{
+    default void f();
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_impl",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+interface I{}
+class A implements I,I{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_impl2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+interface I{}
+interface A extends I,I{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_impl3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class A implements Runnable,Runnable{
+    public void run(){}
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_ipriv",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+interface I{
+    private void f();
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_istat",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+interface I{
+    static void f();
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_lam",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=()->1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_lam2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        String s=()->"a";
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_lam3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Runnable[] r=()->{};
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_lam4",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        boolean b=String::isEmpty;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_mc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        try{
+            throw new RuntimeException();
+        }catch(IllegalStateException|IllegalArgumentException e){
+            e=null;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_mix",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        switch(1){
+            case 1: break;
+            case 2->{}
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_mix2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int i=switch(1){
+            case 1->2;
+            default: yield 3;
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_mixl",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BiFunction<Integer,Integer,Integer> f=(int a,b)->1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_mixl2",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BiFunction<Integer,Integer,Integer> f=(a,Integer b)->1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_mixl3",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BiFunction<Integer,Integer,Integer> f=(var a,b)->1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_mixl4",
+        source: r#"
+import java.util.function.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        BiFunction<Integer,Integer,Integer> f=(var a,Integer b)->1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_accbox",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    public Integer a(){
+        return 1;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_accpriv",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    int a(){
+        return 1;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_accst",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    public static int a(){
+        return 1;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_accthr",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    public int a() throws Exception{
+        return 1;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_accty",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    public long a(){
+        return 1;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_canthis",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R(int a){
+        this();
+    }
+    R(){
+        this(1);
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_compact",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R{
+        this.a=a;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_compret",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R{
+        return;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_compret2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R{
+        if(a>0) return;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_ctor",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R(int a){}
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_ctor2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a,int b){
+    R(int a,int b){
+        this.a=a;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_ctor3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R(int b){
+        this.a=b;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_ctor4",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R(String s){
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_ctorthr",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R(int a) throws Exception{
+        this.a=a;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_ifas",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R(int a){
+        if(a>0) this.a=a;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_priv",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    private R{
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_pub",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public record R(int a){
+        R{
+        }
+    }
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_pub2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public record R(int a){
+        R(int a){
+            this.a=a;
+        }
+    }
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rec_twice",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){
+    R(int a){
+        this.a=a;
+        this.a=2;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rp",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){}
+
+class Main {
+    public static void main(String[] args) {
+        Object o=1;
+        if(o instanceof R(String a)){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rp2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(String a){}
+
+class Main {
+    public static void main(String[] args) {
+        R r=new R("a");
+        switch(r){
+            case R(Integer a)->{}
+            default->{}
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_rp3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+record R(int a){}
+
+class Main {
+    public static void main(String[] args) {
+        R r=new R(1);
+        if(r instanceof R(long a)){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sealc",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+sealed class S{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_seali",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+sealed interface S permits B{}
+sealed interface A extends S{}
+final class B implements A{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sealn",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+sealed interface S{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sealns",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+non-sealed class A{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sealns2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+interface I{}
+non-sealed class A implements I{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sealp",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+sealed interface S permits A{}
+final class A{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sealx",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+sealed interface S permits Zed{}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_arrow",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        switch(1){
+            case 1->int x=1;
+            default->{}
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_arrow2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        switch(1){
+            case 1->return;
+            default->{}
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_ft",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Object o=1;
+        switch(o){
+            case String s: System.out.println();
+            case Integer i: break;
+            default: }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_ft2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Object o=1;
+        switch(o){
+            case String s: case Integer i: break;
+            default: }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_ft3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Object o=1;
+        switch(o){
+            case String s: default: System.out.println();
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_null",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        switch(1){
+            case null->{}
+            default->{}
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_null2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int k=1;
+        String s=switch(k){
+            case null->"a";
+            default->"b";
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_ret",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=switch(1){
+            case 1->{
+                return;
+            }
+            default->1;
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sw_ret2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=switch(1){
+            case 1: for(;;){
+                return;
+            }
+            default: yield 1;
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sync",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        synchronized(1){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sync2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=1;
+        synchronized(x){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_sync3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        synchronized(null){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_tcls",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class A<T>{
+    Object f(){
+        return T.class;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_tinst",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class A<T>{
+    boolean f(Object o){
+        return o instanceof T;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_tinst2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    static <T> boolean f(Object o){
+        return o instanceof T t;
+    }
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_twr",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class R implements AutoCloseable{
+    public void close(){}
+}
+
+class Main {
+    public static void main(String[] args) {
+        try(R r=new R()){
+            r=null;
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_us",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=1_;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_us2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=0x_1;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_us3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        double x=1_.5;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_us4",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        double x=1._5;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_us5",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        long x=1_L;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_us6",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=0b1_;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_us7",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        double x=1e_5;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_var2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        var a=1,b=2;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_var3",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        for(var i=0,j=1;i<j;i++){}
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_wild",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<?> l=new ArrayList<?>();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_wild2",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Box<T>{}
+
+class Main {
+    public static void main(String[] args) {
+        Object o=new Box<? extends Number>();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_wild3",
+        source: r#"
+import java.util.*;
+
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String,?> l=new HashMap<String,?>();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_yield_l",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        int x=switch(1){
+            default->{
+                Runnable r=()->{
+                    yield 1;
+                };
+                yield 2;
+            }
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue151_yield_o",
+        source: r#"
+import java.math.*;
+
+import java.time.*;
+
+class Main {
+    public static void main(String[] args) {
+        yield 1;
     }
 }
 "#,

@@ -6,6 +6,7 @@ use crate::bytecode::{BuiltinId, ClassMeta, TypeTag};
 use crate::diagnostic::Diagnostic;
 use crate::exceptions;
 use crate::functional;
+use crate::parser::LOCK_CHECK;
 use crate::span::Span;
 use crate::types::{push_class_name, qualified_name, reset_tables, BuiltinClass, ElemType, SimpleElemType, Type};
 
@@ -2770,6 +2771,7 @@ impl Analyzer {
                                     if !seen_case_keys.insert("null".to_string()) {
                                         self.error("switch の case ラベルが重複しています", e.span);
                                     }
+                                    self.check_null_label(&ts, e.span);
                                     typed_labels.push(TypedSwitchLabel::Null);
                                 } else {
                                     let qualified = Self::qualify_case_label(sel_ty, e);
@@ -2883,6 +2885,7 @@ impl Analyzer {
                         body: typed_body,
                     });
                 }
+                self.check_pattern_flow(arms, &typed_arms);
                 self.pop_scope();
                 let _ = self.loop_break_inits.pop();
                 self.switch_depth -= 1;
@@ -3009,7 +3012,7 @@ impl Analyzer {
                     let var_ty = caught.reduce(|a, b| self.common_type(a, b, None)).unwrap_or(Type::THROWABLE);
                     self.restore_initialized(&before);
                     self.push_scope();
-                    let var_slot = self.declare_var(&c.var_name, var_ty, false, true, c.span);
+                    let var_slot = self.declare_var(&c.var_name, var_ty, parts.len() > 1, true, c.span);
                     self.catch_params.push(c.var_name.clone());
                     let mut typed_body = Vec::with_capacity(c.body.len());
                     for s in &c.body {
@@ -3180,6 +3183,7 @@ impl Analyzer {
         }
         // 深く入れ子になりやすい式は、スタックを多く使う analyze_expr_inner を通さない
         let te = match &expr.kind {
+            ExprKind::MethodCall { name, args, .. } if name == LOCK_CHECK => self.analyze_lock(&args[0]),
             ExprKind::MethodCall { target, name, args } => {
                 let call = self.analyze_method_call(target.as_deref(), name, args, expected, expr.span);
                 self.check_ambiguous(args, expr.span);
@@ -3244,6 +3248,10 @@ impl Analyzer {
                 ty: Type::String,
                 line,
             },
+            ExprKind::ClassLit(name) if self.lookup_type_param(name.trim_end_matches("[]")).is_some() => {
+                self.error("型パラメータに .class は付けられません", expr.span);
+                error_typed_expr(line)
+            }
             ExprKind::ClassLit(name) if name.ends_with("[]") => {
                 let base = name.trim_end_matches("[]");
                 let dims = ((name.len() - base.len()) / 2) as u8;
@@ -3619,6 +3627,9 @@ impl Analyzer {
                 let target = self.resolve_type_ref(target_ty, expr.span, false, false);
                 self.check_primitive_pattern(target_ty, expr.span);
                 self.check_related(ti.ty, target, expr.span);
+                if self.is_declared_object(inner) && matches!(&target_ty.base, TypeAnn::Named(n) if self.lookup_type_param(n).is_some()) {
+                    self.error("型パラメータの型かどうかは、実行時に調べられません", expr.span);
+                }
                 if self.is_declared_object(inner) && target_ty.type_args.iter().any(|a| *a != TypeAnn::Object) {
                     self.error("Object 型の値の型引数は実行時に調べられません（List<?> のように書いてください）", expr.span);
                 }
@@ -5218,6 +5229,7 @@ impl Analyzer {
                                     if !seen_case_keys.insert("null".to_string()) {
                                         self.error("switch の case ラベルが重複しています", e.span);
                                     }
+                                    self.check_null_label(&ts, e.span);
                                     typed_labels.push(TypedSwitchLabel::Null);
                                 } else {
                                     let qualified = Self::qualify_case_label(sel_ty, e);
@@ -6024,6 +6036,10 @@ impl Analyzer {
                         ty: Type::Boolean,
                         line,
                     }
+                } else if matches!((tl.ty, tr.ty), (Type::Class(_), _) | (_, Type::Class(_))) && self.never_related(tl.ty, tr.ty) {
+                    let message = format!("{} 型と {} 型は比較できません", self.format_type(tl.ty), self.format_type(tr.ty));
+                    self.error(message, span);
+                    TypedExpr { kind: TypedExprKind::BoolLit(false), ty: Type::Boolean, line }
                 } else if tl.ty == tr.ty
                     || ((tl.ty.is_reference() || tl.ty == Type::Null)
                         && (tr.ty.is_reference() || tr.ty == Type::Null))
@@ -14786,6 +14802,9 @@ impl Analyzer {
                     }
                     _ => None,
                 };
+                if let (Some(_), Some(expected)) = (ty, expected_ty) {
+                    self.check_related(expected, resolved_ty, span);
+                }
                 let slot = if var_name == "_" {
                     None
                 } else {

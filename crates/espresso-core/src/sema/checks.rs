@@ -262,12 +262,8 @@ impl Analyzer {
         }
     }
 
-    /// ラムダ式やメソッド参照を代入できるのは、抽象メソッドが1つのインターフェースだけ
-    pub(super) fn check_functional_interface(&mut self, target: Option<Type>, span: Span) {
-        let Some(Type::Class(cid)) = target else { return };
-        if !self.classes[cid as usize].is_interface {
-            return;
-        }
+    /// 実装しなければならない抽象メソッドの数（`Object` のメソッドは数えない）
+    fn abstract_method_count(&self, cid: u16) -> usize {
         let info = &self.classes[cid as usize];
         let mut names = HashSet::new();
         for (name, overloads) in &info.methods {
@@ -278,11 +274,21 @@ impl Analyzer {
                 }
             }
         }
-        if names.len() != 1 {
+        names.len()
+    }
+
+    /// ラムダ式やメソッド参照を代入できるのは、抽象メソッドが1つのインターフェースだけ
+    pub(super) fn check_functional_interface(&mut self, target: Option<Type>, span: Span) {
+        let Some(Type::Class(cid)) = target else { return };
+        if !self.classes[cid as usize].is_interface {
+            return;
+        }
+        let count = self.abstract_method_count(cid);
+        if count != 1 {
             let message = format!(
                 "インターフェース '{}' は関数型インターフェースではないので、ラムダ式やメソッド参照は使えません（抽象メソッドが{}個あります）",
-                info.name,
-                names.len()
+                self.classes[cid as usize].name,
+                count
             );
             self.error(message, span);
         }
@@ -483,9 +489,6 @@ impl Analyzer {
 
     /// 初期値のない final フィールドを、代入済みかどうかを調べる変数として登録する
     pub(super) fn declare_blank_fields(&mut self, cls: &ClassDecl) {
-        if cls.is_record {
-            return;
-        }
         let blanks = cls.fields.iter().filter(|f| f.is_final && !f.is_static && f.init.is_none() && !f.name.starts_with("__"));
         let Some(scope) = self.scopes.last_mut() else { return };
         for f in blanks {
@@ -621,6 +624,44 @@ impl Analyzer {
         for name in cls.interfaces.iter().filter(|n| decl_of(n).is_some_and(|d| !d.is_interface)) {
             let hint = if cls.is_interface { "" } else { "（implements ではなく extends を使います）" };
             self.error(format!("'{name}' はインターフェースではありません{hint}"), cls.span);
+        }
+        if let Some((_, name)) = cls.interfaces.iter().enumerate().find(|(i, n)| cls.interfaces[..*i].contains(n)) {
+            self.error(format!("インターフェース '{name}' が2回書かれています"), cls.span);
+        }
+        let cid = self.class_name_to_id.get(&cls.name).copied();
+        if !cls.type_params.is_empty() && cid.is_some_and(|c| self.exception_root(c).is_some()) {
+            self.error(format!("例外クラス '{}' に型パラメータは付けられません", cls.name), cls.span);
+        }
+        let extends = |d: &ClassDecl| d.super_class.as_ref() == Some(&cls.name) || d.interfaces.contains(&cls.name);
+        if cls.is_sealed {
+            for name in &cls.permits {
+                match decl_of(name) {
+                    None => self.error(format!("permits に書かれた '{name}' が見つかりません"), cls.span),
+                    Some(d) if !extends(d) => {
+                        self.error(format!("permits に書かれた '{name}' は、'{}' を直接継承していません", cls.name), cls.span);
+                    }
+                    _ => {}
+                }
+            }
+            if cls.permits.is_empty() && !program.classes.iter().any(extends) {
+                self.error(format!("sealed を付けた '{}' を継承するクラスがありません", cls.name), cls.span);
+            }
+        }
+        let mut parents = cls.super_class.iter().chain(&cls.interfaces);
+        if cls.is_non_sealed && !parents.any(|n| decl_of(n).is_some_and(|d| d.is_sealed)) {
+            self.error(format!("'{}' の親に sealed なものがないので、non-sealed は付けられません", cls.name), cls.span);
+        }
+        // 標準のインターフェースを継承していれば、抽象メソッドの数は調べない
+        let is_known = cls.interfaces.iter().all(|n| decl_of(n).is_some());
+        if let Some(cid) = cid.filter(|_| is_known && program.functional_types.contains(&cls.name)) {
+            let count = self.abstract_method_count(cid);
+            if count != 1 {
+                let message = format!(
+                    "@FunctionalInterface を付けた '{}' の抽象メソッドは、1個でなければなりません（{count}個あります）",
+                    cls.name
+                );
+                self.error(message, cls.span);
+            }
         }
     }
 
@@ -905,11 +946,16 @@ impl Analyzer {
             for e in elements {
                 self.check_lambda_target(&elem, e);
             }
-        } else if ty.dims == 0
-            && matches!(ty.base, TypeAnn::Object | TypeAnn::Var)
+        } else if (ty.dims > 0 || matches!(ty.base, TypeAnn::Object | TypeAnn::Var | TypeAnn::String) || ty.base.is_primitive())
             && matches!(init.kind, ExprKind::Lambda { .. } | ExprKind::MethodRef { .. })
         {
-            let name = if ty.base == TypeAnn::Var { "var" } else { "Object" };
+            let name = match &ty.base {
+                _ if ty.dims > 0 => "配列",
+                TypeAnn::Var => "var",
+                TypeAnn::Object => "Object",
+                TypeAnn::String => "String",
+                _ => "基本型",
+            };
             self.error(
                 format!("ラムダ式やメソッド参照は、{name} の変数には代入できません（Runnable などの関数型インターフェースで宣言してください）"),
                 init.span,
@@ -929,6 +975,64 @@ impl Analyzer {
         let is_unusable = matches!(selector.ty, Type::Long | Type::Float | Type::Double | Type::Boolean);
         if is_unusable && !self.may_be_null_boxed(selector) {
             self.error(format!("switch の対象に {} 型は使えません", self.format_type(selector.ty)), span);
+        }
+    }
+
+    /// `case null` は、null になりうる型にだけ書ける
+    pub(super) fn check_null_label(&mut self, selector: &TypedExpr, span: Span) {
+        if self.is_plain_value(selector) {
+            self.error("基本型の値は null にならないので、case null は書けません", span);
+        }
+    }
+
+    /// ラッパー型ではない、基本型の値か
+    fn is_plain_value(&self, value: &TypedExpr) -> bool {
+        if !value.ty.is_numeric() && !matches!(value.ty, Type::Char | Type::Boolean) {
+            return false;
+        }
+        match value.kind {
+            // `var` やラムダ式の引数は、どちらか分からないことがある
+            TypedExprKind::LocalGet(slot) => {
+                self.scopes.iter().rev().flat_map(|s| s.values()).find(|v| v.slot == slot).is_some_and(|v| v.is_primitive)
+            }
+            _ => !self.may_be_null_boxed(value),
+        }
+    }
+
+    /// `synchronized (lock)` の `lock`
+    pub(super) fn analyze_lock(&mut self, lock: &Expr) -> TypedExpr {
+        let value = self.analyze_expr(lock);
+        if self.is_plain_value(&value) || matches!(value.ty, Type::Null | Type::Void) {
+            self.error("synchronized の ( ) には、オブジェクトを書いてください", lock.span);
+        }
+        let (ty, line) = (value.ty, value.line);
+        TypedExpr { kind: TypedExprKind::CallNative { name: "Objects::requireNonNull".to_string(), args: vec![value] }, ty, line }
+    }
+
+    /// `case A a:` の前後で、次の case に処理が続くと、変数 a の値が決まらない
+    pub(super) fn check_pattern_flow(&mut self, arms: &[SwitchArm], typed: &[TypedSwitchArm]) {
+        fn binds(pattern: &Pattern) -> bool {
+            match pattern {
+                Pattern::Binding { var_name, .. } => var_name != "_",
+                Pattern::Record { components, .. } => components.iter().any(binds),
+            }
+        }
+        let has_binding = |arm: &SwitchArm| match arm.labels.first() {
+            Some(SwitchLabel::TypePattern { var_name, .. }) => var_name != "_",
+            Some(SwitchLabel::RecordPattern { pattern, .. }) => binds(pattern),
+            _ => false,
+        };
+        let mut continues = false;
+        for (i, (arm, typed)) in arms.iter().zip(typed).enumerate() {
+            if arm.is_arrow {
+                return;
+            }
+            if continues && !arm.body.is_empty() && has_binding(arm) {
+                self.error("前の case の処理が、このパターンの case に続いています（break を書いてください）", arm.span);
+            } else if arm.body.is_empty() && has_binding(arm) && arms[i + 1..].iter().any(|a| !a.body.is_empty()) {
+                self.error("変数を宣言するパターンの case から、次の case に続けることはできません（break を書いてください）", arm.span);
+            }
+            continues = stmts_complete(&typed.body);
         }
     }
 

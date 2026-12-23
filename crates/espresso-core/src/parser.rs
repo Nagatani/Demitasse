@@ -39,6 +39,17 @@ fn is_modifier(kind: &TokenKind) -> bool {
     )
 }
 
+/// `synchronized (lock)` の `lock` を調べる呼び出しの名前
+pub(crate) const LOCK_CHECK: &str = "synchronized";
+
+/// 今いる場所で、`return` と `yield` を書けるか
+#[derive(Debug, Clone, Copy, Default)]
+struct JumpContext {
+    /// `return` を書けない場所なら、その名前
+    no_return: Option<&'static str>,
+    in_switch_expr: bool,
+}
+
 pub struct Parser {
     /// 直前に読んだ型に `?` があった
     saw_wildcard: bool,
@@ -47,6 +58,8 @@ pub struct Parser {
     /// 直前に読んだ型は、`List<? extends Number>` や `List<?>` のように、要素を追加できない
     type_is_read_only: bool,
     read_only_vars: Vec<Span>,
+    functional_types: Vec<String>,
+    jumps: JumpContext,
     tokens: Vec<Token>,
     pos: usize,
     diagnostics: Vec<Diagnostic>,
@@ -75,6 +88,24 @@ pub struct Parser {
 }
 
 impl Parser {
+    /// `jumps` の中として `parse` を実行し、終わったら元に戻す
+    fn with_jumps<T>(&mut self, jumps: JumpContext, parse: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.jumps, jumps);
+        let result = parse(self);
+        self.jumps = outer;
+        result
+    }
+
+    /// `if` や繰り返しの本体。宣言だけを書くことはできない
+    fn parse_body(&mut self) -> Option<Stmt> {
+        let is_type = self.is_local_type_start();
+        let body = self.parse_stmt()?;
+        if is_type || matches!(body.kind, StmtKind::VarDecl { .. } | StmtKind::Multi(_)) {
+            self.error("if や繰り返しの本体に、変数やクラスの宣言だけを書くことはできません（{ } で囲んでください）", body.span);
+        }
+        Some(body)
+    }
+
     pub fn new(tokens: Vec<Token>) -> Self {
         let (tokens, annotation_errors) = strip_annotations(tokens);
         let mut user_defined_types = std::collections::HashSet::new();
@@ -139,6 +170,8 @@ impl Parser {
             type_has_wildcard: false,
             type_is_read_only: false,
             read_only_vars: Vec::new(),
+            functional_types: Vec::new(),
+            jumps: JumpContext::default(),
             type_scope: Vec::new(),
             class_scope_len: 0,
             visible_from: 0,
@@ -357,6 +390,7 @@ impl Parser {
                 globals,
                 local_classes: self.local_classes,
                 read_only_vars: self.read_only_vars,
+                functional_types: self.functional_types,
                 has_prelude: false,
                 uses_callable: false,
                 static_inits: self.static_inits,
@@ -602,6 +636,13 @@ impl Parser {
 
     fn parse_record_decl(&mut self) -> Option<ClassDecl> {
         let start = self.current_span();
+        let modifiers = self.tokens[..self.pos].iter().rev().map(|t| &t.kind).take_while(|k| is_modifier(k));
+        let record_access = modifiers.fold(Access::Package, |access, kind| match kind {
+            TokenKind::KwPublic => Access::Public,
+            TokenKind::KwProtected => Access::Protected,
+            TokenKind::KwPrivate => Access::Private,
+            _ => access,
+        });
         self.advance(); // 'record'
         let (name, name_span) = self.expect_ident("record 名")?;
         let type_params = if self.peek_kind() == &TokenKind::Lt {
@@ -767,8 +808,11 @@ impl Parser {
             else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
                 && self.peek_kind_at(1) == &TokenKind::LBrace
             {
+                self.check_canonical_access(&mods, record_access);
                 self.advance(); // record name
-                if let Some(stmts) = self.parse_block_stmts() {
+                self.check_compact_assign(&ctor_params);
+                let jumps = JumpContext { no_return: Some("コンパクトコンストラクタ"), in_switch_expr: false };
+                if let Some(stmts) = self.with_jumps(jumps, Self::parse_block_stmts) {
                     compact_ctor_prefix.extend(stmts);
                 } else {
                     self.synchronize_top_level();
@@ -777,7 +821,12 @@ impl Parser {
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
                 // Auxiliary or explicit canonical constructor: `public RecordName(args...) { ... }`
+                let ctor_span = self.current_span();
                 if let Some(ctor) = self.parse_constructor() {
+                    if is_canonical(&ctor, &ctor_params) {
+                        self.check_canonical_access(&mods, record_access);
+                    }
+                    self.check_record_ctor(&ctor, &ctor_params, ctor_span);
                     extra_ctors.push(ctor);
                 } else {
                     self.synchronize_top_level();
@@ -803,6 +852,7 @@ impl Parser {
                                 m.type_params = m_type_params;
                                 m.access = mods.access();
                                 m.is_final = is_final;
+                                self.check_accessor(&m, &ctor_params);
                                 methods.push(m);
                             } else {
                                 self.synchronize_top_level();
@@ -837,7 +887,7 @@ impl Parser {
 
         let mut full_ctor_body = compact_ctor_prefix;
         full_ctor_body.extend(ctor_body);
-        let has_explicit_canonical = extra_ctors.iter().any(|c| c.params.len() == ctor_params.len());
+        let has_explicit_canonical = extra_ctors.iter().any(|c| is_canonical(c, &ctor_params));
         let mut constructors = Vec::new();
         if !has_explicit_canonical {
             constructors.push(ConstructorDecl {
@@ -876,6 +926,82 @@ impl Parser {
             outer_type_params: Vec::new(),
             span: start.merge(name_span),
         })
+    }
+
+    /// すべての成分を受け取るコンストラクタは、record より狭い公開範囲にできない
+    fn check_canonical_access(&mut self, mods: &Modifiers, record: Access) {
+        if mods.access() < record {
+            let message = match record {
+                Access::Public => "public な record のコンストラクタには、public を付ける必要があります",
+                Access::Protected => "protected な record のコンストラクタには、protected か public を付ける必要があります",
+                _ => "record のすべての成分を受け取るコンストラクタに、private は付けられません",
+            };
+            self.error(message, self.current_span());
+        }
+    }
+
+    /// コンパクトコンストラクタの本体（今の位置から）で、フィールドに代入していないか
+    fn check_compact_assign(&mut self, components: &[Param]) {
+        let (mut k, mut depth) = (0, 0);
+        loop {
+            match self.peek_kind_at(k) {
+                TokenKind::LBrace => depth += 1,
+                TokenKind::RBrace => depth -= 1,
+                TokenKind::Eof => return,
+                TokenKind::KwThis if self.peek_kind_at(k + 1) == &TokenKind::Dot => {
+                    if let (TokenKind::Ident(name), TokenKind::Eq) = (self.peek_kind_at(k + 2), self.peek_kind_at(k + 3)) {
+                        if components.iter().any(|c| &c.name == name) {
+                            let message = format!(
+                                "コンパクトコンストラクタの中で、フィールド '{name}' には代入できません（引数 '{name}' に代入すると、最後にフィールドへ入ります）"
+                            );
+                            self.error(message, self.tokens[self.pos + k].span);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            k += 1;
+            if depth == 0 {
+                return;
+            }
+        }
+    }
+
+    fn check_record_ctor(&mut self, ctor: &ConstructorDecl, components: &[Param], span: Span) {
+        let calls_this = ctor.body.iter().any(|s| {
+            matches!(&s.kind, StmtKind::ExprStmt(Expr { kind: ExprKind::ThisCtorCall { .. }, .. }))
+        });
+        if !is_canonical(ctor, components) {
+            if !calls_this {
+                self.error("record の成分と引数が違うコンストラクタでは、this(...) を呼び出す必要があります", span);
+            }
+            return;
+        }
+        if calls_this {
+            self.error("record のすべての成分を受け取るコンストラクタでは、this(...) を呼び出せません", span);
+        }
+        if !ctor.throws.is_empty() {
+            self.error("record のすべての成分を受け取るコンストラクタに、throws は書けません", span);
+        }
+        if let Some((p, c)) = ctor.params.iter().zip(components).find(|(p, c)| p.name != c.name) {
+            let message = format!("コンストラクタの引数 '{}' の名前は、record の成分と同じ '{}' にしてください", p.name, c.name);
+            self.error(message, p.span);
+        }
+    }
+
+    /// 自分で書いたアクセサ（成分と同じ名前の、引数のないメソッド）
+    fn check_accessor(&mut self, m: &MethodDecl, components: &[Param]) {
+        let Some(component) = components.iter().find(|c| c.name == m.name && m.params.is_empty()) else { return };
+        let name = &m.name;
+        if m.return_type.base != component.ty.base || m.return_type.dims != component.ty.dims {
+            self.error(format!("アクセサ '{name}' の戻り値の型は、record の成分 '{name}' と同じにしてください"), m.span);
+        } else if m.is_static {
+            self.error(format!("アクセサ '{name}' に static は付けられません"), m.span);
+        } else if m.access != Access::Public {
+            self.error(format!("アクセサ '{name}' には public を付ける必要があります"), m.span);
+        } else if !m.throws.is_empty() {
+            self.error(format!("アクセサ '{name}' に throws は書けません"), m.span);
+        }
     }
 
     fn parse_interface(
@@ -981,6 +1107,10 @@ impl Parser {
                                 true,
                             ) {
                                 self.check_abstract_method(&mods, &m);
+                                if m.is_abstract && !mods.is_abstract && (mods.is_private || is_static || mods.is_default) {
+                                    let msg = format!("private・static・default を付けたメソッド '{}' には本体が必要です", m.name);
+                                    self.error(msg, m.span);
+                                }
                                 if !m.is_abstract && !(mods.is_default || is_static || mods.is_private) {
                                     let msg = format!(
                                         "インターフェースのメソッド '{}' に本体を書くには default が必要です",
@@ -992,7 +1122,9 @@ impl Parser {
                                 if mods.is_private {
                                     m.access = Access::Private;
                                 }
-                                methods.push(m);
+                                if !redeclares_object_method(&m) {
+                                    methods.push(m);
+                                }
                             } else {
                                 self.synchronize_top_level();
                             }
@@ -1180,6 +1312,9 @@ impl Parser {
             } else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &enum_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
+                if mods.is_public || mods.is_protected {
+                    self.error("enum のコンストラクタに public や protected は付けられません", self.current_span());
+                }
                 if let Some(ctor) = self.parse_constructor() {
                     user_ctors.push(ctor);
                 } else {
@@ -1229,7 +1364,7 @@ impl Parser {
         self.expect(&TokenKind::RBrace, "'}'");
 
         // Build constructor with hidden `(__name, __ordinal)` prefix params
-        let mut ctor_params = vec![
+        let ctor_params = vec![
             Param {
                 name: "__name".to_string(),
                 ty: TypeRef::scalar(TypeAnn::String),
@@ -1249,7 +1384,7 @@ impl Parser {
                 span: start,
             },
         ];
-        let mut ctor_body = vec![
+        let ctor_body = vec![
             Stmt {
                 kind: StmtKind::ExprStmt(Expr {
                     kind: ExprKind::FieldAssign {
@@ -1275,22 +1410,48 @@ impl Parser {
                 span: start,
             },
         ];
-        if let Some(uc) = user_ctors.into_iter().next() {
-            ctor_params.extend(uc.params);
-            ctor_body.extend(uc.body);
+        if user_ctors.is_empty() {
+            user_ctors.push(ConstructorDecl {
+                is_private: false,
+                params: Vec::new(),
+                throws: Vec::new(),
+                body: Vec::new(),
+                span: start.merge(name_span),
+            });
+        }
+        for ctor in &mut user_ctors {
+            let this_args = ctor.body.iter_mut().find_map(|s| match &mut s.kind {
+                StmtKind::ExprStmt(Expr { kind: ExprKind::ThisCtorCall { args }, .. }) => Some(args),
+                _ => None,
+            });
+            match this_args {
+                // `this(...)` で呼び出す先が、名前と番号を代入する
+                Some(args) => {
+                    let hidden = ctor_params.iter().map(|p| Expr { kind: ExprKind::Ident(p.name.clone()), span: start });
+                    args.splice(0..0, hidden);
+                }
+                None => {
+                    ctor.body.splice(0..0, ctor_body.iter().cloned());
+                }
+            }
+            ctor.params.splice(0..0, ctor_params.iter().cloned());
         }
 
         // Synthesize subclasses for enum constants that define class bodies
         for (cname, _cargs, body, cspan) in &consts {
             if let Some((cfields, cmethods)) = body {
                 let sub_name = format!("{}${}", enum_name, cname);
-                let super_args: Vec<Expr> = ctor_params
-                    .iter()
-                    .map(|p| Expr {
-                        kind: ExprKind::Ident(p.name.clone()),
+                let forward = |ctor: &ConstructorDecl| {
+                    let name = |p: &Param| Expr { kind: ExprKind::Ident(p.name.clone()), span: *cspan };
+                    let call = ExprKind::SuperCtorCall { args: ctor.params.iter().map(name).collect() };
+                    ConstructorDecl {
+                        is_private: false,
+                        params: ctor.params.clone(),
+                        throws: Vec::new(),
+                        body: vec![Stmt { kind: StmtKind::ExprStmt(Expr { kind: call, span: *cspan }), span: *cspan }],
                         span: *cspan,
-                    })
-                    .collect();
+                    }
+                };
                 self.anon_classes.push(ClassDecl {
                     name: sub_name,
                     type_params: Vec::new(),
@@ -1307,19 +1468,7 @@ impl Parser {
                     is_non_sealed: false,
                     permits: Vec::new(),
                     fields: cfields.clone(),
-                    constructors: vec![ConstructorDecl {
-                        is_private: false,
-                        params: ctor_params.clone(),
-                        throws: Vec::new(),
-                        body: vec![Stmt {
-                            kind: StmtKind::ExprStmt(Expr {
-                                kind: ExprKind::SuperCtorCall { args: super_args },
-                                span: *cspan,
-                            }),
-                            span: *cspan,
-                        }],
-                        span: *cspan,
-                    }],
+                    constructors: user_ctors.iter().map(forward).collect(),
                     methods: cmethods.clone(),
                     static_inits: Vec::new(),
             instance_inits: Vec::new(),
@@ -1619,13 +1768,7 @@ impl Parser {
             is_non_sealed: false,
             permits: Vec::new(),
             fields,
-            constructors: vec![ConstructorDecl {
-                is_private: false,
-                params: ctor_params,
-                throws: Vec::new(),
-                body: ctor_body,
-                span: start.merge(name_span),
-            }],
+            constructors: user_ctors,
             methods,
             private_fields,
             private_methods: Vec::new(),
@@ -2031,8 +2174,13 @@ impl Parser {
             self.advance();
             loop {
                 if let TokenKind::Ident(name) = self.peek_kind().clone() {
-                    permits.push(name);
                     self.advance();
+                    permits.push(name);
+                    while self.peek_kind() == &TokenKind::Dot {
+                        self.advance();
+                        permits.pop();
+                        permits.push(self.expect_ident("クラス名").map(|(name, _)| name).unwrap_or_default());
+                    }
                 } else {
                     break;
                 }
@@ -2093,6 +2241,7 @@ impl Parser {
         };
         let start = self.current_span();
         let mut seen: Vec<TokenKind> = Vec::new();
+        let mut functional = None;
         loop {
             let kind = self.peek_kind().clone();
             if is_modifier(&kind) {
@@ -2107,6 +2256,9 @@ impl Parser {
                     if let TokenKind::Ident(ann) = self.peek_kind().clone() {
                         if ann == "Override" {
                             mods.is_override = true;
+                        }
+                        if ann == "FunctionalInterface" {
+                            functional = Some(self.current_span());
                         }
                         self.advance();
                     }
@@ -2156,6 +2308,15 @@ impl Parser {
                     self.advance();
                 }
                 _ => break,
+            }
+        }
+        if let Some(span) = functional {
+            match (self.peek_kind(), self.peek_kind_at(1)) {
+                (TokenKind::KwInterface, TokenKind::Ident(name)) => {
+                    let name = name.clone();
+                    self.functional_types.push(name);
+                }
+                _ => self.error("@FunctionalInterface は、インターフェースにだけ付けられます", span),
             }
         }
         if [mods.is_public, mods.is_protected, mods.is_private].iter().filter(|&&m| m).count() > 1 {
@@ -2608,6 +2769,9 @@ impl Parser {
             }
             TokenKind::KwReturn => {
                 self.advance();
+                if let Some(place) = self.jumps.no_return {
+                    self.error(format!("{place}の中に return は書けません"), start);
+                }
                 let expr = if self.peek_kind() == &TokenKind::Semicolon {
                     None
                 } else {
@@ -2635,6 +2799,9 @@ impl Parser {
                 if s == "yield" && !matches!(self.peek_kind_at(1), TokenKind::Eq | TokenKind::LParen | TokenKind::Semicolon) =>
             {
                 self.advance();
+                if !self.jumps.in_switch_expr {
+                    self.error("yield は switch 式の中でしか使えません", start);
+                }
                 let expr = self.parse_expr()?;
                 self.expect(&TokenKind::Semicolon, "';'");
                 Some(Stmt {
@@ -2778,6 +2945,9 @@ impl Parser {
             self.read_only_vars.push(first_stmt.span);
         }
         if self.peek_kind() == &TokenKind::Comma {
+            if base_ty.base == TypeAnn::Var {
+                self.error("var では、変数を1つずつ宣言してください", start);
+            }
             let mut decls = vec![first_stmt];
             while self.peek_kind() == &TokenKind::Comma {
                 self.advance();
@@ -2858,10 +3028,10 @@ impl Parser {
         self.expect(&TokenKind::LParen, "'('");
         let cond = self.parse_expr()?;
         self.expect(&TokenKind::RParen, "')'");
-        let then_branch = Box::new(self.parse_stmt()?);
+        let then_branch = Box::new(self.parse_body()?);
         let else_branch = if self.peek_kind() == &TokenKind::KwElse {
             self.advance();
-            Some(Box::new(self.parse_stmt()?))
+            Some(Box::new(self.parse_body()?))
         } else {
             None
         };
@@ -2886,6 +3056,7 @@ impl Parser {
         }
 
         let mut arms = Vec::new();
+        let mut style = None;
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let arm_start = self.current_span();
             let labels = match self.peek_kind() {
@@ -2901,9 +3072,14 @@ impl Parser {
                 }
             };
 
+            self.check_case_style(&mut style);
             let (is_arrow, body) = if self.peek_kind() == &TokenKind::Arrow {
                 self.advance();
+                let is_block = matches!(self.peek_kind(), TokenKind::LBrace | TokenKind::KwThrow);
                 let stmt = self.parse_stmt()?;
+                if !is_block && !matches!(stmt.kind, StmtKind::ExprStmt(_)) {
+                    self.error("'->' の右には、式・ブロック・throw だけを書けます（{ } で囲んでください）", stmt.span);
+                }
                 (true, vec![stmt])
             } else if self.peek_kind() == &TokenKind::Colon {
                 self.advance();
@@ -2974,8 +3150,8 @@ impl Parser {
         let body = self.parse_block_stmts()?;
         let call = Expr {
             kind: ExprKind::MethodCall {
-                target: Some(Box::new(Expr { kind: ExprKind::Ident("Objects".to_string()), span: start })),
-                name: "requireNonNull".to_string(),
+                target: Some(Box::new(Expr { kind: ExprKind::Ident(LOCK_CHECK.to_string()), span: start })),
+                name: LOCK_CHECK.to_string(),
                 args: vec![lock],
             },
             span: start,
@@ -2995,12 +3171,9 @@ impl Parser {
             self.advance(); // '('
             while !self.is_eof() && self.peek_kind() != &TokenKind::RParen {
                 let r_start = self.current_span();
-                let is_final = if self.peek_kind() == &TokenKind::KwFinal {
+                if self.peek_kind() == &TokenKind::KwFinal {
                     self.advance();
-                    true
-                } else {
-                    false
-                };
+                }
                 // `try (r)` のように、宣言済みの変数を書いたもの
                 if matches!(self.peek_kind_at(1), TokenKind::RParen | TokenKind::Semicolon) {
                     let resource = self.expect_ident("リソース変数名")?;
@@ -3016,7 +3189,8 @@ impl Parser {
                 let init = self.parse_expr()?;
                 let decl = Stmt {
                     kind: StmtKind::VarDecl {
-                        is_final,
+                        // try の ( ) で宣言した変数は、final を書かなくても final になる
+                        is_final: true,
                         ty,
                         name: r_name.clone(),
                         init: Some(init),
@@ -3105,7 +3279,7 @@ impl Parser {
         self.expect(&TokenKind::LParen, "'('");
         let cond = self.parse_expr()?;
         self.expect(&TokenKind::RParen, "')'");
-        let body = Box::new(self.parse_stmt()?);
+        let body = Box::new(self.parse_body()?);
         Some(Stmt {
             kind: StmtKind::While { cond, body },
             span: start,
@@ -3115,7 +3289,7 @@ impl Parser {
     fn parse_do_while(&mut self) -> Option<Stmt> {
         let start = self.current_span();
         self.advance(); // 'do'
-        let body = Box::new(self.parse_stmt()?);
+        let body = Box::new(self.parse_body()?);
         self.expect(&TokenKind::KwWhile, "'while'");
         self.expect(&TokenKind::LParen, "'('");
         let cond = self.parse_expr()?;
@@ -3155,7 +3329,7 @@ impl Parser {
                 self.advance(); // ':'
                 let iterable = self.parse_expr()?;
                 self.expect(&TokenKind::RParen, "')'");
-                let body = Box::new(self.parse_stmt()?);
+                let body = Box::new(self.parse_body()?);
                 return Some(Stmt {
                     kind: StmtKind::ForEach {
                         is_final,
@@ -3184,6 +3358,9 @@ impl Parser {
                 },
                 span: decl_start.merge(end_span),
             });
+            if self.peek_kind() == &TokenKind::Comma && ty.base == TypeAnn::Var {
+                self.error("var では、変数を1つずつ宣言してください", decl_start);
+            }
             while self.peek_kind() == &TokenKind::Comma {
                 self.advance();
                 let (next_name, next_span) = self.expect_ident("変数名")?;
@@ -3245,7 +3422,7 @@ impl Parser {
         }
         self.expect(&TokenKind::RParen, "')'");
 
-        let body = Box::new(self.parse_stmt()?);
+        let body = Box::new(self.parse_body()?);
         Some(Stmt {
             kind: StmtKind::For {
                 init,
@@ -4173,6 +4350,7 @@ impl Parser {
 
     fn parse_new_expr(&mut self, start: Span) -> Option<Expr> {
         let base = self.parse_type_ann()?;
+        self.check_new_type_args(start);
         let is_legacy = matches!(
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "Hashtable"
@@ -4442,6 +4620,36 @@ impl Parser {
     }
 
     /// `new ArrayList[3]` / `new ArrayList<?>[3]`
+    /// `new List<String>[2]` と `new ArrayList<?>()` は書けない
+    fn check_new_type_args(&mut self, start: Span) {
+        if self.peek_kind() != &TokenKind::Lt {
+            return;
+        }
+        if self.is_generic_array_creation() {
+            let mut k = 1;
+            while matches!(self.peek_kind_at(k), TokenKind::Question | TokenKind::Comma) {
+                k += 1;
+            }
+            if k == 1 || self.peek_kind_at(k) != &TokenKind::Gt {
+                self.error("型引数を付けた型の配列は作れません（new List[2] のように、型引数を省いてください）", start);
+            }
+            return;
+        }
+        let (mut k, mut depth) = (1, 1);
+        while depth > 0 && !matches!(self.peek_kind_at(k), TokenKind::Eof | TokenKind::Semicolon) {
+            match self.peek_kind_at(k) {
+                TokenKind::Lt => depth += 1,
+                TokenKind::Gt => depth -= 1,
+                TokenKind::Question if depth == 1 => {
+                    self.error("new で作るときの型引数に '?' は使えません（new ArrayList<>() のように書いてください）", start);
+                    return;
+                }
+                _ => {}
+            }
+            k += 1;
+        }
+    }
+
     fn is_generic_array_creation(&self) -> bool {
         let mut k = 0;
         if self.peek_kind() == &TokenKind::Lt {
@@ -4554,7 +4762,7 @@ impl Parser {
         let class_len = std::mem::replace(&mut self.class_scope_len, self.type_scope.len());
         let visible = (self.visible_from, self.class_visible_from);
         self.class_visible_from = self.visible_from;
-        let body = self.parse_anon_members();
+        let body = self.with_jumps(JumpContext::default(), Self::parse_anon_members);
         (self.visible_from, self.class_visible_from) = visible;
         self.type_scope.truncate(self.class_scope_len);
         self.class_scope_len = class_len;
@@ -4754,6 +4962,7 @@ impl Parser {
         let start = self.current_span();
         let mut params = Vec::new();
         let mut param_types: Vec<Option<TypeRef>> = Vec::new();
+        let mut has_type = Vec::new();
         if matches!(self.peek_kind(), TokenKind::Ident(_)) {
             let (name, _) = self.expect_ident("ラムダ引数名")?;
             params.push(name);
@@ -4766,9 +4975,10 @@ impl Parser {
                     if self.peek_kind() == &TokenKind::KwFinal {
                         self.advance();
                     }
-                    let explicit_ty = if self.is_type_start()
-                        && !matches!(self.peek_kind_at(1), TokenKind::Comma | TokenKind::RParen)
-                    {
+                    let is_typed =
+                        self.is_type_start() && !matches!(self.peek_kind_at(1), TokenKind::Comma | TokenKind::RParen);
+                    has_type.push((is_typed, self.peek_kind() == &TokenKind::KwVar));
+                    let explicit_ty = if is_typed {
                         Some(self.parse_type_ref()?).filter(|ty| ty.base != TypeAnn::Var)
                     } else {
                         None
@@ -4786,13 +4996,16 @@ impl Parser {
             self.expect(&TokenKind::RParen, "')'");
         }
         self.expect(&TokenKind::Arrow, "'->'");
-        let body = if self.peek_kind() == &TokenKind::LBrace {
-            let stmts = self.parse_block_stmts()?;
-            LambdaBody::Block(stmts)
-        } else {
-            let expr = self.parse_expr()?;
-            LambdaBody::Expr(Box::new(expr))
-        };
+        if has_type.windows(2).any(|w| w[0] != w[1]) {
+            self.error("ラムダ式の引数の型は、すべてに書くか、すべて var にするか、すべて省いてください", start);
+        }
+        let body = self.with_jumps(JumpContext::default(), |p| {
+            if p.peek_kind() == &TokenKind::LBrace {
+                p.parse_block_stmts().map(LambdaBody::Block)
+            } else {
+                p.parse_expr().map(|expr| LambdaBody::Expr(Box::new(expr)))
+            }
+        })?;
         let end = self.prev_span();
         Some(Expr {
             kind: ExprKind::Lambda { params, param_types, is_class: false, body },
@@ -4924,6 +5137,19 @@ impl Parser {
     }
 
     fn parse_switch_expr(&mut self, start: Span) -> Option<Expr> {
+        let jumps = JumpContext { no_return: Some("switch 式"), in_switch_expr: true };
+        self.with_jumps(jumps, |p| p.parse_switch_expr_body(start))
+    }
+
+    /// `->` と `:` は、1つの switch の中で混ぜて書けない
+    fn check_case_style(&mut self, style: &mut Option<bool>) {
+        let is_arrow = self.peek_kind() == &TokenKind::Arrow;
+        if *style.get_or_insert(is_arrow) != is_arrow {
+            self.error("1つの switch の中で '->' と ':' を混ぜて書くことはできません", self.current_span());
+        }
+    }
+
+    fn parse_switch_expr_body(&mut self, start: Span) -> Option<Expr> {
         self.expect(&TokenKind::LParen, "'('");
         let selector = self.parse_expr()?;
         self.expect(&TokenKind::RParen, "')'");
@@ -4932,6 +5158,7 @@ impl Parser {
         }
         let mut arms: Vec<SwitchExprArm> = Vec::new();
         let mut has_colon_arms = false;
+        let mut style = None;
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             let arm_start = self.current_span();
             let labels = match self.peek_kind() {
@@ -4946,6 +5173,7 @@ impl Parser {
                     continue;
                 }
             };
+            self.check_case_style(&mut style);
             if self.peek_kind() == &TokenKind::Colon {
                 self.advance();
                 let mut stmts = Vec::new();
@@ -5195,7 +5423,7 @@ impl Parser {
         let visible = (self.visible_from, self.class_visible_from);
         self.class_scope_len = usize::MAX;
         self.class_visible_from = self.visible_from;
-        let result = parse(self);
+        let result = self.with_jumps(JumpContext::default(), parse);
         (self.visible_from, self.class_visible_from) = visible;
         self.type_scope.truncate(depth);
         self.class_scope_len = class_len;
@@ -5707,6 +5935,22 @@ impl PrivateTypes {
         };
         self.used.iter().filter_map(check).collect()
     }
+}
+
+/// インターフェースに書いた `boolean equals(Object o);` など。どのクラスも `Object` から受け継いでいる
+fn redeclares_object_method(m: &MethodDecl) -> bool {
+    m.is_abstract
+        && match (m.name.as_str(), m.params.as_slice()) {
+            ("equals", [p]) => p.ty == TypeRef::scalar(TypeAnn::Object),
+            ("toString" | "hashCode", []) => true,
+            _ => false,
+        }
+}
+
+/// record のすべての成分を、順に受け取るコンストラクタか
+fn is_canonical(ctor: &ConstructorDecl, components: &[Param]) -> bool {
+    ctor.params.len() == components.len()
+        && ctor.params.iter().zip(components).all(|(p, c)| p.ty.base == c.ty.base && p.ty.dims == c.ty.dims)
 }
 
 /// 動作に影響しないアノテーションと `@interface` の宣言を取り除く。

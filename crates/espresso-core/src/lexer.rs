@@ -729,6 +729,19 @@ impl<'a> Lexer<'a> {
     }
 
     /// `0x1.8p3` のような、16進の浮動小数点リテラル。`0x` と整数部は読み終えている
+    /// 数の `_` は、数字と数字の間にだけ書ける
+    fn check_underscores(&mut self, start: usize, line: u32, col: u32, is_hex: bool) {
+        let raw = &self.src[start..self.pos];
+        let is_digit = |c: Option<char>| c.is_some_and(|c| if is_hex { c.is_ascii_hexdigit() } else { c.is_ascii_digit() });
+        let is_bad = raw.split('_').collect::<Vec<_>>().windows(2).any(|w| {
+            (!w[0].is_empty() && !is_digit(w[0].chars().last())) || (!w[1].is_empty() && !is_digit(w[1].chars().next()))
+        });
+        if is_bad || raw.starts_with('_') || raw.ends_with('_') {
+            let message = format!("数の中の '_' は、数字と数字の間にだけ書けます: '{raw}'");
+            self.diagnostics.push(Diagnostic::lex(message, Span::new(start, self.pos, line, col)));
+        }
+    }
+
     fn lex_hex_float(&mut self, start: usize, line: u32, col: u32) -> Option<Token> {
         while self.peek_byte().is_some_and(|b| b.is_ascii_hexdigit() || matches!(b, b'.' | b'_')) {
             self.advance_char();
@@ -786,6 +799,7 @@ impl<'a> Lexer<'a> {
             if radix == 16 && matches!(self.peek_byte(), Some(b'.' | b'p' | b'P')) {
                 return self.lex_hex_float(start, line, col);
             }
+            self.check_underscores(digits_start, line, col, radix == 16);
             let raw = self.src[digits_start..self.pos].replace('_', "");
             let is_long = if matches!(self.peek_byte(), Some(b'l' | b'L')) {
                 self.advance_char();
@@ -849,6 +863,7 @@ impl<'a> Lexer<'a> {
             }
         }
 
+        self.check_underscores(start, line, col, false);
         let raw = &self.src[start..self.pos];
         let mut suffix = None;
         if matches!(self.peek_byte(), Some(b'd' | b'D' | b'f' | b'F' | b'l' | b'L')) {
