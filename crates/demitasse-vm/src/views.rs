@@ -11,7 +11,7 @@ use crate::value::{NativeValue, Value};
 use crate::vm::{Vm, VmOutcome};
 use demitasse_core::bytecode::BuiltinId;
 
-type ListRc = Rc<RefCell<Vec<Value>>>;
+type ListRc = Rc<crate::value::Fields>;
 type SetRc = Rc<RefCell<JavaHashSet>>;
 type MapRc = Rc<RefCell<JavaHashMap>>;
 
@@ -42,7 +42,7 @@ impl Clone for ViewSlot {
 
 #[derive(Debug)]
 pub(crate) struct ListView {
-    view: Weak<RefCell<Vec<Value>>>,
+    view: Weak<crate::value::Fields>,
     origin: Rc<CollectionView>,
     /// `subList` の範囲と、そのときの元のリストの長さ
     range: Cell<(usize, usize, usize)>,

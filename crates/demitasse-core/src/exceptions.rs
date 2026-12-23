@@ -52,6 +52,7 @@ pub const BUILTIN_EXCEPTIONS: &[BuiltinException] = &[
     ex("DateTimeException", "RuntimeException", "java.time"),
     ex("DateTimeParseException", "DateTimeException", "java.time.format"),
     ex("UnsupportedTemporalTypeException", "DateTimeException", "java.time.temporal"),
+    ex("ZoneRulesException", "DateTimeException", "java.time.zone"),
 ];
 
 /// `BUILTIN_EXCEPTIONS` での位置

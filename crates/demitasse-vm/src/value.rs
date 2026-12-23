@@ -12,8 +12,8 @@ pub enum Value {
     Char(u16),
     Bool(bool),
     Str(Rc<String>),
-    Array(Rc<RefCell<Vec<Value>>>),
-    List(Rc<RefCell<Vec<Value>>>),
+    Array(Rc<Fields>),
+    List(Rc<Fields>),
     Set(Rc<RefCell<crate::hash_table::JavaHashSet>>),
     Map(Rc<RefCell<crate::hash_table::JavaHashMap>>),
     Optional(Option<Box<Value>>),
@@ -37,9 +37,9 @@ pub enum Value {
     Null,
 }
 
-/// オブジェクトのフィールドの値。
+/// オブジェクトのフィールドの値と、配列・リストの要素。
 ///
-/// 自作の連結リストや木のように長くつながったオブジェクトを片付けるときに、
+/// 自作の連結リストや木のように長くつながったオブジェクトや、深い入れ子のリストを片付けるときに、
 /// Rust のスタックがあふれないように、つながった先は順番待ちに入れて1つずつ片付ける
 #[derive(Debug, Default)]
 pub struct Fields(RefCell<Vec<Value>>);
@@ -65,42 +65,47 @@ impl std::ops::Deref for Fields {
 
 impl Drop for Fields {
     fn drop(&mut self) {
-        let is_simple = |v: &Value| {
-            matches!(
-                v,
-                Value::Int(_)
-                    | Value::Long(_)
-                    | Value::Float(_)
-                    | Value::Double(_)
-                    | Value::Char(_)
-                    | Value::Bool(_)
-                    | Value::Str(_)
-                    | Value::Null
-            )
-        };
-        if self.0.get_mut().iter().all(is_simple) {
-            return;
+        if !self.0.get_mut().iter().all(is_flat) {
+            release(std::mem::take(self.0.get_mut()));
         }
-        let values = std::mem::take(self.0.get_mut());
-        let is_first = WAITING_FIELDS.with_borrow_mut(|waiting| match waiting {
-            Some(waiting) => {
-                waiting.push(values);
-                false
-            }
-            None => {
-                *waiting = Some(vec![values]);
-                true
-            }
-        });
-        if !is_first {
-            return;
-        }
-        // 値を片付けると順番待ちが増えることがあるので、借りたままにしない
-        while let Some(values) = WAITING_FIELDS.with_borrow_mut(|waiting| waiting.as_mut().and_then(Vec::pop)) {
-            drop(values);
-        }
-        WAITING_FIELDS.set(None);
     }
+}
+
+/// ほかの値とつながることのない値か
+pub(crate) fn is_flat(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Int(_)
+            | Value::Long(_)
+            | Value::Float(_)
+            | Value::Double(_)
+            | Value::Char(_)
+            | Value::Bool(_)
+            | Value::Str(_)
+            | Value::Null
+    )
+}
+
+/// 値を、Rust の再帰を使わずに片付ける
+pub(crate) fn release(values: Vec<Value>) {
+    let is_first = WAITING_FIELDS.with_borrow_mut(|waiting| match waiting {
+        Some(waiting) => {
+            waiting.push(values);
+            false
+        }
+        None => {
+            *waiting = Some(vec![values]);
+            true
+        }
+    });
+    if !is_first {
+        return;
+    }
+    // 値を片付けると順番待ちが増えることがあるので、借りたままにしない
+    while let Some(values) = WAITING_FIELDS.with_borrow_mut(|waiting| waiting.as_mut().and_then(Vec::pop)) {
+        drop(values);
+    }
+    WAITING_FIELDS.set(None);
 }
 
 #[derive(Debug, Clone, Default)]
@@ -260,7 +265,7 @@ pub struct MatcherState {
 
 #[derive(Debug, Clone)]
 pub struct IteratorState {
-    pub backing: Rc<RefCell<Vec<Value>>>,
+    pub backing: Rc<Fields>,
     pub index: usize,
     pub can_remove: bool,
     /// Set を走査しているとき、remove() で要素を取り除く先
@@ -412,7 +417,8 @@ pub enum NativeValue {
     ByteArrayOutputStream(Rc<RefCell<Vec<u8>>>),
     Charset(String),
     DecimalFormat(String),
-    NumberFormat(String),
+    /// 種類と地域
+    NumberFormat(String, String),
     Year(i32),
     YearMonth { year: i32, month: u8 },
     MonthDay { month: u8, day: u8 },
@@ -426,6 +432,8 @@ pub enum NativeValue {
         second: u8,
         nano: u32,
         zone: String,
+        /// UTC との時差（秒）
+        offset: i32,
     },
     MapEntry(Rc<MapEntry>),
     Iterator(Rc<RefCell<IteratorState>>),
@@ -478,7 +486,7 @@ impl NativeValue {
             NativeValue::ByteArrayOutputStream(_) => BuiltinClass::ByteArrayOutputStream,
             NativeValue::Charset(_) => BuiltinClass::Charset,
             NativeValue::DecimalFormat(_) => BuiltinClass::DecimalFormat,
-            NativeValue::NumberFormat(_) => BuiltinClass::NumberFormat,
+            NativeValue::NumberFormat(..) => BuiltinClass::NumberFormat,
             NativeValue::Year(_) => BuiltinClass::Year,
             NativeValue::YearMonth { .. } => BuiltinClass::YearMonth,
             NativeValue::MonthDay { .. } => BuiltinClass::MonthDay,
@@ -595,20 +603,16 @@ impl NativeValue {
             NativeValue::ByteArrayOutputStream(rc) => String::from_utf8_lossy(&rc.borrow()).into_owned(),
             NativeValue::Charset(s) => s.clone(),
             NativeValue::DecimalFormat(p) => format!("DecimalFormat({})", p),
-            NativeValue::NumberFormat(k) => format!("NumberFormat({})", k),
+            NativeValue::NumberFormat(kind, _) => format!("NumberFormat({kind})"),
             NativeValue::Year(y) => format!("{:04}", y),
             NativeValue::YearMonth { year, month } => format!("{:04}-{:02}", year, month),
             NativeValue::MonthDay { month, day } => format!("--{:02}-{:02}", month, day),
             NativeValue::ZoneId(z) => z.clone(),
-            NativeValue::ZonedDateTime { year, month, day, hour, minute, second, nano, zone } => {
-                format!(
-                    "{:04}-{:02}-{:02}T{}[{}]",
-                    year,
-                    month,
-                    day,
-                    format_local_time(*hour, *minute, *second, *nano),
-                    zone
-                )
+            NativeValue::ZonedDateTime { year, month, day, hour, minute, second, nano, zone, offset } => {
+                let offset = if *offset == 0 { "Z".to_string() } else { crate::zone::offset_text(*offset, ":") };
+                let zone = if crate::zone::is_region(zone) { format!("[{zone}]") } else { String::new() };
+                let time = format_local_time(*hour, *minute, *second, *nano);
+                format!("{}-{month:02}-{day:02}T{time}{offset}{zone}", iso_year(*year))
             }
             NativeValue::MapEntry(pair) => {
                 format!("{}={}", pair.key.to_java_string(), pair.value().to_java_string())
@@ -692,6 +696,7 @@ impl NativeValue {
             (NativeValue::YearMonth { year: y1, month: m1 }, NativeValue::YearMonth { year: y2, month: m2 }) => y1 == y2 && m1 == m2,
             (NativeValue::MonthDay { month: m1, day: d1 }, NativeValue::MonthDay { month: m2, day: d2 }) => m1 == m2 && d1 == d2,
             (NativeValue::ZoneId(a), NativeValue::ZoneId(b)) => a == b,
+            (NativeValue::ZonedDateTime { .. }, NativeValue::ZonedDateTime { .. }) => self.to_java_string() == other.to_java_string(),
             _ => false,
         }
     }
@@ -771,11 +776,18 @@ fn iso_year(year: i32) -> String {
     }
 }
 
+/// 秒の小数部。3桁・6桁・9桁のうち、足りる最も短いもの
+fn fraction(nano: u32) -> String {
+    match nano {
+        _ if nano % 1_000_000 == 0 => format!("{:03}", nano / 1_000_000),
+        _ if nano % 1000 == 0 => format!("{:06}", nano / 1000),
+        _ => format!("{nano:09}"),
+    }
+}
+
 fn format_local_time(hour: u8, minute: u8, second: u8, nano: u32) -> String {
     if nano > 0 {
-        let frac = format!("{:09}", nano);
-        let trimmed = frac.trim_end_matches('0');
-        format!("{:02}:{:02}:{:02}.{}", hour, minute, second, trimmed)
+        format!("{hour:02}:{minute:02}:{second:02}.{}", fraction(nano))
     } else if second > 0 {
         format!("{:02}:{:02}:{:02}", hour, minute, second)
     } else {
@@ -791,9 +803,7 @@ fn format_instant(epoch_sec: i64, nano: u32) -> String {
     let minute = ((secs_of_day % 3600) / 60) as u8;
     let second = (secs_of_day % 60) as u8;
     if nano > 0 {
-        let frac = format!("{:09}", nano);
-        let trimmed = frac.trim_end_matches('0');
-        format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{}Z", y, m, d, hour, minute, second, trimmed)
+        format!("{y:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}.{}Z", fraction(nano))
     } else {
         format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, m, d, hour, minute, second)
     }
@@ -897,11 +907,11 @@ impl Value {
     }
 
     pub fn new_array(elems: Vec<Value>) -> Self {
-        Value::Array(Rc::new(RefCell::new(elems)))
+        Value::Array(Rc::new(Fields::new(elems)))
     }
 
     pub fn new_list(elems: Vec<Value>) -> Self {
-        Value::List(Rc::new(RefCell::new(elems)))
+        Value::List(Rc::new(Fields::new(elems)))
     }
 
     pub fn new_set(elems: Vec<Value>) -> Self {

@@ -1611,7 +1611,7 @@ fn java_text_and_time_complements() {
     );
     assert_eq!(
         out,
-        "1,234,567.80\n75%\n￥1,980\ntrue:366:2025\n2024-02:29:2024-02-29\n2025-12-25\n2025-12-21T22:30[Asia/Tokyo]\n2025-12-21 Asia/Tokyo\n"
+        "1,234,567.80\n75%\n￥1,980\ntrue:366:2025\n2024-02:29:2024-02-29\n2025-12-25\n2025-12-21T22:30+09:00[Asia/Tokyo]\n2025-12-21 Asia/Tokyo\n"
     );
 }
 
@@ -2694,6 +2694,58 @@ fn endless_recursion_through_closures_is_catchable() {
     };
     // デバッグビルドはスタックを多く使うので、大きくする
     std::thread::Builder::new().stack_size(64 << 20).spawn(run_all).unwrap().join().unwrap();
+}
+
+/// 入れ子が深すぎる値の比較や表示も、catch できる例外になる
+#[test]
+fn too_deep_values_are_catchable() {
+    let program = compile(
+        r#"
+        record Node(int v, Object next) {}
+        Node make() { Node n = null; for (int i = 0; i < 100_000; i++) n = new Node(i, n); return n; }
+        void attempt(Runnable r) { try { r.run(); IO.println("ok"); } catch (StackOverflowError e) { IO.println("caught"); } }
+        void main() {
+            Node a = make(), b = make();
+            attempt(() -> a.equals(b));
+            attempt(() -> a.hashCode());
+            attempt(() -> a.toString());
+            attempt(() -> new HashSet<>(List.of(a)));
+            attempt(() -> a.equals(a));
+            IO.println("end");
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm = Vm::new(program, VmConfig::default());
+    vm.set_limits(Some(50_000_000), None, None, None);
+    assert!(matches!(vm.run(), VmOutcome::Finished { .. }));
+    assert_eq!(vm.take_output(), "caught\ncaught\ncaught\ncaught\nok\nend\n");
+}
+
+/// JDK の表記を確かめていない地域や時差は、違う結果にせず例外にする
+#[test]
+fn unsupported_locales_and_zones_are_reported() {
+    let program = compile(
+        r#"
+        void attempt(Runnable r) { try { r.run(); } catch (RuntimeException e) { IO.println(e.getClass().getSimpleName()); } }
+        void main() {
+            attempt(() -> IO.println(String.format(Locale.of("fa"), "%.1f", 5.0)));
+            attempt(() -> IO.println(String.format(Locale.of("fa"), "%s", 5)));
+            attempt(() -> IO.println(java.text.NumberFormat.getInstance(Locale.of("fa")).format(5)));
+            attempt(() -> IO.println(java.time.ZoneId.of("Asia/Nowhere")));
+            attempt(() -> IO.println(java.time.LocalDateTime.of(1980, 1, 1, 0, 0).atZone(java.time.ZoneId.of("America/New_York"))));
+            IO.println(String.format("%,.1f", 1234.5));
+        }
+        "#,
+    )
+    .expect("compile ok");
+    let mut vm = Vm::new(program, VmConfig::default());
+    // 環境から決まった地域なら、数の書式は止まらない
+    assert!(vm.set_locale("fa-IR"));
+    assert!(matches!(vm.run(), VmOutcome::Finished { .. }));
+    let unsupported = "UnsupportedOperationException";
+    let expected = format!("{unsupported}\n5\n{unsupported}\nZoneRulesException\n{unsupported}\n1,234.5\n");
+    assert_eq!(vm.take_output(), expected);
 }
 
 #[test]

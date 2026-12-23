@@ -518,6 +518,35 @@ void main() {
 `,
       },
       {
+        id: "zoned",
+        status: "ok",
+        title: "タイムゾーン",
+        code: String.raw`import java.time.*;
+import java.time.format.DateTimeFormatter;
+
+void main() {
+    ZonedDateTime tokyo = ZonedDateTime.of(2026, 7, 1, 9, 0, 0, 0, ZoneId.of("Asia/Tokyo"));
+    ZonedDateTime newYork = tokyo.withZoneSameInstant(ZoneId.of("America/New_York"));
+    IO.println(tokyo);
+    IO.println(newYork);
+    IO.println(tokyo.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z VV xxx")));
+}
+`,
+      },
+      {
+        id: "locale-number",
+        status: "ok",
+        title: "地域に合わせた数の表記",
+        code: String.raw`import java.text.NumberFormat;
+
+void main() {
+    IO.println(String.format(Locale.GERMANY, "%,.2f", 1234567.891));
+    IO.println(String.format(Locale.US, "%,.2f", 1234567.891));
+    IO.println(NumberFormat.getPercentInstance(Locale.GERMANY).format(0.25));
+}
+`,
+      },
+      {
         id: "regex",
         status: "ok",
         title: "正規表現",
@@ -679,6 +708,24 @@ void main() {
     }
     visit(0);
     IO.println(count);
+}
+`,
+      },
+      {
+        id: "deep-record",
+        status: "ok",
+        title: "深く入れ子にした record の比較",
+        code: String.raw`record Node(int value, Node next) {}
+
+Node make(int length) {
+    Node head = null;
+    for (int i = 0; i < length; i++) head = new Node(i, head);
+    return head;
+}
+
+void main() {
+    IO.println(make(3000).equals(make(3000)));
+    IO.println(make(3000).equals(make(3001)));
 }
 `,
       },
@@ -913,17 +960,6 @@ void main() {
     Object[] a = new String[1];
     a[0] = 1;
     IO.println(a[0]);
-}
-`,
-      },
-      {
-        id: "diff-zoned",
-        status: "diff",
-        title: "ZonedDateTime の表示",
-        code: String.raw`import java.time.*;
-
-void main() {
-    IO.println(ZonedDateTime.of(2026, 1, 1, 9, 0, 0, 0, ZoneId.of("Asia/Tokyo")));
 }
 `,
       },

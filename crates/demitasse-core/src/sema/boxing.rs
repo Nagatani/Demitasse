@@ -74,14 +74,10 @@ pub(super) fn is_value_type(ty: Type) -> bool {
 
 impl Analyzer {
     /// `String.format(Locale.US, "%tA", date)` を `String.format(Locale.$format(Locale.US, "%tA"), date)` に直す。
-    /// 地域によって変わる `%t` を使わないことが分かっていれば `None`
+    /// 最初の引数が `Locale` でなければ `None`
     pub(super) fn localized_format_args(&mut self, name: &str, args: &[Expr]) -> Option<Vec<Expr>> {
         let [locale, format, rest @ ..] = args else { return None };
-        let may_use_time = match &format.kind {
-            ExprKind::StringLit(text) => text.contains('%') && text.contains(['t', 'T']),
-            _ => true,
-        };
-        if !matches!(name, "format" | "printf") || !may_use_time || !self.is_locale(locale) {
+        if !matches!(name, "format" | "printf") || !self.is_locale(locale) {
             return None;
         }
         let span = format.span;
@@ -96,7 +92,7 @@ impl Analyzer {
 
     /// `String.format(Locale.US, "%.1f", x)` の `Locale` か
     pub(super) fn is_locale(&mut self, arg: &Expr) -> bool {
-        if !matches!(arg.kind, ExprKind::Ident(_) | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. }) {
+        if !matches!(arg.kind, ExprKind::Ident(_) | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. } | ExprKind::Cast { .. }) {
             return false;
         }
         let reported = self.diagnostics.len();

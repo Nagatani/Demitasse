@@ -452,6 +452,7 @@
 @LocalDateTime
 #adjustInto R
 #compareTo LocalDateTime
+#atZone ZoneId
 #equals *
 #format R
 #get R
@@ -500,6 +501,30 @@
 .of LocalDate,LocalTime|i,Month,i,i,i|i,Month,i,i,i,i|i,Month,i,i,i,i,i|i,i,i,i,i|i,i,i,i,i,i|i,i,i,i,i,i,i
 .ofEpochSecond j,i,R
 .parse Q|Q,R
+@ZonedDateTime
+#compareTo R
+#equals *
+#format DateTimeFormatter
+#getDayOfMonth
+#getDayOfWeek
+#getDayOfYear
+#getHour
+#getMinute
+#getMonth
+#getMonthValue
+#getNano
+#getSecond
+#getYear
+#getZone
+#hashCode
+#toInstant
+#toLocalDate
+#toLocalDateTime
+#toLocalTime
+#toString
+#withZoneSameInstant ZoneId
+.now |R
+.of LocalDateTime,ZoneId|R,R,ZoneId|i,i,i,i,i,i,i,ZoneId
 @Duration
 #abs
 #compareTo R
@@ -579,6 +604,7 @@
 .parse Q
 @Instant
 #adjustInto R
+#atZone ZoneId
 #compareTo R
 #equals *
 #get R
