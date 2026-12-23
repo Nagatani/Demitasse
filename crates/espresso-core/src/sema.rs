@@ -2484,6 +2484,8 @@ impl Analyzer {
                         }
                     }
                 }
+                let is_wrapper_var = ty.base == TypeAnn::Var
+                    && typed_init.as_ref().zip(init.as_ref()).is_some_and(|(e, source)| self.is_wrapper_object(e, source));
                 if ty.base == TypeAnn::BoxedInt && ty.dims == 0 {
                     let group = match typed_init.as_ref().and_then(|e| self.boxed_int_group_of(e)) {
                         Some(Some(g)) => g,
@@ -2495,7 +2497,7 @@ impl Analyzer {
                             lv.is_boxed = true;
                         }
                     }
-                } else if ty.base.is_boxed_primitive() {
+                } else if ty.base.is_boxed_primitive() || is_wrapper_var {
                     if let Some(scope) = self.scopes.last_mut() {
                         if let Some(lv) = scope.get_mut(name) {
                             lv.is_boxed = true;
@@ -2854,7 +2856,7 @@ impl Analyzer {
                                             reassigned: false,
                                             captured: false,
                                             boxed_int_group: None,
-                                            is_boxed: false,
+                                            is_boxed: ty.base.is_boxed_primitive(),
                                             narrow_bits: 0,
                                             generic_arg0: None,
                                             is_primitive: false,
@@ -2882,7 +2884,7 @@ impl Analyzer {
                                 if guard.is_none() {
                                     coverage.records.push(pattern.clone());
                                 }
-                                let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), arm.span);
+                                let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), false, arm.span);
                                 let typed_guard = guard
                                     .as_ref()
                                     .map(|g| self.analyze_condition(g, "when ガード条件"));
@@ -3649,7 +3651,7 @@ impl Analyzer {
                     if self.next_slot > self.max_slot {
                         self.max_slot = self.next_slot;
                     }
-                    let typed_pat = self.analyze_pattern(pat, Some(ti.ty), expr.span);
+                    let typed_pat = self.analyze_pattern(pat, Some(ti.ty), false, expr.span);
                     return TypedExpr {
                         kind: TypedExprKind::InstanceOfRecord {
                             expr: Box::new(ti),
@@ -3690,7 +3692,7 @@ impl Analyzer {
                                     reassigned: false,
                                     captured: false,
                                     boxed_int_group: None,
-                                    is_boxed: false,
+                                    is_boxed: target_ty.base.is_boxed_primitive(),
                                     narrow_bits: 0,
                                     generic_arg0: None,
                                     is_primitive: false,
@@ -5336,7 +5338,7 @@ impl Analyzer {
                                             reassigned: false,
                                             captured: false,
                                             boxed_int_group: None,
-                                            is_boxed: false,
+                                            is_boxed: ty.base.is_boxed_primitive(),
                                             narrow_bits: 0,
                                             generic_arg0: None,
                                             is_primitive: false,
@@ -5363,7 +5365,7 @@ impl Analyzer {
                                 if guard.is_none() {
                                     coverage.records.push(pattern.clone());
                                 }
-                                let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), arm.span);
+                                let typed_pat = self.analyze_pattern(pattern, Some(sel_ty), false, arm.span);
                                 let typed_guard = guard
                                     .as_ref()
                                     .map(|g| self.analyze_condition(g, "when ガード条件"));
@@ -9085,8 +9087,12 @@ impl Analyzer {
                     self.error("List.remove の引数は 1個である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: elem_ty, line };
                 }
-                let arg = typed_args.into_iter().next().unwrap();
-                if arg.ty == Type::Int && self.boxed_int_group_of(&arg).is_none() && !Self::is_boxed_int_element(&arg) {
+                let mut arg = typed_args.into_iter().next().unwrap();
+                // `char` は、`int` に広げて番号として使う
+                if arg.ty == Type::Char && !self.is_wrapper_object(&arg, &raw_args[0]) {
+                    arg = TypedExpr { line: arg.line, ty: Type::Int, kind: TypedExprKind::CharToInt(Box::new(arg)) };
+                }
+                if arg.ty == Type::Int && !self.is_wrapper_object(&arg, &raw_args[0]) {
                     TypedExpr {
                         kind: TypedExprKind::CallBuiltin {
                             builtin: BuiltinId::ListRemove,
@@ -14991,6 +14997,7 @@ impl Analyzer {
         &mut self,
         pat: &Pattern,
         expected_ty: Option<Type>,
+        is_boxed: bool,
         span: Span,
     ) -> TypedPattern {
         match pat {
@@ -15030,7 +15037,10 @@ impl Analyzer {
                                 reassigned: false,
                                 captured: false,
                                 boxed_int_group: None,
-                                is_boxed: false,
+                                is_boxed: match ty {
+                                    Some(tr) if tr.base != TypeAnn::Var => tr.base.is_boxed_primitive(),
+                                    _ => is_boxed,
+                                },
                                 narrow_bits: 0,
                                 generic_arg0: None,
                                 is_primitive: false,
@@ -15086,7 +15096,7 @@ impl Analyzer {
                     if self.next_slot > self.max_slot {
                         self.max_slot = self.next_slot;
                     }
-                    let sub = self.analyze_pattern(comp_pat, Some(field.ty), span);
+                    let sub = self.analyze_pattern(comp_pat, Some(field.ty), field.is_boxed, span);
                     let accessor = self.classes[cid as usize].methods.get(&field.name).and_then(|methods| {
                         let custom = |m: &&ClassMethodInfo| m.params.is_empty() && self.custom_accessors.contains(&m.func_id);
                         methods.iter().find(custom).map(|m| m.func_id)

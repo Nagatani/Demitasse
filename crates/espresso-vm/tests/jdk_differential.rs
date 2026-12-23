@@ -25519,6 +25519,1738 @@ class Main {
 "#,
         expected_output: "1 ABCABCabctrueXbcXbcaYcaYc\nx5yabc x5\np 2 nullq-rztu\nq=r\n2979 123970 994\n",
     },
+    PositiveCase {
+        name: "issue193_char_index",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        List<String> l = new ArrayList<>();
+        for (int i = 0; i < 100; i++) l.add("" + i);
+
+        show(l.remove('A'));
+
+    }
+
+}
+"#,
+        expected_output: "[65]\n",
+    },
+    PositiveCase {
+        name: "issue193_char_values",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        List<Character> l = new ArrayList<>(List.of('a', 'b', 'c', 'd', 'e', 'f'));
+
+        var c = l.get(0);
+        l.remove(c);
+        show(l);
+
+        for (Character x : List.of('b')) l.remove(x);
+
+        l.remove(new ArrayDeque<>(List.of('c')).poll());
+        show(l);
+
+        Stack<Character> st = new Stack<>();
+        st.push('d');
+        l.remove(st.pop());
+        show(l);
+
+        Object o = 'e';
+        if (o instanceof Character x) l.remove(x);
+        show(l);
+
+    }
+
+}
+"#,
+        expected_output: "[[b, c, d, e, f]]\n[[d, e, f]]\n[[e, f]]\n[[f]]\n",
+    },
+    PositiveCase {
+        name: "issue193_int_loops",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+record Rec(int v) {}
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        for (int i : List.of(1)) {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        }
+
+        for (int i : new int[] {1}) {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        }
+
+        for (var i : new int[] {1}) {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        }
+
+        IntStream.range(1, 2).forEach(i -> {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        });
+
+        IntConsumer c = i -> {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        };
+
+        c.accept(1);
+
+        if (new Rec(1) instanceof Rec(int v)) {
+            List<Integer> k = list();
+            show(k.remove(v), k);
+        }
+
+        if (new Rec(1) instanceof Rec(var v)) {
+            List<Integer> k = list();
+            show(k.remove(v), k);
+        }
+
+        for (int i = 3; i >= 0; i--) {
+            List<Integer> k = list();
+            if (k.get(i) == 1) show(k.remove(i), k);
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_int_values",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+class B {
+    int value = 1;
+    int get() {
+        return value;
+    }
+}
+
+record Rec(int v) {}
+
+interface Cust {
+    int f(int x);
+}
+
+enum Day {
+    MON, TUE }
+
+class Main {
+
+    static int S = 1;
+
+    static int sget() {
+        return 1;
+    }
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        int i = 1;
+        var v = 1;
+        Integer a = 1;
+        int[] arr = {1};
+        Rec rec = new Rec(1);
+        List<Integer> one = List.of(1);
+
+        OptionalInt oi = OptionalInt.of(1);
+        IntSupplier is = () -> 1;
+        IntBinaryOperator op = Integer::sum;
+        ToIntFunction<String> ti = String::length;
+
+        byte by = 1;
+        short sh = 1;
+        Cust cust = x -> x;
+        Scanner sc = new Scanner("1");
+
+        List<Integer> l0 = list();
+        show(l0.remove(i), l0);
+
+        List<Integer> l1 = list();
+        show(l1.remove(v), l1);
+
+        List<Integer> l2 = list();
+        show(l2.remove(1), l2);
+
+        List<Integer> l3 = list();
+        show(l3.remove(i + 0), l3);
+
+        List<Integer> l4 = list();
+        show(l4.remove(a + 0), l4);
+
+        List<Integer> l5 = list();
+        show(l5.remove((int) a), l5);
+
+        List<Integer> l6 = list();
+        show(l6.remove(a.intValue()), l6);
+
+        List<Integer> l7 = list();
+        show(l7.remove(Integer.parseInt("1")), l7);
+
+        List<Integer> l8 = list();
+        show(l8.remove(new B().value), l8);
+
+        List<Integer> l9 = list();
+        show(l9.remove(new B().get()), l9);
+
+        List<Integer> l10 = list();
+        show(l10.remove(S), l10);
+
+        List<Integer> l11 = list();
+        show(l11.remove(sget()), l11);
+
+        List<Integer> l12 = list();
+        show(l12.remove(arr[0]), l12);
+
+        List<Integer> l13 = list();
+        show(l13.remove(rec.v()), l13);
+
+        List<Integer> l14 = list();
+        show(l14.remove(list().size() - 3), l14);
+
+        List<Integer> l15 = list();
+        show(l15.remove(list().indexOf(1)), l15);
+
+        List<Integer> l16 = list();
+        show(l16.remove(one.size()), l16);
+
+        List<Integer> l17 = list();
+        show(l17.remove("a".length()), l17);
+
+        List<Integer> l18 = list();
+        show(l18.remove(oi.getAsInt()), l18);
+
+        List<Integer> l19 = list();
+        show(l19.remove(oi.orElse(1)), l19);
+
+        List<Integer> l20 = list();
+        show(l20.remove(is.getAsInt()), l20);
+
+        List<Integer> l21 = list();
+        show(l21.remove(op.applyAsInt(1, 0)), l21);
+
+        List<Integer> l22 = list();
+        show(l22.remove(ti.applyAsInt("a")), l22);
+
+        List<Integer> l23 = list();
+        show(l23.remove(IntStream.of(1).sum()), l23);
+
+        List<Integer> l24 = list();
+        show(l24.remove(Math.max(1, 0)), l24);
+
+        List<Integer> l25 = list();
+        show(l25.remove(-(-a)), l25);
+
+        List<Integer> l26 = list();
+        show(l26.remove(one.size() > 0 ? 1 : 0), l26);
+
+        List<Integer> l27 = list();
+        show(l27.remove(new int[] {1}.length), l27);
+
+        List<Integer> l28 = list();
+        show(l28.remove(Stream.of(1).mapToInt(x -> x).sum()), l28);
+
+        List<Integer> l29 = list();
+        show(l29.remove(by), l29);
+
+        List<Integer> l30 = list();
+        show(l30.remove(sh), l30);
+
+        List<Integer> l31 = list();
+        show(l31.remove("x".compareTo("w")), l31);
+
+        List<Integer> l32 = list();
+        show(l32.remove(cust.f(1)), l32);
+
+        List<Integer> l33 = list();
+        show(l33.remove(a > 0 ? a : 0), l33);
+
+        List<Integer> l34 = list();
+        show(l34.remove(IntStream.of(1, 2).min().getAsInt()), l34);
+
+        List<Integer> l35 = list();
+        show(l35.remove(one.hashCode() * 0 + 1), l35);
+
+        List<Integer> l36 = list();
+        show(l36.remove(Collections.frequency(one, 1)), l36);
+
+        List<Integer> l37 = list();
+        show(l37.remove(Day.TUE.ordinal()), l37);
+
+        List<Integer> l38 = list();
+        show(l38.remove(sc.nextInt()), l38);
+
+        List<Integer> l39 = list();
+        show(l39.remove(new Random(1).nextInt(1)), l39);
+
+    }
+
+}
+"#,
+        expected_output: "[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[3, [1, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_library",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new HashMap<>(Map.of("a", 1));
+        Map<String, Integer> m2 = new HashMap<>(m);
+
+        Queue<Integer> q = new ArrayDeque<>(List.of(1));
+        Stack<Integer> st = new Stack<>();
+        st.push(1);
+
+        TreeSet<Integer> ts = new TreeSet<>(Set.of(1));
+        TreeMap<Integer, Integer> tm = new TreeMap<>(Map.of(1, 1));
+
+        Iterator<Integer> it = List.of(1).iterator();
+        PriorityQueue<Integer> pq = new PriorityQueue<>(List.of(1));
+
+        LinkedList<Integer> ll = new LinkedList<>(List.of(1));
+        Vector<Integer> vec = new Vector<>(List.of(1));
+
+        Supplier<Integer> sup = () -> 1;
+        Function<Integer, Integer> fn = x -> x;
+        UnaryOperator<Integer> un = x -> x;
+        BinaryOperator<Integer> bi = Integer::sum;
+
+        List<Integer> l0 = list();
+        show(l0.remove(m.get("a")), l0);
+
+        List<Integer> l1 = list();
+        show(l1.remove(m.getOrDefault("b", 1)), l1);
+
+        List<Integer> l2 = list();
+        show(l2.remove(q.peek()), l2);
+
+        List<Integer> l3 = list();
+        show(l3.remove(q.poll()), l3);
+
+        List<Integer> l4 = list();
+        show(l4.remove(st.peek()), l4);
+
+        List<Integer> l5 = list();
+        show(l5.remove(st.pop()), l5);
+
+        List<Integer> l6 = list();
+        show(l6.remove(list().remove(1)), l6);
+
+        List<Integer> l7 = list();
+        show(l7.remove(list().getFirst()), l7);
+
+        List<Integer> l8 = list();
+        show(l8.remove(Collections.max(List.of(1, 0))), l8);
+
+        List<Integer> l9 = list();
+        show(l9.remove(Collections.min(List.of(1, 2))), l9);
+
+        List<Integer> l10 = list();
+        show(l10.remove(Optional.of(1).get()), l10);
+
+        List<Integer> l11 = list();
+        show(l11.remove(Optional.of(1).orElse(2)), l11);
+
+        List<Integer> l12 = list();
+        show(l12.remove(Optional.of(1).orElseThrow()), l12);
+
+        List<Integer> l13 = list();
+        show(l13.remove(Stream.of(1, 0).reduce(0, Integer::sum)), l13);
+
+        List<Integer> l14 = list();
+        show(l14.remove(ts.first()), l14);
+
+        List<Integer> l15 = list();
+        show(l15.remove(ts.last()), l15);
+
+        List<Integer> l16 = list();
+        show(l16.remove(ts.floor(1)), l16);
+
+        List<Integer> l17 = list();
+        show(l17.remove(tm.firstKey()), l17);
+
+        List<Integer> l18 = list();
+        show(l18.remove(tm.lastKey()), l18);
+
+        List<Integer> l19 = list();
+        show(l19.remove(tm.firstEntry().getKey()), l19);
+
+        List<Integer> l20 = list();
+        show(l20.remove(tm.firstEntry().getValue()), l20);
+
+        List<Integer> l21 = list();
+        show(l21.remove(it.next()), l21);
+
+        List<Integer> l22 = list();
+        show(l22.remove(pq.peek()), l22);
+
+        List<Integer> l23 = list();
+        show(l23.remove(pq.poll()), l23);
+
+        List<Integer> l24 = list();
+        show(l24.remove(m.remove("a")), l24);
+
+        List<Integer> l25 = list();
+        show(l25.remove(ll.removeFirst()), l25);
+
+        List<Integer> l26 = list();
+        show(l26.remove(sup.get()), l26);
+
+        List<Integer> l27 = list();
+        show(l27.remove(fn.apply(1)), l27);
+
+        List<Integer> l28 = list();
+        show(l28.remove(un.apply(1)), l28);
+
+        List<Integer> l29 = list();
+        show(l29.remove(bi.apply(1, 0)), l29);
+
+        List<Integer> l30 = list();
+        show(l30.remove(Objects.requireNonNull(sup.get())), l30);
+
+        List<Integer> l31 = list();
+        show(l31.remove(Stream.of(1).max(Comparator.naturalOrder()).get()), l31);
+
+        List<Integer> l32 = list();
+        show(l32.remove(vec.get(0)), l32);
+
+        List<Integer> l33 = list();
+        show(l33.remove(m2.values().iterator().next()), l33);
+
+        List<Integer> l34 = list();
+        show(l34.remove(m2.merge("a", 0, Integer::sum)), l34);
+
+        List<Integer> l35 = list();
+        show(l35.remove(Stream.of(1).toList().get(0)), l35);
+
+        List<Integer> l36 = list();
+        show(l36.remove(Stream.of(1).findFirst().get()), l36);
+
+    }
+
+}
+"#,
+        expected_output: "[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [1, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_loops",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        List<Integer> l = list();
+
+        for (Integer x : List.of(1, 2)) l.remove(x);
+
+        show(l);
+
+        l = list();
+
+        for (var x : List.of(1)) l.remove(x);
+
+        show(l);
+
+        List<Integer> m = list();
+
+        List.of(1).forEach(x -> m.remove(x));
+
+        List.of(2).forEach(m::remove);
+
+        Stream.of(3).forEach(x -> m.remove(x));
+
+        show(m);
+
+        for (Integer x : new Integer[] {0}) m.remove(x);
+
+        show(m);
+
+        for (Map.Entry<Integer, Integer> e : Map.of(1, 2).entrySet()) {
+            List<Integer> n = list();
+            n.remove(e.getKey());
+            n.remove(e.getValue());
+            show(n);
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[[3, 0]]\n[[3, 2, 0]]\n[[0]]\n[[]]\n[[3, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_members",
+        source: r#"
+import java.util.*;
+
+class Box {
+    Integer value = 1;
+    List<Integer> list = List.of(1);
+    Integer get() {
+        return value;
+    }
+}
+
+record Rec(Integer v) {}
+
+class G<T> {
+    T t;
+    G(T t) {
+        this.t = t;
+    }
+    T get() {
+        return t;
+    }
+}
+
+class Main {
+
+    static Integer S = 1;
+
+    static Integer sget() {
+        return 1;
+    }
+
+    static <T> T id(T t) {
+        return t;
+    }
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        Rec rec = new Rec(1);
+        Integer[] arr = {1};
+
+        List<Integer> l0 = list();
+        show(l0.remove(new Box().value), l0);
+
+        List<Integer> l1 = list();
+        show(l1.remove(new Box().get()), l1);
+
+        List<Integer> l2 = list();
+        show(l2.remove(sget()), l2);
+
+        List<Integer> l3 = list();
+        show(l3.remove(S), l3);
+
+        List<Integer> l4 = list();
+        show(l4.remove(new Box().list.get(0)), l4);
+
+        List<Integer> l5 = list();
+        show(l5.remove(rec.v()), l5);
+
+        List<Integer> l6 = list();
+        show(l6.remove(id(1)), l6);
+
+        List<Integer> l7 = list();
+        show(l7.remove(arr[0]), l7);
+
+        List<Integer> l8 = list();
+        show(l8.remove(new G<>(1).t), l8);
+
+        List<Integer> l9 = list();
+        show(l9.remove(new G<>(1).get()), l9);
+
+    }
+
+}
+"#,
+        expected_output: "[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_patterns",
+        source: r#"
+import java.util.*;
+
+record Rec(Integer v) {}
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        Object o = 1;
+
+        List<Integer> l = list();
+
+        if (o instanceof Integer i) show(l.remove(i), l);
+
+        switch (o) {
+            case Integer i -> {
+                List<Integer> k = list();
+                show(k.remove(i), k);
+            }
+            default -> {}
+        }
+
+        List<Integer> n = list();
+
+        switch (o) {
+            case Integer i when i > 0 -> show(n.remove(i), n);
+            default -> {}
+        }
+
+        if (new Rec(1) instanceof Rec(Integer v)) {
+            List<Integer> k = list();
+            show(k.remove(v), k);
+        }
+
+        if (new Rec(1) instanceof Rec(var v)) {
+            List<Integer> k = list();
+            show(k.remove(v), k);
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_variables",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        Integer a = 1;
+        var b = Integer.valueOf(1);
+        var c = list().get(1);
+        final Integer d = a;
+
+        Integer ternary = a > 0 ? a : null;
+
+        List<Integer> l0 = list();
+        show(l0.remove(a), l0);
+
+        List<Integer> l1 = list();
+        show(l1.remove(b), l1);
+
+        List<Integer> l2 = list();
+        show(l2.remove(c), l2);
+
+        List<Integer> l3 = list();
+        show(l3.remove(d), l3);
+
+        List<Integer> l4 = list();
+        show(l4.remove(a++), l4);
+
+        List<Integer> l5 = list();
+        show(l5.remove(a -= 1), l5);
+
+        List<Integer> l6 = list();
+        show(l6.remove(a = 1), l6);
+
+        List<Integer> l7 = list();
+        show(l7.remove((Integer) 1), l7);
+
+        List<Integer> l8 = list();
+        show(l8.remove((Object) 1), l8);
+
+        List<Integer> l9 = list();
+        show(l9.remove(Integer.valueOf(1)), l9);
+
+        List<Integer> l10 = list();
+        show(l10.remove(ternary), l10);
+
+    }
+
+}
+"#,
+        expected_output: "[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_other_lists",
+        source: r#"
+import java.util.*;
+
+class MyList extends ArrayList<Integer> {}
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        List<Character> cs = new ArrayList<>(List.of('a', 'b'));
+        Character c = 'a';
+        cs.remove(c);
+        show(cs);
+
+        cs.remove(Character.valueOf('b'));
+        show(cs);
+
+        List<Long> ls = new ArrayList<>(List.of(5L, 6L));
+        ls.remove(5L);
+        show(ls);
+        ls.remove(0);
+        show(ls);
+
+        List<String> ss = new ArrayList<>(List.of("a", "b"));
+        Integer i = 1;
+        show(ss.remove(i), ss);
+
+        LinkedList<Integer> ll = new LinkedList<>(list());
+        for (Integer x : List.of(1)) ll.remove(x);
+        show(ll);
+
+        ArrayList<Integer> al = new ArrayList<>(list());
+        for (Integer x : List.of(1)) al.remove(x);
+        show(al);
+
+        List<Integer> nul = new ArrayList<>(Arrays.asList(1, null, 2));
+        Integer z = null;
+        nul.remove(z);
+        show(nul);
+
+        MyList my = new MyList();
+        my.addAll(list());
+        for (Integer x : List.of(1)) my.remove(x);
+        my.remove(0);
+        show(my);
+
+    }
+
+}
+"#,
+        expected_output: "[[b]]\n[[]]\n[[6]]\n[[]]\n[false, [a, b]]\n[[3, 2, 0]]\n[[3, 2, 0]]\n[[1, 2]]\n[[2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_var_null",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static void f(int i) {
+        System.out.println("int");
+    }
+
+    static void f(Integer i) {
+        System.out.println("Integer");
+    }
+
+    static void f(Object i) {
+        System.out.println("Object");
+    }
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        var x = List.of(1).get(0);
+        var y = Map.of("a", 1000).get("a");
+        int z = x + 1;
+        x++;
+
+        show(x, y, z, x == 2, y.equals(1000), x.compareTo(3));
+        f(x);
+        f(z);
+        f(y);
+
+        Object o = 5;
+        if (o instanceof Integer i) {
+            f(i);
+            show(i == 5, i + 1);
+        }
+
+        x = null;
+        show(x);
+
+    }
+
+}
+"#,
+        expected_output: "[2, 1000, 2, true, true, -1]\nInteger\nint\nInteger\nInteger\n[true, 6]\n[null]\n",
+    },
+    PositiveCase {
+        name: "issue193_char_index",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        List<String> l = new ArrayList<>();
+        for (int i = 0; i < 100; i++) l.add("" + i);
+
+        show(l.remove('A'));
+
+    }
+
+}
+"#,
+        expected_output: "[65]\n",
+    },
+    PositiveCase {
+        name: "issue193_char_values",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        List<Character> l = new ArrayList<>(List.of('a', 'b', 'c', 'd', 'e', 'f'));
+
+        var c = l.get(0);
+        l.remove(c);
+        show(l);
+
+        for (Character x : List.of('b')) l.remove(x);
+
+        l.remove(new ArrayDeque<>(List.of('c')).poll());
+        show(l);
+
+        Stack<Character> st = new Stack<>();
+        st.push('d');
+        l.remove(st.pop());
+        show(l);
+
+        Object o = 'e';
+        if (o instanceof Character x) l.remove(x);
+        show(l);
+
+    }
+
+}
+"#,
+        expected_output: "[[b, c, d, e, f]]\n[[d, e, f]]\n[[e, f]]\n[[f]]\n",
+    },
+    PositiveCase {
+        name: "issue193_int_loops",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+record Rec(int v) {}
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        for (int i : List.of(1)) {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        }
+
+        for (int i : new int[] {1}) {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        }
+
+        for (var i : new int[] {1}) {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        }
+
+        IntStream.range(1, 2).forEach(i -> {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        });
+
+        IntConsumer c = i -> {
+            List<Integer> l = list();
+            show(l.remove(i), l);
+        };
+
+        c.accept(1);
+
+        if (new Rec(1) instanceof Rec(int v)) {
+            List<Integer> k = list();
+            show(k.remove(v), k);
+        }
+
+        if (new Rec(1) instanceof Rec(var v)) {
+            List<Integer> k = list();
+            show(k.remove(v), k);
+        }
+
+        for (int i = 3; i >= 0; i--) {
+            List<Integer> k = list();
+            if (k.get(i) == 1) show(k.remove(i), k);
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_int_values",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+class B {
+    int value = 1;
+    int get() {
+        return value;
+    }
+}
+
+record Rec(int v) {}
+
+interface Cust {
+    int f(int x);
+}
+
+enum Day {
+    MON, TUE }
+
+class Main {
+
+    static int S = 1;
+
+    static int sget() {
+        return 1;
+    }
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        int i = 1;
+        var v = 1;
+        Integer a = 1;
+        int[] arr = {1};
+        Rec rec = new Rec(1);
+        List<Integer> one = List.of(1);
+
+        OptionalInt oi = OptionalInt.of(1);
+        IntSupplier is = () -> 1;
+        IntBinaryOperator op = Integer::sum;
+        ToIntFunction<String> ti = String::length;
+
+        byte by = 1;
+        short sh = 1;
+        Cust cust = x -> x;
+        Scanner sc = new Scanner("1");
+
+        List<Integer> l0 = list();
+        show(l0.remove(i), l0);
+
+        List<Integer> l1 = list();
+        show(l1.remove(v), l1);
+
+        List<Integer> l2 = list();
+        show(l2.remove(1), l2);
+
+        List<Integer> l3 = list();
+        show(l3.remove(i + 0), l3);
+
+        List<Integer> l4 = list();
+        show(l4.remove(a + 0), l4);
+
+        List<Integer> l5 = list();
+        show(l5.remove((int) a), l5);
+
+        List<Integer> l6 = list();
+        show(l6.remove(a.intValue()), l6);
+
+        List<Integer> l7 = list();
+        show(l7.remove(Integer.parseInt("1")), l7);
+
+        List<Integer> l8 = list();
+        show(l8.remove(new B().value), l8);
+
+        List<Integer> l9 = list();
+        show(l9.remove(new B().get()), l9);
+
+        List<Integer> l10 = list();
+        show(l10.remove(S), l10);
+
+        List<Integer> l11 = list();
+        show(l11.remove(sget()), l11);
+
+        List<Integer> l12 = list();
+        show(l12.remove(arr[0]), l12);
+
+        List<Integer> l13 = list();
+        show(l13.remove(rec.v()), l13);
+
+        List<Integer> l14 = list();
+        show(l14.remove(list().size() - 3), l14);
+
+        List<Integer> l15 = list();
+        show(l15.remove(list().indexOf(1)), l15);
+
+        List<Integer> l16 = list();
+        show(l16.remove(one.size()), l16);
+
+        List<Integer> l17 = list();
+        show(l17.remove("a".length()), l17);
+
+        List<Integer> l18 = list();
+        show(l18.remove(oi.getAsInt()), l18);
+
+        List<Integer> l19 = list();
+        show(l19.remove(oi.orElse(1)), l19);
+
+        List<Integer> l20 = list();
+        show(l20.remove(is.getAsInt()), l20);
+
+        List<Integer> l21 = list();
+        show(l21.remove(op.applyAsInt(1, 0)), l21);
+
+        List<Integer> l22 = list();
+        show(l22.remove(ti.applyAsInt("a")), l22);
+
+        List<Integer> l23 = list();
+        show(l23.remove(IntStream.of(1).sum()), l23);
+
+        List<Integer> l24 = list();
+        show(l24.remove(Math.max(1, 0)), l24);
+
+        List<Integer> l25 = list();
+        show(l25.remove(-(-a)), l25);
+
+        List<Integer> l26 = list();
+        show(l26.remove(one.size() > 0 ? 1 : 0), l26);
+
+        List<Integer> l27 = list();
+        show(l27.remove(new int[] {1}.length), l27);
+
+        List<Integer> l28 = list();
+        show(l28.remove(Stream.of(1).mapToInt(x -> x).sum()), l28);
+
+        List<Integer> l29 = list();
+        show(l29.remove(by), l29);
+
+        List<Integer> l30 = list();
+        show(l30.remove(sh), l30);
+
+        List<Integer> l31 = list();
+        show(l31.remove("x".compareTo("w")), l31);
+
+        List<Integer> l32 = list();
+        show(l32.remove(cust.f(1)), l32);
+
+        List<Integer> l33 = list();
+        show(l33.remove(a > 0 ? a : 0), l33);
+
+        List<Integer> l34 = list();
+        show(l34.remove(IntStream.of(1, 2).min().getAsInt()), l34);
+
+        List<Integer> l35 = list();
+        show(l35.remove(one.hashCode() * 0 + 1), l35);
+
+        List<Integer> l36 = list();
+        show(l36.remove(Collections.frequency(one, 1)), l36);
+
+        List<Integer> l37 = list();
+        show(l37.remove(Day.TUE.ordinal()), l37);
+
+        List<Integer> l38 = list();
+        show(l38.remove(sc.nextInt()), l38);
+
+        List<Integer> l39 = list();
+        show(l39.remove(new Random(1).nextInt(1)), l39);
+
+    }
+
+}
+"#,
+        expected_output: "[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[1, [3, 2, 0]]\n[3, [1, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_library",
+        source: r#"
+import java.util.*;
+
+import java.util.function.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        Map<String, Integer> m = new HashMap<>(Map.of("a", 1));
+        Map<String, Integer> m2 = new HashMap<>(m);
+
+        Queue<Integer> q = new ArrayDeque<>(List.of(1));
+        Stack<Integer> st = new Stack<>();
+        st.push(1);
+
+        TreeSet<Integer> ts = new TreeSet<>(Set.of(1));
+        TreeMap<Integer, Integer> tm = new TreeMap<>(Map.of(1, 1));
+
+        Iterator<Integer> it = List.of(1).iterator();
+        PriorityQueue<Integer> pq = new PriorityQueue<>(List.of(1));
+
+        LinkedList<Integer> ll = new LinkedList<>(List.of(1));
+        Vector<Integer> vec = new Vector<>(List.of(1));
+
+        Supplier<Integer> sup = () -> 1;
+        Function<Integer, Integer> fn = x -> x;
+        UnaryOperator<Integer> un = x -> x;
+        BinaryOperator<Integer> bi = Integer::sum;
+
+        List<Integer> l0 = list();
+        show(l0.remove(m.get("a")), l0);
+
+        List<Integer> l1 = list();
+        show(l1.remove(m.getOrDefault("b", 1)), l1);
+
+        List<Integer> l2 = list();
+        show(l2.remove(q.peek()), l2);
+
+        List<Integer> l3 = list();
+        show(l3.remove(q.poll()), l3);
+
+        List<Integer> l4 = list();
+        show(l4.remove(st.peek()), l4);
+
+        List<Integer> l5 = list();
+        show(l5.remove(st.pop()), l5);
+
+        List<Integer> l6 = list();
+        show(l6.remove(list().remove(1)), l6);
+
+        List<Integer> l7 = list();
+        show(l7.remove(list().getFirst()), l7);
+
+        List<Integer> l8 = list();
+        show(l8.remove(Collections.max(List.of(1, 0))), l8);
+
+        List<Integer> l9 = list();
+        show(l9.remove(Collections.min(List.of(1, 2))), l9);
+
+        List<Integer> l10 = list();
+        show(l10.remove(Optional.of(1).get()), l10);
+
+        List<Integer> l11 = list();
+        show(l11.remove(Optional.of(1).orElse(2)), l11);
+
+        List<Integer> l12 = list();
+        show(l12.remove(Optional.of(1).orElseThrow()), l12);
+
+        List<Integer> l13 = list();
+        show(l13.remove(Stream.of(1, 0).reduce(0, Integer::sum)), l13);
+
+        List<Integer> l14 = list();
+        show(l14.remove(ts.first()), l14);
+
+        List<Integer> l15 = list();
+        show(l15.remove(ts.last()), l15);
+
+        List<Integer> l16 = list();
+        show(l16.remove(ts.floor(1)), l16);
+
+        List<Integer> l17 = list();
+        show(l17.remove(tm.firstKey()), l17);
+
+        List<Integer> l18 = list();
+        show(l18.remove(tm.lastKey()), l18);
+
+        List<Integer> l19 = list();
+        show(l19.remove(tm.firstEntry().getKey()), l19);
+
+        List<Integer> l20 = list();
+        show(l20.remove(tm.firstEntry().getValue()), l20);
+
+        List<Integer> l21 = list();
+        show(l21.remove(it.next()), l21);
+
+        List<Integer> l22 = list();
+        show(l22.remove(pq.peek()), l22);
+
+        List<Integer> l23 = list();
+        show(l23.remove(pq.poll()), l23);
+
+        List<Integer> l24 = list();
+        show(l24.remove(m.remove("a")), l24);
+
+        List<Integer> l25 = list();
+        show(l25.remove(ll.removeFirst()), l25);
+
+        List<Integer> l26 = list();
+        show(l26.remove(sup.get()), l26);
+
+        List<Integer> l27 = list();
+        show(l27.remove(fn.apply(1)), l27);
+
+        List<Integer> l28 = list();
+        show(l28.remove(un.apply(1)), l28);
+
+        List<Integer> l29 = list();
+        show(l29.remove(bi.apply(1, 0)), l29);
+
+        List<Integer> l30 = list();
+        show(l30.remove(Objects.requireNonNull(sup.get())), l30);
+
+        List<Integer> l31 = list();
+        show(l31.remove(Stream.of(1).max(Comparator.naturalOrder()).get()), l31);
+
+        List<Integer> l32 = list();
+        show(l32.remove(vec.get(0)), l32);
+
+        List<Integer> l33 = list();
+        show(l33.remove(m2.values().iterator().next()), l33);
+
+        List<Integer> l34 = list();
+        show(l34.remove(m2.merge("a", 0, Integer::sum)), l34);
+
+        List<Integer> l35 = list();
+        show(l35.remove(Stream.of(1).toList().get(0)), l35);
+
+        List<Integer> l36 = list();
+        show(l36.remove(Stream.of(1).findFirst().get()), l36);
+
+    }
+
+}
+"#,
+        expected_output: "[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [1, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_loops",
+        source: r#"
+import java.util.*;
+
+import java.util.stream.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        List<Integer> l = list();
+
+        for (Integer x : List.of(1, 2)) l.remove(x);
+
+        show(l);
+
+        l = list();
+
+        for (var x : List.of(1)) l.remove(x);
+
+        show(l);
+
+        List<Integer> m = list();
+
+        List.of(1).forEach(x -> m.remove(x));
+
+        List.of(2).forEach(m::remove);
+
+        Stream.of(3).forEach(x -> m.remove(x));
+
+        show(m);
+
+        for (Integer x : new Integer[] {0}) m.remove(x);
+
+        show(m);
+
+        for (Map.Entry<Integer, Integer> e : Map.of(1, 2).entrySet()) {
+            List<Integer> n = list();
+            n.remove(e.getKey());
+            n.remove(e.getValue());
+            show(n);
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[[3, 0]]\n[[3, 2, 0]]\n[[0]]\n[[]]\n[[3, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_members",
+        source: r#"
+import java.util.*;
+
+class Box {
+    Integer value = 1;
+    List<Integer> list = List.of(1);
+    Integer get() {
+        return value;
+    }
+}
+
+record Rec(Integer v) {}
+
+class G<T> {
+    T t;
+    G(T t) {
+        this.t = t;
+    }
+    T get() {
+        return t;
+    }
+}
+
+class Main {
+
+    static Integer S = 1;
+
+    static Integer sget() {
+        return 1;
+    }
+
+    static <T> T id(T t) {
+        return t;
+    }
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        Rec rec = new Rec(1);
+        Integer[] arr = {1};
+
+        List<Integer> l0 = list();
+        show(l0.remove(new Box().value), l0);
+
+        List<Integer> l1 = list();
+        show(l1.remove(new Box().get()), l1);
+
+        List<Integer> l2 = list();
+        show(l2.remove(sget()), l2);
+
+        List<Integer> l3 = list();
+        show(l3.remove(S), l3);
+
+        List<Integer> l4 = list();
+        show(l4.remove(new Box().list.get(0)), l4);
+
+        List<Integer> l5 = list();
+        show(l5.remove(rec.v()), l5);
+
+        List<Integer> l6 = list();
+        show(l6.remove(id(1)), l6);
+
+        List<Integer> l7 = list();
+        show(l7.remove(arr[0]), l7);
+
+        List<Integer> l8 = list();
+        show(l8.remove(new G<>(1).t), l8);
+
+        List<Integer> l9 = list();
+        show(l9.remove(new G<>(1).get()), l9);
+
+    }
+
+}
+"#,
+        expected_output: "[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_patterns",
+        source: r#"
+import java.util.*;
+
+record Rec(Integer v) {}
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        Object o = 1;
+
+        List<Integer> l = list();
+
+        if (o instanceof Integer i) show(l.remove(i), l);
+
+        switch (o) {
+            case Integer i -> {
+                List<Integer> k = list();
+                show(k.remove(i), k);
+            }
+            default -> {}
+        }
+
+        List<Integer> n = list();
+
+        switch (o) {
+            case Integer i when i > 0 -> show(n.remove(i), n);
+            default -> {}
+        }
+
+        if (new Rec(1) instanceof Rec(Integer v)) {
+            List<Integer> k = list();
+            show(k.remove(v), k);
+        }
+
+        if (new Rec(1) instanceof Rec(var v)) {
+            List<Integer> k = list();
+            show(k.remove(v), k);
+        }
+
+    }
+
+}
+"#,
+        expected_output: "[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_integer_variables",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        Integer a = 1;
+        var b = Integer.valueOf(1);
+        var c = list().get(1);
+        final Integer d = a;
+
+        Integer ternary = a > 0 ? a : null;
+
+        List<Integer> l0 = list();
+        show(l0.remove(a), l0);
+
+        List<Integer> l1 = list();
+        show(l1.remove(b), l1);
+
+        List<Integer> l2 = list();
+        show(l2.remove(c), l2);
+
+        List<Integer> l3 = list();
+        show(l3.remove(d), l3);
+
+        List<Integer> l4 = list();
+        show(l4.remove(a++), l4);
+
+        List<Integer> l5 = list();
+        show(l5.remove(a -= 1), l5);
+
+        List<Integer> l6 = list();
+        show(l6.remove(a = 1), l6);
+
+        List<Integer> l7 = list();
+        show(l7.remove((Integer) 1), l7);
+
+        List<Integer> l8 = list();
+        show(l8.remove((Object) 1), l8);
+
+        List<Integer> l9 = list();
+        show(l9.remove(Integer.valueOf(1)), l9);
+
+        List<Integer> l10 = list();
+        show(l10.remove(ternary), l10);
+
+    }
+
+}
+"#,
+        expected_output: "[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n[true, [3, 2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_other_lists",
+        source: r#"
+import java.util.*;
+
+class MyList extends ArrayList<Integer> {}
+
+class Main {
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        List<Character> cs = new ArrayList<>(List.of('a', 'b'));
+        Character c = 'a';
+        cs.remove(c);
+        show(cs);
+
+        cs.remove(Character.valueOf('b'));
+        show(cs);
+
+        List<Long> ls = new ArrayList<>(List.of(5L, 6L));
+        ls.remove(5L);
+        show(ls);
+        ls.remove(0);
+        show(ls);
+
+        List<String> ss = new ArrayList<>(List.of("a", "b"));
+        Integer i = 1;
+        show(ss.remove(i), ss);
+
+        LinkedList<Integer> ll = new LinkedList<>(list());
+        for (Integer x : List.of(1)) ll.remove(x);
+        show(ll);
+
+        ArrayList<Integer> al = new ArrayList<>(list());
+        for (Integer x : List.of(1)) al.remove(x);
+        show(al);
+
+        List<Integer> nul = new ArrayList<>(Arrays.asList(1, null, 2));
+        Integer z = null;
+        nul.remove(z);
+        show(nul);
+
+        MyList my = new MyList();
+        my.addAll(list());
+        for (Integer x : List.of(1)) my.remove(x);
+        my.remove(0);
+        show(my);
+
+    }
+
+}
+"#,
+        expected_output: "[[b]]\n[[]]\n[[6]]\n[[]]\n[false, [a, b]]\n[[3, 2, 0]]\n[[3, 2, 0]]\n[[1, 2]]\n[[2, 0]]\n",
+    },
+    PositiveCase {
+        name: "issue193_var_null",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    static void f(int i) {
+        System.out.println("int");
+    }
+
+    static void f(Integer i) {
+        System.out.println("Integer");
+    }
+
+    static void f(Object i) {
+        System.out.println("Object");
+    }
+
+    static List<Integer> list() {
+        return new ArrayList<>(List.of(3, 1, 2, 0));
+    }
+
+    static void show(Object... r) {
+        System.out.println(Arrays.toString(r));
+    }
+
+    public static void main(String[] args) {
+
+        var x = List.of(1).get(0);
+        var y = Map.of("a", 1000).get("a");
+        int z = x + 1;
+        x++;
+
+        show(x, y, z, x == 2, y.equals(1000), x.compareTo(3));
+        f(x);
+        f(z);
+        f(y);
+
+        Object o = 5;
+        if (o instanceof Integer i) {
+            f(i);
+            show(i == 5, i + 1);
+        }
+
+        x = null;
+        show(x);
+
+    }
+
+}
+"#,
+        expected_output: "[2, 1000, 2, true, true, -1]\nInteger\nint\nInteger\nInteger\n[true, 6]\n[null]\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -38798,6 +40530,90 @@ class Main {
     public static void main(String[] args) throws Exception {
 
         Duration d = Period.ZERO;
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue193_removed_index_as_boolean",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<Integer> numbers = new ArrayList<>(List.of(1, 2, 3));
+
+        int index = 1;
+
+        boolean removed = numbers.remove(index);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue193_removed_value_as_int",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<Integer> numbers = new ArrayList<>(List.of(1, 2, 3));
+
+        for (Integer n : List.of(2)) {
+
+            int removed = numbers.remove(n);
+
+        }
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue193_removed_index_as_boolean",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<Integer> numbers = new ArrayList<>(List.of(1, 2, 3));
+
+        int index = 1;
+
+        boolean removed = numbers.remove(index);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue193_removed_value_as_int",
+        source: r#"
+import java.util.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        List<Integer> numbers = new ArrayList<>(List.of(1, 2, 3));
+
+        for (Integer n : List.of(2)) {
+
+            int removed = numbers.remove(n);
+
+        }
 
     }
 

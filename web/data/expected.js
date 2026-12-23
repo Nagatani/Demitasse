@@ -131,6 +131,11 @@ export const EXPECTED = {
     "output": "Optional[bb] BB\n",
     "error": ""
   },
+  "list-remove": {
+    "status": "finished",
+    "output": "[1, 3]\n[3]\n",
+    "error": ""
+  },
   "object-arg": {
     "status": "finished",
     "output": "false\nnull\nfalse\n",
@@ -337,11 +342,6 @@ export const EXPECTED = {
     "status": "compile_error",
     "output": "",
     "error": "Main.java:2: エラー: 前方参照が不正です\n    static int a = b + 1;\n                   ^\nエラー1個"
-  },
-  "diff-list-remove": {
-    "status": "finished",
-    "output": "[1, 3]\n",
-    "error": ""
   },
   "ng-thread": {
     "status": "finished",
