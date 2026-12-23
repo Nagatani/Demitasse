@@ -815,6 +815,7 @@ impl Parser {
             else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
                 && self.peek_kind_at(1) == &TokenKind::LBrace
             {
+                self.check_constructor_modifiers(&mods);
                 self.check_canonical_access(&mods, record_access);
                 self.advance(); // record name
                 self.check_compact_assign(&ctor_params);
@@ -829,6 +830,7 @@ impl Parser {
             {
                 // Auxiliary or explicit canonical constructor: `public RecordName(args...) { ... }`
                 let ctor_span = self.current_span();
+                self.check_constructor_modifiers(&mods);
                 if let Some(ctor) = self.parse_constructor() {
                     if is_canonical(&ctor, &ctor_params) {
                         self.check_canonical_access(&mods, record_access);
@@ -1243,6 +1245,8 @@ impl Parser {
         }
         if self.peek_kind() == &TokenKind::Semicolon {
             self.advance();
+        } else if self.peek_kind() != &TokenKind::RBrace {
+            self.error("enum の定数の後にフィールドやメソッドを書くときは、定数の最後に ';' が必要です", self.prev_span());
         }
 
         // Hidden fields: `__name`, `__ordinal`
@@ -1320,6 +1324,7 @@ impl Parser {
                 if mods.is_public || mods.is_protected {
                     self.error("enum のコンストラクタに public や protected は付けられません", self.current_span());
                 }
+                self.check_constructor_modifiers(&mods);
                 if let Some(ctor) = self.parse_constructor() {
                     user_ctors.push(ctor);
                 } else {
@@ -2027,6 +2032,7 @@ impl Parser {
             else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &class_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
+                self.check_constructor_modifiers(&mods);
                 if let Some(mut ctor) = self.parse_constructor() {
                     ctor.is_private = mods.is_private;
                     constructors.push(ctor);
@@ -2204,6 +2210,20 @@ impl Parser {
             }
         }
         permits
+    }
+
+    /// コンストラクタに付けられるのは、アクセス修飾子だけ
+    fn check_constructor_modifiers(&mut self, mods: &Modifiers) {
+        let wrong = [
+            (mods.is_static, "static"),
+            (mods.is_final, "final"),
+            (mods.is_abstract, "abstract"),
+            (mods.is_default, "default"),
+            (mods.is_override, "@Override"),
+        ];
+        if let Some((_, name)) = wrong.into_iter().find(|w| w.0) {
+            self.error(format!("コンストラクタに {name} は付けられません"), self.current_span());
+        }
     }
 
     fn parse_constructor(&mut self) -> Option<ConstructorDecl> {
@@ -5610,7 +5630,10 @@ impl Parser {
 
     /// `extends` / `implements` に書く型の名前。`java.util.Comparator` や `Outer.Inner` では、最後の名前を使う
     fn parse_supertype_name(&mut self, label: &str) -> Option<String> {
-        let (mut name, _) = self.expect_ident(label)?;
+        let (mut name, span) = self.expect_ident(label)?;
+        if self.peek_kind() != &TokenKind::Dot && stdlib_package_for(&name).is_some() {
+            self.unqualified_stdlib_refs.push((name.clone(), span));
+        }
         while self.peek_kind() == &TokenKind::Dot {
             self.advance();
             name = self.expect_ident(label)?.0;
@@ -6289,6 +6312,10 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "HexFormat"
         | "IntSummaryStatistics"
         | "LongSummaryStatistics"
+        | "DoubleSummaryStatistics"
+        | "OptionalInt"
+        | "OptionalLong"
+        | "OptionalDouble"
         | "Iterator"
         | "ListIterator"
         | "NoSuchElementException"
@@ -6324,10 +6351,11 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "IOException"
         | "FileNotFoundException"
         | "EOFException"
+        | "Closeable"
         | "UncheckedIOException" => Some("java.io"),
-        "ConcurrentHashMap" | "ConcurrentMap" => Some("java.util.concurrent"),
+        "ConcurrentHashMap" | "ConcurrentMap" | "Callable" => Some("java.util.concurrent"),
         "MathContext" => Some("java.math"),
-        "TemporalAdjuster" | "TemporalAdjusters" => Some("java.time.temporal"),
+        "TemporalAdjuster" | "TemporalAdjusters" | "ChronoUnit" => Some("java.time.temporal"),
         "AtomicInteger" | "AtomicLong" | "AtomicBoolean" => Some("java.util.concurrent.atomic"),
         "StandardCharsets" | "Charset" => Some("java.nio.charset"),
         "BigDecimal" | "BigInteger" | "RoundingMode" => Some("java.math"),
@@ -6336,11 +6364,16 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "LocalDateTime"
         | "Period"
         | "Duration"
-        | "OptionalLong"
+        | "Instant"
+        | "Year"
+        | "YearMonth"
+        | "MonthDay"
+        | "ZoneId"
+        | "ZonedDateTime"
         | "DayOfWeek"
         | "Month"
         | "DateTimeException" => Some("java.time"),
-        "DateTimeFormatter" | "DateTimeParseException" => Some("java.time.format"),
+        "DateTimeFormatter" | "DateTimeParseException" | "ResolverStyle" => Some("java.time.format"),
         "DecimalFormat" | "NumberFormat" => Some("java.text"),
         _ => None,
     }

@@ -95,7 +95,12 @@ impl Analyzer {
         let class = extract_java_qualified_class(target).filter(|q| {
             !self.class_name_to_id.contains_key(q) && self.lookup_var(q).is_none() && self.lookup_type_param(q).is_none()
         });
+        // `Pattern.matches(…)` のように、表にないクラスの static メソッドは調べない
+        let is_class = class.as_ref().is_some_and(|q| q.starts_with(|c: char| c.is_ascii_uppercase()));
         let as_static = class.and_then(|q| Some((overloads(&q, method, true)?, q)));
+        if is_class && as_static.is_none() {
+            return;
+        }
         let (overloads, class, types) = match as_static {
             Some((found, q)) => (found, q, (typed.len() == args).then_some(typed)),
             None => {

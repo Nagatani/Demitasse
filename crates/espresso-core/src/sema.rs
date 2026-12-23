@@ -1072,7 +1072,10 @@ impl Analyzer {
         let mut constant_owners: HashMap<u16, u16> = HashMap::new();
         let mut class_static_inits: Vec<Vec<(u16, Type, Option<Expr>, Span, String)>> =
             vec![Vec::new(); program.classes.len()];
-        for g in &program.globals {
+        for (n, g) in program.globals.iter().enumerate() {
+            if program.globals[..n].iter().any(|o| o.name == g.name) {
+                self.error(format!("フィールド '{}' が重複して宣言されています", g.name), g.span);
+            }
             let gty = self.resolve_type_ref(&g.ty, g.span, false, false);
             let slot = self.next_global_slot;
             self.next_global_slot += 1;
@@ -1366,13 +1369,14 @@ impl Analyzer {
                             "equals" => matches!(minfo.params[..], [Type::Object | Type::Any]),
                             _ => false,
                         }
-                        && mname != "close"
                         && !chain.iter().any(|&c| {
                             self.classes[c].builtin_interfaces.iter().any(|b| {
                                 functional::method_of(b) == Some((mname.as_str(), minfo.params.len()))
                             })
                         })
-                        && mname != "compareTo"
+                        && !self.ancestors(cid as u16).iter().any(|&a| {
+                            checks::standard_method(&program.classes[a as usize], mname, &minfo.params).is_some()
+                        })
                         && !(matches!(mname.as_str(), "getMessage" | "getLocalizedMessage" | "getCause" | "printStackTrace")
                             && minfo.params.is_empty()
                             && self.exception_root(cid as u16).is_some())
@@ -13792,6 +13796,10 @@ impl Analyzer {
         span: Span,
     ) -> Option<TypedExpr> {
         let line = span.line;
+        // `Callable` の `call()` は `throws Exception`
+        if matches!(receiver.ty, Type::Supplier(_)) && name == "call" {
+            self.check_thrown_exception("Exception", span);
+        }
         match (receiver.ty, name) {
             (Type::Predicate(t), "test") => {
                 let arg = typed_args.first()?.clone();

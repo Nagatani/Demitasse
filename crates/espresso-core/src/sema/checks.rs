@@ -40,7 +40,7 @@ fn extra_throw_message(name: &str, owner: &str, exception: &str) -> String {
 }
 
 /// 標準ライブラリの型から受け継ぐ public メソッドなら、（宣言した型, 投げてよい検査例外）
-fn standard_method(cls: &ClassDecl, name: &str, params: &[Type]) -> Option<(String, &'static [&'static str])> {
+pub(super) fn standard_method(cls: &ClassDecl, name: &str, params: &[Type]) -> Option<(String, &'static [&'static str])> {
     match (name, params) {
         ("toString" | "hashCode", []) | ("equals", [Type::Object | Type::Any]) => return Some(("Object".to_string(), &[])),
         _ => {}

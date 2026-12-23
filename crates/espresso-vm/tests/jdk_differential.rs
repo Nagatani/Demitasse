@@ -24596,6 +24596,354 @@ class Main {
 "#,
         expected_output: "true1.5a1zz2hello1c2.5truexynullbcsb\nbscbl -1 -1 5 b scbl s\n4 8  4 HeLLo, WorLd false 2 2 true Hello, World HELLO, WORLD ello, World l true 7 Hello, World! Hello, World\na-b-cd-ef/gxy3cobj1xplain2.0z-3x\n",
     },
+    PositiveCase {
+        name: "issue183_callable_catch",
+        source: r#"
+import java.io.IOException;
+
+import java.util.concurrent.Callable;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Callable<String> c = () -> "x";
+
+        try {
+            System.out.println(c.call());
+        } catch (IOException e) {
+            System.out.println("io");
+        } catch (Exception e) {
+            System.out.println("ex");
+        }
+
+        Callable<Integer> f = () -> {
+            throw new IOException("bad");
+        };
+
+        try {
+            System.out.println(f.call());
+        } catch (IOException e) {
+            System.out.println("io " + e.getMessage());
+        } catch (Exception e) {
+            System.out.println("ex");
+        }
+
+        try {
+            run(c);
+            run(f);
+        } catch (Exception e) {
+            System.out.println(e);
+        }
+
+    }
+
+    static <T> void run(Callable<T> c) throws Exception {
+        System.out.println(c.call());
+    }
+
+}
+"#,
+        expected_output: "x\nio bad\nx\njava.io.IOException: bad\n",
+    },
+    PositiveCase {
+        name: "issue183_compact_fields",
+        source: r#"
+String a = "x";
+
+int b = 1;
+
+void main() {
+    int a = 2;
+    IO.println(a + b);
+    f();
+}
+
+void f() {
+    String b = a;
+    IO.println(b);
+}
+"#,
+        expected_output: "3\nx\n",
+    },
+    PositiveCase {
+        name: "issue183_constructor_modifiers",
+        source: r#"
+class A {
+    public A() {
+        System.out.print("a");
+    }
+}
+
+class B {
+    protected B() {
+        System.out.print("b");
+    }
+    private B(int x) {
+        System.out.print(x);
+    }
+    static B of() {
+        return new B(3);
+    }
+}
+
+class C {
+    C() {
+        System.out.println("c");
+    }
+    final void f() {
+    }
+    static final int N = 1;
+}
+
+enum E {
+    X;
+    private E() {
+    }
+}
+
+record R(int x) {
+    public R {
+        if (x < 0) x = 0;
+    }
+    public R(String s) {
+        this(s.length());
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        new A();
+        new B();
+        B.of();
+        new C().f();
+        System.out.println(E.X + " " + new R(-1) + new R("abc") + C.N);
+
+    }
+
+}
+"#,
+        expected_output: "ab3c\nX R[x=0]R[x=3]1\n",
+    },
+    PositiveCase {
+        name: "issue183_enum_constants",
+        source: r#"
+enum A {
+    X, Y }
+
+enum B {
+    X, Y, }
+
+enum C {
+    X, Y;
+}
+
+enum D {
+    X(1), Y(2) {
+        @Override int f() {
+            return 9;
+        }
+    };
+    private final int v;
+    private D(int v) {
+        this.v = v;
+    }
+    int f() {
+        return v;
+    }
+}
+
+enum E {
+    ;
+    static int f() {
+        return 3;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(A.Y + " " + B.X + " " + C.values().length + " " + D.X.f() + D.Y.f() + " " + E.f());
+
+    }
+
+}
+"#,
+        expected_output: "Y X 2 19 3\n",
+    },
+    PositiveCase {
+        name: "issue183_other_static_methods",
+        source: r#"
+import java.util.*;
+
+import java.util.regex.Pattern;
+
+import java.util.stream.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = "a1";
+        List<Integer> l = List.of(1, 2);
+        System.out.println(Pattern.matches("[a-z]\\d", s) + " " + Pattern.compile(Pattern.quote(s)).matcher("xa1").find());
+
+        System.out.println(Stream.of(s, "b").collect(Collectors.joining(",", "<", ">")) + IntStream.range(0, 3).sum() + Stream.iterate(1, x -> x * 2).limit(4).toList() + Map.of("k", 1) + Map.entry("a", 2) + Set.of(3) + List.copyOf(l) + Optional.ofNullable(s).orElse("z"));
+
+    }
+
+}
+"#,
+        expected_output: "true true\n<a1,b>3[1, 2, 4, 8]{k=1}a=2[3][1, 2]a1\n",
+    },
+    PositiveCase {
+        name: "issue183_override_standard",
+        source: r#"
+import java.io.*;
+
+import java.util.*;
+
+abstract class Base implements AutoCloseable, Comparable<Base> {
+    int v;
+    Base(int v) {
+        this.v = v;
+    }
+}
+
+class A extends Base {
+    A(int v) {
+        super(v);
+    }
+    @Override public void close() {
+        System.out.println("close " + v);
+    }
+    @Override public int compareTo(Base o) {
+        return Integer.compare(v, o.v);
+    }
+}
+
+interface Res extends Closeable {
+    @Override void close();
+}
+
+class B implements Res {
+    @Override public void close() {
+        System.out.println("B");
+    }
+}
+
+record R(int x) implements Comparable<R> {
+    @Override public int compareTo(R o) {
+        return o.x - x;
+    }
+}
+
+class C {
+    public void close() {
+        System.out.println("C");
+    }
+    public int compareTo(C o) {
+        return 7;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+        try (A a = new A(1); B b = new B()) {
+            System.out.println(a.compareTo(new A(2)));
+        }
+
+        List<R> l = new ArrayList<>(List.of(new R(1), new R(2)));
+        Collections.sort(l);
+        System.out.println(l);
+
+        new C().close();
+        System.out.println(new C().compareTo(new C()));
+
+        try (AutoCloseable c = new AutoCloseable() {
+            @Override public void close() {
+                System.out.println("anon");
+            }
+        }) {
+            System.out.println("in");
+        } catch (Exception e) {
+        }
+
+    }
+
+}
+"#,
+        expected_output: "-1\nB\nclose 1\n[R[x=2], R[x=1]]\nC\n7\nin\nanon\n",
+    },
+    PositiveCase {
+        name: "issue183_strip_indent",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        String s = """
+                a
+                  b
+                c
+                """.stripIndent();
+
+        System.out.print("[" + s + "]");
+
+        String[] all = {"  a\n    b\n  c\n", "  a\n b", "  a\n  b\n  ", "", "   ", "\n", "  a  \n\n    b", "    a\n  ", "\u3000\u3000あ\n\u3000い"};
+
+        for (String t : all) System.out.println("[" + t.stripIndent().replace("\n", "|") + "]");
+
+    }
+
+}
+"#,
+        expected_output: "[a\n  b\nc\n][  a|    b|  c|]\n[ a|b]\n[a|b|]\n[]\n[]\n[|]\n[a||  b]\n[  a|]\n[　あ|い]\n",
+    },
+    PositiveCase {
+        name: "issue183_time_imports",
+        source: r#"
+import java.time.*;
+
+import java.time.format.ResolverStyle;
+
+import java.time.temporal.ChronoUnit;
+
+import java.util.OptionalLong;
+
+import java.util.OptionalInt;
+
+import java.util.concurrent.Callable;
+
+import java.io.Closeable;
+
+class Main {
+
+    public static void main(String[] args) throws Exception {
+
+        Instant i = Instant.ofEpochSecond(0);
+        System.out.println(i + " " + Year.of(2024).isLeap() + " " + YearMonth.of(2024, 2) + " " + ResolverStyle.STRICT + " " + ChronoUnit.DAYS.between(java.time.LocalDate.of(2025, 1, 1), java.time.LocalDate.of(2025, 1, 5)));
+
+        OptionalLong l = java.util.stream.LongStream.of(3, 1).max();
+        OptionalInt n = OptionalInt.empty();
+        System.out.println(l.getAsLong() + " " + n.isPresent());
+
+        Closeable c = () -> System.out.println("closed");
+        Callable<String> s = () -> "s";
+        c.close();
+        System.out.println(s.call());
+
+    }
+
+}
+"#,
+        expected_output: "1970-01-01T00:00:00Z true 2024-02 STRICT 4\n3 false\nclosed\ns\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -37170,6 +37518,332 @@ class Main {
     public static void main(String[] args) {
 
         char c = Character.toUpperCase("a");
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_callable_import",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Callable<String> c = () -> "x";
+        System.out.println(c != null);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_callable_unhandled",
+        source: r#"
+import java.util.concurrent.Callable;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Callable<String> c = () -> "x";
+        System.out.println(c.call());
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_closeable_import",
+        source: r#"
+class A implements Closeable {
+    public void close() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_compact_duplicate",
+        source: r#"
+int a = 1;
+
+String a = "b";
+
+void main() {
+    IO.println("x");
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_comparator_import",
+        source: r#"
+class A implements Comparator<String> {
+    public int compare(String a, String b) {
+        return 0;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_abstract",
+        source: r#"
+class A {
+    abstract A() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_enum_static",
+        source: r#"
+enum E {
+    X;
+    static E() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_final",
+        source: r#"
+class A {
+    final A() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_record_final",
+        source: r#"
+record R(int x) {
+    final R {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_constructor_static",
+        source: r#"
+class A {
+    static A() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_enum_semicolon_field",
+        source: r#"
+enum E {
+    A(1), B(2)
+    private final int x;
+    E(int x) {
+        this.x = x;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_enum_semicolon_method",
+        source: r#"
+enum E {
+    A, B
+    int f() {
+        return 0;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_instant_import",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        Instant i = null;
+        System.out.println(i);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_optional_import",
+        source: r#"
+import java.time.*;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        OptionalLong l = OptionalLong.of(3);
+        System.out.println(l);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_override_close",
+        source: r#"
+class A {
+    @Override public void close() {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_override_close_args",
+        source: r#"
+class A implements AutoCloseable {
+    public void close() {
+    }
+    @Override public void close(int x) {
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_override_compare",
+        source: r#"
+class A {
+    @Override public int compareTo(A o) {
+        return 0;
+    }
+}
+
+class Main {
+
+    public static void main(String[] args) {
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_resolver_import",
+        source: r#"
+class Main {
+
+    public static void main(String[] args) {
+
+        System.out.println(ResolverStyle.STRICT);
+
+    }
+
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue183_supplier_catch",
+        source: r#"
+import java.io.IOException;
+
+import java.util.function.Supplier;
+
+class Main {
+
+    public static void main(String[] args) {
+
+        Supplier<String> c = () -> "x";
+        try {
+            System.out.println(c.get());
+        } catch (IOException e) {
+        }
 
     }
 

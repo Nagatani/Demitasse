@@ -1016,23 +1016,13 @@ pub(crate) fn dispatch_lang_stream(
         }
         "String::stripIndent" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let lines: Vec<&str> = s.lines().collect();
-            let min_indent = lines
-                .iter()
-                .filter(|l| !l.trim().is_empty())
-                .map(|l| l.len() - l.trim_start().len())
-                .min()
-                .unwrap_or(0);
-            let stripped: Vec<&str> = lines
-                .iter()
-                .map(|l| {
-                    if l.len() >= min_indent {
-                        l[min_indent..].trim_end()
-                    } else {
-                        l.trim_end()
-                    }
-                })
-                .collect();
+            // 最後の行は、空白だけでも字下げの幅に数える（改行で終わる文字列の最後は、空の行）
+            let lines: Vec<&str> = s.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+            let indent = |l: &str| l.chars().take_while(|c| c.is_whitespace()).count();
+            let counted = lines.iter().enumerate().filter(|(i, l)| i + 1 == lines.len() || !l.trim().is_empty());
+            let min_indent = counted.map(|(_, l)| indent(l)).min().unwrap_or(0);
+            let strip = |l: &&str| l.chars().skip(min_indent).collect::<String>().trim_end().to_string();
+            let stripped: Vec<String> = lines.iter().map(strip).collect();
             Some(Ok(Value::str(stripped.join("\n"))))
         }
         "Number::doubleValue" => Some(Ok(Value::Double(number_f64(args.first())))),
