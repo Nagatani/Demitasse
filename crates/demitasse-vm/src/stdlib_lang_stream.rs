@@ -515,10 +515,10 @@ pub(crate) fn dispatch_lang_stream(
         "Double::valueOf" => match args.first() {
             Some(Value::Double(d)) => Some(Ok(Value::Double(*d))),
             Some(Value::Int(n)) => Some(Ok(Value::Double(*n as f64))),
-            Some(Value::Str(s)) => match s.trim().parse::<f64>() {
-                Ok(d) => Some(Ok(Value::Double(d))),
-                Err(_) => {
-                    if let Some(o) = vm.raise_exception_jdk("NumberFormatException", Some(format!("For input string: \"{}\"", s)), format!("実数に変換できません: '{}'", s), line) {
+            Some(Value::Str(s)) => match crate::format_check::parse_double(s) {
+                Some(d) => Some(Ok(Value::Double(d))),
+                None => {
+                    if let Some(o) = vm.raise_exception_jdk("NumberFormatException", Some(crate::format_check::double_error(s)), format!("実数に変換できません: '{}'", s), line) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Double(0.0)))
@@ -1081,11 +1081,13 @@ pub(crate) fn dispatch_lang_stream(
                 return Some(Ok(Value::Float(*f)));
             }
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            match s.trim().parse::<f32>() {
-                Ok(f) => Some(Ok(Value::Float(f))),
-                Err(_) => Some(match vm.raise_exception_jdk(
+            // 10進数は、`double` を通さずに読む（2回丸めないため）
+            let direct = s.trim().trim_end_matches(['f', 'F', 'd', 'D']).parse::<f32>().ok();
+            match crate::format_check::parse_double(&s).map(|d| direct.filter(|_| d.is_finite()).unwrap_or(d as f32)) {
+                Some(f) => Some(Ok(Value::Float(f))),
+                None => Some(match vm.raise_exception_jdk(
                     "NumberFormatException",
-                    Some(format!("For input string: \"{}\"", s)),
+                    Some(crate::format_check::double_error(&s)),
                     format!("文字列 '{}' を float 型に変換できません（NumberFormatException）", s),
                     line,
                 ) {

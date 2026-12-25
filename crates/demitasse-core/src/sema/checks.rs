@@ -88,6 +88,9 @@ pub(super) fn is_statement_expr(expr: &Expr) -> bool {
 impl Analyzer {
     /// 継承関係やメンバーの宣言を検査する
     pub(super) fn check_declarations(&mut self, program: &Program, own_methods: &[Vec<OwnMethod>]) {
+        self.has_raw_comparable = program.has_raw_comparable;
+        self.multi_bound_params = program.multi_bound_params.clone();
+        self.check_method_duplicates(&program.methods);
         for (i, cls) in program.classes.iter().enumerate() {
             let implements_comparable = |c: u16| {
                 program.classes.get(c as usize).is_some_and(|d| d.is_enum || d.interfaces.iter().any(|n| n == "Comparable"))
@@ -95,6 +98,7 @@ impl Analyzer {
             self.classes[i].is_comparable = self.ancestors(i as u16).into_iter().any(implements_comparable);
             self.check_overrides(program, i as u16, own_methods);
             self.check_duplicates(cls);
+            self.check_erased_override(cls);
             for m in &cls.methods {
                 self.check_throws(&m.throws, m.span);
             }
@@ -390,39 +394,46 @@ impl Analyzer {
 
     /// 引数の型が同じメソッドやコンストラクタ（戻り値の型だけが違うものも含む）
     fn check_duplicates(&mut self, cls: &ClassDecl) {
+        // record の先頭には、自動で作ったアクセサが並んでいる
+        let generated = if cls.is_record { cls.fields.iter().filter(|f| !f.is_static).count() } else { 0 };
+        self.check_method_duplicates(cls.methods.get(generated..).unwrap_or_default());
+        for (n, c) in cls.constructors.iter().enumerate() {
+            let is_same = |o: &ConstructorDecl| self.same_params(&o.params, &c.params);
+            if cls.constructors[..n].iter().any(is_same) {
+                self.error(format!("同じ引数型のコンストラクタ '{}' が重複定義されています", cls.name), c.span);
+            }
+        }
+    }
+
+    fn check_method_duplicates(&mut self, methods: &[MethodDecl]) {
+        for (n, m) in methods.iter().enumerate() {
+            let is_same = |o: &MethodDecl| {
+                o.name == m.name
+                    && o.enclosing_class == m.enclosing_class
+                    && o.type_params.is_empty()
+                    && m.type_params.is_empty()
+                    && self.same_params(&o.params, &m.params)
+            };
+            // トップレベルのメソッドは、登録したときに報告していることがある
+            if methods[..n].iter().any(is_same) && !self.diagnostics.iter().any(|d| d.span == m.span) {
+                self.error(format!("同じ引数型のメソッド '{}' が重複定義されています", m.name), m.span);
+            }
+        }
+    }
+
+    /// `List` と `ArrayList` のように、区別せずに扱っている型は、書かれている名前で比べる。型引数の違いは区別されない
+    fn same_params(&self, a: &[Param], b: &[Param]) -> bool {
         let is_named = |p: &Param| match &p.ty.base {
             TypeAnn::String | TypeAnn::Object => true,
             TypeAnn::Named(name) => self.class_name_to_id.contains_key(name),
             ty => ty.is_primitive() || ty.is_boxed_primitive(),
         };
-        // `List` と `ArrayList` のように、区別せずに扱っている型は、書かれている名前で比べる。型引数の違いは区別されない
         let is_exact = |p: &Param| is_named(p) || (!p.type_name.is_empty() && !matches!(p.ty.base, TypeAnn::Named(_)));
-        let same = |a: &[Param], b: &[Param]| {
-            a.len() == b.len()
-                && a.iter().zip(b).all(|(p, q)| {
-                    p.ty.base == q.ty.base && p.ty.dims == q.ty.dims && (is_named(p) || p.type_name == q.type_name)
-                })
-        };
-        let mut errors = Vec::new();
-        // record の先頭には、自動で作ったアクセサが並んでいる
-        let generated = if cls.is_record { cls.fields.iter().filter(|f| !f.is_static).count() } else { 0 };
-        let methods = cls.methods.get(generated..).unwrap_or_default();
-        for (n, m) in methods.iter().enumerate() {
-            let earlier = |o: &MethodDecl| {
-                o.name == m.name && o.type_params.is_empty() && m.type_params.is_empty() && same(&o.params, &m.params)
-            };
-            if m.params.iter().all(is_exact) && methods[..n].iter().any(earlier) {
-                errors.push((format!("同じ引数型のメソッド '{}' が重複定義されています", m.name), m.span));
-            }
-        }
-        for (n, c) in cls.constructors.iter().enumerate() {
-            if c.params.iter().all(is_exact) && cls.constructors[..n].iter().any(|o| same(&o.params, &c.params)) {
-                errors.push((format!("同じ引数型のコンストラクタ '{}' が重複定義されています", cls.name), c.span));
-            }
-        }
-        for (message, span) in errors {
-            self.error(message, span);
-        }
+        a.len() == b.len()
+            && b.iter().all(is_exact)
+            && a.iter().zip(b).all(|(p, q)| {
+                p.ty.base == q.ty.base && p.ty.dims == q.ty.dims && (is_named(p) || p.type_name == q.type_name)
+            })
     }
 
     /// オーバーライドしたメソッドの、アクセス修飾子・static・戻り値の型・throws
@@ -554,6 +565,7 @@ impl Analyzer {
                 generic_arg0: None,
                 is_primitive: false,
                 is_declared_object: false,
+                written: None,
                 array_kind: None,
                 maybe_assigned: false,
                 constant: None,
@@ -866,7 +878,7 @@ impl Analyzer {
     pub(super) fn is_other_primitive(&self, value: &TypedExpr, target: Type) -> bool {
         fn is_plain(e: &TypedExpr) -> bool {
             match &e.kind {
-                TypedExprKind::IntLit(_) | TypedExprKind::LongLit(_) | TypedExprKind::DoubleLit(_) => true,
+                TypedExprKind::IntLit(_) | TypedExprKind::LongLit(_) | TypedExprKind::DoubleLit(_) | TypedExprKind::FloatLit(_) => true,
                 TypedExprKind::CharLit(_) | TypedExprKind::LocalGet(_) => true,
                 TypedExprKind::Unary { operand, .. } => is_plain(operand),
                 TypedExprKind::Binary { left, right, .. } => is_plain(left) && is_plain(right),
@@ -990,6 +1002,10 @@ impl Analyzer {
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
             v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
+            if self.active_type_params.iter().any(|f| !f.is_empty()) {
+                v.written = Some(self.written_types.len() as u32);
+                self.written_types.push(ty.clone());
+            }
             v.array_kind = ArrayKind::of(ty);
             v.is_boxed |= ty.dims <= 1 && ty.base.is_boxed_primitive();
         }

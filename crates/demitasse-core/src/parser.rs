@@ -61,6 +61,8 @@ pub struct Parser {
     declared_types: Vec<(Span, String)>,
     /// 最後に読んだ型の、書かれているとおりの名前
     last_type_name: String,
+    has_raw_comparable: bool,
+    multi_bound_params: Vec<String>,
     functional_types: Vec<String>,
     /// `App.main(args)` のように、クラス名を付けて `main` を呼ばれているクラス
     called_mains: std::collections::HashSet<String>,
@@ -182,6 +184,8 @@ impl Parser {
             read_only_vars: Vec::new(),
             declared_types: Vec::new(),
             last_type_name: String::new(),
+            has_raw_comparable: false,
+            multi_bound_params: Vec::new(),
             functional_types: Vec::new(),
             called_mains: std::collections::HashSet::new(),
             jumps: JumpContext::default(),
@@ -219,6 +223,7 @@ impl Parser {
                     self.advance();
                 }
                 let mut path = String::new();
+                let path_start = self.current_span();
                 while !self.is_eof() && self.peek_kind() != &TokenKind::Semicolon {
                     match self.advance().kind.clone() {
                         TokenKind::Ident(s) => {
@@ -231,6 +236,9 @@ impl Parser {
                         TokenKind::Star => path.push('*'),
                         _ => {}
                     }
+                }
+                if let Some(message) = crate::imports::import_error(&path, is_static) {
+                    self.diagnostics.push(Diagnostic::type_err(message, path_start.merge(self.prev_span())));
                 }
                 if self.peek_kind() == &TokenKind::Semicolon {
                     self.advance();
@@ -410,6 +418,8 @@ impl Parser {
                 read_only_vars: self.read_only_vars,
                 declared_types: self.declared_types,
                 functional_types: self.functional_types,
+                has_raw_comparable: self.has_raw_comparable,
+                multi_bound_params: std::mem::take(&mut self.multi_bound_params),
                 has_prelude: false,
                 uses_callable: false,
                 static_inits: self.static_inits,
@@ -769,6 +779,9 @@ impl Parser {
                 });
 
                 if self.peek_kind() == &TokenKind::Comma {
+                    if is_varargs {
+                        self.error("可変長引数（...）は、最後の引数にだけ使えます", span);
+                    }
                     self.advance();
                 } else {
                     break;
@@ -2610,6 +2623,9 @@ impl Parser {
                     span: p_start.merge(p_name_span),
                 });
                 if self.peek_kind() == &TokenKind::Comma {
+                    if is_varargs {
+                        self.error("可変長引数（...）は、最後の引数にだけ使えます", p_start.merge(p_name_span));
+                    }
                     self.advance();
                 } else {
                     break;
@@ -4851,6 +4867,9 @@ impl Parser {
             } else {
                 let sz = self.parse_expr()?;
                 self.expect(&TokenKind::RBracket, "']'");
+                if empty_dims > 0 {
+                    self.error("配列の大きさは、左の [ ] から順に指定してください（例: new int[3][]）", sz.span);
+                }
                 sizes.push(sz);
             }
         }
@@ -5659,11 +5678,15 @@ impl Parser {
                         self.advance(); // 'extends' または '&'
                         let start = self.current_span();
                         let Some(name) = self.parse_supertype_name("上限の型") else { break };
+                        self.has_raw_comparable |= name == "Comparable" && self.peek_kind() != &TokenKind::Lt;
                         self.skip_type_args();
                         bounds.push((name, start));
                         if self.peek_kind() != &TokenKind::Amp {
                             break;
                         }
+                    }
+                    if bounds.len() > 1 {
+                        self.multi_bound_params.push(tp.clone());
                     }
                     bound = self.type_param_bound(bounds);
                 }
@@ -6431,6 +6454,13 @@ pub(crate) fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "IllegalFormatConversionException"
         | "MissingFormatArgumentException"
         | "UnknownFormatConversionException"
+        | "DuplicateFormatFlagsException"
+        | "FormatFlagsConversionMismatchException"
+        | "IllegalFormatArgumentIndexException"
+        | "IllegalFormatFlagsException"
+        | "IllegalFormatPrecisionException"
+        | "IllegalFormatWidthException"
+        | "MissingFormatWidthException"
         | "TimeZone"
         | "Locale" => Some("java.util"),
         "Stream" | "IntStream" | "LongStream" | "DoubleStream" | "Collectors" => Some("java.util.stream"),

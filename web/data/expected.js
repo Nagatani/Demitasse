@@ -265,6 +265,12 @@ export const EXPECTED = {
     "output": "",
     "error": "java.lang.IllegalStateException: 失敗\n"
   },
+  "exc-format": {
+    "status": "runtime_error",
+    "output": "",
+    "exception": "IllegalFormatPrecisionException",
+    "error": "Exception in thread \"main\" java.util.IllegalFormatPrecisionException: 2\n"
+  },
   "ce-type": {
     "status": "compile_error",
     "output": "",
@@ -325,16 +331,25 @@ export const EXPECTED = {
     "output": "",
     "error": "Main.java:5: エラー: 不適合な型: 精度が失われる可能性があるlongからintへの変換\n    int days = ChronoUnit.DAYS.between(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 2, 1));\n                                      ^\nエラー1個"
   },
+  "ce-bound": {
+    "status": "compile_error",
+    "output": "",
+    "error": "Main.java:6: エラー: クラス Mainのメソッド halfは指定された型に適用できません。\n    IO.println(half(\"文字列\"));\n               ^\n  期待値: T\n  検出値:    String\n  理由: 推論変数Tには、不適合な境界があります\n    上限: Number\n    下限: String\n  Tが型変数の場合:\n    メソッド <T>half(T)で宣言されているT extends Number\nエラー1個"
+  },
+  "ce-infer": {
+    "status": "compile_error",
+    "output": "",
+    "error": "Main.java:2: エラー: 不適合な型: 推論変数Tには、不適合な境界があります\n    Optional<String> o = Optional.of(1);\n                                    ^\n    等価制約: String\n    下限: Integer\n  Tが型変数の場合:\n    メソッド <T>of(T)で宣言されているT extends Object\nエラー1個"
+  },
+  "ce-forward": {
+    "status": "compile_error",
+    "output": "",
+    "error": "Main.java:2: エラー: 前方参照が不正です\n    static int a = b + 1;\n                   ^\nエラー1個"
+  },
   "diff-limit": {
     "status": "finished",
     "output": "4499998500000\n",
     "error": ""
-  },
-  "diff-format": {
-    "status": "runtime_error",
-    "output": "",
-    "exception": "IllegalFormatPrecisionException",
-    "error": "Exception in thread \"main\" java.util.IllegalFormatPrecisionException: 2\n"
   },
   "diff-arraystore": {
     "status": "runtime_error",
@@ -347,20 +362,10 @@ export const EXPECTED = {
     "output": "StringBuffer\n",
     "error": ""
   },
-  "diff-bound": {
-    "status": "compile_error",
-    "output": "",
-    "error": "Main.java:6: エラー: クラス Mainのメソッド halfは指定された型に適用できません。\n    IO.println(half(\"文字列\"));\n               ^\n  期待値: T\n  検出値:    String\n  理由: 推論変数Tには、不適合な境界があります\n    上限: Number\n    下限: String\n  Tが型変数の場合:\n    メソッド <T>half(T)で宣言されているT extends Number\nエラー1個"
-  },
   "diff-infer": {
     "status": "compile_error",
     "output": "",
-    "error": "Main.java:2: エラー: 不適合な型: 推論変数Tには、不適合な境界があります\n    Optional<String> o = Optional.of(1);\n                                    ^\n    等価制約: String\n    下限: Integer\n  Tが型変数の場合:\n    メソッド <T>of(T)で宣言されているT extends Object\nエラー1個"
-  },
-  "diff-forward": {
-    "status": "compile_error",
-    "output": "",
-    "error": "Main.java:2: エラー: 前方参照が不正です\n    static int a = b + 1;\n                   ^\nエラー1個"
+    "error": "Main.java:8: エラー: クラス Mainのメソッド replaceは指定された型に適用できません。\n    int old = replace(s, numbers);\n              ^\n  期待値: T,List<T>\n  検出値:    String,List<Integer>\n  理由: 推論変数Tには、不適合な境界があります\n    等価制約: Integer\n    下限: String\n  Tが型変数の場合:\n    メソッド <T>replace(T,List<T>)で宣言されているT extends Object\nエラー1個"
   },
   "ng-thread": {
     "status": "finished",

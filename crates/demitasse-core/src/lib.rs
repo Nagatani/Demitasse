@@ -4,6 +4,7 @@ pub mod compiler;
 pub mod diagnostic;
 pub mod exceptions;
 pub mod functional;
+mod imports;
 pub mod lexer;
 mod nested_names;
 pub mod parser;
@@ -152,6 +153,8 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
         read_only_vars: Vec::new(),
         declared_types: Vec::new(),
         functional_types: Vec::new(),
+        has_raw_comparable: false,
+        multi_bound_params: Vec::new(),
         has_prelude: false,
         uses_callable: false,
     };
@@ -246,6 +249,8 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
                 merged.read_only_vars.extend(prog.read_only_vars);
                 merged.declared_types.extend(prog.declared_types);
                 merged.functional_types.extend(prog.functional_types);
+                merged.has_raw_comparable |= prog.has_raw_comparable;
+                merged.multi_bound_params.extend(prog.multi_bound_params);
             }
             Err(errs) => {
                 for e in errs {

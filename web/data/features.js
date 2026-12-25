@@ -758,6 +758,15 @@ void main() {
 }
 `,
       },
+      {
+        id: "exc-format",
+        status: "ok",
+        title: "組み合わせられない書式",
+        code: String.raw`void main() {
+    IO.println(String.format("%.2d", 5));
+}
+`,
+      },
     ],
   },
   {
@@ -914,6 +923,43 @@ void main() {
 }
 `,
       },
+      {
+        id: "ce-bound",
+        status: "ok",
+        title: "型パラメータの上限",
+        code: String.raw`<T extends Number> double half(T n) {
+    return 1;
+}
+
+void main() {
+    IO.println(half("文字列"));
+}
+`,
+      },
+      {
+        id: "ce-infer",
+        status: "ok",
+        title: "Optional の型",
+        code: String.raw`void main() {
+    Optional<String> o = Optional.of(1);
+    IO.println(o.isPresent());
+}
+`,
+      },
+      {
+        id: "ce-forward",
+        status: "ok",
+        title: "後ろで宣言したフィールドの参照",
+        code: String.raw`public class Main {
+    static int a = b + 1;
+    static int b = 1;
+
+    public static void main(String[] args) {
+        System.out.println(a);
+    }
+}
+`,
+      },
     ],
   },
   {
@@ -929,15 +975,6 @@ void main() {
     long sum = 0;
     for (int i = 0; i < 3_000_000; i++) sum += i;
     IO.println(sum);
-}
-`,
-      },
-      {
-        id: "diff-format",
-        status: "diff",
-        title: "組み合わせられない書式",
-        code: String.raw`void main() {
-    IO.println(String.format("%.2d", 5));
 }
 `,
       },
@@ -962,42 +999,19 @@ void main() {
 `,
       },
       {
-        id: "diff-bound",
+        id: "diff-infer",
         status: "diff",
-        title: "型パラメータの上限",
+        title: "型パラメータに合わない引数",
         note: "JDK ではコンパイルエラーになりますが、Demitasse では通ります",
-        code: String.raw`<T extends Number> double half(T n) {
-    return 1;
+        code: String.raw`<T> T replace(T value, List<T> list) {
+    return list.set(0, value);
 }
 
 void main() {
-    IO.println(half("文字列"));
-}
-`,
-      },
-      {
-        id: "diff-infer",
-        status: "diff",
-        title: "Optional の型",
-        note: "JDK ではコンパイルエラーになりますが、Demitasse では通ります",
-        code: String.raw`void main() {
-    Optional<String> o = Optional.of(1);
-    IO.println(o.isPresent());
-}
-`,
-      },
-      {
-        id: "diff-forward",
-        status: "diff",
-        title: "後ろで宣言したフィールドの参照",
-        note: "JDK ではコンパイルエラーになりますが、Demitasse では通ります",
-        code: String.raw`public class Main {
-    static int a = b + 1;
-    static int b = 1;
-
-    public static void main(String[] args) {
-        System.out.println(a);
-    }
+    String s = "文字列";
+    List<Integer> numbers = new ArrayList<>(List.of(1));
+    int old = replace(s, numbers);
+    IO.println(old);
 }
 `,
       },

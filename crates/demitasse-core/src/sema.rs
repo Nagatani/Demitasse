@@ -15,6 +15,7 @@ mod flow;
 mod boxing;
 mod assign;
 mod checks;
+mod declared;
 mod collections;
 mod generics;
 mod library;
@@ -538,6 +539,8 @@ struct LocalVar {
     is_primitive: bool,
     /// `Object` 型と書いて宣言した
     is_declared_object: bool,
+    /// 型パラメータを使えるところで宣言した変数なら、書かれている型の `written_types` での番号
+    written: Option<u32>,
     /// 配列なら、`int[]` と `Integer[]` のどちらで宣言したか
     array_kind: Option<ArrayKind>,
     /// try の途中までで代入されたかもしれない
@@ -624,6 +627,16 @@ pub struct Analyzer {
     active_type_params: Vec<HashMap<String, Type>>,
     /// `<T extends Number>` と書かれた型パラメータ
     number_type_params: HashSet<String>,
+    written_types: Vec<TypeRef>,
+    later_fields: declared::LaterFields,
+    /// `<T extends Comparable>` のように、型引数のない上限がある
+    has_raw_comparable: bool,
+    /// `<T extends Number & Comparable<T>>` のように、標準の型の上限が2つ以上ある型パラメータの名前
+    multi_bound_params: Vec<String>,
+    /// 解析しようとしている呼び出しの、代入先の型
+    call_expected: Option<Type>,
+    /// 箱に入れたり出したりすると、同じくらい合うメソッドが2つ以上ある
+    is_boxing_ambiguous: std::cell::Cell<bool>,
     current_class: Option<u16>,
     current_nest_host: Option<String>,
     loop_break_inits: Vec<Vec<Vec<HashMap<String, bool>>>>,
@@ -755,6 +768,12 @@ impl Analyzer {
             class_name_to_id: HashMap::new(),
             active_type_params: Vec::new(),
             number_type_params: HashSet::new(),
+            written_types: Vec::new(),
+            later_fields: Default::default(),
+            has_raw_comparable: false,
+            multi_bound_params: Vec::new(),
+            call_expected: None,
+            is_boxing_ambiguous: std::cell::Cell::new(false),
             current_class: None,
             current_nest_host: None,
             loop_break_inits: Vec::new(),
@@ -1121,6 +1140,7 @@ impl Analyzer {
                 existing.enclosing_class == sig.enclosing_class
                     && existing.params == sig.params
                     && existing.param_boxed == sig.param_boxed
+                    && !program.methods.get(existing.id as usize).is_some_and(|m| has_other_names(m, method))
             }) {
                 self.error(
                     format!(
@@ -1702,6 +1722,8 @@ impl Analyzer {
         self.check_ctor_cycles();
 
         // 5. Build <clinit> function if any global/static fields or static initializer blocks exist
+        // クラスを書かない形式でも、static フィールドを先に初期化する
+        global_init_list.sort_by_key(|&(.., is_static)| !is_static);
         global_init_list.splice(0..0, constant_inits);
         let enum_owners: HashMap<u16, u16> = (0u16..)
             .zip(&program.classes)
@@ -1723,7 +1745,12 @@ impl Analyzer {
                 self.current_nest_host = self.current_class.map(|c| self.classes[c as usize].nest_host.clone());
                 let val_expr = if let Some(expr) = init_opt {
                     self.literal_kind = self.global_arrays.get(&slot).copied();
+                    self.later_fields = match self.current_class {
+                        Some(c) => declared::LaterFields::new(Some(c), &program.classes[c as usize].fields, &name, true),
+                        None => declared::LaterFields::new(None, &program.globals, &name, is_static),
+                    };
                     let te = self.analyze_expr_with_expected(&expr, Some(gty));
+                    self.later_fields = Default::default();
                     if !gty.is_array() {
                         let width = self.global_widths.get(&slot).copied().unwrap_or(0);
                         self.check_narrowing(&te, width, expr.span);
@@ -1800,7 +1827,9 @@ impl Analyzer {
             for (slot, gty, init_opt, span, name) in static_fields {
                 let val_expr = if let Some(expr) = init_opt {
                     self.literal_kind = self.global_arrays.get(&slot).copied();
+                    self.later_fields = declared::LaterFields::new(Some(i as u16), &cls.fields, &name, true);
                     let te = self.analyze_expr_with_expected(&expr, Some(gty));
+                    self.later_fields = Default::default();
                     if !gty.is_array() {
                         let width = self.global_widths.get(&slot).copied().unwrap_or(0);
                         self.check_narrowing(&te, width, expr.span);
@@ -2018,7 +2047,9 @@ impl Analyzer {
                 let saved = std::mem::replace(&mut self.comparator_lambda_param, queue_elem);
                 self.literal_kind = ArrayKind::of(&f.ty);
                 self.next_lambda_takes_primitive = closures::is_lambda_like(init_expr) && boxing::takes_primitive(&f.ty);
+                self.later_fields = declared::LaterFields::new(Some(cid), &cls.fields, &f.name, false);
                 let te = self.analyze_expr_with_expected(init_expr, Some(fty));
+                self.later_fields = Default::default();
                 self.check_declared_lambda(&f.ty, &te);
                 self.comparator_lambda_param = saved;
                 if !fty.is_array() {
@@ -3002,6 +3033,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                     is_declared_object: false,
+                    written: None,
                     array_kind: None,
                                             maybe_assigned: false,
                                             constant: None,
@@ -3365,6 +3397,7 @@ impl Analyzer {
             ExprKind::Ident(name) => {
                 if self.lookup_var(name).is_none() {
                     self.check_blank_read(name, expr.span);
+                    self.check_later_field(name, expr.span);
                 }
                 self.analyze_expr_inner(expr, expected)
             }
@@ -3388,6 +3421,9 @@ impl Analyzer {
     fn check_ambiguous(&mut self, args: &[Expr], span: Span) {
         if self.is_ambiguous.take() && args.iter().any(|a| matches!(a.kind, ExprKind::NullLit)) {
             self.error("null を渡しているため、どのメソッドを呼ぶのか決められません（(String) null のように型を書いてください）", span);
+        }
+        if self.is_boxing_ambiguous.take() {
+            self.error("引数に合うメソッドが2つ以上あり、どれを呼ぶのか決められません（int と Integer の組み合わせを見直してください）", span);
         }
     }
 
@@ -3555,6 +3591,16 @@ impl Analyzer {
                 }
                 if ti.ty == Type::Error || target == Type::Error {
                     return ti;
+                }
+                let is_primitive = |t: Type| t.is_numeric() || matches!(t, Type::Char | Type::Boolean);
+                if target_ty.is_boxed_primitive() && is_primitive(ti.ty) && is_primitive(target) && ti.ty != target {
+                    let shown = ElemType::from_type(target).map_or_else(String::new, |e| e.boxed_display_name());
+                    let given = self.format_type(ti.ty);
+                    self.error(
+                        format!("{given} 型の値を {shown} 型にキャストすることはできません（({}) と書いて変換してください）", self.format_type(target)),
+                        expr.span,
+                    );
+                    return error_typed_expr(line);
                 }
                 // `Optional.<String>empty()` は、構文解析で `(Optional<String>) Optional.empty()` にしてある
                 let is_empty = matches!(&inner.kind, ExprKind::MethodCall { args, .. } if args.is_empty())
@@ -3864,6 +3910,7 @@ impl Analyzer {
                                     generic_arg0: None,
                                     is_primitive: false,
                     is_declared_object: false,
+                    written: None,
                     array_kind: None,
                                     maybe_assigned: false,
                                     constant: None,
@@ -5610,6 +5657,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                     is_declared_object: false,
+                    written: None,
                     array_kind: None,
                                             maybe_assigned: false,
                                             constant: None,
@@ -6487,6 +6535,7 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
+        self.call_expected = expected;
         let target = target.filter(|t| !self.is_compact_this(t));
         let localized_args = self.localized_format_args(name, args);
         let args = localized_args.as_deref().unwrap_or(args);
@@ -7812,6 +7861,9 @@ impl Analyzer {
                     return self.analyze_list_functional_method(tt, elem, name, args, span);
                 }
             }
+            if matches!(tt.ty, Type::Any | Type::Object) && target.is_some_and(|t| !self.check_type_var_call(t, name, span)) {
+                return error_typed_expr(line);
+            }
             if matches!(tt.ty, Type::Object | Type::Any) && name == "getClass" && args.is_empty() {
                 return TypedExpr {
                     kind: TypedExprKind::CallNative {
@@ -7833,6 +7885,7 @@ impl Analyzer {
                         | "toLowerCase"
                         | "trim"
                         | "name"
+                        | "ordinal"
                         | "isEmpty"
                         | "isBlank"
                         | "test"
@@ -7847,7 +7900,7 @@ impl Analyzer {
                 }
                 let ret_ty = match name {
                     "stream" => Type::Stream(ElemType::Object),
-                    "size" | "length" | "compareTo" => Type::Int,
+                    "size" | "length" | "compareTo" | "ordinal" => Type::Int,
                     "toUpperCase" | "toLowerCase" | "trim" | "name" => Type::String,
                     "test" | "isEmpty" | "isBlank" => Type::Boolean,
                     _ => Type::Any,
@@ -9731,10 +9784,9 @@ impl Analyzer {
                     self.error("Stream.map の引数は 1個である必要があります", span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Stream(ElemType::Object), line };
                 }
-                let mapper = self.analyze_expr_with_expected(
-                    &raw_args[0],
-                    Some(Type::Function(elem, ElemType::Object)),
-                );
+                // `IntStream` の `map` は、`int` を返す
+                let result = if is_primitive_stream(&receiver) { elem } else { ElemType::Object };
+                let mapper = self.analyze_expr_with_expected(&raw_args[0], Some(Type::Function(elem, result)));
                 let out_elem = match mapper.ty {
                     Type::Function(_, r) => r,
                     _ => ElemType::Object,
@@ -10552,6 +10604,12 @@ impl Analyzer {
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Optional(ElemType::Object), line };
                 }
                 let te = self.analyze_expr_with_expected(&args[0], exp_elem.map(|e| e.to_type()));
+                let te = match exp_elem {
+                    Some(e) if e != ElemType::Object && is_plain_value(te.ty) => {
+                        self.coerce_element(te, e.to_type(), args[0].span, &format!("Optional.{name} の引数"))
+                    }
+                    _ => te,
+                };
                 let elem = exp_elem
                     .or_else(|| type_to_elem_opt(te.ty))
                     .unwrap_or(ElemType::Object);
@@ -12358,6 +12416,10 @@ impl Analyzer {
             if best.is_none() && args.contains(&Type::Null) && fitting.len() > 1 && exact().is_none() {
                 self.is_ambiguous.set(true);
             }
+            if best.is_none() && fitting.len() > 1 && (allow_boxing || exact().is_none()) {
+                let is_value = |t: &Type| t.is_numeric() || matches!(t, Type::Char | Type::Boolean | Type::String);
+                self.is_boxing_ambiguous.set(fitting.iter().all(|&c| signature(c).1.iter().all(is_value)));
+            }
             if let Some(found) = best.or_else(exact).or(fitting.first().copied()) {
                 return Some(found);
             }
@@ -13568,6 +13630,7 @@ impl Analyzer {
                     generic_arg0: None,
                     is_primitive: false,
                     is_declared_object: false,
+                    written: None,
                     array_kind: None,
                     maybe_assigned: false,
                     constant: None,
@@ -14687,6 +14750,15 @@ impl Analyzer {
         }
         let ret_ty = match (class_name, method) {
             ("Objects", "equals" | "deepEquals" | "isNull" | "nonNull") => Type::Boolean,
+            ("Objects", "checkIndex") => {
+                let is_long = typed_args.iter().any(|a| a.ty == Type::Long);
+                let ty = if is_long { Type::Long } else { Type::Int };
+                for (arg, raw) in typed_args.iter_mut().zip(args) {
+                    let value = std::mem::replace(arg, error_typed_expr(line));
+                    *arg = self.coerce_to_primitive(value, ty, raw.span, "Objects.checkIndex の引数");
+                }
+                ty
+            }
             ("Objects", "requireNonNull" | "requireNonNullElse") => {
                 typed_args.first().map(|a| a.ty).unwrap_or(Type::Object)
             }
@@ -14787,6 +14859,12 @@ impl Analyzer {
                 Type::Int
             }
             ("Arrays", "asList") => {
+                if let Some(Type::List(e)) = expected.filter(|&t| t != Type::List(ElemType::Object)) {
+                    for (arg, raw) in typed_args.iter_mut().zip(args).filter(|(a, _)| is_plain_value(a.ty)) {
+                        let value = std::mem::replace(arg, error_typed_expr(line));
+                        *arg = self.coerce_element(value, e.to_type(), raw.span, "Arrays.asList の引数");
+                    }
+                }
                 if typed_args.len() == 1 {
                     if let (Type::Array(e, 1), false) = (typed_args[0].ty, self.is_primitive_array(&typed_args[0])) {
                         Type::List(e)
@@ -15522,6 +15600,7 @@ impl Analyzer {
                                 generic_arg0: None,
                                 is_primitive: false,
                     is_declared_object: false,
+                    written: None,
                     array_kind: None,
                                 maybe_assigned: false,
                                 constant: None,
@@ -15636,6 +15715,10 @@ impl Analyzer {
             } else {
                 Type::Any
             };
+            let kind = declared::bound_kind(bound.as_deref()).filter(|_| !self.multi_bound_params.contains(name));
+            if let Some(kind) = kind {
+                map.insert(declared::bound_key(name), kind);
+            }
             map.insert(name.clone(), ty);
         }
         self.active_type_params.push(map);
@@ -15933,6 +16016,19 @@ fn is_primitive_stream(expr: &TypedExpr) -> bool {
         },
         _ => false,
     }
+}
+
+/// `String` や、基本型とそのラッパー型
+fn is_plain_value(ty: Type) -> bool {
+    ty.is_numeric() || matches!(ty, Type::Char | Type::Boolean | Type::String)
+}
+
+/// `List` と `ArrayList` のように、同じものとして扱っていても、書かれている型の名前が違うか
+fn has_other_names(a: &MethodDecl, b: &MethodDecl) -> bool {
+    let is_other = |(p, q): (&Param, &Param)| {
+        !matches!(p.ty.base, TypeAnn::Named(_)) && !p.type_name.is_empty() && !q.type_name.is_empty() && p.type_name != q.type_name
+    };
+    a.params.iter().zip(&b.params).any(is_other)
 }
 
 fn error_typed_expr(line: u32) -> TypedExpr {

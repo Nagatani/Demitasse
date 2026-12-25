@@ -84,7 +84,6 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 
 | 内容 | Demitasse の動作 |
 | --- | --- |
-| `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
@@ -121,9 +120,8 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 
 ### `javac` ではエラーになるが、Demitasse では通るもの
 
-- 型パラメータの上限に合わない引数（`<T extends Number>` のメソッドに文字列を渡すなど）
-- 型の合わない型推論（`Optional<String> o = Optional.of(1);`、`List<String> s = Arrays.asList(1, 2);`）
-- 後ろで宣言したフィールドを、フィールドの初期化で使うこと（`int a = b; int b = 1;`）
+- 同じ型パラメータに、合わない型の値を渡すこと（`<T> void f(T a, List<T> b)` に、`String` と `List<Integer>` の変数を渡すなど）
+- `java`・`javax` で始まらない、存在しないパッケージの `import`（`import jave.util.List;`）。一緒に渡すほかのファイルのパッケージと、区別できないためです
 - `StringBuilder` 型の変数への `StringBuffer` の代入
 
 ### 入力待ち

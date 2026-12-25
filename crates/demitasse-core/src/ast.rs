@@ -17,6 +17,10 @@ pub struct Program {
     pub declared_types: Vec<(Span, String)>,
     /// `@FunctionalInterface` を付けたインターフェースの名前
     pub functional_types: Vec<String>,
+    /// `<T extends Comparable>` のように、型引数のない上限がある
+    pub has_raw_comparable: bool,
+    /// `<T extends Number & Comparable<T>>` のように、標準の型の上限が2つ以上ある型パラメータの名前
+    pub multi_bound_params: Vec<String>,
     /// `Iterable` と `Iterator` の宣言（`prelude.java`）を加えた
     pub has_prelude: bool,
     pub uses_callable: bool,

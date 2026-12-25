@@ -321,6 +321,17 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(a.clone()))
         }
+        "Objects::checkIndex" => {
+            let as_long = |i: usize| args.get(i).and_then(Value::as_long).unwrap_or(0);
+            let (index, length) = (as_long(0), as_long(1));
+            if (0..length).contains(&index) {
+                return Some(Ok(args[0].clone()));
+            }
+            let message = format!("Index {index} out of bounds for length {length}");
+            let shown = format!("添字 {index} は、長さ {length} の範囲の外です");
+            let raised = vm.raise_exception_jdk("IndexOutOfBoundsException", Some(message), shown, line);
+            Some(raised.map_or(Ok(Value::Null), Err))
+        }
         "Objects::requireNonNullElse" => {
             let a = args.first().unwrap_or(&Value::Null);
             let def = args.get(1).unwrap_or(&Value::Null);
@@ -2358,6 +2369,13 @@ pub(crate) fn dispatch_util(
             }
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             Some(Ok(Value::str(s)))
+        }
+        "Dynamic::ordinal" => {
+            let ordinal = match args.first() {
+                Some(Value::Object { fields, .. }) => fields.borrow().get(1).cloned(),
+                _ => None,
+            };
+            Some(Ok(ordinal.unwrap_or(Value::Int(0))))
         }
         "Dynamic::isEmpty" => match args.first() {
             Some(Value::Str(s)) => Some(Ok(Value::Bool(s.is_empty()))),
