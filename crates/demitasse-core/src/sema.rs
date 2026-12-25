@@ -4435,6 +4435,16 @@ impl Analyzer {
                             line,
                         };
                     }
+                    if q == "ZoneOffset" && matches!(name.as_str(), "UTC" | "MIN" | "MAX") {
+                        let hours = match name.as_str() {
+                            "MIN" => -18,
+                            "MAX" => 18,
+                            _ => 0,
+                        };
+                        let hours = TypedExpr { kind: TypedExprKind::IntLit(hours), ty: Type::Int, line };
+                        let kind = TypedExprKind::CallNative { name: "ZoneOffset::ofHours".to_string(), args: vec![hours] };
+                        return TypedExpr { kind, ty: Type::Builtin(BuiltinClass::ZoneOffset), line };
+                    }
                     if matches!(q.as_str(), "Duration" | "Period") && name == "ZERO" {
                         let zero = TypedExpr { kind: TypedExprKind::IntLit(0), ty: Type::Int, line };
                         let class = if q == "Period" { BuiltinClass::Period } else { BuiltinClass::Duration };
@@ -7165,6 +7175,7 @@ impl Analyzer {
                     | "YearMonth"
                     | "MonthDay"
                     | "ZoneId"
+                    | "ZoneOffset"
                     | "ZonedDateTime"
             ) {
                 return self.analyze_util_static_call(q, name, args, expected, span);
@@ -12271,6 +12282,7 @@ impl Analyzer {
             || self.same_generic(expr.ty, target)
             || self.fits_prelude(expr.ty, target)
             || self.backing_fits(expr.ty, target)
+            || (expr.ty, target) == (Type::Builtin(BuiltinClass::ZoneOffset), Type::Builtin(BuiltinClass::ZoneId))
         {
             return expr;
         }
@@ -14474,6 +14486,7 @@ impl Analyzer {
             ("YearMonth", "of" | "now" | "parse") => Type::Builtin(BuiltinClass::YearMonth),
             ("MonthDay", "of" | "now") => Type::Builtin(BuiltinClass::MonthDay),
             ("ZoneId", "of" | "systemDefault") => Type::Builtin(BuiltinClass::ZoneId),
+            ("ZoneOffset", "of" | "ofHours" | "ofHoursMinutes" | "ofTotalSeconds") => Type::Builtin(BuiltinClass::ZoneOffset),
             ("ZonedDateTime", "of" | "now") => Type::Builtin(BuiltinClass::ZonedDateTime),
 
             ("Character", "isDigit" | "isLetter" | "isAlphabetic" | "isLetterOrDigit" | "isWhitespace" | "isUpperCase" | "isLowerCase") => Type::Boolean,
@@ -14983,7 +14996,8 @@ impl Analyzer {
             (BuiltinClass::MonthDay, "getMonthValue" | "getDayOfMonth") => Type::Int,
             (BuiltinClass::MonthDay, "atYear") => Type::Builtin(BuiltinClass::LocalDate),
 
-            (BuiltinClass::ZoneId, "getId") => Type::String,
+            (BuiltinClass::ZoneId | BuiltinClass::ZoneOffset, "getId") => Type::String,
+            (BuiltinClass::ZoneOffset, "getTotalSeconds" | "compareTo") => Type::Int,
 
             (BuiltinClass::ZonedDateTime, "toLocalDateTime") => Type::Builtin(BuiltinClass::LocalDateTime),
             (BuiltinClass::ZonedDateTime, "toLocalDate") => Type::Builtin(BuiltinClass::LocalDate),
@@ -14996,7 +15010,15 @@ impl Analyzer {
             ) => Type::Int,
             (BuiltinClass::ZonedDateTime, "getMonth") => Type::Builtin(BuiltinClass::Month),
             (BuiltinClass::ZonedDateTime, "getDayOfWeek") => Type::Builtin(BuiltinClass::DayOfWeek),
-            (BuiltinClass::ZonedDateTime, "withZoneSameInstant") => Type::Builtin(BuiltinClass::ZonedDateTime),
+            (
+                BuiltinClass::ZonedDateTime,
+                "withZoneSameInstant" | "withZoneSameLocal" | "plusYears" | "minusYears" | "plusMonths" | "minusMonths"
+                | "plusWeeks" | "minusWeeks" | "plusDays" | "minusDays" | "plusHours" | "minusHours" | "plusMinutes"
+                | "minusMinutes" | "plusSeconds" | "minusSeconds",
+            ) => Type::Builtin(BuiltinClass::ZonedDateTime),
+            (BuiltinClass::ZonedDateTime, "isBefore" | "isAfter" | "isEqual") => Type::Boolean,
+            (BuiltinClass::ZonedDateTime, "toEpochSecond") => Type::Long,
+            (BuiltinClass::ZonedDateTime, "getOffset") => Type::Builtin(BuiltinClass::ZoneOffset),
             (BuiltinClass::LocalDateTime | BuiltinClass::Instant, "atZone") => Type::Builtin(BuiltinClass::ZonedDateTime),
             (BuiltinClass::ZonedDateTime, "toInstant") => Type::Builtin(BuiltinClass::Instant),
             (BuiltinClass::ZonedDateTime, "getZone") => Type::Builtin(BuiltinClass::ZoneId),

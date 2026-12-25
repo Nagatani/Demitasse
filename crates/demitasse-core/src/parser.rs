@@ -6340,6 +6340,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "IllegalFormatConversionException"
         | "MissingFormatArgumentException"
         | "UnknownFormatConversionException"
+        | "TimeZone"
         | "Locale" => Some("java.util"),
         "Stream" | "IntStream" | "LongStream" | "DoubleStream" | "Collectors" => Some("java.util.stream"),
         "Predicate"
@@ -6384,6 +6385,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "YearMonth"
         | "MonthDay"
         | "ZoneId"
+        | "ZoneOffset"
         | "ZonedDateTime"
         | "DayOfWeek"
         | "Month"

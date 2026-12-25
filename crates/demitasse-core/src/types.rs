@@ -89,6 +89,7 @@ pub enum BuiltinClass {
     YearMonth,
     MonthDay,
     ZoneId,
+    ZoneOffset,
     ZonedDateTime,
     MapEntry,
     Iterator,
@@ -145,6 +146,7 @@ impl BuiltinClass {
             "YearMonth" => Some(Self::YearMonth),
             "MonthDay" => Some(Self::MonthDay),
             "ZoneId" => Some(Self::ZoneId),
+            "ZoneOffset" => Some(Self::ZoneOffset),
             "ZonedDateTime" => Some(Self::ZonedDateTime),
             "Map.Entry" => Some(Self::MapEntry),
             "Iterator" | "ListIterator" => Some(Self::Iterator),
@@ -202,6 +204,7 @@ impl BuiltinClass {
             Self::YearMonth => "YearMonth",
             Self::MonthDay => "MonthDay",
             Self::ZoneId => "ZoneId",
+            Self::ZoneOffset => "ZoneOffset",
             Self::ZonedDateTime => "ZonedDateTime",
             Self::MapEntry => "Map.Entry",
             Self::Iterator => "Iterator",
@@ -557,6 +560,7 @@ impl Type {
                 | (Type::Null, Type::Supplier(_))
                 | (Type::Null, Type::Comparator(_))
                 | (Type::Null, Type::Runnable)
+                | (Type::Builtin(BuiltinClass::ZoneOffset), Type::Builtin(BuiltinClass::ZoneId))
         )
     }
 
@@ -651,7 +655,7 @@ pub fn qualified_name(simple: &str) -> String {
     let package = match simple {
         "BigDecimal" | "BigInteger" | "RoundingMode" => "java.math",
         "LocalDate" | "LocalTime" | "LocalDateTime" | "Instant" | "Duration" | "Period" | "DayOfWeek" | "Month" | "Year"
-        | "YearMonth" | "MonthDay" | "ZoneId" | "ZonedDateTime" => {
+        | "YearMonth" | "MonthDay" | "ZoneId" | "ZoneOffset" | "ZonedDateTime" => {
             "java.time"
         }
         "Pattern" | "Matcher" => "java.util.regex",

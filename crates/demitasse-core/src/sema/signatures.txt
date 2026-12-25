@@ -513,18 +513,49 @@
 #getMonth
 #getMonthValue
 #getNano
+#getOffset
 #getSecond
 #getYear
 #getZone
 #hashCode
+#isAfter ZonedDateTime
+#isBefore ZonedDateTime
+#isEqual ZonedDateTime
+#minusDays j
+#minusHours j
+#minusMinutes j
+#minusMonths j
+#minusSeconds j
+#minusWeeks j
+#minusYears j
+#plusDays j
+#plusHours j
+#plusMinutes j
+#plusMonths j
+#plusSeconds j
+#plusWeeks j
+#plusYears j
+#toEpochSecond
 #toInstant
 #toLocalDate
 #toLocalDateTime
 #toLocalTime
 #toString
 #withZoneSameInstant ZoneId
+#withZoneSameLocal ZoneId
 .now |R
 .of LocalDateTime,ZoneId|R,R,ZoneId|i,i,i,i,i,i,i,ZoneId
+@ZoneOffset
+#compareTo ZoneOffset
+#equals *
+#getId
+#getTotalSeconds
+#hashCode
+#toString
+.of Q
+.ofHours i
+.ofHoursMinutes i,i
+.ofTotalSeconds i
 @Duration
 #abs
 #compareTo R
