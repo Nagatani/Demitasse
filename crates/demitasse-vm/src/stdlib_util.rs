@@ -1,4 +1,5 @@
 use crate::value::{ClosureValue, identity_hash, NativeValue, StringJoinerState, Value};
+use crate::value::ListClass;
 use crate::hash_table::{JavaHashMap, JavaHashSet};
 use crate::random::{JavaRandom, RandomKind};
 use crate::stdlib_stream::{LazyStream, StreamOp, StreamSource};
@@ -558,6 +559,7 @@ pub(crate) fn dispatch_util(
             let v = Value::new_list(Vec::new());
             if let Value::List(ref rc) = v {
                 vm.mark_list_mutability(rc, ListMutability::Immutable);
+                rc.set_list_class(ListClass::Empty);
             }
             Some(Ok(v))
         }
@@ -565,6 +567,7 @@ pub(crate) fn dispatch_util(
             let v = Value::new_set(Vec::new());
             if let Value::Set(ref rc) = v {
                 rc.borrow_mut().immutable = true;
+                rc.borrow_mut().label.0 = Some("java.util.Collections$EmptySet");
             }
             Some(Ok(v))
         }
@@ -572,6 +575,7 @@ pub(crate) fn dispatch_util(
             let v = Value::new_map(Vec::new());
             if let Value::Map(ref rc) = v {
                 rc.borrow_mut().immutable = true;
+                rc.borrow_mut().label.0 = Some("java.util.Collections$EmptyMap");
             }
             Some(Ok(v))
         }
@@ -580,6 +584,7 @@ pub(crate) fn dispatch_util(
             let list = Value::new_list(vec![v]);
             if let Value::List(ref rc) = list {
                 vm.mark_list_mutability(rc, ListMutability::Immutable);
+                rc.set_list_class(ListClass::Singleton);
             }
             Some(Ok(list))
         }
@@ -588,6 +593,7 @@ pub(crate) fn dispatch_util(
             let set = try_vm!(vm.make_set(vec![v], line));
             if let Value::Set(ref rc) = set {
                 rc.borrow_mut().immutable = true;
+                rc.borrow_mut().label.0 = Some("java.util.Collections$SingletonSet");
             }
             Some(Ok(set))
         }
@@ -596,6 +602,8 @@ pub(crate) fn dispatch_util(
             let list = Value::new_list(items);
             if let Value::List(ref rc) = list {
                 vm.mark_list_mutability(rc, ListMutability::Immutable);
+                let is_linked = matches!(args.first(), Some(Value::List(source)) if source.list_class() == ListClass::Linked);
+                rc.set_list_class(ListClass::Unmodifiable { is_linked });
             }
             Some(Ok(list))
         }
@@ -605,12 +613,14 @@ pub(crate) fn dispatch_util(
                 _ => JavaHashSet::new(),
             };
             set.immutable = true;
+            set.label.0 = Some("java.util.Collections$UnmodifiableSet");
             Some(Ok(Value::Set(Rc::new(RefCell::new(set)))))
         }
         "Collections::unmodifiableMap" => {
             if let Some(Value::Map(rc)) = args.first() {
                 let mut cloned = rc.borrow().clone();
                 cloned.immutable = true;
+                cloned.label.0 = Some("java.util.Collections$UnmodifiableMap");
                 Some(Ok(Value::Map(Rc::new(RefCell::new(cloned)))))
             } else {
                 let v = Value::new_map(Vec::new());
@@ -626,6 +636,7 @@ pub(crate) fn dispatch_util(
             let list = Value::new_list(vec![o; n]);
             if let Value::List(ref rc) = list {
                 vm.mark_list_mutability(rc, ListMutability::Immutable);
+                rc.set_list_class(ListClass::Copies);
             }
             Some(Ok(list))
         }
@@ -643,6 +654,7 @@ pub(crate) fn dispatch_util(
             let map = Value::new_map(vec![entry]);
             if let Value::Map(rc) = &map {
                 rc.borrow_mut().immutable = true;
+                rc.borrow_mut().label.0 = Some("java.util.Collections$SingletonMap");
             }
             Some(Ok(map))
         }
@@ -1196,6 +1208,9 @@ pub(crate) fn dispatch_util(
                 let sub = Value::new_list(slice.2);
                 if let Value::List(ref sub_rc) = sub {
                     vm.copy_list_mutability(rc, sub_rc);
+                    if rc.list_class() == ListClass::Plain {
+                        sub_rc.set_list_class(ListClass::Sub);
+                    }
                 }
                 return Some(Ok(sub));
             }
@@ -1772,7 +1787,22 @@ pub(crate) fn dispatch_util(
             }
             None => Some(new_tree_set(vm, None, Vec::new(), line)),
         },
-        "EnumSet::of" => Some(new_tree_set(vm, None, args.to_vec(), line)),
+        "EnumSet::of" => Some(new_enum_set(vm, args.to_vec(), line)),
+        // `new LinkedList<>()` など。作ったリストに、クラスの名前を付ける
+        "LinkedList::of" | "Vector::of" => {
+            let list = args.first().cloned()?;
+            if let Value::List(rc) = &list {
+                rc.set_list_class(if name == "Vector::of" { ListClass::Vector } else { ListClass::Linked });
+            }
+            Some(Ok(list))
+        }
+        "EnumMap::of" => {
+            let map = args.first().cloned()?;
+            if let Value::Map(rc) = &map {
+                rc.borrow_mut().label.0 = Some("java.util.EnumMap");
+            }
+            Some(Ok(map))
+        }
         "Stack::new" => {
             let list = Rc::new(crate::value::Fields::new(Vec::new()));
             vm.mark_list_mutable(&list);
@@ -2258,11 +2288,11 @@ pub(crate) fn dispatch_util(
                 let end = vals.iter().position(|v| v.equals(to));
                 if let (Some(s), Some(e)) = (start, end) {
                     if s <= e {
-                        return Some(new_tree_set(vm, None, vals[s..=e].to_vec(), line));
+                        return Some(new_enum_set(vm, vals[s..=e].to_vec(), line));
                     }
                 }
             }
-            Some(new_tree_set(vm, None, Vec::new(), line))
+            Some(new_enum_set(vm, Vec::new(), line))
         }
         "EnumSet::complementOf" => {
             if let (Some(Value::Array(all)), Some(existing)) = (args.first(), args.get(1)) {
@@ -2273,9 +2303,9 @@ pub(crate) fn dispatch_util(
                     .filter(|v| !ex.iter().any(|x| v.equals(x)))
                     .cloned()
                     .collect();
-                return Some(new_tree_set(vm, None, comp, line));
+                return Some(new_enum_set(vm, comp, line));
             }
-            Some(new_tree_set(vm, None, Vec::new(), line))
+            Some(new_enum_set(vm, Vec::new(), line))
         }
         "Dynamic::getKey" | "Dynamic::getValue" => {
             let getter = &name["Dynamic::".len()..];
@@ -2654,4 +2684,12 @@ fn deep_hash(vm: &mut Vm, value: &Value, line: u32) -> Result<i32, VmOutcome> {
     let Value::Array(items) = value else { return vm.combined_hash(0, std::slice::from_ref(value), line) };
     let items = items.borrow().clone();
     items.iter().try_fold(1i32, |h, item| Ok(h.wrapping_mul(31).wrapping_add(deep_hash(vm, item, line)?)))
+}
+
+fn new_enum_set(vm: &mut Vm, items: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
+    let set = new_tree_set(vm, None, items, line)?;
+    if let Value::Set(rc) = &set {
+        rc.borrow_mut().label.0 = Some("java.util.RegularEnumSet");
+    }
+    Ok(set)
 }

@@ -1,3 +1,4 @@
+use crate::value::ClassLabel;
 use crate::views::ViewSlot;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -172,6 +173,7 @@ pub struct JavaHashMap {
     /// 中身が変わるたびに増える（値だけの変更も数える）
     pub version: u64,
     pub view: ViewSlot,
+    pub label: ClassLabel,
     /// 最初に作る表の大きさ（0 なら 16）
     initial_cap: usize,
     /// 使った順に並べる（`new LinkedHashMap<>(16, 0.75f, true)`）
@@ -206,6 +208,30 @@ impl Default for JavaHashMap {
 }
 
 impl JavaHashMap {
+    /// `keySet()`・`entrySet()`・`values()` のクラス名
+    pub(crate) fn view_classes(&self) -> Option<[&'static str; 3]> {
+        if self.immutable || self.legacy || self.label.0.is_some() {
+            return None;
+        }
+        Some(if self.concurrent {
+            [
+                "java.util.concurrent.ConcurrentHashMap$KeySetView",
+                "java.util.concurrent.ConcurrentHashMap$EntrySetView",
+                "java.util.concurrent.ConcurrentHashMap$ValuesView",
+            ]
+        } else if self.is_sorted() {
+            ["java.util.TreeMap$KeySet", "java.util.TreeMap$EntrySet", "java.util.TreeMap$Values"]
+        } else if self.is_linked() {
+            [
+                "java.util.LinkedHashMap$LinkedKeySet",
+                "java.util.LinkedHashMap$LinkedEntrySet",
+                "java.util.LinkedHashMap$LinkedValues",
+            ]
+        } else {
+            ["java.util.HashMap$KeySet", "java.util.HashMap$EntrySet", "java.util.HashMap$Values"]
+        })
+    }
+
     pub fn new() -> Self {
         Self {
             buckets: Vec::new(),
@@ -218,6 +244,7 @@ impl JavaHashMap {
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
+            label: ClassLabel::default(),
             initial_cap: 0,
             access_order: false,
             legacy: false,
@@ -238,6 +265,7 @@ impl JavaHashMap {
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
+            label: ClassLabel::default(),
             initial_cap: 0,
             access_order: false,
             legacy: false,
@@ -258,6 +286,7 @@ impl JavaHashMap {
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
+            label: ClassLabel::default(),
             initial_cap: 0,
             access_order: false,
             legacy: false,
@@ -679,6 +708,7 @@ pub struct JavaHashSet {
     /// 中身が変わるたびに増える（値だけの変更も数える）
     pub version: u64,
     pub view: ViewSlot,
+    pub label: ClassLabel,
     /// 最初に作る表の大きさ（0 なら 16）
     initial_cap: usize,
 }
@@ -690,6 +720,13 @@ impl Default for JavaHashSet {
 }
 
 impl JavaHashSet {
+    /// `map.keySet()` などのビューのクラス名
+    pub(crate) fn view_class(&self) -> Option<&'static str> {
+        let map = self.backing_map.as_ref()?.borrow();
+        let names = map.view_classes()?;
+        Some(if self.is_entry_set { names[1] } else { names[0] })
+    }
+
     pub fn new() -> Self {
         Self {
             buckets: Vec::new(),
@@ -705,6 +742,7 @@ impl JavaHashSet {
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
+            label: ClassLabel::default(),
             initial_cap: 0,
         }
     }
@@ -724,6 +762,7 @@ impl JavaHashSet {
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
+            label: ClassLabel::default(),
             initial_cap: 0,
         }
     }
@@ -743,6 +782,7 @@ impl JavaHashSet {
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
+            label: ClassLabel::default(),
             initial_cap: 0,
         }
     }

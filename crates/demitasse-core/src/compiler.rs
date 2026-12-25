@@ -8,6 +8,12 @@ use crate::sema::{
     TypedSwitchExprBody, TypedSwitchLabel, CAPTURE_SLOT_BASE,
 };
 use crate::types::Type;
+use crate::bytecode::ClassMeta;
+use crate::sema::GlobalLabel;
+use std::collections::HashMap;
+
+mod null_notes;
+use null_notes::{is_multi_decl, NullNotes};
 
 /// ラベルを、文そのもの（ループか switch）が受け持つか
 fn is_jump_target(stmt: &TypedStmt) -> bool {
@@ -55,6 +61,14 @@ pub struct Compiler {
     /// func_id ごとの（所属クラス, static か）
     function_owners: Vec<Option<(u16, bool)>>,
     current_owner: Option<u16>,
+    classes: Vec<ClassMeta>,
+    class_origins: Vec<u16>,
+    global_labels: HashMap<u16, GlobalLabel>,
+    field_classes: HashMap<(u16, String), String>,
+    abstract_methods: HashMap<(u16, String), u16>,
+    nulls: NullNotes,
+    /// トップレベルの、static でないメソッド
+    instance_functions: std::collections::HashSet<u16>,
 }
 
 impl Compiler {
@@ -70,6 +84,13 @@ impl Compiler {
             needs_init: Vec::new(),
             function_owners: Vec::new(),
             current_owner: None,
+            classes: Vec::new(),
+            class_origins: Vec::new(),
+            global_labels: HashMap::new(),
+            field_classes: HashMap::new(),
+            abstract_methods: HashMap::new(),
+            nulls: NullNotes::default(),
+            instance_functions: Default::default(),
         }
     }
 
@@ -93,6 +114,17 @@ impl Compiler {
             })
             .collect();
         self.function_owners = program.function_owners.clone();
+        self.classes = program.classes.clone();
+        self.class_origins = program.class_origins.clone();
+        self.global_labels = program.global_labels.clone();
+        self.field_classes = program.field_classes.clone();
+        self.abstract_methods = program.abstract_methods.clone();
+        self.note_methods(program);
+        let is_instance = |(id, f): (usize, &TypedFunction)| {
+            let is_top_level = program.function_owners.get(id).is_some_and(|o| o.is_none()) && !f.name.starts_with('<');
+            (is_top_level && f.frame.has_this).then_some(id as u16)
+        };
+        self.instance_functions = program.functions.iter().enumerate().filter_map(is_instance).collect();
         let mut functions = Vec::with_capacity(program.functions.len());
         for (id, f) in program.functions.iter().enumerate() {
             let owner = self.function_owners.get(id).copied().flatten();
@@ -101,7 +133,14 @@ impl Compiler {
             let init_first = owner
                 .map(|(cid, _)| cid)
                 .filter(|&cid| id == program.entry_function as usize && self.needs_init[cid as usize]);
-            functions.push(self.compile_function(f, init_first));
+            let mut chunk = self.compile_function(f, init_first, false);
+            if f.capture_count > 0 || f.name.starts_with("<lambda") {
+                // `this` を使うラムダ式では、ローカル変数の番号が1つずれる
+                if self.nulls.uses_this && !f.frame.captures.iter().any(|c| c.is_this) {
+                    chunk = self.compile_function(f, init_first, true);
+                }
+            }
+            functions.push(chunk);
         }
         BytecodeProgram {
             constants: self.constants,
@@ -116,12 +155,14 @@ impl Compiler {
         }
     }
 
-    fn compile_function(&mut self, func: &TypedFunction, init_first: Option<u16>) -> FunctionChunk {
+    fn compile_function(&mut self, func: &TypedFunction, init_first: Option<u16>, uses_this: bool) -> FunctionChunk {
         self.code.clear();
         self.lines.clear();
         self.loops.clear();
         self.finally_stack.clear();
         self.next_temp_slot = func.local_count;
+        self.nulls.notes.clear();
+        self.start_frame(func, uses_this);
 
         if let Some(cid) = init_first {
             let line = func.body.first().map(|s| s.line).unwrap_or(1);
@@ -160,19 +201,48 @@ impl Compiler {
             local_count: self.next_temp_slot.max(func.local_count) + captures,
             code: std::mem::take(&mut self.code),
             lines: std::mem::take(&mut self.lines),
+            null_notes: std::mem::take(&mut self.nulls.notes),
         }
     }
 
     fn compile_stmt(&mut self, stmt: &TypedStmt) {
+        // `if (!(o instanceof String s)) return;` の `s` は、後ろの文でも使える
+        let is_scope = match &stmt.kind {
+            TypedStmtKind::Block(stmts) => !is_multi_decl(stmts),
+            TypedStmtKind::If { cond, .. } => !matches!(cond.kind, TypedExprKind::Unary { op: UnaryOp::Not, .. }),
+            TypedStmtKind::For { .. }
+            | TypedStmtKind::ForEach { .. }
+            | TypedStmtKind::While { .. }
+            | TypedStmtKind::DoWhile { .. }
+            | TypedStmtKind::Switch { .. }
+            | TypedStmtKind::TryCatch { .. } => true,
+            _ => false,
+        };
+        if is_scope {
+            self.in_scope(|c| c.compile_stmt_in_scope(stmt));
+        } else {
+            self.compile_stmt_in_scope(stmt);
+        }
+    }
+
+    fn compile_stmts_in_scope(&mut self, stmts: &[TypedStmt]) {
+        self.in_scope(|c| stmts.iter().for_each(|s| c.compile_stmt(s)));
+    }
+
+    fn compile_stmt_in_scope(&mut self, stmt: &TypedStmt) {
         let line = stmt.line;
         match &stmt.kind {
             TypedStmtKind::Empty => {}
             TypedStmtKind::Block(stmts) => {
                 for s in stmts {
                     self.compile_stmt(s);
+                    if matches!(&s.kind, TypedStmtKind::ExprStmt(TypedExpr { kind: TypedExprKind::CallNative { name, .. }, .. }) if name == crate::parser::LOCK_CHECK) {
+                        self.skip_locals(1);
+                    }
                 }
             }
-            TypedStmtKind::VarDecl { slot, ty, init } => {
+            TypedStmtKind::VarDecl { slot, ty, init, width, declared } => {
+                self.declare_local(*slot, *width, declared.as_ref());
                 if let Some(expr) = init {
                     self.compile_expr(expr);
                 } else {
@@ -314,12 +384,14 @@ impl Compiler {
             } => {
                 // iter_slot = iterable; idx_slot = 0;
                 self.compile_expr(iterable);
+                let first_local = self.skip_locals(if *is_list { 1 } else { 3 });
                 self.emit(OpCode::StoreLocal(*iter_slot), line);
                 self.emit(OpCode::PushInt(0), line);
                 self.emit(OpCode::StoreLocal(*idx_slot), line);
                 if *is_list {
                     self.emit(OpCode::LoadLocal(*iter_slot), line);
                     self.emit(OpCode::CallBuiltin(BuiltinId::ListModCount, 1), line);
+                    self.note_iterator(iterable);
                     self.emit(OpCode::StoreLocal(*mod_slot), line);
                 }
 
@@ -332,6 +404,7 @@ impl Compiler {
                     self.emit(OpCode::Ne, line);
                 } else {
                     self.emit(OpCode::ArrayLen, line);
+                    self.note_copied_array(first_local);
                     self.emit(OpCode::LtInt, line);
                 }
                 let exit_jump = self.emit_jump(OpCode::JumpIfFalse(0), line);
@@ -353,6 +426,7 @@ impl Compiler {
                     self.emit(OpCode::UnboxCheck, line);
                 }
                 self.emit(OpCode::StoreLocal(*item_slot), line);
+                self.declare_local(*item_slot, 1, None);
 
                 self.loops.push(LoopContext {
                     label: self.pending_label.take(),
@@ -428,8 +502,12 @@ impl Compiler {
                     if default_arm_idx == Some(i) {
                         self.patch_jump(default_or_end_jump);
                     }
-                    for s in &arm.body {
-                        self.compile_stmt(s);
+                    if arm.is_arrow {
+                        self.compile_stmts_in_scope(&arm.body);
+                    } else {
+                        for s in &arm.body {
+                            self.compile_stmt(s);
+                        }
                     }
                     if arm.is_arrow {
                         end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
@@ -476,9 +554,7 @@ impl Compiler {
                     });
                 }
 
-                for s in try_body {
-                    self.compile_stmt(s);
-                }
+                self.compile_stmts_in_scope(try_body);
 
                 if !catches.is_empty() {
                     self.emit(OpCode::LeaveTry(catches.len() as u8), line);
@@ -504,9 +580,12 @@ impl Compiler {
                     }
                     // VM pushes the exception value onto the stack
                     self.emit(OpCode::StoreLocal(c.var_slot), line);
-                    for s in &c.body {
-                        self.compile_stmt(s);
-                    }
+                    self.in_scope(|compiler| {
+                        compiler.declare_local(c.var_slot, 1, None);
+                        for s in &c.body {
+                            compiler.compile_stmt(s);
+                        }
+                    });
                     if i + 1 < catches.len() {
                         end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
                     }
@@ -523,18 +602,16 @@ impl Compiler {
                 if let (Some(fb), Some(f_jump)) = (finally_body, finally_ex_jump) {
                     // Normal completion path: pop outer finally Throwable handler, run finally, jump past rethrow
                     self.emit(OpCode::LeaveTry(1), line);
-                    for s in fb {
-                        self.compile_stmt(s);
-                    }
+                    self.compile_stmts_in_scope(fb);
                     let after_finally = self.emit_jump(OpCode::Jump(0), line);
 
                     // Exception path: save thrown exception, run finally, rethrow
                     self.patch_jump(f_jump);
                     let ex_slot = self.alloc_temp_slot();
                     self.emit(OpCode::StoreLocal(ex_slot), line);
-                    for s in fb {
-                        self.compile_stmt(s);
-                    }
+                    self.skip_used_locals();
+                    self.skip_locals(1);
+                    self.compile_stmts_in_scope(fb);
                     self.emit(OpCode::LoadLocal(ex_slot), line);
                     self.emit(OpCode::Throw, line);
 
@@ -544,6 +621,7 @@ impl Compiler {
             TypedStmtKind::Throw(value) => {
                 self.compile_expr(value);
                 self.emit(OpCode::Throw, line);
+                self.note_throw(value);
             }
             TypedStmtKind::Labeled { label, stmt } if !is_jump_target(stmt) => {
                 self.loops.push(LoopContext {
@@ -589,9 +667,7 @@ impl Compiler {
                             if handlers > 0 {
                                 self.emit(OpCode::LeaveTry(handlers), line);
                             }
-                            for s in &stmts {
-                                self.compile_stmt(s);
-                            }
+                            self.compile_stmts_in_scope(&stmts);
                         }
                         self.finally_stack.extend(popped);
                     }
@@ -623,9 +699,7 @@ impl Compiler {
                             if handlers > 0 {
                                 self.emit(OpCode::LeaveTry(handlers), line);
                             }
-                            for s in &stmts {
-                                self.compile_stmt(s);
-                            }
+                            self.compile_stmts_in_scope(&stmts);
                         }
                         self.finally_stack.extend(popped);
                     }
@@ -639,7 +713,9 @@ impl Compiler {
             }
             TypedStmtKind::Return(expr_opt) => {
                 if !self.finally_stack.is_empty() {
+                    let saved_local = self.skip_locals(0);
                     let ret_slot = expr_opt.as_ref().map(|expr| {
+                        self.skip_locals(1);
                         self.compile_expr(expr);
                         let slot = self.alloc_temp_slot();
                         self.emit(OpCode::StoreLocal(slot), line);
@@ -650,11 +726,10 @@ impl Compiler {
                         if ctx.active_handlers > 0 {
                             self.emit(OpCode::LeaveTry(ctx.active_handlers), line);
                         }
-                        for s in &ctx.stmts {
-                            self.compile_stmt(s);
-                        }
+                        self.compile_stmts_in_scope(&ctx.stmts);
                     }
                     self.finally_stack = popped;
+                    self.release_locals(saved_local);
                     if let Some(slot) = ret_slot {
                         self.emit(OpCode::LoadLocal(slot), line);
                         self.emit(OpCode::Return, line);
@@ -705,7 +780,10 @@ impl Compiler {
             }
             TypedExprKind::NullLit => self.emit(OpCode::PushNull, line),
             TypedExprKind::LocalGet(slot) => self.emit(OpCode::LoadLocal(*slot), line),
-            TypedExprKind::GlobalGet(slot) => self.emit(OpCode::LoadGlobal(*slot), line),
+            TypedExprKind::GlobalGet(slot) => {
+                self.nulls.uses_this |= self.global_labels.get(slot).is_some_and(|g| g.is_instance);
+                self.emit(OpCode::LoadGlobal(*slot), line);
+            }
             TypedExprKind::GlobalSet { slot, value } => {
                 self.compile_expr(value);
                 self.emit(OpCode::Dup, line);
@@ -747,10 +825,12 @@ impl Compiler {
             TypedExprKind::UnboxCheck(expr) => {
                 self.compile_expr(expr);
                 self.emit(OpCode::UnboxCheck, line);
+                self.note_unbox(expr);
             }
             TypedExprKind::InstanceOf { expr, tag, binding_slot } => {
                 self.compile_expr(expr);
                 if let Some(slot) = binding_slot {
+                    self.declare_local(*slot, 1, None);
                     self.emit(OpCode::Dup, line);
                     self.emit(OpCode::StoreLocal(*slot), line);
                 }
@@ -867,6 +947,18 @@ impl Compiler {
                 self.emit(OpCode::Dup, line);
                 self.emit(OpCode::StoreLocal(*slot), line);
             }
+            TypedExprKind::Binary { op: op @ (BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod), left, right }
+                if boxed_operand(left).is_some() != boxed_operand(right).is_some() =>
+            {
+                // 片方だけがラッパー型なら、計算の命令が `null` を見つける
+                let boxed = boxed_operand(left).or(boxed_operand(right));
+                let plain = |e: &TypedExpr| Box::new(boxed_operand(e).unwrap_or(e).clone());
+                let kind = TypedExprKind::Binary { op: *op, left: plain(left), right: plain(right) };
+                self.compile_expr(&TypedExpr { kind, ty: expr.ty, line });
+                if let Some(boxed) = boxed {
+                    self.note_unbox(boxed);
+                }
+            }
             TypedExprKind::Binary { op, left, right } => match op {
                 BinaryOp::And => {
                     // Short-circuit AND: if left is false, result is false
@@ -945,12 +1037,14 @@ impl Compiler {
                     }
                 }
                 self.emit(OpCode::Call(*func_id, args.len() as u8), line);
+                self.nulls.uses_this |= self.instance_functions.contains(func_id);
             }
             TypedExprKind::CallBuiltin { builtin, args } => {
                 for a in args {
                     self.compile_expr(a);
                 }
                 self.emit(OpCode::CallBuiltin(*builtin, args.len() as u8), line);
+                self.note_call(expr);
             }
             TypedExprKind::TakeStream(slot) => {
                 let check = self.add_const(Constant::String("Stream::take".to_string()));
@@ -973,6 +1067,7 @@ impl Compiler {
                 }
                 let name_idx = self.add_const(Constant::String(name.clone()));
                 self.emit(OpCode::CallNative(name_idx, args.len() as u8), line);
+                self.note_call(expr);
                 if expr.ty == Type::Void {
                     self.emit(OpCode::Pop, line);
                 }
@@ -1024,6 +1119,7 @@ impl Compiler {
                     self.compile_expr(index);
                     self.emit(OpCode::ArrayGet, line);
                 }
+                self.note_array(target, false);
             }
             TypedExprKind::ArraySet {
                 target,
@@ -1034,10 +1130,12 @@ impl Compiler {
                 self.compile_expr(index);
                 self.compile_expr(value);
                 self.emit(OpCode::ArraySet, line);
+                self.note_array(target, true);
             }
             TypedExprKind::ArrayLen(target) => {
                 self.compile_expr(target);
                 self.emit(OpCode::ArrayLen, line);
+                self.note_length(target);
             }
             TypedExprKind::NewObject {
                 class_id,
@@ -1064,6 +1162,7 @@ impl Compiler {
             TypedExprKind::GetField { target, field_idx } => {
                 self.compile_expr(target);
                 self.emit(OpCode::GetField(*field_idx), line);
+                self.note_field(target, *field_idx, false);
             }
             TypedExprKind::SetField {
                 target,
@@ -1073,6 +1172,7 @@ impl Compiler {
                 self.compile_expr(target);
                 self.compile_expr(value);
                 self.emit(OpCode::SetField(*field_idx), line);
+                self.note_field(target, *field_idx, true);
             }
             TypedExprKind::CallVirtual {
                 receiver,
@@ -1093,6 +1193,7 @@ impl Compiler {
                     ),
                     line,
                 );
+                self.note_call(expr);
             }
             TypedExprKind::MakeClosure {
                 func_id,
@@ -1109,12 +1210,14 @@ impl Compiler {
                     self.compile_expr(a);
                 }
                 self.emit(OpCode::CallClosure(args.len() as u8), line);
+                self.note_call(expr);
             }
             TypedExprKind::SwitchExpr {
                 selector,
                 selector_slot,
                 arms,
             } => {
+                let saved_local = self.skip_locals(0);
                 self.compile_switch_selector(selector, *selector_slot, arms.iter().flat_map(|a| &a.labels));
 
                 let mut arm_dispatch_jumps: Vec<Vec<usize>> = vec![Vec::new(); arms.len()];
@@ -1156,14 +1259,13 @@ impl Compiler {
                             end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
                         }
                         TypedSwitchExprBody::Block(stmts) => {
-                            for s in stmts {
-                                self.compile_stmt(s);
-                            }
+                            self.compile_stmts_in_scope(stmts);
                             end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
                         }
                     }
                 }
 
+                self.release_locals(saved_local);
                 let ctx = self.loops.pop().unwrap();
                 if default_arm_idx.is_none() {
                     self.patch_jump(default_or_end);
@@ -1183,13 +1285,15 @@ impl Compiler {
         &mut self,
         selector: &TypedExpr,
         selector_slot: u16,
-        mut labels: impl Iterator<Item = &'a TypedSwitchLabel>,
+        labels: impl Iterator<Item = &'a TypedSwitchLabel> + Clone,
     ) {
         self.compile_expr(selector);
+        let is_plain = labels.clone().all(|l| matches!(l, TypedSwitchLabel::Expr(_) | TypedSwitchLabel::Default));
         // `case null` がなければ、null の switch は NullPointerException になる（JLS 14.11.3）
-        if !labels.any(|l| matches!(l, TypedSwitchLabel::Null)) {
+        if !labels.clone().any(|l| matches!(l, TypedSwitchLabel::Null)) {
             self.emit(OpCode::SwitchNullCheck, selector.line);
         }
+        self.note_switch(selector, is_plain);
         self.emit(OpCode::StoreLocal(selector_slot), selector.line);
     }
 
@@ -1238,6 +1342,7 @@ impl Compiler {
                     self.emit(OpCode::LoadLocal(selector_slot), *line);
                     self.emit(OpCode::InstanceOf(*tag), *line);
                     let skip = self.emit_jump(OpCode::JumpIfFalse(0), *line);
+                    self.declare_local(*binding_slot, 1, None);
                     self.bind_pattern(selector_slot, *binding_slot, *tag, *line);
                     if let Some(g) = guard {
                         self.compile_expr(g);
@@ -1296,6 +1401,7 @@ impl Compiler {
                     fail_jumps.push(self.emit_jump(OpCode::JumpIfFalse(0), line));
                 }
                 if let Some(s) = slot {
+                    self.declare_local(*s, 1, None);
                     self.bind_pattern(val_slot, *s, tag.unwrap_or(TypeTag::Object), line);
                 }
             }
@@ -1341,6 +1447,7 @@ impl Compiler {
                     UpdateOp::Dec => -1,
                 };
                 self.emit(OpCode::IncLocalInt(*slot, delta), line);
+                self.note_unbox_local(*slot, expr.ty, line);
                 return;
             }
             TypedExprKind::Update { slot, op, .. } if expr.ty == Type::Long => {
@@ -1349,6 +1456,7 @@ impl Compiler {
                     UpdateOp::Dec => -1,
                 };
                 self.emit(OpCode::IncLocalLong(*slot, delta), line);
+                self.note_unbox_local(*slot, expr.ty, line);
                 return;
             }
             TypedExprKind::Assign { slot, op, value } => match (op, expr.ty) {
@@ -1360,6 +1468,7 @@ impl Compiler {
                 (AssignOp::AddAssign, Type::Int) => {
                     if let TypedExprKind::IntLit(k) = value.kind {
                         self.emit(OpCode::IncLocalInt(*slot, k), line);
+                        self.note_unbox_local(*slot, expr.ty, line);
                         return;
                     } else if keeps_locals(value) {
                         self.compile_expr(value);
@@ -1371,6 +1480,7 @@ impl Compiler {
                     if let TypedExprKind::IntLit(k) = value.kind {
                         if k != i32::MIN {
                             self.emit(OpCode::IncLocalInt(*slot, -k), line);
+                            self.note_unbox_local(*slot, expr.ty, line);
                             return;
                         }
                     }
@@ -1379,6 +1489,7 @@ impl Compiler {
                     if let TypedExprKind::LongLit(k) = value.kind {
                         if let Ok(k32) = i32::try_from(k) {
                             self.emit(OpCode::IncLocalLong(*slot, k32), line);
+                            self.note_unbox_local(*slot, expr.ty, line);
                             return;
                         }
                     }
@@ -1405,6 +1516,7 @@ impl Compiler {
                 {
                     self.compile_expr(value);
                     self.emit(OpCode::ArraySetLocalPop(*arr_slot, *idx_slot), line);
+                    self.note_array(target, true);
                     return;
                 }
             }
@@ -1439,6 +1551,7 @@ impl Compiler {
                 self.compile_expr(target);
                 self.emit(OpCode::Dup, line);
                 self.emit(OpCode::GetField(*field_idx), line);
+                self.note_field(target, *field_idx, false);
             }
             TypedPlace::Array { target, index } => {
                 self.compile_expr(target);
@@ -1449,6 +1562,7 @@ impl Compiler {
                     self.emit(OpCode::Dup2, line);
                     self.emit(OpCode::ArrayGet, line);
                 }
+                self.note_array(target, false);
             }
         }
         let old_value = (*is_postfix && want_value).then(|| {
@@ -1639,6 +1753,14 @@ fn binary_opcode(op: BinaryOp, calc_ty: Type) -> OpCode {
         BinaryOp::Shr => pick(ShrInt, ShrLong, ShrInt, ShrInt),
         BinaryOp::Ushr => pick(UshrInt, UshrLong, UshrInt, UshrInt),
         BinaryOp::And | BinaryOp::Or => unreachable!("short-circuit operators are compiled as jumps"),
+    }
+}
+
+/// 計算に使うラッパー型の値
+fn boxed_operand(expr: &TypedExpr) -> Option<&TypedExpr> {
+    match &expr.kind {
+        TypedExprKind::UnboxCheck(inner) => Some(inner),
+        _ => None,
     }
 }
 

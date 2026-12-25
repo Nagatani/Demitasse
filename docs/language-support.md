@@ -90,6 +90,8 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
 | `Short`・`Byte` の `getClass()` | リストの要素や `Object` 型の変数に入れた値では、`Integer` と表示します |
+| 標準ライブラリの内部のクラスの `getClass()` | `Map.of(1, 2)` の `Map1` や `Collections.emptyList()` の `EmptyList` などは JDK と同じ名前です。イテレーター、`Map.entry`・`Map` の要素、`headMap` や `reversed` の結果、`Collections.synchronizedList` などは、`Iterator`・`Entry`・`TreeMap`・`ArrayList` のように、元の型の名前になります |
+| `NullPointerException` の `getMessage()` | `Cannot invoke "String.length()" because "<local1>" is null` のように、JDK と同じ文になります。ただし、`finally` の中の変数の番号や、使う機会の少ないクラスのメソッドでは、番号が違ったり、`because` より後ろがなかったりすることがあります |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |
 | `LinkedList` を `Iterator` でたどっている途中で、要素を減らしたとき | `hasNext()` が `true` になり、続く `next()` で `ConcurrentModificationException` になることがあります（`ArrayList` と同じ動作） |
 | `parallelStream` / `parallel` | 順番に処理します |

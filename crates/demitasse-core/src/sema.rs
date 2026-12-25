@@ -39,6 +39,49 @@ pub struct TypedProgram {
     pub function_owners: Vec<Option<(u16, bool)>>,
     pub init_function: Option<u16>,
     pub entry_function: u16,
+    pub global_labels: HashMap<u16, GlobalLabel>,
+    /// 型引数を付けた型の番号から、元のクラスの番号を引く
+    pub class_origins: Vec<u16>,
+    /// （クラス, フィールド名）ごとの、書かれているとおりの型の名前（`Deque` など）
+    pub field_classes: HashMap<(u16, String), String>,
+    /// 本体のないメソッドの func_id
+    pub abstract_methods: HashMap<(u16, String), u16>,
+}
+
+/// static フィールドやトップレベルの変数の、`NullPointerException` の説明での書き方
+#[derive(Debug, Clone)]
+pub struct GlobalLabel {
+    /// `Main$P.count` や `this.count`
+    pub shown: String,
+    /// トップレベルの、static でない変数
+    pub is_instance: bool,
+    pub declared: Option<String>,
+}
+
+/// クラスファイルでの、引数の並び
+#[derive(Debug, Clone, Default)]
+pub struct JvmFrame {
+    pub has_this: bool,
+    pub is_method_ref: bool,
+    /// enum のコンストラクタが受け取る、名前と番号
+    pub hidden_params: u16,
+    pub captures: Vec<JvmCapture>,
+    pub params: Vec<JvmParam>,
+}
+
+#[derive(Debug, Clone)]
+pub struct JvmCapture {
+    pub is_this: bool,
+    pub width: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct JvmParam {
+    /// `java.util.List` や `int[]`
+    pub class_name: String,
+    /// 変数の番号をいくつ使うか（`long` と `double` は2つ）
+    pub width: u16,
+    pub declared: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +94,7 @@ pub struct TypedFunction {
     pub local_count: u16,
     pub return_type: Type,
     pub body: Vec<TypedStmt>,
+    pub frame: JvmFrame,
 }
 
 /// ラムダが捕捉した変数に、解析中だけ割り当てる仮のスロット番号の先頭
@@ -69,6 +113,10 @@ pub enum TypedStmtKind {
         slot: u16,
         ty: Type,
         init: Option<TypedExpr>,
+        /// クラスファイルで、変数の番号をいくつ使うか
+        width: u16,
+        /// 書かれているとおりの型の名前（`Deque` など）
+        declared: Option<String>,
     },
     Block(Vec<TypedStmt>),
     ExprStmt(TypedExpr),
@@ -584,6 +632,12 @@ pub struct Analyzer {
     max_slot: u16,
     current_return_type: Type,
     read_only_vars: HashSet<(usize, u32, u32)>,
+    /// 書かれた場所ごとの、変数の型の名前（`ArrayList` など、`List` と区別しないもの）
+    declared_types: HashMap<(usize, u32, u32), String>,
+    global_labels: HashMap<u16, GlobalLabel>,
+    field_classes: HashMap<(u16, String), String>,
+    /// メソッド参照を、ラムダ式として解析している
+    in_method_ref: bool,
     /// そのような型で宣言した static フィールド（番号）・フィールド（クラス, 名前）・メソッドの戻り値（関数番号）
     read_only_globals: HashSet<u16>,
     read_only_fields: HashSet<(u16, String)>,
@@ -709,6 +763,10 @@ impl Analyzer {
             max_slot: 0,
             current_return_type: Type::Void,
             read_only_vars: HashSet::new(),
+            declared_types: HashMap::new(),
+            global_labels: HashMap::new(),
+            field_classes: HashMap::new(),
+            in_method_ref: false,
             read_only_globals: HashSet::new(),
             read_only_fields: HashSet::new(),
             read_only_funcs: HashSet::new(),
@@ -777,6 +835,8 @@ impl Analyzer {
         self.has_prelude = program.has_prelude;
         self.uses_callable = program.uses_callable;
         self.local_classes = program.local_classes.iter().cloned().collect();
+        self.declared_types =
+            program.declared_types.iter().map(|(s, name)| ((s.start, s.line, s.column), name.clone())).collect();
         self.read_only_vars = program.read_only_vars.iter().map(|s| (s.start, s.line, s.column)).collect();
         reset_tables();
         // 0. Register class names first so types can reference any class in any order
@@ -838,10 +898,17 @@ impl Analyzer {
         for (i, cls) in program.classes.iter().enumerate() {
             // Compute top-level nest host (JLS 6.6.1)
             let mut host = cls.name.clone();
+            // `Main$Outer$Inner` のように、囲むクラスを外側から並べた名前
+            let mut full_name = cls.name.clone();
             let mut cur_enc = cls.enclosing_class.clone();
             let mut depth = 0usize;
             while let Some(enc) = cur_enc {
                 host = enc.clone();
+                // ローカルクラスは `Main$1L` のように、番号の付いた名前になる
+                full_name = match enc.contains('#') && !enc.contains("#$") {
+                    true => format!("Main$1{}${full_name}", source_name(&enc)),
+                    false => format!("{enc}${full_name}"),
+                };
                 depth += 1;
                 if depth > 32 {
                     break;
@@ -860,16 +927,12 @@ impl Analyzer {
             } else if let Some((name, outer)) = cls.name.split_once("#$") {
                 let host = if self.is_compact_source { "Main$" } else { "" };
                 format!("{host}{outer}${name}")
-            } else if self.is_compact_source && !cls.name.contains('$') {
-                format!("Main${}", cls.name)
-            } else if let Some(ref enc) = cls.enclosing_class {
-                if cls.name.contains('$') {
-                    cls.name.clone()
-                } else {
-                    format!("{}${}", enc, cls.name)
-                }
-            } else {
+            } else if cls.name.contains('$') {
                 cls.name.clone()
+            } else if self.is_compact_source && !full_name.starts_with("Main$") {
+                format!("Main${full_name}")
+            } else {
+                full_name
             };
 
             // 匿名クラスは、囲むクラスごとに書いた順の番号で呼ばれる
@@ -1102,6 +1165,10 @@ impl Analyzer {
             self.next_global_slot += 1;
             global_owner_class.push(None);
             self.note_global_width(slot, &g.ty, g.is_final);
+            let owner = if g.is_static { "Main" } else { "this" };
+            let shown = format!("{owner}.{}", g.name);
+            let declared = self.declared_name(g.span);
+            self.global_labels.insert(slot, GlobalLabel { shown, is_instance: !g.is_static, declared });
             if let Some(kind) = ArrayKind::of(&g.ty) {
                 self.global_arrays.insert(slot, kind);
             }
@@ -1181,6 +1248,9 @@ impl Analyzer {
                     let slot = self.next_global_slot;
                     self.next_global_slot += 1;
                     self.note_global_width(slot, &f.ty, f.is_final);
+                    let shown = format!("{}.{}", self.classes[i].jvm_name, f.name);
+                    let declared = self.declared_name(f.span);
+                    self.global_labels.insert(slot, GlobalLabel { shown, is_instance: false, declared });
                     if self.is_read_only_span(f.span) {
                         self.read_only_globals.insert(slot);
                     }
@@ -1227,6 +1297,9 @@ impl Analyzer {
                         class_static_inits[i].push((slot, fty, f.init.clone(), f.span, f.name.clone()));
                     }
                 } else {
+                    if let Some(declared) = self.declared_name(f.span) {
+                        self.field_classes.insert((i as u16, f.name.clone()), declared);
+                    }
                     let is_boxed = f.ty.dims == 0 && f.ty.base.is_boxed_primitive();
                     if self.is_read_only_span(f.span) {
                         self.read_only_fields.insert((i as u16, f.name.clone()));
@@ -1597,6 +1670,7 @@ impl Analyzer {
                         local_count: 0,
                         return_type: Type::Void,
                         body: Vec::new(),
+                        frame: JvmFrame::default(),
                     });
                 }
                 continue;
@@ -1695,6 +1769,7 @@ impl Analyzer {
                 local_count: self.max_slot,
                 return_type: Type::Void,
                 body: init_body,
+                frame: JvmFrame::default(),
             });
             typed_functions.extend(std::mem::take(&mut self.lambda_functions));
             Some(init_id)
@@ -1761,6 +1836,7 @@ impl Analyzer {
                 local_count: self.max_slot,
                 return_type: Type::Void,
                 body,
+                frame: JvmFrame::default(),
             });
             typed_functions.extend(std::mem::take(&mut self.lambda_functions));
             class_clinit_ids[i] = Some(clinit_id);
@@ -1840,6 +1916,10 @@ impl Analyzer {
                 function_owners,
                 init_function,
                 entry_function: entry_id,
+                global_labels: std::mem::take(&mut self.global_labels),
+                field_classes: std::mem::take(&mut self.field_classes),
+                abstract_methods: self.abstract_method_ids(),
+                class_origins: self.classes.iter().map(|c| c.origin).collect(),
             })
         } else {
             Err(self.diagnostics)
@@ -2087,6 +2167,12 @@ impl Analyzer {
             local_count: self.max_slot,
             return_type: Type::Void,
             body,
+            frame: JvmFrame {
+                has_this: true,
+                hidden_params: if cls.is_enum { 2 } else { 0 },
+                params: ctor_opt.map_or(Vec::new(), |c| self.jvm_params(&c.params)),
+                ..JvmFrame::default()
+            },
         }
     }
 
@@ -2240,6 +2326,7 @@ impl Analyzer {
             local_count: self.max_slot,
             return_type: minfo.return_type,
             body,
+            frame: JvmFrame { has_this: true, params: self.jvm_params(&method.params), ..JvmFrame::default() },
         }
     }
 
@@ -2312,6 +2399,7 @@ impl Analyzer {
             local_count: self.max_slot,
             return_type: sig.return_type,
             body,
+            frame: JvmFrame { has_this: !method.is_static, params: self.jvm_params(&method.params), ..JvmFrame::default() },
         }
     }
 
@@ -2343,7 +2431,9 @@ impl Analyzer {
                 TypedStmtKind::Block(typed)
             }
             StmtKind::Multi(stmts) => {
-                let mut typed = Vec::with_capacity(stmts.len());
+                // 先頭の空文は、`{ }` のブロックと区別するための印（`is_multi_decl`）
+                let mut typed = Vec::with_capacity(stmts.len() + 1);
+                typed.push(TypedStmt { kind: TypedStmtKind::Empty, line });
                 for s in stmts {
                     typed.push(self.analyze_stmt(s));
                 }
@@ -2545,6 +2635,13 @@ impl Analyzer {
                     slot,
                     ty: resolved_ty,
                     init: typed_init,
+                    width: match resolved_ty {
+                        // try-with-resources のために作った変数は、JDK にはない
+                        _ if name.starts_with("__primary") => 0,
+                        Type::Long | Type::Double if ty.dims == 0 && !ty.base.is_boxed_primitive() => 2,
+                        _ => 1,
+                    },
+                    declared: self.declared_name(stmt.span),
                 }
             }
             StmtKind::ExprStmt(expr) => {
@@ -5110,7 +5207,7 @@ impl Analyzer {
             ExprKind::MethodCall { .. } | ExprKind::Binary { .. } => {
                 unreachable!("analyze_expr_with_expected で処理済み")
             }
-            ExprKind::NewList { elem_ty, init, stack, deque } => {
+            ExprKind::NewList { elem_ty, init, stack, deque, named } => {
                 let typed_init = init.as_ref().map(|e| {
                     let value = self.analyze_expr_with_expected(e, expected);
                     self.as_collection(value)
@@ -5134,7 +5231,7 @@ impl Analyzer {
                     Some(e) => Type::List(e),
                     None => Type::Error,
                 };
-                if *stack {
+                let created = if *stack {
                     TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: "Stack::new".to_string(),
@@ -5170,6 +5267,15 @@ impl Analyzer {
                         ty,
                         line,
                     }
+                };
+                match named {
+                    // ほかは `ArrayList` と同じなので、作ったリストに名前だけ付ける
+                    Some(class) => TypedExpr {
+                        kind: TypedExprKind::CallNative { name: format!("{class}::of"), args: vec![created] },
+                        ty,
+                        line,
+                    },
+                    None => created,
                 }
             }
             ExprKind::NewSet { elem_ty, init, linked, sorted } => {
@@ -5245,7 +5351,7 @@ impl Analyzer {
                     }
                 }
             }
-            ExprKind::NewMap { key_ty, val_ty, init, access_order, linked, sorted, legacy, concurrent } => {
+            ExprKind::NewMap { key_ty, val_ty, init, access_order, linked, sorted, legacy, concurrent, is_enum_map } => {
                 // TreeMap の引数は、Map のほかに Comparator のこともある
                 let init_expected = if *sorted {
                     let key = match (key_ty, expected) {
@@ -5286,13 +5392,19 @@ impl Analyzer {
                 };
                 if *sorted {
                     let args = typed_init.into_iter().collect();
-                    TypedExpr {
+                    let map = TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: "TreeMap::new".to_string(),
                             args,
                         },
                         ty,
                         line,
+                    };
+                    if *is_enum_map {
+                        let kind = TypedExprKind::CallNative { name: "EnumMap::of".to_string(), args: vec![map] };
+                        TypedExpr { kind, ty, line }
+                    } else {
+                        map
                     }
                 } else if *concurrent {
                     let args = typed_init.into_iter().filter(|i| matches!(i.ty, Type::Map(..))).collect();
@@ -12607,6 +12719,7 @@ impl Analyzer {
             line,
         };
         let recv = receiver.clone();
+        let is_syntax_error = !is_super && Type::exception("PatternSyntaxException") == Some(receiver.ty);
         Some(match name {
             "getMessage" | "getLocalizedMessage" if is_super => {
                 native("Exception::superGetMessage", vec![recv], Type::String)
@@ -12621,6 +12734,8 @@ impl Analyzer {
                 ty: Type::String,
                 line,
             },
+            "getDescription" | "getPattern" if is_syntax_error => native(&format!("PatternSyntaxException::{name}"), vec![recv], Type::String),
+            "getIndex" if is_syntax_error => native("PatternSyntaxException::getIndex", vec![recv], Type::Int),
             "printStackTrace" if !is_super => native("Exception::printStackTrace", vec![recv], Type::Void),
             "printStackTrace" => {
                 let text = TypedExpr {
@@ -13830,6 +13945,16 @@ impl Analyzer {
         let func_id = self.next_func_id;
         self.next_func_id += 1;
         let capture_slots: Vec<u16> = captures.iter().map(|(s, _)| *s).collect();
+        let captured = captures.iter().map(|(_, name)| {
+            let is_wide = self.lookup_var(name).is_some_and(|v| v.is_primitive && matches!(v.ty, Type::Long | Type::Double));
+            JvmCapture { is_this: name == "this", width: if is_wide { 2 } else { 1 } }
+        });
+        let frame = JvmFrame {
+            captures: captured.collect(),
+            params: vec![JvmParam { class_name: String::new(), width: 1, declared: None }; params.len()],
+            is_method_ref: self.in_method_ref,
+            ..JvmFrame::default()
+        };
         self.lambda_functions.push(TypedFunction {
             name: format!("<lambda#{}>", func_id),
             param_count: (params.len() + capture_slots.len()) as u8,
@@ -13837,6 +13962,7 @@ impl Analyzer {
             local_count: lambda_local_count,
             return_type: inferred_ret,
             body: typed_body,
+            frame,
         });
 
         let final_ty = match lambda_ty {
@@ -13888,6 +14014,19 @@ impl Analyzer {
     }
 
     fn analyze_method_ref(
+        &mut self,
+        target: &[String],
+        method: &str,
+        expected: Option<Type>,
+        span: Span,
+    ) -> TypedExpr {
+        let outer = std::mem::replace(&mut self.in_method_ref, true);
+        let closure = self.analyze_method_ref_body(target, method, expected, span);
+        self.in_method_ref = outer;
+        closure
+    }
+
+    fn analyze_method_ref_body(
         &mut self,
         target: &[String],
         method: &str,
@@ -13973,7 +14112,11 @@ impl Analyzer {
             let class_name = target.last().cloned().unwrap_or_default();
             if matches!(class_name.as_str(), "ArrayList" | "LinkedList" | "ArrayDeque" | "Vector") {
                 Expr {
-                    kind: ExprKind::NewList { elem_ty: None, init: None, stack: false, deque: class_name == "ArrayDeque" },
+                    kind: ExprKind::NewList { elem_ty: None, init: None, stack: false, deque: class_name == "ArrayDeque", named: match class_name.as_str() {
+                        "LinkedList" => Some("LinkedList"),
+                        "Vector" => Some("Vector"),
+                        _ => None,
+                    } },
                     span,
                 }
             } else if matches!(class_name.as_str(), "HashSet" | "LinkedHashSet" | "TreeSet") {
@@ -13997,6 +14140,7 @@ impl Analyzer {
                         sorted: class_name == "TreeMap",
                         legacy: class_name == "Hashtable",
                         concurrent: class_name == "ConcurrentHashMap",
+                        is_enum_map: false,
                     },
                     span,
                 }

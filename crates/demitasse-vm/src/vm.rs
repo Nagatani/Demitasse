@@ -191,6 +191,23 @@ impl ListMutability {
     }
 }
 
+/// `HashSet` などのほかの、`getClass()` で見える Set のクラス
+fn set_class(set: &crate::hash_table::JavaHashSet) -> Option<&'static str> {
+    set.label.0.or_else(|| set.view_class()).or(match set.len() {
+        _ if !(set.immutable && set.rejects_null) => None,
+        1 | 2 => Some("java.util.ImmutableCollections$Set12"),
+        _ => Some("java.util.ImmutableCollections$SetN"),
+    })
+}
+
+fn map_class(map: &crate::hash_table::JavaHashMap) -> Option<&'static str> {
+    map.label.0.or(match map.len() {
+        _ if !(map.immutable && map.rejects_null) => None,
+        1 => Some("java.util.ImmutableCollections$Map1"),
+        _ => Some("java.util.ImmutableCollections$MapN"),
+    })
+}
+
 impl Vm {
     pub fn new(program: BytecodeProgram, config: VmConfig) -> Self {
         let entry = program.entry_function;
@@ -1914,7 +1931,7 @@ impl Vm {
                     self.stack.pop();
                     return self.raise_exception_jdk(
                         "NullPointerException",
-                        None,
+                        Some(NULL_USE.to_string()),
                         "null を switch の対象にすることはできません（NullPointerException）".to_string(),
                         line,
                     );
@@ -1961,7 +1978,7 @@ impl Vm {
                     Value::Null => {
                         return self.raise_exception_jdk(
                             "NullPointerException",
-                            None,
+                            Some(NULL_USE.to_string()),
                             "null の関数オブジェクトを呼び出しました".to_string(),
                             line,
                         );
@@ -2166,6 +2183,15 @@ impl Vm {
                     }
                 }
                 let args: Vec<Value> = self.stack.drain(start..).collect();
+                if matches!(args.first(), Some(Value::Null)) {
+                    if name == "synchronized" {
+                        let shown = "null で synchronized を使うことはできません（NullPointerException）".to_string();
+                        return self.raise_exception_jdk("NullPointerException", Some(NULL_USE.to_string()), shown, line);
+                    }
+                    if let Some(raised) = self.check_receiver(line) {
+                        return raised;
+                    }
+                }
                 let prev_handlers_len = self.handlers.len();
                 match self.call_native(&name, &args, line) {
                     Ok(val) => {
@@ -2549,6 +2575,11 @@ impl Vm {
     fn exec_builtin(&mut self, builtin: BuiltinId, argc: u8, line: u32) -> Option<VmOutcome> {
         // `ArrayList` などを継承したクラスのオブジェクトが、`List` として使われているとき
         if let Some(i) = self.stack.len().checked_sub(argc as usize) {
+            if argc > 0 && matches!(self.stack.get(i), Some(Value::Null)) {
+                if let Some(raised) = self.check_receiver(line) {
+                    return raised;
+                }
+            }
             if let Some(Value::Object { class_id, .. }) = self.stack.get(i) {
                 let class_id = *class_id;
                 if let Some((method, contents)) =
@@ -2734,7 +2765,7 @@ impl Vm {
                     },
                     _ => self.raise_exception_jdk(
                         "NullPointerException",
-                        None,
+                        Some("Cannot invoke \"String.length()\" because \"in\" is null".to_string()),
                         "null を double 型の小数に変換できません（NullPointerException）".to_string(),
                         line,
                     ),
@@ -2839,7 +2870,7 @@ impl Vm {
                     }
                     Value::Null => self.raise_exception_jdk(
                         "NullPointerException",
-                        None,
+                        Some("Cannot read the array length because \"a\" is null".to_string()),
                         "null に対して Arrays.sort を呼び出しました（NullPointerException）".to_string(),
                         line,
                     ),
@@ -3017,6 +3048,9 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
+                if let Some(raised) = crate::stdlib_regex::check_pattern(self, &sep, 0, line) {
+                    return raised;
+                }
                 let parts: Vec<Value> = crate::stdlib_regex::regex_split_limit(&sep, 0, &s, 0)
                     .into_iter()
                     .map(Value::str)
@@ -3137,7 +3171,7 @@ impl Vm {
                     _ => {
                         return self.raise_exception_jdk(
                             "NullPointerException",
-                            None,
+                            Some("Cannot invoke \"java.util.Collection.toArray()\" because \"c\" is null".to_string()),
                             "null を ArrayList コンストラクタに渡しました（NullPointerException）".to_string(),
                             line,
                         );
@@ -3398,7 +3432,7 @@ impl Vm {
                     _ => {
                         return self.raise_exception_jdk(
                             "NullPointerException",
-                            None,
+                            Some("Cannot invoke \"java.util.Collection.size()\" because \"c\" is null".to_string()),
                             "null を HashSet コンストラクタに渡しました".to_string(),
                             line,
                         );
@@ -3737,6 +3771,9 @@ impl Vm {
                 let list = Value::new_list(vals);
                 if let Value::List(ref rc) = list {
                     self.mark_list_mutable(rc);
+                    if let Some(names) = map.borrow().view_classes() {
+                        rc.set_list_class(crate::value::ListClass::Values(names[2]));
+                    }
                     self.register_values_view(rc, map);
                 }
                 self.stack.push(list);
@@ -4045,7 +4082,7 @@ impl Vm {
                     _ => {
                         return self.raise_exception_jdk(
                             "NullPointerException",
-                            None,
+                            Some(NULL_USE.to_string()),
                             "null に対して stream() を呼び出しました".to_string(),
                             line,
                         );
@@ -4891,12 +4928,15 @@ impl Vm {
             let sum = self.collect_stream(args.first().cloned().unwrap_or(Value::Null), line)?;
             return Ok(Value::Double(sum.iter().fold(0.0, |acc, v| acc + v.as_double().unwrap_or(0.0))));
         }
+        if name == "synchronized" {
+            return Ok(args.first().cloned().unwrap_or(Value::Null));
+        }
         if name == "Object::toString" {
             return match args.first() {
                 None | Some(Value::Null) => {
                     if let Some(o) = self.raise_exception_jdk(
                         "NullPointerException",
-                        Some("Cannot invoke \"Object.toString()\" because the receiver is null".to_string()),
+                        Some("Cannot invoke \"Object.toString()\"".to_string()),
                         "null に対して toString() を呼び出しました（NullPointerException）".to_string(),
                         line,
                     ) {
@@ -4912,7 +4952,7 @@ impl Vm {
                 None | Some(Value::Null) => {
                     if let Some(o) = self.raise_exception_jdk(
                         "NullPointerException",
-                        Some("Cannot invoke \"Object.equals(Object)\" because the receiver is null".to_string()),
+                        Some("Cannot invoke \"Object.equals(Object)\"".to_string()),
                         "null に対して equals() を呼び出しました（NullPointerException）".to_string(),
                         line,
                     ) {
@@ -4931,7 +4971,7 @@ impl Vm {
                 None | Some(Value::Null) => {
                     if let Some(o) = self.raise_exception_jdk(
                         "NullPointerException",
-                        Some("Cannot invoke \"Object.hashCode()\" because the receiver is null".to_string()),
+                        Some("Cannot invoke \"Object.hashCode()\"".to_string()),
                         "null に対して hashCode() を呼び出しました（NullPointerException）".to_string(),
                         line,
                     ) {
@@ -5919,7 +5959,15 @@ impl Vm {
             Value::Str(s) => Ok((*s).clone()),
             _ => Err(self.raise_exception_jdk(
                 "NullPointerException",
-                Some(format!("Cannot invoke \"String.{}()\"", ctx)),
+                Some(match ctx.split_once(" の") {
+                    // `split の引数` や `replace の第2引数`
+                    Some((method, arg)) => {
+                        let index = if arg.contains('2') { 2 } else { 1 };
+                        crate::null_args::null_argument(method, index).unwrap_or_default().to_string()
+                    }
+                    None if ctx == "StringBuilder" => crate::null_args::null_argument(ctx, 1).unwrap_or_default().to_string(),
+                    None => format!("Cannot invoke \"String.{ctx}()\""),
+                }),
                 format!("null に対して {} を呼び出しました（NullPointerException）", ctx),
                 line,
             )),
@@ -6074,8 +6122,10 @@ impl Vm {
                     "java.util.ImmutableCollections$ListN".to_string()
                 }
                 Some(ListMutability::FixedSize) => "java.util.Arrays$ArrayList".to_string(),
-                _ => lib("ArrayList"),
+                _ => rc.list_class().name().unwrap_or("java.util.ArrayList").to_string(),
             },
+            Value::Set(rc) if set_class(&rc.borrow()).is_some() => set_class(&rc.borrow()).unwrap_or_default().to_string(),
+            Value::Map(rc) if map_class(&rc.borrow()).is_some() => map_class(&rc.borrow()).unwrap_or_default().to_string(),
             Value::Set(rc) => lib(match rc.borrow() {
                 s if s.is_sorted() => "TreeSet",
                 s if s.is_linked() => "LinkedHashSet",
@@ -6179,6 +6229,12 @@ impl Vm {
         self.raise_exception_jdk(ex_type, Some(message.clone()), message, line)
     }
 
+    /// いま実行している関数の番号と、命令の番号
+    pub(crate) fn current_op(&self) -> Option<(u16, usize)> {
+        let frame = self.frames.last()?;
+        Some((frame.func_id, frame.ip.checked_sub(1)?))
+    }
+
     pub(crate) fn raise_exception_jdk(
         &mut self,
         ex_type: &str,
@@ -6197,6 +6253,11 @@ impl Vm {
         jp_diag_message: String,
         line: u32,
     ) -> Option<VmOutcome> {
+        let jdk_message = match ex_type {
+            // `because` のあるメッセージは、もう書き終わっている
+            "NullPointerException" if !jdk_message.as_ref().is_some_and(|m| m.contains(" because ")) => self.explain_null(jdk_message),
+            _ => jdk_message,
+        };
         let value = Value::Exception {
             ex_type: ex_type.to_string(),
             message: jdk_message,
@@ -7062,6 +7123,8 @@ impl Vm {
 }
 
 const NULL_UNBOX: &str = "Cannot unbox null";
+/// 命令が使おうとした値が `null` だった。メッセージは `NullNote` から作る
+pub(crate) const NULL_USE: &str = "Cannot use null";
 
 /// `Class.getName()` の値から `getSimpleName()` の値を作る
 fn is_library_interface(name: &str) -> bool {

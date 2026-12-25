@@ -301,8 +301,9 @@ pub(crate) fn dispatch_time(
                 Ok((year, month, day)) => {
                     Some(Ok(Value::Native(NativeValue::LocalDate { year, month, day })))
                 }
-                Err(msg) => {
-                    if let Some(o) = vm.raise_exception("DateTimeParseException", msg, line) {
+                Err(jdk) => {
+                    let message = format!("日付を解析できません: '{s}'");
+                    if let Some(o) = vm.raise_exception_jdk("DateTimeParseException", Some(jdk), message, line) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Null))
@@ -606,8 +607,9 @@ pub(crate) fn dispatch_time(
                 Ok((hour, minute, second, nano)) => {
                     Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
                 }
-                Err(msg) => {
-                    if let Some(o) = vm.raise_exception("DateTimeParseException", msg, line) {
+                Err(jdk) => {
+                    let message = format!("時刻を解析できません: '{s}'");
+                    if let Some(o) = vm.raise_exception_jdk("DateTimeParseException", Some(jdk), message, line) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Null))
@@ -696,8 +698,9 @@ pub(crate) fn dispatch_time(
                         nano,
                     })))
                 }
-                Err(msg) => {
-                    if let Some(o) = vm.raise_exception("DateTimeParseException", msg, line) {
+                Err(jdk) => {
+                    let message = format!("日時を解析できません: '{s}'");
+                    if let Some(o) = vm.raise_exception_jdk("DateTimeParseException", Some(jdk), message, line) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Null))
@@ -788,14 +791,21 @@ pub(crate) fn dispatch_time(
         }
         "Instant::parse" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let trimmed = s.trim().trim_end_matches('Z');
-            match parse_local_datetime(trimmed, None) {
+            let parsed = match s.strip_suffix(['Z', 'z']) {
+                Some(rest) => parse_local_datetime(rest, None).map_err(|jdk| jdk.replacen(rest, &s, 1)),
+                None => Err(match parse_local_datetime(&s, None) {
+                    Ok(_) => format!("Text '{s}' could not be parsed at index {}", s.chars().count()),
+                    Err(jdk) => jdk,
+                }),
+            };
+            match parsed {
                 Ok((y, m, d, h, mi, sec, nano)) => {
                     let epoch_sec = days_from_civil(y, m, d) * 86400 + h as i64 * 3600 + mi as i64 * 60 + sec as i64;
                     Some(Ok(Value::Native(NativeValue::Instant { epoch_sec, nano })))
                 }
-                Err(msg) => {
-                    if let Some(o) = vm.raise_exception("DateTimeParseException", msg, line) {
+                Err(jdk) => {
+                    let message = format!("日時を解析できません: '{s}'");
+                    if let Some(o) = vm.raise_exception_jdk("DateTimeParseException", Some(jdk), message, line) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Null))
@@ -1434,13 +1444,83 @@ fn format_or_raise(vm: &mut Vm, temporal: &Value, format: &DateFormat, line: u32
 
 /// 書式の文字列に沿って読み取った値（年・月・日・時・分・秒・ナノ秒）
 struct ParsedTemporal {
-    date: (i32, u8, u8),
-    time: (u8, u8, u8, u32),
+    date: Option<(i32, u8, u8)>,
+    time: Option<(u8, u8, u8, u32)>,
 }
 
-/// `text` を `pattern` に沿って読み取る。`uuuu-MM-dd` のように文字を重ねた部分は、桁数も一致する必要がある
-fn parse_temporal(text: &str, format: &DateFormat) -> Option<ParsedTemporal> {
-    let is_strict = format.is_strict;
+/// 読み取った項目
+#[derive(Default)]
+struct ParsedFields {
+    year: Option<i32>,
+    month: Option<i32>,
+    day: Option<i32>,
+    hour: Option<i32>,
+    /// 1〜12 で書いた時（`h`）
+    hour_of_half: Option<i32>,
+    minute: Option<i32>,
+    second: Option<i32>,
+    nano: Option<i32>,
+    is_pm: Option<bool>,
+    day_of_week: Option<u8>,
+}
+
+impl ParsedFields {
+    /// 項目の値を調べて、日付と時刻にする。`Err` は、JDK の例外のメッセージの続き
+    fn resolve(self, is_strict: bool) -> Result<ParsedTemporal, String> {
+        let check = |field: &str, value: Option<i32>, min: i32, max: i32| match value {
+            Some(v) if !(min..=max).contains(&v) => Err(format!("Invalid value for {field} (valid values {min} - {max}): {v}")),
+            value => Ok(value),
+        };
+        let mut date = None;
+        if let (Some(year), Some(month), Some(day)) = (self.year, self.month, self.day) {
+            let is_plausible = (1..=12).contains(&month) && (1..=31).contains(&day);
+            let last = if is_plausible { i32::from(days_in_month(year, month as u8)) } else { 0 };
+            // 既定（SMART）では、2月30日のような日を月末に丸める
+            if !is_plausible || (is_strict && day > last) {
+                return Err(date_error(year, month, day));
+            }
+            date = Some((year, month as u8, day.min(last) as u8));
+        }
+        check("ClockHourOfAmPm", self.hour_of_half, 1, 12)?;
+        let half = self.hour_of_half.zip(self.is_pm).map(|(hour, is_pm)| hour % 12 + if is_pm { 12 } else { 0 });
+        let mut hour = self.hour.or(half);
+        let minute = check("MinuteOfHour", self.minute, 0, 59);
+        let rest = [self.minute, self.second, self.nano];
+        // `24:00` は、次の日の 0 時
+        if !is_strict && hour == Some(24) && rest.iter().all(|v| v.unwrap_or(0) == 0) {
+            hour = Some(0);
+            date = date.map(|(y, m, d)| civil_from_days(days_from_civil(y, m, d) + 1));
+        }
+        check("HourOfDay", hour, 0, 23)?;
+        let (minute, second) = (minute?, check("SecondOfMinute", self.second, 0, 59)?);
+        let time = hour.map(|h| {
+            (h as u8, minute.unwrap_or(0) as u8, second.unwrap_or(0) as u8, self.nano.unwrap_or(0) as u32)
+        });
+        if let (Some((y, m, d)), Some(given)) = (date, self.day_of_week) {
+            let actual = day_of_week_from_ymd(y, m, d);
+            if given != actual {
+                let shown = NativeValue::LocalDate { year: y, month: m, day: d };
+                let shown = Value::Native(shown).to_java_string();
+                return Err(format!("Conflict found: Field DayOfWeek {actual} differs from DayOfWeek {given} derived from {shown}"));
+            }
+        }
+        Ok(ParsedTemporal { date, time })
+    }
+}
+
+/// `text` を `pattern` に沿って読み取る。`uuuu-MM-dd` のように文字を重ねた部分は、桁数も一致する必要がある。
+/// `Err` は、JDK の例外のメッセージ
+fn parse_temporal(text: &str, format: &DateFormat) -> Result<ParsedTemporal, String> {
+    let shown = match text.char_indices().nth(64) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.to_string(),
+    };
+    let fields = read_fields(text, format).map_err(|reason| format!("Text '{shown}' could not be parsed{reason}"))?;
+    fields.resolve(format.is_strict).map_err(|reason| format!("Text '{shown}' could not be parsed: {reason}"))
+}
+
+/// 書式に沿って、項目の値を読む。値の範囲は、まだ調べない
+fn read_fields(text: &str, format: &DateFormat) -> Result<ParsedFields, String> {
     let chars: Vec<char> = text.chars().collect();
     // ISO の書式では、秒と小数部を省略できる
     let iso_time = format!("HH:mm:ss{OPTIONAL_FRACTION}");
@@ -1460,94 +1540,89 @@ fn parse_temporal(text: &str, format: &DateFormat) -> Option<ParsedTemporal> {
         4 => 0,
         _ => 2,
     };
-    // STRICT では、紀元のない年（y）から日付を決められない
-    if is_strict && pat.contains(&'y') {
-        return None;
-    }
-    let mut parsed = ParsedTemporal {
-        date: (1970, 1, 1),
-        time: (0, 0, 0, 0),
-    };
-    let (mut pm, mut day_of_week) = (None, None);
+    let mut fields = ParsedFields::default();
     let (mut i, mut p) = (0, 0);
     while p < pat.len() {
         let c = pat[p];
+        let failed = || format!(" at index {i}");
         if c == '\'' {
-            p += 1;
-            while p < pat.len() && pat[p] != '\'' {
-                if chars.get(i) != Some(&pat[p]) {
-                    return None;
-                }
-                i += 1;
-                p += 1;
+            let literal: Vec<char> = pat[p + 1..].iter().copied().take_while(|&c| c != '\'').collect();
+            // `''` は、1つの `'`
+            let expected = if literal.is_empty() { vec!['\''] } else { literal.clone() };
+            if !chars[i..].starts_with(&expected) {
+                return Err(failed());
             }
-            p += 1;
+            i += expected.len();
+            p += literal.len() + 2;
             continue;
         }
         let count = pat[p..].iter().take_while(|&&x| x == c).count();
         if c == 'a' {
-            let (index, len) = find_name(i, &locale::am_pm(&format.locale)?.map(|name| Some(name.to_string())))?;
-            pm = Some(index == 1);
+            let names = locale::am_pm(&format.locale).ok_or_else(failed)?.map(|name| Some(name.to_string()));
+            let (index, len) = find_name(i, &names).ok_or_else(failed)?;
+            fields.is_pm = Some(index == 1);
             i += len;
         } else if c == 'E' {
             let names: Vec<_> =
                 (1..=7).map(|d| locale::display_name(&NativeValue::DayOfWeek(d), width_of(count), &format.locale)).collect();
-            let (index, len) = find_name(i, &names)?;
-            day_of_week = Some(index as u8 + 1);
+            let (index, len) = find_name(i, &names).ok_or_else(failed)?;
+            fields.day_of_week = Some(index as u8 + 1);
             i += len;
         } else if matches!(c, 'M' | 'L') && count >= 3 {
             let names: Vec<_> =
                 (1..=12).map(|m| locale::display_name(&NativeValue::Month(m), width_of(count), &format.locale)).collect();
-            let (index, len) = find_name(i, &names)?;
-            parsed.date.1 = index as u8 + 1;
+            let (index, len) = find_name(i, &names).ok_or_else(failed)?;
+            fields.month = Some(index as i32 + 1);
             i += len;
         } else if c.is_ascii_alphabetic() {
             let digits = chars[i..].iter().take_while(|x| x.is_ascii_digit()).count();
             // 次の書式文字が続くとき（yyyyMMdd など）は、その分を残す
             let width = if count == 1 { digits.min(if c == 'y' || c == 'u' { 9 } else { 2 }) } else { count };
             if width == 0 || digits < width {
-                return None;
+                return Err(failed());
             }
             let num: String = chars[i..i + width].iter().collect();
-            let n: u32 = num.parse().ok()?;
+            let n: i32 = num.parse().map_err(|_| failed())?;
             match c {
-                'y' | 'u' => parsed.date.0 = if count == 2 { 2000 + n as i32 } else { n as i32 },
-                'M' | 'L' => parsed.date.1 = u8::try_from(n).ok()?,
-                'd' => parsed.date.2 = u8::try_from(n).ok()?,
-                'H' | 'h' => parsed.time.0 = u8::try_from(n).ok()?,
-                'm' => parsed.time.1 = u8::try_from(n).ok()?,
-                's' => parsed.time.2 = u8::try_from(n).ok()?,
-                'S' => parsed.time.3 = n.checked_mul(10u32.checked_pow(9u32.checked_sub(width as u32)?)?)?,
-                _ => return None,
+                // STRICT では、紀元のない年（y）から日付を決められない
+                'y' if format.is_strict => {}
+                'y' | 'u' => fields.year = Some(if count == 2 { 2000 + n } else { n }),
+                'M' | 'L' => fields.month = Some(n),
+                'd' => fields.day = Some(n),
+                'H' => fields.hour = Some(n),
+                'h' => fields.hour_of_half = Some(n),
+                'm' => fields.minute = Some(n),
+                's' => fields.second = Some(n),
+                'S' if width <= 9 => fields.nano = Some(n * 10i32.pow(9 - width as u32)),
+                _ => return Err(failed()),
             }
             i += width;
         } else {
-            for _ in 0..count {
-                if chars.get(i) != Some(&c) {
-                    return None;
-                }
-                i += 1;
+            if chars.get(i) != Some(&c) {
+                return Err(failed());
             }
+            i += 1;
+            p += 1;
+            continue;
         }
         p += count;
     }
-    if let Some(pm) = pm {
-        parsed.time.0 = parsed.time.0 % 12 + if pm { 12 } else { 0 };
+    if i < chars.len() {
+        return Err(format!(", unparsed text found at index {i}"));
     }
-    // 既定（SMART）では、2月30日のような日を月末に丸める
-    if !is_strict && (1..=12).contains(&parsed.date.1) && (29..=31).contains(&parsed.date.2) {
-        parsed.date.2 = parsed.date.2.min(days_in_month(parsed.date.0, parsed.date.1));
-    }
-    let (y, m, d) = parsed.date;
-    let (h, mi, s, _) = parsed.time;
-    let valid = i == chars.len()
-        && (1..=12).contains(&m)
-        && (1..=days_in_month(y, m)).contains(&d)
-        && h <= 23
-        && mi <= 59
-        && s <= 59
-        && day_of_week.is_none_or(|day| day == day_of_week_from_ymd(y, m, d));
-    valid.then_some(parsed)
+    Ok(fields)
+}
+
+/// 読み取った項目から `class` の値を作れないときの、JDK の例外のメッセージ
+fn unobtainable(text: &str, class: &str, parsed: &ParsedTemporal) -> String {
+    let date = parsed.date.map(|(year, month, day)| Value::Native(NativeValue::LocalDate { year, month, day }).to_java_string());
+    let time = parsed.time.map(|(hour, minute, second, nano)| {
+        Value::Native(NativeValue::LocalTime { hour, minute, second, nano }).to_java_string()
+    });
+    let resolved = date.or(time).map_or(String::new(), |v| format!(" resolved to {v}"));
+    format!(
+        "Text '{text}' could not be parsed: Unable to obtain {class} from TemporalAccessor: {{}},ISO{resolved} of type java.time.format.Parsed"
+    )
 }
 
 /// ISO 形式の時刻（秒と小数部は省略できる）の書式
@@ -1565,25 +1640,22 @@ fn iso_format(pattern: String) -> DateFormat {
 }
 
 pub(crate) fn parse_local_date(s: &str, pat: Option<&DateFormat>) -> Result<(i32, u8, u8), String> {
-    parse_temporal(s, pat.unwrap_or(&iso_format("uuuu-MM-dd".to_string())))
-        .map(|p| p.date)
-        .ok_or_else(|| format!("日付を解析できません: '{}'", s))
+    let parsed = parse_temporal(s, pat.unwrap_or(&iso_format("uuuu-MM-dd".to_string())))?;
+    parsed.date.ok_or_else(|| unobtainable(s, "LocalDate", &parsed))
 }
 
 fn parse_local_time(s: &str, pat: Option<&DateFormat>) -> Result<(u8, u8, u8, u32), String> {
-    parse_temporal(s, pat.unwrap_or(&iso_format(iso_time_pattern(s))))
-        .map(|p| p.time)
-        .ok_or_else(|| format!("時刻を解析できません: '{}'", s))
+    let parsed = parse_temporal(s, pat.unwrap_or(&iso_format(iso_time_pattern(s))))?;
+    parsed.time.ok_or_else(|| unobtainable(s, "LocalTime", &parsed))
 }
 
 fn parse_local_datetime(s: &str, pat: Option<&DateFormat>) -> Result<(i32, u8, u8, u8, u8, u8, u32), String> {
     let iso = iso_format(format!("uuuu-MM-dd'T'{}", iso_time_pattern(s)));
-    parse_temporal(s, pat.unwrap_or(&iso))
-        .map(|p| {
-            let ((y, mo, d), (h, mi, sec, nano)) = (p.date, p.time);
-            (y, mo, d, h, mi, sec, nano)
-        })
-        .ok_or_else(|| format!("日時を解析できません: '{}'", s))
+    let parsed = parse_temporal(s, pat.unwrap_or(&iso))?;
+    let Some(((y, mo, d), (h, mi, sec, nano))) = parsed.date.zip(parsed.time) else {
+        return Err(unobtainable(s, "LocalDateTime", &parsed));
+    };
+    Ok((y, mo, d, h, mi, sec, nano))
 }
 
 fn format_temporal(v: &Value, format: &DateFormat) -> Result<String, FormatFailure> {

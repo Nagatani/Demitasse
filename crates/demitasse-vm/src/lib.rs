@@ -12,6 +12,7 @@ pub mod clock;
 pub mod locale;
 mod nested;
 mod null_args;
+mod null_message;
 pub mod random;
 pub mod hash_table;
 pub mod views;

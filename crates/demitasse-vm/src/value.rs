@@ -47,6 +47,53 @@ pub struct Fields {
     values: RefCell<Vec<Value>>,
     /// 配列を作ったときの型。分からなければ `None`
     array_type: Cell<Option<ArrayType>>,
+    /// `getClass()` で見える、リストのクラス
+    list_class: Cell<ListClass>,
+}
+
+/// `ArrayList` として扱うが、JDK では別のクラスのリスト
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ListClass {
+    #[default]
+    Plain,
+    Linked,
+    Vector,
+    Empty,
+    Singleton,
+    Copies,
+    /// `unmodifiableList` で、元のリストが `LinkedList` か
+    Unmodifiable { is_linked: bool },
+    Sub,
+    /// `Map.values()`
+    Values(&'static str),
+}
+
+impl ListClass {
+    /// 普通の `ArrayList` なら `None`
+    pub(crate) fn name(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Plain => return None,
+            Self::Linked => "java.util.LinkedList",
+            Self::Vector => "java.util.Vector",
+            Self::Empty => "java.util.Collections$EmptyList",
+            Self::Singleton => "java.util.Collections$SingletonList",
+            Self::Copies => "java.util.Collections$CopiesList",
+            Self::Unmodifiable { is_linked: true } => "java.util.Collections$UnmodifiableList",
+            Self::Unmodifiable { is_linked: false } => "java.util.Collections$UnmodifiableRandomAccessList",
+            Self::Sub => "java.util.ArrayList$SubList",
+            Self::Values(name) => name,
+        })
+    }
+}
+
+/// `getClass()` で見えるクラスの名前。写したものには付かない
+#[derive(Debug, Default)]
+pub struct ClassLabel(pub(crate) Option<&'static str>);
+
+impl Clone for ClassLabel {
+    fn clone(&self) -> Self {
+        Self(None)
+    }
 }
 
 thread_local! {
@@ -56,7 +103,15 @@ thread_local! {
 
 impl Fields {
     pub fn new(values: Vec<Value>) -> Self {
-        Self { values: RefCell::new(values), array_type: Cell::new(None) }
+        Self { values: RefCell::new(values), array_type: Cell::new(None), list_class: Cell::default() }
+    }
+
+    pub(crate) fn list_class(&self) -> ListClass {
+        self.list_class.get()
+    }
+
+    pub(crate) fn set_list_class(&self, class: ListClass) {
+        self.list_class.set(class);
     }
 
     pub(crate) fn array_type(&self) -> Option<ArrayType> {

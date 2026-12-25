@@ -13,6 +13,8 @@ pub struct Program {
     pub local_classes: Vec<String>,
     /// `List<? extends Number>` のように、要素を追加できない型で宣言した変数の位置
     pub read_only_vars: Vec<Span>,
+    /// `ArrayList` などで宣言した変数の場所と、その型の名前
+    pub declared_types: Vec<(Span, String)>,
     /// `@FunctionalInterface` を付けたインターフェースの名前
     pub functional_types: Vec<String>,
     /// `Iterable` と `Iterator` の宣言（`prelude.java`）を加えた
@@ -473,6 +475,8 @@ pub enum ExprKind {
         stack: bool,
         /// `java.util.ArrayDeque` なら true（null を入れられない）
         deque: bool,
+        /// `LinkedList` か `Vector` なら、その名前
+        named: Option<&'static str>,
     },
     NewSet {
         elem_ty: Option<TypeAnn>,
@@ -492,6 +496,7 @@ pub enum ExprKind {
         legacy: bool,
         /// `ConcurrentHashMap`（たどっている途中で変更できる）
         concurrent: bool,
+        is_enum_map: bool,
     },
     NewStringBuilder {
         init: Option<Box<Expr>>,

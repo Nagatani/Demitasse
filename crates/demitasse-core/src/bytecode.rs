@@ -413,7 +413,23 @@ pub struct FunctionChunk {
     pub code: Vec<OpCode>,
     /// 各命令に対応するソース行番号（実行時エラー表示用）
     pub lines: Vec<u32>,
+    /// `null` を使ってしまう命令の説明（命令の番号の順）
+    pub null_notes: Vec<NullNote>,
 }
+
+/// 命令 `pc` で `null` を使ったときの、`NullPointerException` のメッセージの材料
+#[derive(Debug, Clone)]
+pub struct NullNote {
+    pub pc: u32,
+    /// `Cannot invoke "String.length()"`。空なら、JDK のメッセージは `null`
+    pub action: String,
+    /// `"<local1>"` や `the return value of "Main$P.getName()"`。分からなければ空
+    pub reason: String,
+}
+
+/// `NullNote` の中で、標準ライブラリのメソッドを `LIBRARY_CALL List.add(String) LIBRARY_CALL_END` の形で書く
+pub const LIBRARY_CALL: char = '\u{1}';
+pub const LIBRARY_CALL_END: char = '\u{2}';
 
 /// クラス実行時メタデータ（VM での動的ディスパッチ・toString・equals 用）
 #[derive(Debug, Clone)]

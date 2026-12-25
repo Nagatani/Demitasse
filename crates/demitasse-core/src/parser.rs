@@ -58,6 +58,9 @@ pub struct Parser {
     /// 直前に読んだ型は、`List<? extends Number>` や `List<?>` のように、要素を追加できない
     type_is_read_only: bool,
     read_only_vars: Vec<Span>,
+    declared_types: Vec<(Span, String)>,
+    /// 最後に読んだ型の、書かれているとおりの名前
+    last_type_name: String,
     functional_types: Vec<String>,
     /// `App.main(args)` のように、クラス名を付けて `main` を呼ばれているクラス
     called_mains: std::collections::HashSet<String>,
@@ -177,6 +180,8 @@ impl Parser {
             type_has_wildcard: false,
             type_is_read_only: false,
             read_only_vars: Vec::new(),
+            declared_types: Vec::new(),
+            last_type_name: String::new(),
             functional_types: Vec::new(),
             called_mains: std::collections::HashSet::new(),
             jumps: JumpContext::default(),
@@ -403,6 +408,7 @@ impl Parser {
                 globals,
                 local_classes: self.local_classes,
                 read_only_vars: self.read_only_vars,
+                declared_types: self.declared_types,
                 functional_types: self.functional_types,
                 has_prelude: false,
                 uses_callable: false,
@@ -521,6 +527,7 @@ impl Parser {
                         init: None,
                         stack: false,
                         deque: false,
+                        named: None,
                     },
                     span,
                 }),
@@ -603,6 +610,7 @@ impl Parser {
                         sorted: coll_super == "TreeMap",
                         legacy: false,
                         concurrent: false,
+                        is_enum_map: false,
                     },
                     span,
                 }),
@@ -2503,6 +2511,7 @@ impl Parser {
         out: &mut Vec<FieldDecl>,
     ) {
         let has_wildcard = self.type_has_wildcard;
+        let type_name = std::mem::take(&mut self.last_type_name);
         if self.type_is_read_only {
             self.read_only_vars.push(span);
         }
@@ -2526,13 +2535,15 @@ impl Parser {
             } else {
                 None
             };
+            let span = span.merge(name_span);
+            self.note_declared_type(&type_name, &var_ty, span);
             out.push(FieldDecl {
                 is_static,
                 is_final,
                 ty: var_ty,
                 name,
                 init,
-                span: span.merge(name_span),
+                span,
             });
             if self.peek_kind() == &TokenKind::Comma {
                 self.advance();
@@ -3032,6 +3043,7 @@ impl Parser {
             self.check_type_args(&ty, has_wildcard, init);
         }
         let mut end_span = init.as_ref().map(|e| e.span).unwrap_or(name_span);
+        self.note_declared_type(&declared, &ty, start.merge(end_span));
         let first_stmt = Stmt {
             kind: StmtKind::VarDecl {
                 is_final,
@@ -3065,6 +3077,7 @@ impl Parser {
                     None
                 };
                 end_span = next_init.as_ref().map(|e| e.span).unwrap_or(next_span);
+                self.note_declared_type(&declared, &next_ty, next_span.merge(end_span));
                 decls.push(Stmt {
                     kind: StmtKind::VarDecl {
                         is_final,
@@ -4500,6 +4513,15 @@ impl Parser {
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "Stack"
         );
+        let named = match self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind) {
+            Some(TokenKind::Ident(s)) if s == "LinkedList" => Some("LinkedList"),
+            Some(TokenKind::Ident(s)) if s == "Vector" => Some("Vector"),
+            _ => None,
+        };
+        let is_enum_map = matches!(
+            self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
+            Some(TokenKind::Ident(s)) if s == "EnumMap"
+        );
         let is_deque = matches!(
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "ArrayDeque"
@@ -4532,7 +4554,7 @@ impl Parser {
             let end = self.prev_span();
             let args: Vec<TypeAnn> = elem_ty.clone().into_iter().collect();
             let kind = if base == TypeAnn::List {
-                ExprKind::NewList { elem_ty, init, stack: is_stack, deque: is_deque }
+                ExprKind::NewList { elem_ty, init, stack: is_stack, deque: is_deque, named }
             } else {
                 ExprKind::NewSet { elem_ty, init, linked: is_linked, sorted: is_sorted }
             };
@@ -4648,6 +4670,7 @@ impl Parser {
                     sorted: is_sorted,
                     legacy: is_legacy,
                     concurrent: is_concurrent,
+                    is_enum_map,
                 },
                 span: start.merge(end),
             };
@@ -5743,6 +5766,20 @@ impl Parser {
     }
 
     fn parse_type_ref(&mut self) -> Option<TypeRef> {
+        let name = self.peek_type_name();
+        let ty = self.parse_type_ref_body();
+        self.last_type_name = name;
+        ty
+    }
+
+    /// 型の名前を区別しない変数の、書かれているとおりの型を覚える
+    fn note_declared_type(&mut self, name: &str, ty: &TypeRef, span: Span) {
+        if ty.dims == 0 && is_alias(name) {
+            self.declared_types.push((span, name.to_string()));
+        }
+    }
+
+    fn parse_type_ref_body(&mut self) -> Option<TypeRef> {
         let base = self.parse_type_ann()?;
         let mut type_args = Vec::new();
         let outer_wildcard = std::mem::replace(&mut self.saw_wildcard, false);
@@ -6067,6 +6104,17 @@ fn closing_try(body: Vec<Stmt>, name: &str, span: Span, id: &str) -> Vec<Stmt> {
         }
     }
     stmts
+}
+
+/// `List` や `Function` などと同じ型として扱う、標準ライブラリの型の名前か
+pub(crate) fn is_alias(name: &str) -> bool {
+    const FUNCTIONS: [&str; 5] = ["Operator", "Function", "Predicate", "Supplier", "Consumer"];
+    matches!(
+        name,
+        "ArrayList" | "LinkedList" | "Vector" | "Stack" | "Deque" | "Queue" | "ArrayDeque" | "PriorityQueue" | "Iterable"
+            | "HashMap" | "LinkedHashMap" | "TreeMap" | "SortedMap" | "NavigableMap" | "HashSet" | "LinkedHashSet"
+            | "TreeSet" | "SortedSet" | "NavigableSet" | "StringBuffer"
+    ) || FUNCTIONS.iter().any(|suffix| name.len() > suffix.len() && name.ends_with(suffix))
 }
 
 /// `<>` を使った匿名クラスには、オーバーライドするメソッドと private なメソッドしか書けない（JLS 15.9.5）
