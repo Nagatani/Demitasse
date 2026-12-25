@@ -24,6 +24,7 @@ pub const BUILTIN_EXCEPTIONS: &[BuiltinException] = &[
     ex("CloneNotSupportedException", "Exception", "java.lang"),
     ex("IOException", "Exception", "java.io"),
     ex("FileNotFoundException", "IOException", "java.io"),
+    ex("UnsupportedEncodingException", "IOException", "java.io"),
     ex("EOFException", "IOException", "java.io"),
     ex("ArithmeticException", "RuntimeException", "java.lang"),
     ex("ArrayStoreException", "RuntimeException", "java.lang"),

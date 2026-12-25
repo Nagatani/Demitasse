@@ -423,92 +423,32 @@ pub(crate) fn dispatch_lang_stream(
             };
             Some(Ok(Value::Float(a.abs())))
         }
-        "Math::addExactInt" => {
-            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
-            let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
-            match a.checked_add(b) {
-                Some(res) => Some(Ok(Value::Int(res))),
-                None => {
-                    if let Some(o) = vm.raise_exception_jdk(
-                        "ArithmeticException",
-                        Some("integer overflow".to_string()),
-                        "int の加算でオーバーフローが発生しました（integer overflow）".to_string(),
-                        line,
-                    ) {
-                        return Some(Err(o));
-                    }
-                    Some(Ok(Value::Int(0)))
-                }
+        "Math::addExactInt" | "Math::subtractExactInt" | "Math::multiplyExactInt" => {
+            let [a, b] = [0, 1].map(|i| args.get(i).and_then(|v| v.as_int()).unwrap_or(0));
+            let result = match name {
+                "Math::addExactInt" => a.checked_add(b),
+                "Math::subtractExactInt" => a.checked_sub(b),
+                _ => a.checked_mul(b),
+            };
+            match result {
+                Some(n) => Some(Ok(Value::Int(n))),
+                None => Some(vm.raise_exact_overflow("int", "integer overflow", line)),
             }
         }
-        "Math::addExactLong" => {
-            let a = match args.first() {
+        "Math::addExactLong" | "Math::subtractExactLong" | "Math::multiplyExactLong" => {
+            let [a, b] = [0, 1].map(|i| match args.get(i) {
                 Some(Value::Long(n)) => *n,
-                Some(Value::Int(n)) => *n as i64,
+                Some(Value::Int(n)) => i64::from(*n),
                 _ => 0,
+            });
+            let result = match name {
+                "Math::addExactLong" => a.checked_add(b),
+                "Math::subtractExactLong" => a.checked_sub(b),
+                _ => a.checked_mul(b),
             };
-            let b = match args.get(1) {
-                Some(Value::Long(n)) => *n,
-                Some(Value::Int(n)) => *n as i64,
-                _ => 0,
-            };
-            match a.checked_add(b) {
-                Some(res) => Some(Ok(Value::Long(res))),
-                None => {
-                    if let Some(o) = vm.raise_exception_jdk(
-                        "ArithmeticException",
-                        Some("long overflow".to_string()),
-                        "long の加算でオーバーフローが発生しました（long overflow）".to_string(),
-                        line,
-                    ) {
-                        return Some(Err(o));
-                    }
-                    Some(Ok(Value::Long(0)))
-                }
-            }
-        }
-        "Math::multiplyExactInt" => {
-            let a = args.first().and_then(|v| v.as_int()).unwrap_or(0);
-            let b = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
-            match a.checked_mul(b) {
-                Some(res) => Some(Ok(Value::Int(res))),
-                None => {
-                    if let Some(o) = vm.raise_exception_jdk(
-                        "ArithmeticException",
-                        Some("integer overflow".to_string()),
-                        "int の乗算でオーバーフローが発生しました（integer overflow）".to_string(),
-                        line,
-                    ) {
-                        return Some(Err(o));
-                    }
-                    Some(Ok(Value::Int(0)))
-                }
-            }
-        }
-        "Math::multiplyExactLong" => {
-            let a = match args.first() {
-                Some(Value::Long(n)) => *n,
-                Some(Value::Int(n)) => *n as i64,
-                _ => 0,
-            };
-            let b = match args.get(1) {
-                Some(Value::Long(n)) => *n,
-                Some(Value::Int(n)) => *n as i64,
-                _ => 0,
-            };
-            match a.checked_mul(b) {
-                Some(res) => Some(Ok(Value::Long(res))),
-                None => {
-                    if let Some(o) = vm.raise_exception_jdk(
-                        "ArithmeticException",
-                        Some("long overflow".to_string()),
-                        "long の乗算でオーバーフローが発生しました（long overflow）".to_string(),
-                        line,
-                    ) {
-                        return Some(Err(o));
-                    }
-                    Some(Ok(Value::Long(0)))
-                }
+            match result {
+                Some(n) => Some(Ok(Value::Long(n))),
+                None => Some(vm.raise_exact_overflow("long", "long overflow", line)),
             }
         }
 
@@ -1405,5 +1345,16 @@ fn collect_group(vm: &mut Vm, downstream: Option<&Value>, group: Vec<Value>, lin
     match downstream {
         Some(Value::Closure(f)) => vm.call_closure_sync(f, vec![Value::Stream(group)], line),
         _ => Ok(Value::new_list(group)),
+    }
+}
+
+impl Vm {
+    /// `Math.addExact` などの結果が、型の範囲を超えたときの例外
+    fn raise_exact_overflow(&mut self, ty: &str, message: &str, line: u32) -> Result<Value, VmOutcome> {
+        let shown = format!("{ty} の計算でオーバーフローが発生しました（{message}）");
+        match self.raise_exception_jdk("ArithmeticException", Some(message.to_string()), shown, line) {
+            Some(outcome) => Err(outcome),
+            None => Ok(Value::Int(0)),
+        }
     }
 }

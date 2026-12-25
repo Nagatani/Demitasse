@@ -4360,7 +4360,7 @@ impl Parser {
         }
         self.static_imports
             .iter()
-            .find(|(class, member)| member == name || (member == "*" && has_static_member(class, name, is_call)))
+            .find(|(class, member)| member == name || (member == "*" && crate::imports::has_static_member(class, name, is_call)))
             .map(|(class, _)| class.clone())
     }
 
@@ -6479,6 +6479,14 @@ pub(crate) fn stdlib_package_for(name: &str) -> Option<&'static str> {
         "Pattern" | "Matcher" | "MatchResult" | "PatternSyntaxException" => Some("java.util.regex"),
         "BufferedReader"
         | "InputStreamReader"
+        | "Reader"
+        | "InputStream"
+        | "Writer"
+        | "OutputStream"
+        | "BufferedWriter"
+        | "OutputStreamWriter"
+        | "PrintStream"
+        | "BufferedOutputStream"
         | "StringReader"
         | "StringWriter"
         | "PrintWriter"
@@ -6486,6 +6494,7 @@ pub(crate) fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "ByteArrayOutputStream"
         | "IOException"
         | "FileNotFoundException"
+        | "UnsupportedEncodingException"
         | "EOFException"
         | "Closeable"
         | "UncheckedIOException" => Some("java.io"),
@@ -6538,47 +6547,6 @@ fn instance_main_launcher(class_name: &str, main: &MethodDecl) -> MethodDecl {
         is_static: true,
         is_override: false,
         ..main.clone()
-    }
-}
-
-/// `import static 型.*;` で使える名前（よく使うものだけ）
-fn has_static_member(class: &str, name: &str, is_call: bool) -> bool {
-    match class {
-        "Math" if is_call => matches!(
-            name,
-            "abs" | "max" | "min" | "pow" | "sqrt" | "cbrt" | "floor" | "ceil" | "round" | "rint" | "random" | "sin"
-                | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "exp" | "log" | "log10" | "hypot" | "signum"
-                | "floorDiv" | "floorMod" | "clamp" | "toRadians" | "toDegrees" | "addExact" | "subtractExact"
-                | "multiplyExact" | "negateExact" | "toIntExact"
-        ),
-        "Math" => matches!(name, "PI" | "E"),
-        "Collectors" => {
-            is_call
-                && matches!(
-                    name,
-                    "toList" | "toSet" | "toMap" | "joining" | "groupingBy" | "partitioningBy" | "counting" | "mapping"
-                        | "summingInt" | "summingLong" | "summingDouble" | "averagingInt" | "averagingDouble"
-                        | "reducing" | "minBy" | "maxBy" | "toCollection" | "collectingAndThen" | "filtering"
-                )
-        }
-        "DayOfWeek" => {
-            !is_call
-                && matches!(
-                    name,
-                    "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY"
-                )
-        }
-        "TextStyle" => !is_call && crate::types::TEXT_STYLES.contains(&name),
-        "FormatStyle" => !is_call && crate::types::FORMAT_STYLES.contains(&name),
-        "ChronoUnit" => {
-            !is_call
-                && matches!(
-                    name,
-                    "NANOS" | "MICROS" | "MILLIS" | "SECONDS" | "MINUTES" | "HOURS" | "HALF_DAYS" | "DAYS" | "WEEKS" | "MONTHS"
-                        | "YEARS" | "DECADES" | "CENTURIES"
-                )
-        }
-        _ => false,
     }
 }
 

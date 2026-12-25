@@ -90,6 +90,24 @@ impl Analyzer {
         Some(std::iter::once(Expr { kind: marked, span }).chain(rest.iter().cloned()).collect())
     }
 
+    /// 書式 `args[format]` に、その後ろの引数のうち `byte` と `short` のものの印を付ける（`%x` で表示する桁数が違う）
+    pub(super) fn mark_small_args(&self, args: &mut [TypedExpr], format: usize) {
+        let widths = args[format + 1..].iter().map(|a| match if a.ty == Type::Int { self.int_width_of(a) } else { 0 } {
+            8 => 'B',
+            16 => 'S',
+            _ => '-',
+        });
+        let widths: String = widths.collect();
+        if args[format].ty != Type::String || widths.chars().all(|w| w == '-') {
+            return;
+        }
+        let line = args[format].line;
+        let text = |kind| TypedExpr { kind, ty: Type::String, line };
+        let original = std::mem::replace(&mut args[format], text(TypedExprKind::NullLit));
+        let marked = vec![text(TypedExprKind::StringLit(widths)), original];
+        args[format] = text(TypedExprKind::CallNative { name: "Locale::$widths".to_string(), args: marked });
+    }
+
     /// `String.format(Locale.US, "%.1f", x)` の `Locale` か
     pub(super) fn is_locale(&mut self, arg: &Expr) -> bool {
         if !matches!(arg.kind, ExprKind::Ident(_) | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. } | ExprKind::Cast { .. }) {

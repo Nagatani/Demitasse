@@ -41,8 +41,7 @@ fn accepts(code: &str, ty: Type) -> bool {
         "R" => !is_primitive && ty != Type::Void,
         _ if matches!(ty, Type::Class(_)) => true,
         class => match ty {
-            Type::Builtin(BuiltinClass::ZoneOffset) if class == "ZoneId" => true,
-            Type::Builtin(bc) => bc.display_name() == class,
+            Type::Builtin(bc) => bc.display_name() == class || bc.parent().is_some_and(|p| p.display_name() == class),
             _ => ty == Type::Null,
         },
     }

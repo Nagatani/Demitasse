@@ -616,8 +616,22 @@ impl Analyzer {
                 field.and_then(|f| self.field_widths.get(&(f.owner, f.name.clone()))).copied().unwrap_or(0)
             }
             TypedExprKind::CallUser { func_id, .. } => self.func_widths.get(func_id).map_or(0, |w| w.0),
-            TypedExprKind::ArrayGet { target, .. } => self.int_width_of(target),
+            TypedExprKind::CallVirtual { receiver, method_name, .. } => {
+                let Type::Class(cid) = receiver.ty else { return 0 };
+                let mut methods = self.classes[cid as usize].methods.values().flatten();
+                let func = methods.find(|m| &m.key == method_name).and_then(|m| self.func_widths.get(&m.func_id));
+                func.map_or(0, |w| w.0)
+            }
+            TypedExprKind::ArrayGet { target, .. } => match &target.kind {
+                TypedExprKind::CallNative { name, .. }
+                    if ["::getBytes", "::toByteArray", "::readAllBytes"].iter().any(|m| name.ends_with(m)) =>
+                {
+                    8
+                }
+                _ => self.int_width_of(target),
+            },
             TypedExprKind::UnboxCheck(e) => self.int_width_of(e),
+            TypedExprKind::CompoundAssign { narrow_bits, .. } => if *narrow_bits == 0 { 0 } else { *narrow_bits },
             TypedExprKind::IntToByte(_) => 8,
             TypedExprKind::IntToShort(_) => 16,
             TypedExprKind::IntLit(_)
@@ -643,6 +657,11 @@ impl Analyzer {
                 _ => 0,
             },
             TypedExprKind::CallNative { name, .. } => {
+                match name.as_str() {
+                    "Byte::parseByte" | "Byte::valueOf" => return 8,
+                    "Short::parseShort" | "Short::valueOf" => return 16,
+                    _ => {}
+                }
                 let returns_int = ["Math::", "Random::", "Integer::"].iter().any(|p| name.starts_with(p));
                 if returns_int || name == "Scanner::nextInt" { 32 } else { 0 }
             }

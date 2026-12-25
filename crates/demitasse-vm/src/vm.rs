@@ -144,6 +144,11 @@ pub struct Vm {
     typed_input: Vec<u8>,
     /// 対話中に、入力の終わりが伝えられたか
     typed_eof: bool,
+    pub(crate) standard_streams: [Rc<crate::stdlib_output::Output>; 2],
+    /// `System.setOut` と `System.setErr` で変えた出力先
+    pub(crate) replaced_streams: [Option<Rc<crate::stdlib_output::Output>>; 2],
+    /// `System.out` と `System.err` が閉じられたか
+    pub(crate) closed_streams: [bool; 2],
     finished: bool,
     rng_state: u64,
     /// 既定の地域（`Locale.getDefault()` の `toString()`）
@@ -275,6 +280,9 @@ impl Vm {
             input_reader: None,
             typed_input: Vec::new(),
             typed_eof: false,
+            standard_streams: crate::stdlib_output::standard_streams(),
+            replaced_streams: [None, None],
+            closed_streams: [false; 2],
             finished: false,
             rng_state: seed,
             intern_pool,
@@ -494,6 +502,17 @@ impl Vm {
     }
 
     pub(crate) fn append_output(&mut self, s: &str, to_stderr: bool, line: u32) -> Option<VmOutcome> {
+        match self.replaced_streams[usize::from(to_stderr)].clone() {
+            Some(output) => self.print_to(&output, s, line).err(),
+            None => self.append_standard(s, to_stderr, line),
+        }
+    }
+
+    /// 元の標準出力か標準エラー出力に書く
+    pub(crate) fn append_standard(&mut self, s: &str, to_stderr: bool, line: u32) -> Option<VmOutcome> {
+        if self.closed_streams[usize::from(to_stderr)] {
+            return None;
+        }
         let limit = self.config.max_output_bytes;
         if self.total_output_bytes.saturating_add(s.len()) > limit {
             let remain = limit.saturating_sub(self.total_output_bytes);
@@ -584,18 +603,26 @@ impl Vm {
         }
         let (class, method) = name.split_once("::")?;
         match args.first()? {
+            Value::Native(NativeValue::StdIn) if class == "InputStream" => {
+                let short = match method {
+                    "read" | "skip" => self.typed_input.is_empty(),
+                    "readAllBytes" | "readNBytes" => true, // 入力の終わりまで読む
+                    _ => false,
+                };
+                short.then_some(InputReader::SystemIn)
+            }
             Value::Native(NativeValue::Scanner(rc)) if class == "Scanner" => {
                 crate::stdlib_util_extra::scanner_needs_input(&rc.borrow(), method)
                     .then(|| InputReader::Scanner(rc.clone()))
             }
             Value::Native(NativeValue::BufferedReader(rc) | NativeValue::StringReader(rc))
-                if matches!(class, "BufferedReader" | "StringReader") =>
+                if matches!(class, "BufferedReader" | "StringReader" | "InputStreamReader" | "Reader") =>
             {
                 let st = rc.borrow();
                 let short = match method {
-                    "read" => st.pos >= st.chars.len(),
+                    "read" | "skip" => st.pos >= st.chars.len(),
                     "readLine" => !st.chars[st.pos..].contains(&'\n'),
-                    "lines" => true, // 入力の終わりまで読む
+                    "lines" | "readAllLines" | "readAllAsString" => true, // 入力の終わりまで読む
                     _ => false,
                 };
                 (st.live && short).then(|| InputReader::Reader(rc.clone()))
@@ -616,7 +643,33 @@ impl Vm {
         )
     }
 
-    fn read_stdin_byte(&mut self) -> Option<u8> {
+    /// プログラムの実行前に、入力がすべて渡されているか
+    pub(crate) fn has_given_input(&self) -> bool {
+        self.stdin_buffer.is_some()
+    }
+
+    /// `System.in` で、まだ読まれていないバイト数
+    pub(crate) fn waiting_bytes(&self) -> usize {
+        self.remaining_stdin().len() + self.typed_input.len()
+    }
+
+    /// `InputStream` に残っている内容を、文字列として取り出す
+    pub(crate) fn stream_text(&mut self, source: Option<&Value>) -> Option<String> {
+        use crate::value::NativeValue;
+        match source? {
+            Value::Native(NativeValue::StdIn) if self.stdin_buffer.is_some() => Some(self.remaining_stdin()),
+            Value::Native(NativeValue::StdIn) => Some(self.take_typed_input()),
+            Value::Native(NativeValue::ByteArrayInputStream(rc)) => {
+                let mut st = rc.borrow_mut();
+                let text = String::from_utf8_lossy(&st.bytes[st.pos..]).into_owned();
+                st.pos = st.bytes.len();
+                Some(text)
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn read_stdin_byte(&mut self) -> Option<u8> {
         if self.stdin_buffer.is_none() {
             return (!self.typed_input.is_empty()).then(|| self.typed_input.remove(0));
         }
@@ -4711,13 +4764,10 @@ impl Vm {
             return Ok(Value::Int(self.read_stdin_byte().map_or(-1, i32::from)));
         }
         if name == "System.in::available" {
-            return Ok(Value::Int((self.remaining_stdin().len() + self.typed_input.len()) as i32));
-        }
-        if name == "System::in" && self.stdin_buffer.is_none() {
-            return Ok(Value::Native(crate::value::NativeValue::StdIn));
+            return Ok(Value::Int(self.waiting_bytes() as i32));
         }
         if name == "System::in" {
-            return Ok(Value::str(self.remaining_stdin()));
+            return Ok(Value::Native(crate::value::NativeValue::StdIn));
         }
         if name == "System::currentTimeMillis" {
             return Ok(Value::Long(crate::clock::now_millis() + self.slept_millis));
@@ -5199,6 +5249,9 @@ impl Vm {
             return res;
         }
         if let Some(res) = crate::stdlib_util_extra::dispatch_util_extra(self, name, args, line) {
+            return res;
+        }
+        if let Some(res) = crate::stdlib_output::dispatch_output(self, name, args, line) {
             return res;
         }
         if let Some(res) = crate::stdlib_io::dispatch_io(self, name, args, line) {
@@ -7261,6 +7314,38 @@ fn format_time_field(val: &Value, field: char, locale: &str) -> Option<String> {
     })
 }
 
+/// 書式の先頭に付ける、`byte` と `short` の引数の印。`--B` なら、3つ目の引数が `byte`
+pub(crate) const FORMAT_WIDTHS: char = '\u{2}';
+
+/// `%x` で表示する `BigInteger` の符号
+fn radix_sign(negative: bool, plus: bool, space: bool, parenthesize: bool) -> &'static str {
+    match (negative, plus, space) {
+        (true, ..) if parenthesize => "(",
+        (true, ..) => "-",
+        (_, true, _) => "+",
+        (_, _, true) => " ",
+        _ => "",
+    }
+}
+
+/// `Double.toHexString` の表示（`0x1.8p1`）
+pub(crate) fn double_to_hex(d: f64) -> String {
+    let sign = if d.is_sign_negative() && !d.is_nan() { "-" } else { "" };
+    if !d.is_finite() {
+        return if d.is_nan() { "NaN".to_string() } else { format!("{sign}Infinity") };
+    }
+    let bits = d.to_bits();
+    let (exponent, fraction) = ((bits >> 52 & 0x7ff) as i32, bits & ((1 << 52) - 1));
+    let digits = format!("{fraction:013x}");
+    let digits = digits.trim_end_matches('0');
+    let digits = if digits.is_empty() { "0" } else { digits };
+    match (exponent, fraction) {
+        (0, 0) => format!("{sign}0x0.0p0"),
+        (0, _) => format!("{sign}0x0.{digits}p-1022"),
+        _ => format!("{sign}0x1.{digits}p{}", exponent - 1023),
+    }
+}
+
 pub(crate) fn format_java_printf<F>(
     fmt: &str,
     args: &[Value],
@@ -7270,6 +7355,11 @@ pub(crate) fn format_java_printf<F>(
 where
     F: Fn(&Value) -> String,
 {
+    // 先頭に、`byte` か `short` の引数の印があることがある
+    let (widths, fmt) = match fmt.strip_prefix(FORMAT_WIDTHS).and_then(|rest| rest.split_once(FORMAT_WIDTHS)) {
+        Some((widths, rest)) => (widths.as_bytes(), rest),
+        None => (&[][..], fmt),
+    };
     let with_locale = fmt.strip_prefix(crate::stdlib_time::FORMAT_LOCALE);
     let (locale, fmt) =
         with_locale.and_then(|rest| rest.split_once(crate::stdlib_time::FORMAT_LOCALE)).unwrap_or((default_locale, fmt));
@@ -7395,7 +7485,7 @@ where
 
         if time_field.is_none() && !matches!(
             spec,
-            'd' | 'o' | 'x' | 'X' | 'f' | 'e' | 'E' | 'g' | 'G' | 's' | 'S' | 'c' | 'C' | 'b' | 'B' | 'h' | 'H'
+            'd' | 'o' | 'x' | 'X' | 'f' | 'e' | 'E' | 'g' | 'G' | 's' | 'S' | 'c' | 'C' | 'b' | 'B' | 'h' | 'H' | 'a' | 'A'
         ) {
             return Err((
                 out,
@@ -7419,6 +7509,20 @@ where
                 format!("Format specifier '{}'", full_spec),
             ));
         };
+        // `byte` なら 8、`short` なら 16
+        let width_mark = widths.get(val_idx).copied().unwrap_or(b'-');
+        let type_name = |v: &Value| match (width_mark, v) {
+            (b'B', Value::Int(_)) => "java.lang.Byte".to_string(),
+            (b'S', Value::Int(_)) => "java.lang.Short".to_string(),
+            _ => java_boxed_type_name(v),
+        };
+        let unsigned = |n: i32| match width_mark {
+            b'B' => u32::from(n as u8),
+            b'S' => u32::from(n as u16),
+            _ => n as u32,
+        };
+        // `0x` や符号の長さ。`0` で埋めるときは、その後ろに入れる
+        let mut prefix_len = 0;
 
         // `%x` と `%o` は、符号の付け方を選べない
         let signed_flags: String =
@@ -7430,7 +7534,7 @@ where
                 None if matches!(val, Value::Null) => "null".to_string(),
                 None => {
                     let field = time_field.unwrap_or('t');
-                    return Err((out, "IllegalFormatConversionException", format!("{field} != {}", java_boxed_type_name(val))));
+                    return Err((out, "IllegalFormatConversionException", format!("{field} != {}", type_name(val))));
                 }
             },
             'd' => match val {
@@ -7472,7 +7576,7 @@ where
                     return Err((
                         out,
                         "IllegalFormatConversionException",
-                        format!("d != {}", java_boxed_type_name(other)),
+                        format!("d != {}", type_name(other)),
                     ));
                 }
             },
@@ -7482,7 +7586,7 @@ where
                     let d = *d;
                     let p = precision.unwrap_or(6);
                     let mut s = format_float_fixed_half_up(d, p);
-                    if !s.starts_with('-') && d.is_finite() {
+                    if !s.starts_with('-') && !d.is_nan() {
                         if plus_sign {
                             s.insert(0, '+');
                         } else if space_sign {
@@ -7495,7 +7599,7 @@ where
                     let d = *f as f64;
                     let p = precision.unwrap_or(6);
                     let mut s = format_float_fixed_half_up(d, p);
-                    if !s.starts_with('-') && d.is_finite() {
+                    if !s.starts_with('-') && !d.is_nan() {
                         if plus_sign {
                             s.insert(0, '+');
                         } else if space_sign {
@@ -7520,7 +7624,7 @@ where
                     return Err((
                         out,
                         "IllegalFormatConversionException",
-                        format!("f != {}", java_boxed_type_name(other)),
+                        format!("f != {}", type_name(other)),
                     ));
                 }
             },
@@ -7534,10 +7638,10 @@ where
                     } else {
                         format_float_sci_half_up(d, p, spec == 'E')
                     };
-                    if spec == 'G' {
+                    if matches!(spec, 'G' | 'E') {
                         s = s.to_uppercase();
                     }
-                    if !s.starts_with('-') && d.is_finite() {
+                    if !s.starts_with('-') && !d.is_nan() {
                         if plus_sign {
                             s.insert(0, '+');
                         } else if space_sign {
@@ -7554,10 +7658,10 @@ where
                     } else {
                         format_float_sci_half_up(d, p, spec == 'E')
                     };
-                    if spec == 'G' {
+                    if matches!(spec, 'G' | 'E') {
                         s = s.to_uppercase();
                     }
-                    if !s.starts_with('-') && d.is_finite() {
+                    if !s.starts_with('-') && !d.is_nan() {
                         if plus_sign {
                             s.insert(0, '+');
                         } else if space_sign {
@@ -7570,7 +7674,7 @@ where
                     return Err((
                         out,
                         "IllegalFormatConversionException",
-                        format!("{} != {}", spec, java_boxed_type_name(other)),
+                        format!("{} != {}", spec, type_name(other)),
                     ));
                 }
             },
@@ -7580,13 +7684,20 @@ where
                     let (class, message) = crate::format_check::mismatch(spec.to_ascii_lowercase(), &signed_flags);
                     return Err((out, class, message));
                 }
-                Value::Int(n) => format!("{}{n:o}", if alternate { "0" } else { "" }),
+                Value::Int(n) => format!("{}{:o}", if alternate { "0" } else { "" }, unsigned(*n)),
+                Value::Native(crate::value::NativeValue::BigInteger { digits, negative }) => {
+                    let sign = radix_sign(*negative, plus_sign, space_sign, parenthesize);
+                    prefix_len = sign.len();
+                    let digits = crate::stdlib_bigint::to_radix(digits, 8);
+                    let close = if sign == "(" { ")" } else { "" };
+                    format!("{sign}{}{digits}{close}", if alternate { "0" } else { "" })
+                }
                 Value::Long(n) => format!("{}{n:o}", if alternate { "0" } else { "" }),
                 other => {
                     return Err((
                         out,
                         "IllegalFormatConversionException",
-                        format!("o != {}", java_boxed_type_name(other)),
+                        format!("o != {}", type_name(other)),
                     ));
                 }
             },
@@ -7598,17 +7709,26 @@ where
                 }
                 Value::Int(_) | Value::Long(_) => {
                     let digits = match val {
-                        Value::Int(n) => format!("{n:x}"),
+                        Value::Int(n) => format!("{:x}", unsigned(*n)),
                         other => format!("{:x}", other.as_long().unwrap_or(0)),
                     };
+                    prefix_len = if alternate { 2 } else { 0 };
                     let hex = format!("{}{digits}", if alternate { "0x" } else { "" });
+                    if spec == 'X' { hex.to_uppercase() } else { hex }
+                }
+                Value::Native(crate::value::NativeValue::BigInteger { digits, negative }) => {
+                    let sign = radix_sign(*negative, plus_sign, space_sign, parenthesize);
+                    let digits = crate::stdlib_bigint::to_radix(digits, 16);
+                    let mark = if alternate { "0x" } else { "" };
+                    prefix_len = sign.len() + mark.len();
+                    let hex = format!("{sign}{mark}{digits}{}", if sign == "(" { ")" } else { "" });
                     if spec == 'X' { hex.to_uppercase() } else { hex }
                 }
                 other => {
                     return Err((
                         out,
                         "IllegalFormatConversionException",
-                        format!("{} != {}", spec, java_boxed_type_name(other)),
+                        format!("{} != {}", spec, type_name(other)),
                     ));
                 }
             },
@@ -7623,6 +7743,23 @@ where
                 }
                 if spec == 'S' { s.to_uppercase() } else { s }
             }
+            'a' | 'A' => match val {
+                Value::Null => "null".to_string(),
+                Value::Double(_) | Value::Float(_) if precision.is_some() => {
+                    let message = "Demitasse は、%a の精度の指定に対応していません".to_string();
+                    return Err((out, "UnsupportedOperationException", message));
+                }
+                Value::Double(_) | Value::Float(_) => {
+                    let d = val.as_double().unwrap_or(0.0);
+                    let mut s = double_to_hex(d);
+                    if d.is_sign_positive() && !d.is_nan() && (plus_sign || space_sign) {
+                        s.insert(0, if plus_sign { '+' } else { ' ' });
+                    }
+                    prefix_len = s.find("0x").map_or(0, |i| i + 2);
+                    if spec == 'A' { s.to_uppercase() } else { s }
+                }
+                other => return Err((out, "IllegalFormatConversionException", format!("{spec} != {}", type_name(other)))),
+            },
             'c' | 'C' => match val {
                 Value::Null => "null".to_string(),
                 Value::Char(u) => {
@@ -7637,7 +7774,7 @@ where
                     return Err((
                         out,
                         "IllegalFormatConversionException",
-                        format!("{} != {}", spec, java_boxed_type_name(other)),
+                        format!("{} != {}", spec, type_name(other)),
                     ));
                 }
             },
@@ -7652,7 +7789,9 @@ where
             }
             'h' | 'H' => {
                 let h = crate::hash_table::java_hash_code(val) as u32;
-                if spec == 'H' { format!("{:X}", h) } else { format!("{:x}", h) }
+                if matches!(val, Value::Null) {
+                    if spec == 'H' { "NULL".to_string() } else { "null".to_string() }
+                } else if spec == 'H' { format!("{:X}", h) } else { format!("{:x}", h) }
             }
             _ => unreachable!(),
         };
@@ -7678,19 +7817,20 @@ where
             let char_len = raw.chars().count();
             if char_len < w {
                 // null や NaN は、`%05d` でも空白で埋める
-                let is_number = raw.chars().any(|c| c.is_ascii_digit()) && !matches!(val, Value::Null);
+                let is_radix = matches!(spec, 'x' | 'X' | 'o');
+                let is_number = (is_radix || raw.chars().any(|c| c.is_ascii_digit())) && !matches!(val, Value::Null);
                 let zero_pad = zero_pad && is_number;
                 let pad_char = if zero_pad && !left_align { '0' } else { ' ' };
                 let pad: String = std::iter::repeat(pad_char).take(w - char_len).collect();
                 if left_align {
                     out.push_str(&raw);
                     out.push_str(&pad);
-                } else if zero_pad && alternate && matches!(spec, 'x' | 'X') {
-                    let (prefix, digits) = raw.split_at(2);
+                } else if zero_pad && prefix_len > 0 {
+                    let (prefix, digits) = raw.split_at(prefix_len);
                     out.push_str(prefix);
                     out.push_str(&pad);
                     out.push_str(digits);
-                } else if zero_pad && matches!(raw.chars().next(), Some('-' | '+' | ' ')) {
+                } else if zero_pad && matches!(raw.chars().next(), Some('-' | '+' | ' ' | '(')) {
                     let mut chars_it = raw.chars();
                     let sign = chars_it.next().unwrap();
                     out.push(sign);

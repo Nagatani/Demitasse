@@ -78,38 +78,29 @@ pub(crate) fn dispatch_util_extra(
         // ===== Scanner =====
         "StringTokenizer::new" => {
             let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let delims = args
-                .get(1)
-                .map(|v| vm.format_value(v))
-                .unwrap_or_else(|| " \t\n\r\x0C".to_string());
-            let delim_chars: Vec<char> = delims.chars().collect();
-            let tokens: Vec<String> = text
-                .split(|c: char| delim_chars.contains(&c))
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string())
-                .collect();
-            Some(Ok(Value::Native(NativeValue::StringTokenizer(Rc::new(
-                RefCell::new(crate::value::StringTokenizerState { tokens, pos: 0 }),
-            )))))
+            let delimiters = args.get(1).map(|v| vm.format_value(v)).unwrap_or_else(|| " \t\n\r\x0C".to_string());
+            let state = crate::value::StringTokenizerState {
+                chars: text.chars().collect(),
+                pos: 0,
+                delimiters: delimiters.chars().collect(),
+                returns_delimiters: matches!(args.get(2), Some(Value::Bool(true))),
+            };
+            Some(Ok(Value::Native(NativeValue::StringTokenizer(Rc::new(RefCell::new(state))))))
         }
         "StringTokenizer::hasMoreTokens" | "StringTokenizer::hasMoreElements" => {
-            let has = match args.first() {
-                Some(Value::Native(NativeValue::StringTokenizer(rc))) => {
-                    let st = rc.borrow();
-                    st.pos < st.tokens.len()
-                }
-                _ => false,
-            };
-            Some(Ok(Value::Bool(has)))
+            let Some(Value::Native(NativeValue::StringTokenizer(rc))) = args.first() else { return None };
+            let has_next = rc.borrow().clone().next_token().is_some();
+            Some(Ok(Value::Bool(has_next)))
         }
         "StringTokenizer::nextToken" | "StringTokenizer::nextElement" => {
-            if let Some(Value::Native(NativeValue::StringTokenizer(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                if st.pos < st.tokens.len() {
-                    let tok = st.tokens[st.pos].clone();
-                    st.pos += 1;
-                    return Some(Ok(Value::str(tok)));
-                }
+            let Some(Value::Native(NativeValue::StringTokenizer(rc))) = args.first() else { return None };
+            // `nextToken(delimiters)` は、区切り文字を変える
+            if let Some(Value::Str(delimiters)) = args.get(1) {
+                rc.borrow_mut().delimiters = delimiters.chars().collect();
+            }
+            let token = rc.borrow_mut().next_token();
+            if let Some(token) = token {
+                return Some(Ok(Value::str(token)));
             }
             if let Some(o) = vm.raise_exception_jdk(
                 "NoSuchElementException",
@@ -122,18 +113,16 @@ pub(crate) fn dispatch_util_extra(
             Some(Ok(Value::Null))
         }
         "StringTokenizer::countTokens" => {
-            let rem = match args.first() {
-                Some(Value::Native(NativeValue::StringTokenizer(rc))) => {
-                    let st = rc.borrow();
-                    st.tokens.len().saturating_sub(st.pos) as i32
-                }
-                _ => 0,
-            };
-            Some(Ok(Value::Int(rem)))
+            let Some(Value::Native(NativeValue::StringTokenizer(rc))) = args.first() else { return None };
+            let mut rest = rc.borrow().clone();
+            Some(Ok(Value::Int(std::iter::from_fn(|| rest.next_token()).count() as i32)))
         }
         "Scanner::new" => {
             let (text, live) = match args.first() {
-                Some(Value::Native(NativeValue::StdIn)) => (vm.take_typed_input(), true),
+                Some(Value::Native(NativeValue::StdIn | NativeValue::ByteArrayInputStream(_))) => {
+                    let live = matches!(args.first(), Some(Value::Native(NativeValue::StdIn))) && !vm.has_given_input();
+                    (vm.stream_text(args.first()).unwrap_or_default(), live)
+                }
                 Some(Value::Native(NativeValue::StringReader(rc) | NativeValue::BufferedReader(rc))) => {
                     let mut st = rc.borrow_mut();
                     let rest = st.chars[st.pos..].iter().collect();

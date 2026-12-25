@@ -22,6 +22,7 @@ pub mod stdlib_lang_stream;
 pub mod stdlib_bigint;
 pub mod stdlib_math;
 pub mod stdlib_number_format;
+mod stdlib_output;
 pub mod stdlib_regex;
 pub mod stdlib_stream;
 mod fdlibm;

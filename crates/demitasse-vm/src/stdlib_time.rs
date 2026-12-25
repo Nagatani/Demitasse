@@ -86,6 +86,14 @@ pub(crate) fn dispatch_time(
             Some(Ok(Value::Null))
         }
         // `String.format(locale, format, …)` の書式に、地域の印を付ける
+        "Locale::$widths" => {
+            let (Some(widths), Some(format)) = (args.first(), args.get(1)) else { return None };
+            if matches!(format, Value::Null) {
+                return Some(Ok(Value::Null));
+            }
+            let mark = crate::vm::FORMAT_WIDTHS;
+            Some(Ok(Value::str(format!("{mark}{}{mark}{}", vm.format_value(widths), vm.format_value(format)))))
+        }
         "Locale::$format" => {
             let [locale, format] = args else { return None };
             let locale = if matches!(locale, Value::Null) { String::new() } else { vm.format_value(locale) };

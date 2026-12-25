@@ -1,4 +1,4 @@
-use crate::value::{ByteInState, NativeValue, StringReaderState, Value};
+use crate::value::{ByteInState, Fields, NativeValue, StringReaderState, Value};
 use crate::vm::{Vm, VmOutcome};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,197 +23,33 @@ pub(crate) fn dispatch_io(
             Some(Ok(Value::str("UTF-8".to_string())))
         }
 
-        // ===== StringReader =====
-        "StringReader::new" => {
-            let live = matches!(args.first(), Some(Value::Native(NativeValue::StdIn)));
-            let s = if live { vm.take_typed_input() } else { args.first().map(|v| vm.format_value(v)).unwrap_or_default() };
-            let st = StringReaderState {
-                chars: s.chars().collect(),
-                pos: 0,
-                live,
+        "StringReader::new" | "InputStreamReader::new" => {
+            let live = matches!(args.first(), Some(Value::Native(NativeValue::StdIn))) && !vm.has_given_input();
+            let text = match vm.stream_text(args.first()) {
+                Some(text) => text,
+                None => match args.first() {
+                    Some(Value::Str(s)) => s.to_string(),
+                    _ => return Some(vm.reject_null(&Value::Null, "Reader のコンストラクタ", line).map(|()| Value::Null)),
+                },
             };
-            Some(Ok(Value::Native(NativeValue::StringReader(Rc::new(RefCell::new(st))))))
+            let state = StringReaderState { chars: text.chars().collect(), pos: 0, live, mark: 0, closed: false };
+            Some(Ok(Value::Native(NativeValue::StringReader(Rc::new(RefCell::new(state))))))
         }
-        "StringReader::read" => {
-            if let Some(Value::Native(NativeValue::StringReader(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                if st.pos < st.chars.len() {
-                    let ch = st.chars[st.pos];
-                    st.pos += 1;
-                    return Some(Ok(Value::Int(ch as i32)));
-                }
+        "BufferedReader::new" => match args.first() {
+            Some(Value::Native(NativeValue::StringReader(rc) | NativeValue::BufferedReader(rc))) => {
+                Some(Ok(Value::Native(NativeValue::BufferedReader(rc.clone()))))
             }
-            Some(Ok(Value::Int(-1)))
-        }
-        "StringReader::close" => Some(Ok(Value::Null)),
-
-        // ===== BufferedReader =====
-        "BufferedReader::new" => {
-            let reader_rc = match args.first() {
-                Some(Value::Native(NativeValue::StringReader(rc))) => rc.clone(),
-                Some(Value::Str(s)) => Rc::new(RefCell::new(StringReaderState {
-                    chars: s.chars().collect(),
-                    pos: 0,
-                    live: false,
-                })),
-                _ => Rc::new(RefCell::new(StringReaderState {
-                    chars: Vec::new(),
-                    pos: 0,
-                    live: false,
-                })),
-            };
-            Some(Ok(Value::Native(NativeValue::BufferedReader(reader_rc))))
-        }
-        "BufferedReader::read" => {
-            if let Some(Value::Native(NativeValue::BufferedReader(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                if st.pos < st.chars.len() {
-                    let ch = st.chars[st.pos];
-                    st.pos += 1;
-                    return Some(Ok(Value::Int(ch as i32)));
-                }
-            }
-            Some(Ok(Value::Int(-1)))
-        }
-        "BufferedReader::readLine" => {
-            if let Some(Value::Native(NativeValue::BufferedReader(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                if st.pos >= st.chars.len() {
-                    return Some(Ok(Value::Null));
-                }
-                let mut out = String::new();
-                while st.pos < st.chars.len() {
-                    let ch = st.chars[st.pos];
-                    st.pos += 1;
-                    if ch == '\n' {
-                        break;
-                    }
-                    if ch == '\r' {
-                        if st.pos < st.chars.len() && st.chars[st.pos] == '\n' {
-                            st.pos += 1;
-                        }
-                        break;
-                    }
-                    out.push(ch);
-                }
-                return Some(Ok(Value::str(out)));
-            }
-            Some(Ok(Value::Null))
-        }
-        "BufferedReader::lines" => {
-            if let Some(Value::Native(NativeValue::BufferedReader(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                let mut lines = Vec::new();
-                while st.pos < st.chars.len() {
-                    let mut out = String::new();
-                    while st.pos < st.chars.len() {
-                        let ch = st.chars[st.pos];
-                        st.pos += 1;
-                        if ch == '\n' {
-                            break;
-                        }
-                        if ch == '\r' {
-                            if st.pos < st.chars.len() && st.chars[st.pos] == '\n' {
-                                st.pos += 1;
-                            }
-                            break;
-                        }
-                        out.push(ch);
-                    }
-                    lines.push(Value::str(out));
-                }
-                return Some(Ok(Value::Stream(lines)));
-            }
-            Some(Ok(Value::Stream(Vec::new())))
-        }
-        "BufferedReader::close" => Some(Ok(Value::Null)),
-
-        // ===== StringWriter =====
-        "StringWriter::new" => Some(Ok(Value::Native(NativeValue::StringWriter(Rc::new(
-            RefCell::new(String::new()),
-        ))))),
-        "StringWriter::write" => {
-            if let Some(Value::Native(NativeValue::StringWriter(rc))) = args.first() {
-                match args.get(1) {
-                    Some(Value::Int(ch)) => {
-                        if let Some(c) = char::from_u32(*ch as u32) {
-                            rc.borrow_mut().push(c);
-                        }
-                    }
-                    Some(other) => rc.borrow_mut().push_str(&vm.format_value(other)),
-                    None => {}
-                }
-            }
-            Some(Ok(Value::Null))
-        }
-        "StringWriter::append" => {
-            if let Some(Value::Native(NativeValue::StringWriter(rc))) = args.first() {
-                if let Some(other) = args.get(1) {
-                    rc.borrow_mut().push_str(&vm.format_value(other));
-                }
-                return Some(Ok(args[0].clone()));
-            }
-            Some(Ok(Value::Null))
-        }
-        "StringWriter::flush" | "StringWriter::close" => Some(Ok(Value::Null)),
-
-        // ===== PrintWriter =====
-        "PrintWriter::new" => {
-            let buf = match args.first() {
-                Some(Value::Native(NativeValue::StringWriter(rc))) => rc.clone(),
-                _ => Rc::new(RefCell::new(String::new())),
-            };
-            Some(Ok(Value::Native(NativeValue::PrintWriter(buf))))
-        }
-        "PrintWriter::toStdout" => {
-            let auto_flush = matches!(args.first(), Some(Value::Bool(true)));
-            Some(Ok(Value::Native(NativeValue::StdoutWriter { buffer: Default::default(), auto_flush })))
-        }
-        "PrintWriter::print" | "PrintWriter::println" | "PrintWriter::write" | "PrintWriter::printf"
-        | "PrintWriter::format" | "PrintWriter::flush" | "PrintWriter::close" => {
-            let method = &name["PrintWriter::".len()..];
-            let mut text = match (method, args.get(1)) {
-                ("printf" | "format", Some(format)) => {
-                    let format = vm.format_value(format);
-                    let values = match vm.printf_args(&args[2..], line) {
-                        Ok(values) => values,
-                        Err(o) => return Some(Err(o)),
-                    };
-                    match crate::vm::format_java_printf(&format, &values, &vm.locale, |v| vm.format_value(v)) {
-                        Ok(text) => text,
-                        Err((_, ex_type, message)) => {
-                            return Some(vm.raise_exception(ex_type, message, line).map_or(Ok(Value::Null), Err));
-                        }
-                    }
-                }
-                ("write", Some(Value::Int(unit))) => String::from_utf16_lossy(&[*unit as u16]),
-                (_, Some(v)) => vm.format_value(v),
-                _ => String::new(),
-            };
-            if method == "println" {
-                text.push('\n');
-            }
-            match args.first() {
-                Some(Value::Native(NativeValue::PrintWriter(buffer))) => buffer.borrow_mut().push_str(&text),
-                Some(Value::Native(NativeValue::StdoutWriter { buffer, auto_flush })) => {
-                    buffer.borrow_mut().push_str(&text);
-                    let flushes = matches!(method, "flush" | "close")
-                        || (*auto_flush && matches!(method, "println" | "printf" | "format"));
-                    if flushes {
-                        let text = std::mem::take(&mut *buffer.borrow_mut());
-                        if let Some(o) = vm.append_output(&text, false, line) {
-                            return Some(Err(o));
-                        }
-                    }
-                }
-                _ => {}
-            }
-            Some(Ok(args.first().cloned().unwrap_or(Value::Null)))
+            _ => Some(vm.reject_null(&Value::Null, "BufferedReader のコンストラクタ", line).map(|()| Value::Null)),
+        },
+        _ if ["Reader::", "StringReader::", "InputStreamReader::", "BufferedReader::"].iter().any(|p| name.starts_with(p)) => {
+            let Some(Value::Native(NativeValue::StringReader(rc) | NativeValue::BufferedReader(rc))) = args.first() else { return None };
+            let rc = rc.clone();
+            read_text(vm, name.rsplit("::").next().unwrap_or_default(), &rc, args, line)
         }
 
         // ===== ByteArrayInputStream =====
         "ByteArrayInputStream::new" => {
-            let bytes = match args.first() {
+            let bytes: Vec<u8> = match args.first() {
                 Some(Value::Array(rc)) => rc
                     .borrow()
                     .iter()
@@ -222,97 +58,174 @@ pub(crate) fn dispatch_io(
                 _ => Vec::new(),
             };
             Some(Ok(Value::Native(NativeValue::ByteArrayInputStream(Rc::new(
-                RefCell::new(ByteInState { bytes, pos: 0 }),
+                RefCell::new(ByteInState { bytes, pos: 0, mark: 0 }),
             )))))
         }
-        "ByteArrayInputStream::read" => {
-            if let Some(Value::Native(NativeValue::ByteArrayInputStream(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                if st.pos < st.bytes.len() {
-                    let b = st.bytes[st.pos];
-                    st.pos += 1;
-                    return Some(Ok(Value::Int(b as i32)));
-                }
-            }
-            Some(Ok(Value::Int(-1)))
+        _ if name.starts_with("ByteArrayInputStream::") || name.starts_with("InputStream::") => {
+            read_bytes(vm, name.rsplit("::").next().unwrap_or_default(), args, line)
         }
-        "ByteArrayInputStream::available" => {
-            if let Some(Value::Native(NativeValue::ByteArrayInputStream(rc))) = args.first() {
-                let st = rc.borrow();
-                return Some(Ok(Value::Int((st.bytes.len() - st.pos) as i32)));
-            }
-            Some(Ok(Value::Int(0)))
-        }
-        "ByteArrayInputStream::readAllBytes" => {
-            if let Some(Value::Native(NativeValue::ByteArrayInputStream(rc))) = args.first() {
-                let mut st = rc.borrow_mut();
-                let rest: Vec<Value> = st.bytes[st.pos..]
-                    .iter()
-                    .map(|&b| Value::Int(b as i8 as i32))
-                    .collect();
-                st.pos = st.bytes.len();
-                return Some(Ok(Value::new_array(rest)));
-            }
-            Some(Ok(Value::new_array(Vec::new())))
-        }
-        "ByteArrayInputStream::reset" => {
-            if let Some(Value::Native(NativeValue::ByteArrayInputStream(rc))) = args.first() {
-                rc.borrow_mut().pos = 0;
-            }
-            Some(Ok(Value::Null))
-        }
-        "ByteArrayInputStream::close" => Some(Ok(Value::Null)),
-
-        // ===== ByteArrayOutputStream =====
-        "ByteArrayOutputStream::new" => Some(Ok(Value::Native(NativeValue::ByteArrayOutputStream(
-            Rc::new(RefCell::new(Vec::new())),
-        )))),
-        "ByteArrayOutputStream::write" => {
-            if let Some(Value::Native(NativeValue::ByteArrayOutputStream(rc))) = args.first() {
-                match args.get(1) {
-                    Some(Value::Int(b)) => rc.borrow_mut().push(*b as u8),
-                    Some(Value::Array(arr)) => {
-                        let mut out = rc.borrow_mut();
-                        for el in arr.borrow().iter() {
-                            out.push(el.as_int().unwrap_or(0) as u8);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Some(Ok(Value::Null))
-        }
-        "ByteArrayOutputStream::toByteArray" => {
-            if let Some(Value::Native(NativeValue::ByteArrayOutputStream(rc))) = args.first() {
-                let vals: Vec<Value> = rc
-                    .borrow()
-                    .iter()
-                    .map(|&b| Value::Int(b as i8 as i32))
-                    .collect();
-                return Some(Ok(Value::new_array(vals)));
-            }
-            Some(Ok(Value::new_array(Vec::new())))
-        }
-        "ByteArrayOutputStream::size" => {
-            if let Some(Value::Native(NativeValue::ByteArrayOutputStream(rc))) = args.first() {
-                return Some(Ok(Value::Int(rc.borrow().len() as i32)));
-            }
-            Some(Ok(Value::Int(0)))
-        }
-        "ByteArrayOutputStream::reset" => {
-            if let Some(Value::Native(NativeValue::ByteArrayOutputStream(rc))) = args.first() {
-                rc.borrow_mut().clear();
-            }
-            Some(Ok(Value::Null))
-        }
-        "ByteArrayOutputStream::toString" => {
-            if let Some(Value::Native(NativeValue::ByteArrayOutputStream(rc))) = args.first() {
-                return Some(Ok(Value::str(String::from_utf8_lossy(&rc.borrow()).into_owned())));
-            }
-            Some(Ok(Value::str(String::new())))
-        }
-        "ByteArrayOutputStream::close" => Some(Ok(Value::Null)),
 
         _ => None,
     }
+}
+
+/// 1行を取り出す。入力の終わりなら `None`
+fn next_line(st: &mut StringReaderState) -> Option<String> {
+    if st.pos >= st.chars.len() {
+        return None;
+    }
+    let rest = &st.chars[st.pos..];
+    let len = rest.iter().position(|c| matches!(c, '\n' | '\r')).unwrap_or(rest.len());
+    let line = rest[..len].iter().collect();
+    let is_crlf = rest.get(len) == Some(&'\r') && rest.get(len + 1) == Some(&'\n');
+    st.pos = (st.pos + len + if is_crlf { 2 } else { 1 }).min(st.chars.len());
+    Some(line)
+}
+
+/// `read(array, off, len)` で読む範囲。配列からはみ出すなら `None`
+fn read_range(array: &Fields, args: &[Value]) -> Option<(usize, usize)> {
+    let size = array.borrow().len();
+    let int = |i: usize| args.get(i).and_then(Value::as_int);
+    let (off, len) = match int(2).zip(int(3)) {
+        Some((off, len)) => (usize::try_from(off).ok()?, usize::try_from(len).ok()?),
+        None => (0, size),
+    };
+    (off.checked_add(len)? <= size).then_some((off, len))
+}
+
+fn read_text(
+    vm: &mut Vm,
+    method: &str,
+    rc: &Rc<RefCell<StringReaderState>>,
+    args: &[Value],
+    line: u32,
+) -> Option<Result<Value, VmOutcome>> {
+    let mut st = rc.borrow_mut();
+    if st.closed && method != "close" {
+        drop(st);
+        let raised = if method == "lines" {
+            vm.raise_exception("UncheckedIOException", "java.io.IOException: Stream closed".to_string(), line)
+        } else {
+            vm.raise_exception("IOException", "Stream closed".to_string(), line)
+        };
+        return Some(raised.map_or(Ok(Value::Null), Err));
+    }
+    let left = st.chars.len() - st.pos;
+    Some(Ok(match method {
+        "read" => match args.get(1) {
+            Some(Value::Array(array)) => {
+                let Some((off, len)) = read_range(array, args) else { return Some(out_of_range(vm, line)) };
+                let count = len.min(left);
+                let mut items = array.borrow_mut();
+                for i in 0..count {
+                    items[off + i] = Value::Char(st.chars[st.pos + i] as u16);
+                }
+                st.pos += count;
+                Value::Int(if count == 0 && len > 0 { -1 } else { count as i32 })
+            }
+            Some(Value::Null) => {
+                drop(st);
+                return Some(vm.reject_null(&Value::Null, "read", line).map(|()| Value::Null));
+            }
+            _ if left == 0 => Value::Int(-1),
+            _ => {
+                st.pos += 1;
+                Value::Int(st.chars[st.pos - 1] as i32)
+            }
+        },
+        "readLine" => next_line(&mut st).map_or(Value::Null, Value::str),
+        "lines" => Value::Stream(std::iter::from_fn(|| next_line(&mut st).map(Value::str)).collect()),
+        "readAllLines" => Value::new_list(std::iter::from_fn(|| next_line(&mut st).map(Value::str)).collect()),
+        "readAllAsString" => {
+            let text: String = st.chars[st.pos..].iter().collect();
+            st.pos = st.chars.len();
+            Value::str(text)
+        }
+        "ready" => Value::Bool(left > 0 || !st.live),
+        "mark" => {
+            st.mark = st.pos;
+            Value::Null
+        }
+        "reset" => {
+            st.pos = st.mark;
+            Value::Null
+        }
+        "markSupported" => Value::Bool(true),
+        "skip" => {
+            let count = args.get(1).and_then(Value::as_long).unwrap_or(0).clamp(0, left as i64);
+            st.pos += count as usize;
+            Value::Long(count)
+        }
+        "close" => {
+            st.closed = true;
+            Value::Null
+        }
+        _ => return None,
+    }))
+}
+
+fn out_of_range(vm: &mut Vm, line: u32) -> Result<Value, VmOutcome> {
+    let shown = "読み込む範囲が、配列の長さを超えています（IndexOutOfBoundsException）".to_string();
+    vm.raise_exception_jdk("IndexOutOfBoundsException", None, shown, line).map_or(Ok(Value::Null), Err)
+}
+
+fn read_bytes(vm: &mut Vm, method: &str, args: &[Value], line: u32) -> Option<Result<Value, VmOutcome>> {
+    let signed = |bytes: Vec<u8>| Value::new_array(bytes.into_iter().map(|b| Value::Int(i32::from(b as i8))).collect());
+    let source = match args.first() {
+        Some(Value::Native(NativeValue::ByteArrayInputStream(rc))) => Some(rc.clone()),
+        Some(Value::Native(NativeValue::StdIn)) => None,
+        _ => return None,
+    };
+    let left = match &source {
+        Some(rc) => rc.borrow().bytes.len() - rc.borrow().pos,
+        None => vm.waiting_bytes(),
+    };
+    let take = |vm: &mut Vm, count: usize| -> Vec<u8> {
+        match &source {
+            Some(rc) => {
+                let mut st = rc.borrow_mut();
+                let start = st.pos;
+                st.pos += count.min(left);
+                st.bytes[start..st.pos].to_vec()
+            }
+            None => (0..count.min(left)).filter_map(|_| vm.read_stdin_byte()).collect(),
+        }
+    };
+    Some(Ok(match method {
+        "read" => match args.get(1) {
+            Some(Value::Array(array)) => {
+                let Some((off, len)) = read_range(array, args) else { return Some(out_of_range(vm, line)) };
+                let bytes = take(vm, len);
+                let mut items = array.borrow_mut();
+                for (i, b) in bytes.iter().enumerate() {
+                    items[off + i] = Value::Int(i32::from(*b as i8));
+                }
+                Value::Int(if bytes.is_empty() && len > 0 { -1 } else { bytes.len() as i32 })
+            }
+            Some(Value::Null) => return Some(vm.reject_null(&Value::Null, "read", line).map(|()| Value::Null)),
+            _ => Value::Int(take(vm, 1).first().map_or(-1, |&b| i32::from(b))),
+        },
+        "available" => Value::Int(left as i32),
+        "readAllBytes" => signed(take(vm, left)),
+        "readNBytes" => signed(take(vm, args.get(1).and_then(Value::as_int).unwrap_or(0).max(0) as usize)),
+        "skip" => {
+            let count = args.get(1).and_then(Value::as_long).unwrap_or(0).clamp(0, left as i64);
+            take(vm, count as usize);
+            Value::Long(count)
+        }
+        "mark" | "reset" => {
+            if let Some(rc) = &source {
+                let mut st = rc.borrow_mut();
+                if method == "mark" {
+                    st.mark = st.pos;
+                } else {
+                    st.pos = st.mark;
+                }
+            }
+            Value::Null
+        }
+        "markSupported" => Value::Bool(true),
+        "close" => Value::Null,
+        _ => return None,
+    }))
 }

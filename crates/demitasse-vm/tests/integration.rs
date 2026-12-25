@@ -4835,3 +4835,23 @@ fn errors_in_a_called_main_are_reported_once() {
     let errors = compile(src).unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:?}");
 }
+
+/// 1行ずつ入力を渡しても、文字コード付きの Reader や `System.in` をそのまま読むコードが動く（#245）
+#[test]
+fn streams_wait_for_interactive_input() {
+    let (output, outcome) = run_interactively(
+        "BufferedReader r = new BufferedReader(new InputStreamReader(System.in, \"UTF-8\"));
+         PrintWriter w = new PrintWriter(new BufferedWriter(new OutputStreamWriter(System.out)), true);
+         w.println(\"[\" + r.readLine() + \"]\"); w.println(\"[\" + r.readLine() + \"]\"); w.println(r.readLine());",
+        &[Some("日本"), Some("b"), None],
+    );
+    assert!(matches!(outcome, VmOutcome::Finished { .. }), "{outcome:?}");
+    assert_eq!(output, "[日本]\n[b]\nnull\n");
+
+    let (output, outcome) = run_interactively(
+        "InputStream in = System.in; int c; int sum = 0; while ((c = in.read()) != -1) { sum += c; } System.out.println(sum);",
+        &[Some("a"), Some("b"), None],
+    );
+    assert!(matches!(outcome, VmOutcome::Finished { .. }), "{outcome:?}");
+    assert_eq!(output, "215\n");
+}
