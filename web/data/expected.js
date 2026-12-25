@@ -40,6 +40,11 @@ export const EXPECTED = {
     "output": "   42|ab   |003.1|1,234,567\n",
     "error": ""
   },
+  "buffered-output": {
+    "status": "finished",
+    "output": "まとめて表示\n0A\n",
+    "error": ""
+  },
   "inherit": {
     "status": "finished",
     "output": "AB\n",

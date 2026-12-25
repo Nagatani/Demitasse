@@ -53,7 +53,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し。`LocalDateTime.plus(Duration)` のように日時にも足せる）, `withHour`・`truncatedTo`・`datesUntil` など, `DateTimeFormatter`, `ResolverStyle`, `TextStyle`, `DayOfWeek` / `Month`（`getDisplayName` は日本語と英語だけ）, `ChronoUnit`, `ChronoField`（`date.get(ChronoField.YEAR)` など）, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`（主な地域と、`+09:00` のような時差だけ）, `ZoneOffset`, `ZonedDateTime`（`of`・`now`・`format`・`getOffset`・`withZoneSameInstant`・`plusDays`・`isBefore`・`toInstant` など。`parse` と `withHour` などはできません） |
 | `java.text` | `DecimalFormat`, `NumberFormat`（通貨は日本・米国・英国など、円・ドル・ポンドの地域だけ。小数の桁数・桁区切り・丸め方の設定に対応。`parse` は非対応） |
-| `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
+| `java.io` / `java.nio.charset` | 標準入出力とメモリーの読み書き。入力は `BufferedReader`, `InputStreamReader`（文字コードの指定も可）, `StringReader`, `ByteArrayInputStream`、出力は `PrintWriter`, `BufferedWriter`, `OutputStreamWriter`, `StringWriter`, `PrintStream`, `BufferedOutputStream`, `ByteArrayOutputStream`。親の `Reader`・`Writer`・`InputStream`・`OutputStream` 型の変数にも入れられ、`System.setOut` も使える。`flush` や `close` を忘れると表示されない点も JDK と同じ, `StandardCharsets`, `Charset` |
 
 ---
 
@@ -62,7 +62,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 使うと、コンパイルエラーになります。
 
 - **スレッド・並行処理**: `Thread`（`Thread.sleep` を除く）, `ExecutorService`, `CompletableFuture`, `CopyOnWriteArrayList` など。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません（`strictfp` も、JDK 17 以降と同じく何もしません）
-- **ファイル・ネットワーク**: `File`, `Files`, `Path`, `FileReader`, `FileWriter`, `FileInputStream`, ソケット, HTTP 通信など
+- **ファイル・ネットワーク**: `File`, `Files`, `Path`, `FileReader`, `FileWriter`, `FileInputStream`, `BufferedInputStream`, `StreamTokenizer`, ソケット, HTTP 通信など
 - **GUI**: Swing, AWT, JavaFX
 - **リフレクション**: `java.lang.reflect.*`, `Class.forName`, アノテーションの実行時取得
 - **古いクラス**: `Date`, `Calendar`, `SimpleDateFormat`（`java.time` を使います）, `Enumeration`（`Iterator` を使います）
@@ -88,7 +88,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
-| `Short`・`Byte` の `getClass()` | リストの要素や `Object` 型の変数に入れた値では、`Integer` と表示します |
+| `Short`・`Byte` の `getClass()` と `%x`・`%o` | リストの要素や `Object` 型の変数に入れた値では、`Integer` として扱います（`String.format("%x", b)` のように、`byte`・`short` の変数を直接渡したときは JDK と同じです） |
 | 標準ライブラリの内部のクラスの `getClass()` | `Map.of(1, 2)` の `Map1` や `Collections.emptyList()` の `EmptyList` などは JDK と同じ名前です。イテレーター、`Map.entry`・`Map` の要素、`headMap` や `reversed` の結果、`Collections.synchronizedList` などは、`Iterator`・`Entry`・`TreeMap`・`ArrayList` のように、元の型の名前になります |
 | `NullPointerException` の `getMessage()` | `Cannot invoke "String.length()" because "<local1>" is null` のように、JDK と同じ文になります。ただし、`finally` の中の変数の番号や、使う機会の少ないクラスのメソッドでは、番号が違ったり、`because` より後ろがなかったりすることがあります |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |

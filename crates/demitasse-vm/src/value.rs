@@ -225,11 +225,15 @@ pub struct StringReaderState {
     pub pos: usize,
     /// 対話中の `System.in` から読むか。足りなくなったら、入力を待つ
     pub live: bool,
+    /// `mark()` で覚えた位置
+    pub mark: usize,
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct ByteInState {
     pub bytes: Vec<u8>,
+    pub mark: usize,
     pub pos: usize,
 }
 
@@ -364,8 +368,26 @@ pub struct PriorityQueueState {
 
 #[derive(Debug, Clone)]
 pub struct StringTokenizerState {
-    pub tokens: Vec<String>,
+    pub chars: Vec<char>,
     pub pos: usize,
+    pub delimiters: Vec<char>,
+    /// 区切り文字も、1文字のトークンとして返すか
+    pub returns_delimiters: bool,
+}
+
+impl StringTokenizerState {
+    /// 次のトークン。なければ `None`
+    pub fn next_token(&mut self) -> Option<String> {
+        let is_delimiter = |c: &char| self.delimiters.contains(c);
+        let skipped = self.chars[self.pos..].iter().take_while(|c| !self.returns_delimiters && is_delimiter(c)).count();
+        let start = self.pos + skipped;
+        let len = match self.chars.get(start)? {
+            c if is_delimiter(c) => 1,
+            _ => self.chars[start..].iter().take_while(|c| !is_delimiter(c)).count(),
+        };
+        self.pos = start + len;
+        Some(self.chars[start..self.pos].iter().collect())
+    }
 }
 
 /// `Map.Entry`
@@ -492,9 +514,8 @@ pub enum NativeValue {
     StringReader(Rc<RefCell<StringReaderState>>),
     BufferedReader(Rc<RefCell<StringReaderState>>),
     StringWriter(Rc<RefCell<String>>),
-    PrintWriter(Rc<RefCell<String>>),
-    /// `new PrintWriter(System.out)`。`flush()` か `close()` で、たまった文字を出力する
-    StdoutWriter { buffer: Rc<RefCell<String>>, auto_flush: bool },
+    /// `PrintWriter`・`PrintStream`・`BufferedWriter` など
+    Output(Rc<crate::stdlib_output::Output>),
     ByteArrayInputStream(Rc<RefCell<ByteInState>>),
     ByteArrayOutputStream(Rc<RefCell<Vec<u8>>>),
     Charset(String),
@@ -559,10 +580,11 @@ impl NativeValue {
             NativeValue::OptionalInt(_) => BuiltinClass::OptionalInt,
             NativeValue::OptionalLong(_) => BuiltinClass::OptionalLong,
             NativeValue::OptionalDouble(_) => BuiltinClass::OptionalDouble,
-            NativeValue::StringReader(_) | NativeValue::StdIn => BuiltinClass::StringReader,
+            NativeValue::StdIn => BuiltinClass::InputStream,
+            NativeValue::StringReader(_) => BuiltinClass::StringReader,
             NativeValue::BufferedReader(_) => BuiltinClass::BufferedReader,
             NativeValue::StringWriter(_) => BuiltinClass::StringWriter,
-            NativeValue::PrintWriter(_) | NativeValue::StdoutWriter { .. } => BuiltinClass::PrintWriter,
+            NativeValue::Output(o) => o.class,
             NativeValue::ByteArrayInputStream(_) => BuiltinClass::ByteArrayInputStream,
             NativeValue::ByteArrayOutputStream(_) => BuiltinClass::ByteArrayOutputStream,
             NativeValue::Charset(_) => BuiltinClass::Charset,
@@ -678,8 +700,7 @@ impl NativeValue {
             NativeValue::StdIn => "java.io.BufferedInputStream".to_string(),
             NativeValue::BufferedReader(_) => "java.io.BufferedReader".to_string(),
             NativeValue::StringWriter(rc) => rc.borrow().clone(),
-            NativeValue::PrintWriter(rc) => rc.borrow().clone(),
-            NativeValue::StdoutWriter { .. } => "java.io.PrintWriter".to_string(),
+            NativeValue::Output(o) => format!("java.io.{}@{:x}", o.class.display_name(), identity_hash(o)),
             NativeValue::ByteArrayInputStream(_) => "java.io.ByteArrayInputStream".to_string(),
             NativeValue::ByteArrayOutputStream(rc) => String::from_utf8_lossy(&rc.borrow()).into_owned(),
             NativeValue::Charset(s) => s.clone(),
@@ -712,6 +733,7 @@ impl NativeValue {
             (NativeValue::Random(a), NativeValue::Random(b)) => Rc::ptr_eq(a, b),
             (NativeValue::Uuid(a), NativeValue::Uuid(b)) => a == b,
             (NativeValue::StringJoiner(a), NativeValue::StringJoiner(b)) => Rc::ptr_eq(a, b),
+            (NativeValue::Output(a), NativeValue::Output(b)) => Rc::ptr_eq(a, b),
             (
                 NativeValue::BigDecimal { digits: d1, scale: s1, negative: n1 },
                 NativeValue::BigDecimal { digits: d2, scale: s2, negative: n2 },

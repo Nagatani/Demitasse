@@ -5,6 +5,37 @@
 
 const JDK_TYPES: &str = include_str!("jdk_types.txt");
 
+/// よく使うパッケージの型の、static メンバー。`@パッケージ` の後に、`型 メンバー …` が並ぶ。メソッドは `(` で終わる。
+/// `*` は、一覧を省いた型
+const JDK_STATIC: &str = include_str!("jdk_static.txt");
+
+/// `package` の `ty`（`Map` や `Map.Entry`）の static メンバー。パッケージの一覧がなければ `None`
+fn static_members(package: &str, ty: &str) -> Option<&'static str> {
+    let mut lines = JDK_STATIC.lines().skip_while(|l| l.strip_prefix('@') != Some(package));
+    lines.next()?;
+    let types = lines.take_while(|l| !l.starts_with('@'));
+    let found = types.filter_map(|l| l.split_once(' ')).find(|(name, _)| *name == ty);
+    Some(found.map_or("", |f| f.1))
+}
+
+/// `import static 型.*;` で使える名前か。`class` は、パッケージ名のない型の名前
+pub(crate) fn has_static_member(class: &str, name: &str, is_call: bool) -> bool {
+    let types = JDK_STATIC.lines().filter_map(|l| l.split_once(' ')).filter(|(ty, _)| ty.rsplit('.').next() == Some(class));
+    types.flat_map(|(_, members)| members.split(' ')).any(|m| match m.strip_suffix('(') {
+        Some(method) => is_call && method == name,
+        None => !is_call && m == name,
+    })
+}
+
+/// 型の後ろに書いた、static メンバーや入れ子の型の名前の誤り
+fn member_error(package: &str, ty: &str, is_static: bool) -> Option<String> {
+    let (owner, member) = ty.rsplit_once('.')?;
+    let members = static_members(package, owner)?;
+    let is_known = members.split(' ').any(|m| m == "*" || m.strip_suffix('(').unwrap_or(m) == member);
+    let kind = if is_static { "static メンバー" } else { "型" };
+    (!is_known).then(|| format!("'{owner}' に、{kind} '{member}' は存在しません"))
+}
+
 fn packages() -> impl Iterator<Item = (&'static str, &'static str)> {
     JDK_TYPES.lines().map(|l| l.split_once(' ').unwrap_or((l, "")))
 }
@@ -36,7 +67,8 @@ pub(crate) fn import_error(path: &str, is_static: bool) -> Option<String> {
     };
     let ty = rest.split('.').next().unwrap_or_default();
     if types.split(' ').any(|t| t == ty) {
-        return None;
+        let full = path.strip_prefix(package).and_then(|r| r.strip_prefix('.')).unwrap_or(rest);
+        return member_error(package, full.strip_suffix(".*").unwrap_or(full), is_static && !is_star);
     }
     if types.is_empty() {
         // 型の名前を並べていないパッケージでは、小文字で始まる名前（パッケージの書き間違い）だけを調べる

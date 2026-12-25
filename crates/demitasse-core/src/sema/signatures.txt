@@ -19,17 +19,20 @@
 .ceilMod i,i|j,i|j,j
 .clamp d,d,d|f,f,f|j,i,i|j,j,j
 .cos d
+.decrementExact i|j
 .exp d
 .floor d
 .floorDiv i,i|j,i|j,j
 .floorMod i,i|j,i|j,j
 .fma d,d,d|f,f,f
 .hypot d,d
+.incrementExact i|j
 .log d
 .log10 d
 .max d,d|f,f|i,i|j,j
 .min d,d|f,f|i,i|j,j
 .multiplyExact i,i|j,i|j,j
+.negateExact i|j
 .pow d,d
 .random
 .rint d
@@ -37,6 +40,7 @@
 .signum d|f
 .sin d
 .sqrt d
+.subtractExact i,i|j,j
 .tan d
 .toDegrees d
 .toIntExact j
@@ -1190,6 +1194,8 @@
 .new |S|S,T|T
 @FileNotFoundException
 .new |S
+@UnsupportedEncodingException
+.new |S
 @EOFException
 .new |S
 @ArithmeticException
@@ -1285,6 +1291,7 @@
 #toLanguageTag
 #toString
 .$format Locale,S
+.$widths S,S
 .forLanguageTag S
 .getDefault
 .of S|S,S
@@ -1329,9 +1336,69 @@
 #flags
 @StringTokenizer
 .new S|S,S|S,S,z
+#nextToken |S
+#hasMoreTokens
+#countTokens
 @StringReader
 .new S
+@InputStreamReader
+.new InputStream|InputStream,S|InputStream,Charset
 @BufferedReader
-.new R|R,i
+.new Reader|Reader,i
+#read |A|A,i,i
+#skip j
+#mark i
+#transferTo Writer
+@Reader
+#read |A|A,i,i
+#skip j
+#mark i
+#transferTo Writer
+@InputStream
+#read |A|A,i,i
+#skip j
+#mark i
+#readNBytes i|A,i,i
+#transferTo OutputStream
+@ByteArrayInputStream
+.new A|A,i,i
+@StringWriter
+.new |i
+#write i|S|A|A,i,i|S,i,i
+#append c|Q|Q,i,i
+@Writer
+#write i|S|A|A,i,i|S,i,i
+#append c|Q|Q,i,i
+@PrintWriter
+.new Writer|Writer,z|OutputStream|OutputStream,z|OutputStream,z,Charset
+#write i|S|A|A,i,i|S,i,i
+#append c|Q|Q,i,i
+#print *
+#println |*
+@BufferedWriter
+.new Writer|Writer,i
+#write i|S|A|A,i,i|S,i,i
+#append c|Q|Q,i,i
+#newLine
+@OutputStreamWriter
+.new OutputStream|OutputStream,S|OutputStream,Charset
+#write i|S|A|A,i,i|S,i,i
+#append c|Q|Q,i,i
+@PrintStream
+.new OutputStream|OutputStream,z|OutputStream,z,S|OutputStream,z,Charset
+#write i|A|A,i,i
+#append c|Q|Q,i,i
+#print *
+#println |*
+@OutputStream
+#write i|A|A,i,i
+@BufferedOutputStream
+.new OutputStream|OutputStream,i
+#write i|A|A,i,i
+@ByteArrayOutputStream
+.new |i
+#write i|A|A,i,i
+#writeTo OutputStream
+#toString |S|Charset
 @BitSet
 .new |i

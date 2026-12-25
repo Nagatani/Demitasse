@@ -108,17 +108,8 @@ pub(crate) fn dispatch_bigint(
         }
         "toString" => {
             let radix = Some(int_arg() as u32).filter(|r| (2..=36).contains(r)).unwrap_or(10);
-            let mut n = a;
-            let mut out = Vec::new();
-            while !is_zero(&n) {
-                out.push(char::from_digit(div_small(&mut n, radix), radix).unwrap_or('0'));
-            }
-            if out.is_empty() {
-                out.push('0');
-            } else if negative {
-                out.push('-');
-            }
-            Value::str(out.into_iter().rev().collect::<String>())
+            let sign = if negative && !is_zero(&a) { "-" } else { "" };
+            Value::str(format!("{sign}{}", radix_digits(a, radix)))
         }
         _ => return None,
     };
@@ -131,6 +122,22 @@ pub(crate) fn from_bytes(bytes: &[i32]) -> Value {
     let word = |chunk: &[i32]| (0..4).rev().fold(0, |w, i| w << 8 | chunk.get(i).map_or(fill, |b| *b as u32 & 0xff));
     let reversed: Vec<i32> = bytes.iter().rev().copied().collect();
     from_complement(reversed.chunks(4).map(word).collect())
+}
+
+/// 10進の数字の列を、`radix` 進にする
+pub(crate) fn to_radix(digits: &str, radix: u32) -> String {
+    radix_digits(to_words(digits), radix)
+}
+
+fn radix_digits(mut n: Vec<u32>, radix: u32) -> String {
+    let mut out = Vec::new();
+    while !is_zero(&n) {
+        out.push(char::from_digit(div_small(&mut n, radix), radix).unwrap_or('0'));
+    }
+    if out.is_empty() {
+        out.push('0');
+    }
+    out.into_iter().rev().collect()
 }
 
 fn big(words: Vec<u32>, negative: bool) -> Value {

@@ -108,6 +108,26 @@ void main() {
 }
 `,
       },
+      {
+        id: "buffered-output",
+        status: "ok",
+        title: "BufferedWriter / PrintWriter",
+        code: String.raw`import java.io.*;
+
+void main() throws IOException {
+    BufferedWriter out = new BufferedWriter(new OutputStreamWriter(System.out));
+    out.write("まとめて表示");
+    out.newLine();
+    out.flush();
+
+    StringWriter text = new StringWriter();
+    try (PrintWriter w = new PrintWriter(text)) {
+        w.printf("%02X", 10);
+    }
+    IO.println(text);
+}
+`,
+      },
     ],
   },
   {

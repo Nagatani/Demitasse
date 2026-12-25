@@ -77,6 +77,15 @@ pub enum BuiltinClass {
     OptionalDouble,
     Class,
     StringReader,
+    InputStreamReader,
+    Reader,
+    InputStream,
+    Writer,
+    OutputStream,
+    BufferedWriter,
+    OutputStreamWriter,
+    PrintStream,
+    BufferedOutputStream,
     StringWriter,
     PrintWriter,
     BufferedReader,
@@ -133,7 +142,16 @@ impl BuiltinClass {
             "OptionalLong" => Some(Self::OptionalLong),
             "Class" => Some(Self::Class),
             "OptionalDouble" => Some(Self::OptionalDouble),
-            "StringReader" | "InputStreamReader" => Some(Self::StringReader),
+            "StringReader" => Some(Self::StringReader),
+            "InputStreamReader" => Some(Self::InputStreamReader),
+            "Reader" => Some(Self::Reader),
+            "InputStream" => Some(Self::InputStream),
+            "Writer" => Some(Self::Writer),
+            "OutputStream" => Some(Self::OutputStream),
+            "BufferedWriter" => Some(Self::BufferedWriter),
+            "OutputStreamWriter" => Some(Self::OutputStreamWriter),
+            "PrintStream" => Some(Self::PrintStream),
+            "BufferedOutputStream" => Some(Self::BufferedOutputStream),
             "StringWriter" => Some(Self::StringWriter),
             "PrintWriter" => Some(Self::PrintWriter),
             "BufferedReader" => Some(Self::BufferedReader),
@@ -154,6 +172,19 @@ impl BuiltinClass {
             "StringTokenizer" => Some(Self::StringTokenizer),
             _ => None,
         }
+    }
+
+    /// 標準ライブラリの中での親クラス。Demitasse が扱うものだけ
+    pub fn parent(self) -> Option<Self> {
+        Some(match self {
+            Self::StringReader | Self::InputStreamReader | Self::BufferedReader => Self::Reader,
+            Self::StringWriter | Self::PrintWriter | Self::BufferedWriter | Self::OutputStreamWriter => Self::Writer,
+            Self::ByteArrayInputStream => Self::InputStream,
+            Self::ByteArrayOutputStream | Self::PrintStream | Self::BufferedOutputStream => Self::OutputStream,
+            Self::ZoneOffset => Self::ZoneId,
+            Self::DecimalFormat => Self::NumberFormat,
+            _ => return None,
+        })
     }
 
     pub fn display_name(self) -> &'static str {
@@ -192,6 +223,15 @@ impl BuiltinClass {
             Self::Class => "Class",
             Self::OptionalDouble => "OptionalDouble",
             Self::StringReader => "StringReader",
+            Self::InputStreamReader => "InputStreamReader",
+            Self::Reader => "Reader",
+            Self::InputStream => "InputStream",
+            Self::Writer => "Writer",
+            Self::OutputStream => "OutputStream",
+            Self::BufferedWriter => "BufferedWriter",
+            Self::OutputStreamWriter => "OutputStreamWriter",
+            Self::PrintStream => "PrintStream",
+            Self::BufferedOutputStream => "BufferedOutputStream",
             Self::StringWriter => "StringWriter",
             Self::PrintWriter => "PrintWriter",
             Self::BufferedReader => "BufferedReader",
@@ -560,9 +600,7 @@ impl Type {
                 | (Type::Null, Type::Supplier(_))
                 | (Type::Null, Type::Comparator(_))
                 | (Type::Null, Type::Runnable)
-                | (Type::Builtin(BuiltinClass::ZoneOffset), Type::Builtin(BuiltinClass::ZoneId))
-                | (Type::Builtin(BuiltinClass::DecimalFormat), Type::Builtin(BuiltinClass::NumberFormat))
-        )
+        ) || matches!((self, target), (Type::Builtin(a), Type::Builtin(b)) if a.parent() == Some(b))
     }
 
     pub fn display_name(self) -> String {
@@ -667,7 +705,8 @@ pub fn qualified_name(simple: &str) -> String {
         | "Number" | "StringBuilder" | "Class" | "Runnable" | "Comparable" | "Iterable" | "CharSequence" => "java.lang",
         "Function" | "BiFunction" | "Predicate" | "BiPredicate" | "Consumer" | "BiConsumer" | "Supplier"
         | "UnaryOperator" | "BinaryOperator" => "java.util.function",
-        "StringReader" | "StringWriter" | "PrintWriter" | "BufferedReader" => "java.io",
+        "StringReader" | "StringWriter" | "PrintWriter" | "BufferedReader" | "InputStreamReader" | "Reader" | "InputStream" | "Writer" | "OutputStream" | "BufferedWriter" | "OutputStreamWriter" | "PrintStream" | "BufferedOutputStream"
+        | "ByteArrayInputStream" | "ByteArrayOutputStream" => "java.io",
         _ => match crate::exceptions::index_of(simple) {
             Some(i) => crate::exceptions::BUILTIN_EXCEPTIONS[i].package,
             None => "java.util",

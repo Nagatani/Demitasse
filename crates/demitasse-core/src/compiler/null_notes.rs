@@ -6,7 +6,7 @@
 use super::Compiler;
 use crate::bytecode::{BuiltinId, ClassMeta, NullNote, LIBRARY_CALL, LIBRARY_CALL_END};
 use crate::sema::{TypedExpr, TypedExprKind, TypedFunction, TypedProgram, TypedStmt, TypedStmtKind};
-use crate::types::{qualified_name, ElemType, Type};
+use crate::types::{qualified_name, BuiltinClass, ElemType, Type};
 use std::collections::HashMap;
 
 /// 説明の中の式を、いくつまでたどるか（JDK と同じ）
@@ -250,7 +250,10 @@ impl Compiler {
                     "String" | "StringBuilder" | "StringBuffer" | "List" | "Deque" | "Queue" | "Stack" | "ArrayDeque" | "LinkedList"
                         | "Set" | "Map" | "Map.Entry" | "Iterator" | "Optional" | "Scanner" | "Collection" | "PriorityQueue" | "Object"
                 );
-                if !is_instance {
+                let is_stream = BuiltinClass::from_name(class).is_some_and(|c| c.parent().or(Some(c)).is_some_and(|p| {
+                    matches!(p, BuiltinClass::Reader | BuiltinClass::Writer | BuiltinClass::InputStream | BuiltinClass::OutputStream)
+                }));
+                if !is_instance && !(is_stream && method != "new") {
                     return None;
                 }
                 let (receiver, rest) = args.split_first()?;

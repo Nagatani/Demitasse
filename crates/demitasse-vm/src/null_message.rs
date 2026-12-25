@@ -113,6 +113,27 @@ const METHODS: &[(&str, &str)] = &[
          skip(String) toString() tokens() useDelimiter(String) useLocale(%u.Locale) useRadix(int)",
     ),
     (
+        "Writer StringWriter PrintWriter BufferedWriter OutputStreamWriter PrintStream",
+        "append(char) append(%l.CharSequence) append(%l.CharSequence,int,int) checkError() close() flush() \
+         format(String,Object[]) getBuffer() newLine() print(Object) print(String) print(boolean) print(char) print(char[]) \
+         print(double) print(float) print(int) print(long) printf(String,Object[]) println() println(Object) println(String) \
+         println(boolean) println(char) println(char[]) println(double) println(float) println(int) println(long) \
+         write(String) write(String,int,int) write(char[]) write(char[],int,int) write(int)",
+    ),
+    (
+        "OutputStream BufferedOutputStream ByteArrayOutputStream",
+        "close() flush() reset() size() toByteArray() write(byte[]) write(byte[],int,int) write(int)",
+    ),
+    (
+        "Reader StringReader InputStreamReader BufferedReader",
+        "close() lines() mark(int) read() read(char[]) read(char[],int,int) readAllAsString() readAllLines() readLine() \
+         ready() reset() skip(long)",
+    ),
+    (
+        "InputStream ByteArrayInputStream",
+        "available() close() mark(int) read() read(byte[]) read(byte[],int,int) readAllBytes() readNBytes(int) reset() skip(long)",
+    ),
+    (
         "Integer Long Double Float Boolean Character",
         "booleanValue() byteValue() charValue() doubleValue() equals(Object) floatValue() hashCode() intValue() \
          isInfinite() isNaN() longValue() shortValue() toString()",

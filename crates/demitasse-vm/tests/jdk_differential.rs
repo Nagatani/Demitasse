@@ -31158,6 +31158,788 @@ try { System.out.printf("a%db%-d%n", 1, 2);
 "###,
         expected_output: "%.2d => IllegalFormatPrecisionException: 2\n%-d => MissingFormatWidthException: %-d\n%05s => FormatFlagsConversionMismatchException: Conversion = s, Flags = 0\n%,s => FormatFlagsConversionMismatchException: Conversion = s, Flags = ,\n%+s => FormatFlagsConversionMismatchException: Conversion = s, Flags = +\n%#s => FormatFlagsConversionMismatchException: Conversion = s, Flags = #\n%05d => 01234\n%0d => MissingFormatWidthException: %0d\n%-05d => IllegalFormatFlagsException: Flags = '-0'\n%+ d => IllegalFormatFlagsException: Flags = '+ '\n%#d => FormatFlagsConversionMismatchException: Conversion = d, Flags = #\n%,x => FormatFlagsConversionMismatchException: Conversion = x, Flags = ,\n%+x => FormatFlagsConversionMismatchException: Conversion = x, Flags = +\n%(o => FormatFlagsConversionMismatchException: Conversion = o, Flags = (\n%,e => FormatFlagsConversionMismatchException: Conversion = e, Flags = ,\n%#g => FormatFlagsConversionMismatchException: Conversion = g, Flags = #\n%.1c => IllegalFormatPrecisionException: 1\n%5% =>     %\n%-5%| => %    |\n%-% => MissingFormatWidthException: %-%\n%5n => IllegalFormatWidthException: 5\n%-n => IllegalFormatFlagsException: Flags = '-'\n%--5d => DuplicateFormatFlagsException: Flags = '-'\n%0$d => IllegalFormatArgumentIndexException: Illegal format argument index = 0\n%5 => UnknownFormatConversionException: Conversion = '5'\n%.d => UnknownFormatConversionException: Conversion = '.'\n%q => UnknownFormatConversionException: Conversion = 'q'\n% => UnknownFormatConversionException: Conversion = '%'\n%tq => UnknownFormatConversionException: Conversion = 'tq'\n%-tY => MissingFormatWidthException: %-tY\n%.3tY => IllegalFormatPrecisionException: 3\n%99999999999d => IllegalFormatWidthException: -2147483648\n%-S => MissingFormatWidthException: %-S\n%+ X => IllegalFormatFlagsException: Flags = '^+ '\n%,B => FormatFlagsConversionMismatchException: Conversion = b, Flags = ,\n%d %d => MissingFormatArgumentException: Format specifier '%d'\n%s %-s => MissingFormatWidthException: %-s\n%1$-d => MissingFormatWidthException: %-1$d\n%<s => MissingFormatArgumentException: Format specifier '%<s'\n[1,234.50][tr][false ][(1,234.50)]\n%-d\n",
     },
+    PositiveCase {
+        name: "issue244_hex_padding",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+for (int v : new int[]{10, 9, 0x9f, 171, 0xBEEF, 0}) System.out.printf("%02X %04x %08X %016x%n", v, v, v, (long) v);
+IO.println("#%02X%02X%02X".formatted(255, 10, 0));
+IO.println(String.format("%016x", 0xABCDL));
+IO.println(String.format("%05.1f|%08d|%08.3f", Double.NaN, -5, Double.POSITIVE_INFINITY));
+
+}
+"###,
+        expected_output: "0A 000a 0000000A 000000000000000a\n09 0009 00000009 0000000000000009\n9F 009f 0000009F 000000000000009f\nAB 00ab 000000AB 00000000000000ab\nBEEF beef 0000BEEF 000000000000beef\n00 0000 00000000 0000000000000000\n#FF0A00\n000000000000abcd\n  NaN|-0000005|Infinity\n",
+    },
+    PositiveCase {
+        name: "issue244_big_integer_hex",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+BigInteger v = new BigInteger("-255");
+System.out.printf("[%x][%08x][%+x][%(x][%#o][%-8x|][%#010X]%n", v, v, v.negate(), v, v, v, v.negate());
+System.out.printf("[%a][%A][%20a][%020a][%+a]%n", 1.0, 0.1, -3.5, 2.5, 1e-310);
+
+}
+"###,
+        expected_output: "[-ff][-00000ff][+ff][(ff)][-0377][-ff     |][0X000000FF]\n[0x1.0p0][0X1.999999999999AP-4][            -0x1.cp1][0x00000000000001.4p1][+0x0.012688b70e62bp-1022]\n",
+    },
+    PositiveCase {
+        name: "issue244_padded_formats",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+IO.println(String.format("%h %h %H", "abc", null, 255));
+IO.println(String.format("[%(8.2f][%(08.2f][%(,d][%(010d]", -3.14159, -3.14159, -12345, -42));
+IO.println(String.format("[% 08d][%+,10d]", 42, 1234));
+
+}
+"###,
+        expected_output: "17862 null FF\n[  (3.14)][(003.14)][(12,345)][(00000042)]\n[ 0000042][    +1,234]\n",
+    },
+    PositiveCase {
+        name: "issue245_reader_charset",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() throws IOException { Charset utf8 = StandardCharsets.UTF_8;
+List<Reader> readers = List.of(new InputStreamReader(System.in), new InputStreamReader(System.in, utf8), new InputStreamReader(System.in, "UTF-8"), new InputStreamReader(System.in, Charset.forName("UTF-8")), new BufferedReader(new InputStreamReader(System.in, Charset.defaultCharset())));
+IO.println(readers.size());
+InputStream in = new ByteArrayInputStream("日本\nb".getBytes(utf8));
+BufferedReader r = new BufferedReader(new InputStreamReader(in, utf8));
+String line;
+while ((line = r.readLine()) != null) { IO.println("[" + line + "]");
+} }
+"###,
+        expected_output: "5\n[日本]\n[b]\n",
+    },
+    PositiveCase {
+        name: "issue245_readers",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void dump(Reader r) throws IOException { int c;
+while ((c = r.read()) != -1) { IO.print((char) c);
+} IO.println();
+} void main() throws Exception { dump(new StringReader("abc"));
+dump(new BufferedReader(new StringReader("de")));
+dump(new InputStreamReader(new ByteArrayInputStream("日本".getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8));
+}
+"###,
+        expected_output: "abc\nde\n日本\n",
+    },
+    PositiveCase {
+        name: "issue245_buffered_reader",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+BufferedReader r = new BufferedReader(new StringReader("a\r\nb\rc\n\nd"));
+IO.println(r.lines().toList());
+r = new BufferedReader(new StringReader("x\ny"));
+r.close();
+try { r.readLine();
+} catch (IOException e) { IO.println(e.getMessage());
+} IO.println(new BufferedReader(new StringReader("1\n2")).readAllLines());
+IO.println(new StringReader("1\n2").readAllAsString());
+
+}
+"###,
+        expected_output: "[a, b, c, , d]\nStream closed\n[1, 2]\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue245_charset_name",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { try { InputStreamReader r = new InputStreamReader(System.in, "UTF-8");
+IO.println(1);
+} catch (UnsupportedEncodingException e) { IO.println(e);
+} }
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue245_own_reader_and_writer",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+class Reader { String name = "me";
+void read() { IO.println(name);
+} } class Writer { int n;
+Writer(int n) { this.n = n;
+} void write(String s) { IO.println(s + n);
+} } void main() { new Reader().read();
+new Writer(3).write("a");
+Reader r = new Reader();
+r.name = "b";
+r.read();
+}
+"###,
+        expected_output: "me\na3\nb\n",
+    },
+    PositiveCase {
+        name: "issue246_tokenizer_delimiters",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+StringTokenizer t = new StringTokenizer("1+2*3", "+*", true);
+while (t.hasMoreTokens()) IO.print(t.nextToken() + " ");
+IO.println();
+
+}
+"###,
+        expected_output: "1 + 2 * 3 \n",
+    },
+    PositiveCase {
+        name: "issue246_tokenizer_calculator",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+StringTokenizer t = new StringTokenizer("3 + 4 * (2 - 1)", "+-*/() ", true);
+List<String> l = new ArrayList<>();
+while (t.hasMoreTokens()) { String s = t.nextToken().trim();
+if (!s.isEmpty()) { l.add(s);
+} } IO.println(l);
+
+}
+"###,
+        expected_output: "[3, +, 4, *, (, 2, -, 1, )]\n",
+    },
+    PositiveCase {
+        name: "issue246_byte_hex",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+byte b = (byte) 200;
+short s = -1;
+Byte w = (byte) -1;
+IO.println(String.format("%02X %o %x %x %02x", b, (byte) 200, s, w, b & 0xff));
+
+}
+"###,
+        expected_output: "C8 310 ffff ff c8\n",
+    },
+    PositiveCase {
+        name: "issue246_narrow_formats",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+byte b = (byte) 200;
+IO.println(String.format("%02X %o %x %d %s", b, (byte) 200, (short) -1, b, b));
+Byte w = (byte) -1;
+IO.println(String.format("%x", w));
+IO.println(String.format(Locale.US, "%x %tY", b, LocalDate.of(2025, 1, 1)));
+System.out.printf("%2$x %1$x%n", b, 255);
+System.err.printf("%x", b);
+IO.println(String.format("%x %<x", b));
+byte[] bs = "é".getBytes(StandardCharsets.UTF_8);
+IO.println(String.format("%x%x", bs[0], bs[1]));
+IO.println("%X".formatted("é".getBytes(StandardCharsets.UTF_8)[0]));
+
+}
+"###,
+        expected_output: "C8 310 ffff -56 -56\nff\nc8 2025\nff c8\nc8 c8\nc3a9\nC3\n",
+    },
+    PositiveCase {
+        name: "issue246_narrow_for_each",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+byte[] a = {100, 50};
+for (byte b : a) { b += 100;
+IO.print(b + " ");
+b++;
+IO.print(b + " ");
+} for (short s : new short[]{32767}) { s++;
+IO.println(s);
+} for (var b : a) { b += 100;
+IO.print(b + String.format("%x ", b));
+} for (int i : a) { i += 100;
+IO.print(i + " ");
+} for (char c : "az".toCharArray()) { c++;
+IO.print(c);
+} IO.println();
+
+}
+"###,
+        expected_output: "-56 -55 -106 -105 -32768\n-56c8 -10696 200 150 b{\n",
+    },
+    PositiveCase {
+        name: "issue246_cast_to_int",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+for (int i : new byte[]{1, -1}) { IO.println(String.format("%x", i));
+byte b = (byte) i;
+IO.println((int) b + 1);
+long l = (int) b;
+IO.println(l);
+double d = (int) b;
+IO.println(d);
+char c = (char) (int) b;
+IO.println((int) c);
+}
+}
+"###,
+        expected_output: "1\n2\n1\n1.0\n1\nffffffff\n0\n-1\n-1.0\n65535\n",
+    },
+    PositiveCase {
+        name: "issue246_cast_constant",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+final byte B = 5;
+byte c = (int) B;
+IO.println(c);
+switch ((int) c) { case 5 -> IO.println("five");
+default -> IO.println("x");
+} int[] a = new int[(int) c];
+IO.println(a.length + a[(int) c - 1]);
+
+}
+"###,
+        expected_output: "5\nfive\n5\n",
+    },
+    PositiveCase {
+        name: "issue247_buffered_writer",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+BufferedWriter w = new BufferedWriter(new OutputStreamWriter(System.out));
+w.write("a");
+w.newLine();
+w.write(65);
+w.write("hello", 1, 3);
+w.write(new char[]{'x', 'y'});
+w.append("z").append('c');
+w.newLine();
+System.out.println("first");
+w.flush();
+
+}
+"###,
+        expected_output: "first\na\nAellxyzc\n",
+    },
+    PositiveCase {
+        name: "issue247_print_stream",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+PrintWriter w = new PrintWriter(new BufferedWriter(new OutputStreamWriter(System.out)), true);
+w.println("a");
+w.print("lost?");
+w.printf("%d%n", 5);
+w.print("lost");
+PrintStream o = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+o.println("日本語");
+o.print("x");
+o.println();
+
+}
+"###,
+        expected_output: "a\nlost?5\n日本語\nx\n",
+    },
+    PositiveCase {
+        name: "issue247_closed_output",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+try (BufferedWriter w = new BufferedWriter(new OutputStreamWriter(System.out))) { w.write("in try");
+w.newLine();
+} catch (IOException e) { IO.println(e);
+} IO.println("not shown");
+
+}
+"###,
+        expected_output: "in try\n",
+    },
+    PositiveCase {
+        name: "issue247_flush_and_close",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+StringWriter sw = new StringWriter();
+BufferedWriter w = new BufferedWriter(sw);
+w.write("abc");
+IO.println("[" + sw + "]");
+w.flush();
+IO.println("[" + sw + "]");
+w.close();
+try { w.write("x");
+} catch (IOException e) { IO.println(e.getMessage());
+} w.close();
+
+}
+"###,
+        expected_output: "[]\n[abc]\nStream closed\n",
+    },
+    PositiveCase {
+        name: "issue247_string_writer",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+StringWriter sw = new StringWriter();
+sw.write("abc");
+sw.getBuffer().setLength(0);
+sw.write("d");
+IO.println(sw);
+IO.println(sw.getBuffer().reverse());
+
+}
+"###,
+        expected_output: "d\nd\n",
+    },
+    PositiveCase {
+        name: "issue247_byte_streams",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+ByteArrayOutputStream b = new ByteArrayOutputStream();
+PrintWriter p = new PrintWriter(b);
+p.print("abc");
+IO.println(b.size());
+p.flush();
+IO.println(b.size());
+PrintStream s = new PrintStream(b);
+s.print("de");
+IO.println(b);
+BufferedOutputStream bo = new BufferedOutputStream(b);
+bo.write(70);
+bo.write("GH".getBytes());
+IO.println(b);
+bo.flush();
+IO.println(b);
+
+}
+"###,
+        expected_output: "0\n3\nabcde\nabcde\nabcdeFGH\n",
+    },
+    PositiveCase {
+        name: "issue247_writer_parameters",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void save(Writer w) throws IOException { w.write("x");
+w.append('y');
+w.flush();
+} void out(OutputStream o) throws IOException { o.write("ab\n".getBytes());
+o.flush();
+} void main() throws Exception { StringWriter s = new StringWriter();
+save(s);
+IO.println(s);
+save(new OutputStreamWriter(System.out));
+IO.println();
+out(System.out);
+ByteArrayOutputStream b = new ByteArrayOutputStream();
+out(b);
+IO.print(b);
+Writer w = new PrintWriter(System.out);
+save(w);
+}
+"###,
+        expected_output: "xy\nxy\nab\nab\nxy",
+    },
+    PositiveCase {
+        name: "issue247_set_out",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+ByteArrayOutputStream b = new ByteArrayOutputStream();
+PrintStream old = System.out;
+System.setOut(new PrintStream(b, true));
+IO.println("io");
+System.out.printf("%d", 1);
+System.out.print('c');
+System.setOut(old);
+IO.println(b.toString().length());
+System.setErr(System.out);
+System.err.println("to out");
+
+}
+"###,
+        expected_output: "5\nto out\n",
+    },
+    PositiveCase {
+        name: "issue247_system_out_value",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+PrintStream p = System.out;
+p.println(1);
+p.println('a');
+p.println(1.5f);
+p.println(2L);
+p.println(true);
+p.println((Object) null);
+p.println(new int[0].length);
+p.println(new StringBuilder("sb"));
+p.println(List.of(1));
+p.print(1.0);
+p.println();
+Object o = p;
+IO.println(o == System.out);
+IO.println(p.getClass().getName());
+IO.println(p.equals(System.out));
+
+}
+"###,
+        expected_output: "1\na\n1.5\n2\ntrue\nnull\n0\nsb\n[1]\n1.0\ntrue\njava.io.PrintStream\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue247_print_objects",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+record P(int x) { } class A { public String toString() { return "A!";
+} } void main() { PrintWriter w = new PrintWriter(System.out);
+w.println(new P(1));
+w.println(new A());
+w.print(new A());
+w.printf("%s %s%n", new P(2), new A());
+w.println("a" + 1);
+w.println(List.of(new A()));
+w.flush();
+}
+"###,
+        expected_output: "P[x=1]\nA!\nA!P[x=2] A!\na1\n[A!]\n",
+    },
+    PositiveCase {
+        name: "issue247_string_writer_no_exception",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { StringWriter w = new StringWriter();
+w.write("a");
+w.append("b");
+IO.println(w);
+}
+"###,
+        expected_output: "ab\n",
+    },
+    PositiveCase {
+        name: "issue248_static_imports",
+        source: r###"import java.util.*;
+import java.util.stream.*;
+import static java.lang.Math.max;
+import static java.lang.Integer.MAX_VALUE;
+import static java.lang.String.format;
+import static java.lang.System.out;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.time.DayOfWeek.MONDAY;
+import static java.time.temporal.ChronoUnit.DAYS;
+import static java.util.Arrays.asList;
+import static java.util.Comparator.comparing;
+import static java.util.List.of;
+import static java.util.Map.Entry;
+import static java.util.Map.Entry.comparingByKey;
+import static java.util.function.Function.identity;
+
+void main() { out.println(max(1, 2) + " " + MAX_VALUE + format("%d", 1) + MONDAY + DAYS);
+out.println("あ".getBytes(UTF_8).length);
+Entry<String, Integer> e = Map.entry("a", 1);
+out.println(e);
+out.println(asList(1, 2));
+out.println(of("b", "a").stream().map(identity()).sorted(comparing(s -> s)).toList());
+}
+"###,
+        expected_output: "2 21474836471MONDAYDays\n3\na=1\n[1, 2]\n[a, b]\n",
+    },
+    PositiveCase {
+        name: "issue248_static_import_collectors",
+        source: r###"import static java.util.stream.Collectors.*;
+import java.util.*;
+import java.util.stream.*;
+
+void main() { IO.println(Stream.of(1).collect(toList()));
+IO.println(Stream.of(1, 2).collect(summingInt(x -> x)));
+}
+"###,
+        expected_output: "[1]\n3\n",
+    },
+    PositiveCase {
+        name: "issue248_static_import_math",
+        source: r###"import static java.lang.Math.*;
+import java.util.*;
+import java.util.stream.*;
+
+void main() { IO.println(max(1, 2) + abs(-1));
+IO.println(PI);
+}
+"###,
+        expected_output: "3\n3.141592653589793\n",
+    },
+    PositiveCase {
+        name: "issue248_static_import_big_decimal",
+        source: r###"import static java.math.BigDecimal.*;
+import java.util.*;
+import java.util.stream.*;
+
+void main() { IO.println(ZERO.add(ONE));
+IO.println(valueOf(2));
+}
+"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue249_math_exact",
+        source: r###"import java.util.*;
+
+void main() { IO.println(Math.subtractExact(5, 7) + " " + Math.subtractExact(5L, 7) + " " + Math.negateExact(3) + " " + Math.incrementExact(3) + " " + Math.decrementExact(3L));
+int m = Integer.MIN_VALUE;
+List<Runnable> l = List.of(() -> Math.negateExact(m), () -> Math.decrementExact(m), () -> Math.incrementExact(Integer.MAX_VALUE), () -> Math.subtractExact(m, 1), () -> Math.negateExact(Long.MIN_VALUE), () -> Math.addExact(Long.MAX_VALUE, 1), () -> Math.multiplyExact(m, 2));
+for (Runnable r : l) { try { r.run();
+IO.println("ok");
+} catch (ArithmeticException e) { IO.println(e.getMessage());
+} } }
+"###,
+        expected_output: "-2 -2 -3 4 2\ninteger overflow\ninteger overflow\ninteger overflow\ninteger overflow\nlong overflow\nlong overflow\ninteger overflow\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -46769,6 +47551,416 @@ void f(long a, int b) { }
 void f(int a, long b) { }
 void main() { f(1, 1);
 }
+"###,
+    },
+    NegativeCase {
+        name: "issue249_math_exact_long",
+        source: r###"import java.util.*;
+
+void main() { int n = Math.negateExact(5L);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_writer_exception",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { BufferedWriter w = new BufferedWriter(new OutputStreamWriter(System.out));
+w.write("a");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_print_writer_new_line",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { PrintWriter w = new PrintWriter(System.out);
+w.write("a");
+w.newLine();
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_string_writer_as_writer",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { Writer w = new StringWriter();
+w.write("a");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue245_charset_name_exception",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { InputStreamReader r = new InputStreamReader(System.in, "UTF-8");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue245_get_bytes_exception",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { byte[] b = "a".getBytes("UTF-8");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue245_new_string_exception",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { String s = new String(new byte[]{65}, "UTF-8");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue245_reader_from_stream",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { BufferedReader r = new BufferedReader(System.in);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue245_reader_from_string",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { InputStreamReader r = new InputStreamReader("abc");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_abstract_writer",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { Writer w = new Writer();
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_system_in_as_string",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { String s = System.in;
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_print_writer_from_int",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { PrintWriter w = new PrintWriter(5);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue245_string_reader_read_line",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws IOException { StringReader r = new StringReader("a");
+r.readLine();
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_print_stream_from_writer",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { PrintStream p = new PrintWriter(System.out);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_output_stream_println",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { OutputStream o = System.out;
+o.println("a");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_println_result",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { System.out.println("a").foo();
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue247_write_string",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { System.out.write("abc");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue246_for_each_narrowing",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+for (byte b : new byte[]{1}) { b = b + 1;
+}
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue246_cast_to_int_narrowing",
+        source: r###"import java.io.*;
+import java.math.*;
+import java.nio.charset.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() throws Exception {
+byte b = 5;
+int i = (int) b;
+Integer w = (int) b;
+Object o = (int) b;
+IO.println(i + w + "" + o + o.getClass().getSimpleName());
+byte c = (int) b;
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue248_static_method",
+        source: r###"import static java.lang.Math.sqr;
+import java.util.*;
+import java.util.stream.*;
+
+void main() {  }
+"###,
+    },
+    NegativeCase {
+        name: "issue248_nested_type",
+        source: r###"import static java.util.Map.Entri;
+import java.util.*;
+import java.util.stream.*;
+
+void main() {  }
+"###,
+    },
+    NegativeCase {
+        name: "issue248_import_nested_type",
+        source: r###"import java.util.Map.Entri;
+import java.util.*;
+import java.util.stream.*;
+
+void main() {  }
+"###,
+    },
+    NegativeCase {
+        name: "issue248_collectors",
+        source: r###"import static java.util.stream.Collectors.toLst;
+import java.util.*;
+import java.util.stream.*;
+
+void main() {  }
+"###,
+    },
+    NegativeCase {
+        name: "issue248_enum_constant",
+        source: r###"import static java.time.DayOfWeek.MONDY;
+import java.util.*;
+import java.util.stream.*;
+
+void main() {  }
+"###,
+    },
+    NegativeCase {
+        name: "issue248_inherited_interface_static",
+        source: r###"import static java.util.ArrayList.of;
+import java.util.*;
+import java.util.stream.*;
+
+void main() {  }
+"###,
+    },
+    NegativeCase {
+        name: "issue248_instance_method",
+        source: r###"import static java.lang.String.length;
+import java.util.*;
+import java.util.stream.*;
+
+void main() {  }
 "###,
     },
 ];

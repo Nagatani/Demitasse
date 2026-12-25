@@ -20,6 +20,7 @@ mod collections;
 mod generics;
 mod library;
 mod signatures;
+mod streams;
 use boxing::{is_value_type, ArrayKind};
 use checks::int_width;
 use flow::{pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
@@ -2885,8 +2886,14 @@ impl Analyzer {
                 self.push_scope();
                 let item_slot = self.declare_var(name, item_ty, *is_final, true, stmt.span);
                 let row_kind = ArrayKind::of(ty).or_else(|| self.array_kind(&ti)).filter(|_| item_ty.is_array());
+                let item_width = match (&ty.base, ti.ty) {
+                    (TypeAnn::Var, Type::Array(_, 1)) if ty.dims == 0 => self.int_width_of(&ti),
+                    _ => checks::int_width(ty),
+                };
                 if let Some(lv) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
                     lv.array_kind = row_kind;
+                    lv.int_width = item_width;
+                    lv.narrow_bits = if item_ty == Type::Int && item_width < 32 { item_width } else { 0 };
                 }
                 let is_boxed_item = ty.dims == 0 && (ty.base.is_boxed_primitive() || (ty.base == TypeAnn::Var && is_list));
                 if let Some(lv) = self.scopes.last_mut().and_then(|s| s.get_mut(name)).filter(|_| is_boxed_item) {
@@ -3619,7 +3626,14 @@ impl Analyzer {
                     let tag = self.type_ref_to_tag(&written, target, expr.span);
                     return TypedExpr { kind: TypedExprKind::CheckCast { expr: Box::new(ti), tag }, ty: target, line };
                 }
-                let converted = if ti.ty == target {
+                let converted = if target_ty == &TypeAnn::Int && ti.ty == Type::Int && matches!(self.int_width_of(&ti), 8 | 16) {
+                    // `(int) b` は、もう `byte` ではない
+                    let kind = match self.const_value(&ti) {
+                        Some(n) => TypedExprKind::IntLit(n),
+                        None => TypedExprKind::ConvertNum { expr: Box::new(ti), from: Type::Int, to: Type::Int },
+                    };
+                    TypedExpr { kind, ty: target, line }
+                } else if ti.ty == target {
                     ti
                 } else {
                     match (ti.ty, target) {
@@ -4512,13 +4526,14 @@ impl Analyzer {
                     if q == "Float" && name == "NEGATIVE_INFINITY" {
                         return TypedExpr { kind: TypedExprKind::FloatLit(f32::NEG_INFINITY), ty: Type::Float, line };
                     }
-                    if q == "System" && name == "in" {
+                    if q == "System" && matches!(name.as_str(), "in" | "out" | "err") {
+                        let class = if name == "in" { BuiltinClass::InputStream } else { BuiltinClass::PrintStream };
                         return TypedExpr {
                             kind: TypedExprKind::CallNative {
-                                name: "System::in".to_string(),
+                                name: format!("System::{name}"),
                                 args: vec![],
                             },
-                            ty: Type::String,
+                            ty: Type::Builtin(class),
                             line,
                         };
                     }
@@ -5076,6 +5091,10 @@ impl Analyzer {
                     let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                     self.check_exception_args(class_name, &typed_args, expr.span);
                     self.check_null_constructor(class_name, &typed_args, expr.span);
+                    // `new String(bytes, "UTF-8")` の、文字コードの名前
+                    if typed_args.len() > 1 && typed_args.last().is_some_and(|a| a.ty == Type::String) {
+                        self.check_thrown_exception("UnsupportedEncodingException", expr.span);
+                    }
                     return TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: "String::fromBytesOrChars".to_string(),
@@ -6593,7 +6612,9 @@ impl Analyzer {
                         }
                     }
                 }
-                if root == "System" && (field == "out" || field == "err") {
+                let is_print = streams::method_of(BuiltinClass::PrintStream, name, args.len()).is_none()
+                    || matches!(name, "print" | "println" | "printf" | "format");
+                if root == "System" && (field == "out" || field == "err") && is_print {
                     let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                     let prefix = if field == "err" { "System.err" } else { "System.out" };
                     return self.analyze_io_print_like(prefix, name, typed_args, args, span);
@@ -7247,6 +7268,13 @@ impl Analyzer {
                     line,
                 };
             }
+            if let ("System", "setOut" | "setErr", [stream]) = (q.as_str(), name, args) {
+                let typed = self.analyze_expr(stream);
+                let target = Type::Builtin(BuiltinClass::PrintStream);
+                let typed = self.coerce_for_assignment(typed, target, stream.span, &format!("System.{name} の引数"));
+                let kind = TypedExprKind::CallNative { name: format!("System::{name}"), args: vec![typed] };
+                return TypedExpr { kind, ty: Type::Void, line };
+            }
             if q == "System" && name == "exit" {
                 let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 if typed_args.len() != 1 {
@@ -7269,7 +7297,7 @@ impl Analyzer {
                 };
             }
             if q == "String" && (name == "valueOf" || name == "format") {
-                let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+                let mut typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
                 if name == "valueOf" {
                     if typed_args.len() == 3 && typed_args[0].ty == Type::Array(ElemType::Char, 1) {
                         return TypedExpr {
@@ -7302,6 +7330,7 @@ impl Analyzer {
                         self.error("String.format にはフォーマット文字列が必要です", span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
                     }
+                    self.mark_small_args(&mut typed_args, 0);
                     if self.passes_array(&typed_args) {
                         let kind = TypedExprKind::CallNative { name: "String::formatArray".to_string(), args: typed_args };
                         return TypedExpr { kind, ty: Type::String, line };
@@ -7664,6 +7693,11 @@ impl Analyzer {
                     ty: Type::Int,
                     line,
                 };
+            }
+            if let ("printStackTrace", [output]) = (name, args) {
+                if let Some(printed) = self.analyze_stack_trace_output(target_expr, output, span) {
+                    return printed;
+                }
             }
             let tt = self.analyze_expr(target_expr);
             let tt = self.as_receiver(tt, name, args.len());
@@ -11186,6 +11220,7 @@ impl Analyzer {
                 let mut all_args = Vec::with_capacity(1 + typed_args.len());
                 all_args.push(receiver);
                 all_args.extend(typed_args);
+                self.mark_small_args(&mut all_args, 0);
                 TypedExpr {
                     kind: TypedExprKind::CallBuiltin {
                         builtin: BuiltinId::StrFormat,
@@ -11453,14 +11488,13 @@ impl Analyzer {
                 ty: Type::Array(ElemType::Char, 1),
                 line,
             },
-            "getBytes" => TypedExpr {
-                kind: TypedExprKind::CallNative {
-                    name: "String::getBytes".to_string(),
-                    args: vec![receiver],
-                },
-                ty: Type::Array(ElemType::Int, 1),
-                line,
-            },
+            "getBytes" => {
+                if typed_args.first().is_some_and(|a| a.ty == Type::String) {
+                    self.check_thrown_exception("UnsupportedEncodingException", span);
+                }
+                let kind = TypedExprKind::CallNative { name: "String::getBytes".to_string(), args: vec![receiver] };
+                TypedExpr { kind, ty: Type::Array(ElemType::Int, 1), line }
+            }
             "concat" if typed_args.len() != 1 => {
                 self.error("String.concat の引数は 1個（String）である必要があります", span);
                 error_typed_expr(line)
@@ -11548,7 +11582,7 @@ impl Analyzer {
         &mut self,
         prefix: &str,
         name: &str,
-        typed_args: Vec<TypedExpr>,
+        mut typed_args: Vec<TypedExpr>,
         raw_args: &[Expr],
         span: Span,
     ) -> TypedExpr {
@@ -11687,6 +11721,7 @@ impl Analyzer {
                     self.error(format!("{}.printf にはフォーマット文字列が必要です", prefix), span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                 }
+                self.mark_small_args(&mut typed_args, 0);
                 if self.passes_array(&typed_args) && !is_err {
                     let kind = TypedExprKind::CallNative { name: "String::formatArray".to_string(), args: typed_args };
                     let text = TypedExpr { kind, ty: Type::String, line };
@@ -11923,7 +11958,20 @@ impl Analyzer {
                     }
                 }
             }
-            ("Math", "addExact" | "multiplyExact") => {
+            ("Math", "incrementExact" | "decrementExact" | "negateExact") if typed_args.len() == 1 => {
+                // `subtractExact(x, 1)`・`subtractExact(0, x)` のように、2個の引数の形に直す
+                let value = typed_args.into_iter().next().unwrap();
+                let (base, ty) = if value.ty == Type::Long { ("Long", Type::Long) } else { ("Int", Type::Int) };
+                let value = self.coerce_to_primitive(value, ty, args[0].span, &format!("Math.{name} の引数"));
+                let number = |n| convert_numeric(TypedExpr { kind: TypedExprKind::IntLit(n), ty: Type::Int, line }, ty);
+                let (method, args) = match name {
+                    "incrementExact" => ("addExact", vec![value, number(1)]),
+                    "decrementExact" => ("subtractExact", vec![value, number(1)]),
+                    _ => ("subtractExact", vec![number(0), value]),
+                };
+                TypedExpr { kind: TypedExprKind::CallNative { name: format!("Math::{method}{base}"), args }, ty, line }
+            }
+            ("Math", "addExact" | "subtractExact" | "multiplyExact") => {
                 if typed_args.len() != 2 {
                     self.error(format!("Math.{} の引数は 2個である必要があります", name), span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
@@ -12653,11 +12701,7 @@ impl Analyzer {
             || self.same_generic(expr.ty, target)
             || self.fits_prelude(expr.ty, target)
             || self.backing_fits(expr.ty, target)
-            || matches!(
-                (expr.ty, target),
-                (Type::Builtin(BuiltinClass::ZoneOffset), Type::Builtin(BuiltinClass::ZoneId))
-                    | (Type::Builtin(BuiltinClass::DecimalFormat), Type::Builtin(BuiltinClass::NumberFormat))
-            )
+            || matches!((expr.ty, target), (Type::Builtin(a), Type::Builtin(b)) if a.parent() == Some(b))
         {
             return expr;
         }
@@ -14464,9 +14508,6 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
-        // `new PrintWriter(System.out)` の `System.out` は、値としては扱えない
-        let to_stdout = bc == BuiltinClass::PrintWriter && args.first().is_some_and(is_system_out);
-        let args = if to_stdout { &args[1..] } else { args };
         let typed_args: Vec<TypedExpr> = if bc == BuiltinClass::PriorityQueue {
             let elem = match (type_args.first(), expected) {
                 (Some(a), _) => self.resolve_elem_type(a, span),
@@ -14480,9 +14521,15 @@ impl Analyzer {
         } else {
             args.iter().map(|a| self.analyze_expr(a)).collect()
         };
-        if !to_stdout {
-            self.check_exception_args(bc.display_name(), &typed_args, span);
-            self.check_null_constructor(bc.display_name(), &typed_args, span);
+        self.check_exception_args(bc.display_name(), &typed_args, span);
+        self.check_null_constructor(bc.display_name(), &typed_args, span);
+        if streams::is_stream(bc) && !streams::is_abstract(bc) {
+            // 文字コードを文字列で渡すと、検査例外が起きることがある
+            if typed_args.len() > 1 && typed_args.last().is_some_and(|a| a.ty == Type::String) {
+                self.check_thrown_exception("UnsupportedEncodingException", span);
+            }
+            let kind = TypedExprKind::CallNative { name: format!("{}::new", bc.display_name()), args: typed_args };
+            return TypedExpr { kind, ty: Type::Builtin(bc), line };
         }
         match bc {
             BuiltinClass::Random => TypedExpr {
@@ -14563,54 +14610,6 @@ impl Analyzer {
                     args: typed_args,
                 },
                 ty: Type::Builtin(BuiltinClass::DoubleSummaryStatistics),
-                line,
-            },
-            BuiltinClass::StringReader => TypedExpr {
-                kind: TypedExprKind::CallNative {
-                    name: "StringReader::new".to_string(),
-                    args: typed_args,
-                },
-                ty: Type::Builtin(BuiltinClass::StringReader),
-                line,
-            },
-            BuiltinClass::BufferedReader => TypedExpr {
-                kind: TypedExprKind::CallNative {
-                    name: "BufferedReader::new".to_string(),
-                    args: typed_args,
-                },
-                ty: Type::Builtin(BuiltinClass::BufferedReader),
-                line,
-            },
-            BuiltinClass::StringWriter => TypedExpr {
-                kind: TypedExprKind::CallNative {
-                    name: "StringWriter::new".to_string(),
-                    args: typed_args,
-                },
-                ty: Type::Builtin(BuiltinClass::StringWriter),
-                line,
-            },
-            BuiltinClass::PrintWriter => TypedExpr {
-                kind: TypedExprKind::CallNative {
-                    name: if to_stdout { "PrintWriter::toStdout" } else { "PrintWriter::new" }.to_string(),
-                    args: typed_args,
-                },
-                ty: Type::Builtin(BuiltinClass::PrintWriter),
-                line,
-            },
-            BuiltinClass::ByteArrayInputStream => TypedExpr {
-                kind: TypedExprKind::CallNative {
-                    name: "ByteArrayInputStream::new".to_string(),
-                    args: typed_args,
-                },
-                ty: Type::Builtin(BuiltinClass::ByteArrayInputStream),
-                line,
-            },
-            BuiltinClass::ByteArrayOutputStream => TypedExpr {
-                kind: TypedExprKind::CallNative {
-                    name: "ByteArrayOutputStream::new".to_string(),
-                    args: typed_args,
-                },
-                ty: Type::Builtin(BuiltinClass::ByteArrayOutputStream),
                 line,
             },
             BuiltinClass::DecimalFormat => TypedExpr {
@@ -14910,7 +14909,7 @@ impl Analyzer {
             ("Month", "of" | "valueOf") => Type::Builtin(BuiltinClass::Month),
             ("Locale", "of" | "forLanguageTag" | "getDefault") => Type::Builtin(BuiltinClass::Locale),
             ("Locale", "setDefault") => Type::Void,
-            ("Locale", "$format") => Type::String,
+            ("Locale", "$format" | "$widths") => Type::String,
             ("TextStyle", "valueOf") => Type::Builtin(BuiltinClass::TextStyle),
             ("FormatStyle", "valueOf") => Type::Builtin(BuiltinClass::FormatStyle),
             ("FormatStyle", "values") if args.is_empty() => Type::Array(ElemType::Builtin(BuiltinClass::FormatStyle), 1),
@@ -15160,6 +15159,9 @@ impl Analyzer {
                 ty: Type::Boolean,
                 line,
             };
+        }
+        if streams::is_stream(bc) {
+            return self.analyze_stream_call(bc, method, call_args, args, span);
         }
         let ret_ty = match (bc, method) {
             (BuiltinClass::Random, _) if random_method(method, args.len()).is_some() => {
@@ -15414,31 +15416,6 @@ impl Analyzer {
 
             (BuiltinClass::Charset, "name") => Type::String,
 
-            (BuiltinClass::StringReader, "read") => Type::Int,
-            (BuiltinClass::StringReader, "close") => Type::Void,
-
-            (BuiltinClass::BufferedReader, "read") => Type::Int,
-            (BuiltinClass::BufferedReader, "readLine") => Type::String,
-            (BuiltinClass::BufferedReader, "lines") => Type::Stream(ElemType::String),
-            (BuiltinClass::BufferedReader, "close") => Type::Void,
-
-            (BuiltinClass::StringWriter, "write" | "flush" | "close") => Type::Void,
-            (BuiltinClass::StringWriter, "append") => Type::Builtin(BuiltinClass::StringWriter),
-
-            (BuiltinClass::PrintWriter, "print" | "println" | "write" | "flush" | "close") => Type::Void,
-            (BuiltinClass::PrintWriter, "printf" | "format") if !args.is_empty() => {
-                Type::Builtin(BuiltinClass::PrintWriter)
-            }
-
-            (BuiltinClass::ByteArrayInputStream, "read" | "available") => Type::Int,
-            (BuiltinClass::ByteArrayInputStream, "readAllBytes") => Type::Array(ElemType::Int, 1),
-            (BuiltinClass::ByteArrayInputStream, "reset" | "close") => Type::Void,
-
-            (BuiltinClass::ByteArrayOutputStream, "write" | "reset" | "close") => Type::Void,
-            (BuiltinClass::ByteArrayOutputStream, "size") => Type::Int,
-            (BuiltinClass::ByteArrayOutputStream, "toByteArray") => Type::Array(ElemType::Int, 1),
-            (BuiltinClass::ByteArrayOutputStream, "toString") => Type::String,
-
             (BuiltinClass::DecimalFormat | BuiltinClass::NumberFormat, "format") => Type::String,
             (
                 BuiltinClass::DecimalFormat | BuiltinClass::NumberFormat,
@@ -15528,16 +15505,6 @@ impl Analyzer {
                 return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
             }
         };
-        if matches!(
-            (bc, method),
-            (BuiltinClass::BufferedReader, "read" | "readLine" | "close")
-                | (BuiltinClass::StringReader, "read")
-                | (BuiltinClass::ByteArrayInputStream, "close")
-                | (BuiltinClass::ByteArrayOutputStream, "close")
-                | (BuiltinClass::StringWriter, "close")
-        ) {
-            self.check_thrown_exception("IOException", span);
-        }
         TypedExpr {
             kind: TypedExprKind::CallNative {
                 name: format!("{}::{}", bc.display_name(), method),
@@ -15833,12 +15800,6 @@ fn finish_collecting(native: &str, args: Vec<TypedExpr>, line: u32) -> TypedExpr
         _ => Type::Error,
     };
     TypedExpr { kind: TypedExprKind::CallNative { name: native.to_string(), args }, ty, line }
-}
-
-/// `System.out`
-fn is_system_out(expr: &Expr) -> bool {
-    matches!(&expr.kind, ExprKind::FieldAccess { target, name }
-        if name == "out" && matches!(&target.kind, ExprKind::Ident(q) if q == "System"))
 }
 
 /// 引数と戻り値の型が決まっている、基本型のクラスの static メソッド
