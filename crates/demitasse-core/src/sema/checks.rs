@@ -521,6 +521,17 @@ impl Analyzer {
         }
     }
 
+    /// コンストラクタの中で、まだ値を代入していない final フィールドを読んでいないか
+    pub(super) fn check_blank_read(&mut self, name: &str, span: Span) {
+        if self.ctor_of.is_none() || self.current_class != self.ctor_of {
+            return;
+        }
+        let key = format!("{BLANK_FIELD}{name}");
+        if self.scopes.iter().rev().find_map(|s| s.get(&key)).is_some_and(|v| !v.initialized) {
+            self.error(format!("final フィールド '{name}' は、まだ値が代入されていない可能性があります"), span);
+        }
+    }
+
     /// `this(...)` から始まるコンストラクタでは、final フィールドはすべて代入済みになる
     pub(super) fn finish_blank_fields(&mut self) {
         for (_, v) in self.scopes.iter_mut().flatten().filter(|(n, _)| n.starts_with(BLANK_FIELD)) {
@@ -806,6 +817,21 @@ impl Analyzer {
                 span,
             );
         }
+    }
+
+    /// `Integer` の引数に渡した `char` のように、ラッパー型の中身とは違う基本型の値か
+    pub(super) fn is_other_primitive(&self, value: &TypedExpr, target: Type) -> bool {
+        fn is_plain(e: &TypedExpr) -> bool {
+            match &e.kind {
+                TypedExprKind::IntLit(_) | TypedExprKind::LongLit(_) | TypedExprKind::DoubleLit(_) => true,
+                TypedExprKind::CharLit(_) | TypedExprKind::LocalGet(_) => true,
+                TypedExprKind::Unary { operand, .. } => is_plain(operand),
+                TypedExprKind::Binary { left, right, .. } => is_plain(left) && is_plain(right),
+                _ => false,
+            }
+        }
+        let is_number = |t: Type| t.is_numeric() || t == Type::Char;
+        is_number(value.ty) && is_number(target) && value.ty != target && is_plain(value)
     }
 
     /// `Double d = 1;` のように、別の基本型からラッパー型へは変換できない

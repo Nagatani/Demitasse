@@ -56,6 +56,11 @@ pub(crate) fn dispatch_util_extra(
                         let units: Vec<u16> = slice.iter().filter_map(|v| v.as_char_u16()).collect();
                         return Some(Ok(Value::str(String::from_utf16_lossy(&units))));
                     }
+                    // `new String(codePoints, 0, n)`
+                    if slice.iter().any(|v| v.as_int().is_some_and(|n| n > 0xff)) {
+                        let code_points = slice.iter().filter_map(|v| char::from_u32(v.as_int()? as u32));
+                        return Some(Ok(Value::str(code_points.collect::<String>())));
+                    }
                     let bytes: Vec<u8> = slice.iter().map(|v| v.as_int().unwrap_or(0) as u8).collect();
                     return Some(Ok(Value::str(String::from_utf8_lossy(&bytes).into_owned())));
                 }
@@ -142,6 +147,7 @@ pub(crate) fn dispatch_util_extra(
                 pos: 0,
                 delimiter: None,
                 live,
+                last_match: None,
             };
             Some(Ok(Value::Native(NativeValue::Scanner(Rc::new(RefCell::new(st))))))
         }
@@ -869,7 +875,7 @@ pub(crate) fn scanner_needs_input(st: &ScannerState, method: &str) -> bool {
         return false;
     }
     match method {
-        "nextLine" | "hasNextLine" => !st.text[st.pos..].contains('\n'),
+        "nextLine" | "hasNextLine" | "findInLine" => !st.text[st.pos..].contains('\n'),
         _ if method.starts_with("next") || method.starts_with("hasNext") => {
             let mut ahead = st.clone();
             next_token(&mut ahead).is_none() || ahead.pos >= ahead.text.len()

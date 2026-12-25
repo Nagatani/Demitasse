@@ -36,9 +36,10 @@ fn accepts(code: &str, ty: Type) -> bool {
         "z" => ty == Type::Boolean,
         "T" => matches!(ty, Type::Exception(_) | Type::Class(_) | Type::Null),
         "S" => matches!(ty, Type::String | Type::Null),
-        "Q" => matches!(ty, Type::String | Type::StringBuilder | Type::Null),
+        "Q" => matches!(ty, Type::String | Type::StringBuilder | Type::Null | Type::Class(_)),
         "A" => ty.is_array() || ty == Type::Null,
         "R" => !is_primitive && ty != Type::Void,
+        _ if matches!(ty, Type::Class(_)) => true,
         class => match ty {
             Type::Builtin(BuiltinClass::ZoneOffset) if class == "ZoneId" => true,
             Type::Builtin(bc) => bc.display_name() == class,
@@ -61,6 +62,11 @@ fn fits(params: &[&str], args: usize, types: Option<&[TypedExpr]>) -> bool {
     })
 }
 
+/// 標準ライブラリの static メソッドで、同じ名前のインスタンスメソッドがないもの
+pub(super) fn is_static_only(class: &str, method: &str) -> bool {
+    overloads(class, method, true).is_some() && overloads(class, method, false).is_none()
+}
+
 fn class_of_receiver(ty: Type) -> Option<&'static str> {
     Some(match ty {
         Type::String => "String",
@@ -81,6 +87,24 @@ impl Analyzer {
         if !found.iter().any(|params| fits(params, args.len(), Some(args))) {
             let shown: Vec<String> = args.iter().map(|a| self.format_type(a.ty)).collect();
             self.error(format!("'{class}' のコンストラクタに渡す引数の個数か型が正しくありません（渡した引数: {}）", shown.join(", ")), span);
+        }
+    }
+
+    /// `new BigInteger(null)` のように、どのコンストラクタを呼ぶのか決められない `null`
+    pub(super) fn check_null_constructor(&mut self, class: &str, args: &[TypedExpr], span: Span) {
+        if matches!(class, "BigInteger" | "BigDecimal" | "String") && matches!(args, [only] if only.ty == Type::Null) {
+            self.error(format!("null を渡しているため、'{class}' のどのコンストラクタを呼ぶのか決められません（(String) null のように型を書いてください）"), span);
+        }
+    }
+
+    /// `new ArrayList<>("a")` のように、コレクションでも容量でもない値を渡していないか
+    pub(super) fn check_collection_source(&mut self, class: &str, source: Option<&TypedExpr>, span: Span) {
+        let Some(source) = source else { return };
+        if matches!(source.ty, Type::String | Type::StringBuilder | Type::Boolean | Type::Double | Type::Float | Type::Long)
+            || source.ty.is_array()
+        {
+            let shown = self.format_type(source.ty);
+            self.error(format!("'{class}' のコンストラクタに {shown} 型の値は渡せません"), span);
         }
     }
 

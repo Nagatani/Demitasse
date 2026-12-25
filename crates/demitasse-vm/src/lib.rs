@@ -22,6 +22,8 @@ pub mod stdlib_math;
 pub mod stdlib_number_format;
 pub mod stdlib_regex;
 pub mod stdlib_stream;
+mod fdlibm;
+mod stdlib_more;
 pub mod stdlib_text_time;
 pub mod stdlib_time;
 pub mod stdlib_util;

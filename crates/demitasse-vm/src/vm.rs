@@ -5174,6 +5174,9 @@ impl Vm {
         if let Some(res) = crate::stdlib_text_time::dispatch_text_time(self, name, args, line) {
             return res;
         }
+        if let Some(res) = crate::stdlib_more::dispatch_more(self, name, args, line) {
+            return res;
+        }
         Err(VmOutcome::RuntimeError(Diagnostic::runtime(
             format!("未実装の標準ライブラリ呼び出し: {}", name),
             line,

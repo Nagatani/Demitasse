@@ -899,6 +899,12 @@ impl<'a> Lexer<'a> {
 
         if matches!(suffix, Some('f' | 'F')) {
             match cleaned.parse::<f32>() {
+                Ok(v) if v.is_infinite() || (v == 0.0 && has_nonzero_digit(&cleaned)) => {
+                    let size = if v == 0.0 { "小さ" } else { "大き" };
+                    let message = format!("float の小数リテラルとしては{size}すぎる値です: '{raw}'");
+                    self.diagnostics.push(Diagnostic::lex(message, span));
+                    None
+                }
                 Ok(v) => Some(Token {
                     kind: TokenKind::FloatLit(v),
                     span,
@@ -913,6 +919,12 @@ impl<'a> Lexer<'a> {
             }
         } else if is_float {
             match cleaned.parse::<f64>() {
+                Ok(v) if v.is_infinite() || (v == 0.0 && has_nonzero_digit(&cleaned)) => {
+                    let size = if v == 0.0 { "小さ" } else { "大き" };
+                    let message = format!("double の小数リテラルとしては{size}すぎる値です: '{raw}'");
+                    self.diagnostics.push(Diagnostic::lex(message, span));
+                    None
+                }
                 Ok(v) => Some(Token {
                     kind: TokenKind::DoubleLit(v),
                     span,
@@ -1092,4 +1104,9 @@ pub fn unescape_text_block(s: &str) -> Result<String, char> {
         }
     }
     Ok(out)
+}
+
+/// 指数より前に、0 でない数字があるか
+fn has_nonzero_digit(number: &str) -> bool {
+    number.bytes().take_while(|b| !matches!(b, b'e' | b'E')).any(|b| matches!(b, b'1'..=b'9'))
 }

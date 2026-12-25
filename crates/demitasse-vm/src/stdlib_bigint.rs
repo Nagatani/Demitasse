@@ -125,6 +125,14 @@ pub(crate) fn dispatch_bigint(
     Some(Ok(result))
 }
 
+/// `new BigInteger(byte[])`。上の桁から並んだ、2の補数
+pub(crate) fn from_bytes(bytes: &[i32]) -> Value {
+    let fill = if bytes.first().is_some_and(|b| *b < 0) { 0xff } else { 0 };
+    let word = |chunk: &[i32]| (0..4).rev().fold(0, |w, i| w << 8 | chunk.get(i).map_or(fill, |b| *b as u32 & 0xff));
+    let reversed: Vec<i32> = bytes.iter().rev().copied().collect();
+    from_complement(reversed.chunks(4).map(word).collect())
+}
+
 fn big(words: Vec<u32>, negative: bool) -> Value {
     let mut n = words;
     let mut parts = Vec::new();

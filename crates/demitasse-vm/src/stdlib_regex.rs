@@ -6,6 +6,14 @@ use std::rc::Rc;
 pub const FLAG_CASE_INSENSITIVE: i32 = 2;
 pub const FLAG_MULTILINE: i32 = 8;
 pub const FLAG_DOTALL: i32 = 32;
+/// 空白と `#` からのコメントを読み飛ばす
+const FLAG_COMMENTS: i32 = 4;
+/// すべての文字を、そのままの文字として扱う
+const FLAG_LITERAL: i32 = 16;
+/// `CASE_INSENSITIVE` を、ASCII 以外の文字にも効かせる
+const FLAG_UNICODE_CASE: i32 = 64;
+/// `\\w` や `\\d` などを、ASCII 以外の文字にも一致させる
+const FLAG_UNICODE_CLASS: i32 = 256;
 
 pub(crate) fn dispatch_regex(
     vm: &mut Vm,
@@ -20,7 +28,8 @@ pub(crate) fn dispatch_regex(
         _ => None,
     };
     if let Some(Value::Str(pat)) = regex_arg {
-        if let Err(msg) = parse_regex(pat) {
+        let flags = args.get(1).filter(|_| name == "Pattern::compile").and_then(|v| v.as_int()).unwrap_or(0);
+        if let Err(msg) = parse_regex(pat, flags) {
             return Some(match vm.raise_exception("PatternSyntaxException", msg, line) {
                 Some(o) => Err(o),
                 None => Ok(Value::Null),
@@ -205,7 +214,7 @@ pub(crate) fn dispatch_regex(
                     .as_ref()
                     .map(|g| g.len().saturating_sub(1) as i32)
                     .unwrap_or_else(|| {
-                        parse_regex(&st.pattern).map(|(_, g)| g as i32).unwrap_or(0)
+                        parse_regex(&st.pattern, st.flags).map(|(_, g)| g as i32).unwrap_or(0)
                     });
                 return Some(Ok(Value::Int(cnt)));
             }
@@ -411,6 +420,20 @@ impl Property {
         })
     }
 
+    /// `UNICODE_CHARACTER_CLASS` のときの、`\\p{Alpha}` など
+    fn widened(self) -> Self {
+        let Self::Ascii(test) = self else { return self };
+        match (test(&b'a'), test(&b'A'), test(&b'1'), test(&b'!'), test(&b'\n')) {
+            (true, true, false, false, _) => Self::Letter,
+            (true, false, false, false, _) => Self::Lower,
+            (false, true, false, false, _) => Self::Upper,
+            (false, false, true, false, _) => Self::DecimalDigit,
+            (false, false, false, true, _) => Self::Punctuation,
+            (false, false, false, false, true) if test(&b' ') => Self::Space,
+            _ => self,
+        }
+    }
+
     fn matches(self, c: char) -> bool {
         let within = |ranges: &[(u32, u32)]| ranges.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32)));
         match self {
@@ -435,11 +458,32 @@ struct RegexParser {
     names: Vec<(String, usize)>,
     /// `(?i)` などで有効にしたフラグ
     inline_flags: i32,
+    /// `Pattern.compile` に渡したフラグ
+    base_flags: i32,
 }
 
 impl RegexParser {
-    fn new(pat: &str) -> Self {
+    /// `COMMENTS` のとき、空白とコメントを読み飛ばす
+    fn skip_comments(&mut self) {
+        if (self.base_flags | self.inline_flags) & FLAG_COMMENTS == 0 {
+            return;
+        }
+        while let Some(c) = self.peek() {
+            if c == '#' {
+                while self.peek().is_some_and(|c| c != '\n') {
+                    self.pos += 1;
+                }
+            } else if matches!(c, ' ' | '\t'..='\r') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn new(pat: &str, flags: i32) -> Self {
         Self {
+            base_flags: flags,
             chars: pat.chars().collect(),
             pos: 0,
             group_count: 0,
@@ -473,11 +517,13 @@ impl RegexParser {
 
     fn parse_seq(&mut self) -> Result<Node, String> {
         let mut items = Vec::new();
+        self.skip_comments();
         while let Some(c) = self.peek() {
             if c == ')' || c == '|' {
                 break;
             }
             items.push(self.parse_quantified()?);
+            self.skip_comments();
         }
         if items.len() == 1 {
             Ok(items.pop().unwrap())
@@ -533,6 +579,9 @@ impl RegexParser {
                             Some('i') => self.inline_flags |= FLAG_CASE_INSENSITIVE,
                             Some('s') => self.inline_flags |= FLAG_DOTALL,
                             Some('m') => self.inline_flags |= FLAG_MULTILINE,
+                            Some('x') => self.inline_flags |= FLAG_COMMENTS,
+                            Some('u') => self.inline_flags |= FLAG_UNICODE_CASE,
+                            Some('U') => self.inline_flags |= FLAG_UNICODE_CLASS | FLAG_UNICODE_CASE,
                             // `(?i)`：いまのグループの残りすべてに効く
                             Some(')') => return Ok(Node::Seq(Vec::new())),
                             Some(':') => break,
@@ -566,6 +615,7 @@ impl RegexParser {
                 inner: Box::new(atom),
             };
         }
+        self.skip_comments();
         let (min, max) = match self.peek() {
             Some('*') => {
                 self.next();
@@ -588,6 +638,7 @@ impl RegexParser {
             }
             _ => return Ok(atom),
         };
+        self.skip_comments();
         let lazy = if self.peek() == Some('?') {
             self.next();
             true
@@ -784,7 +835,10 @@ impl RegexParser {
         let mut items = Vec::new();
         // `&&` で区切られた、前の部分
         let mut parts = Vec::new();
-        while let Some(c) = self.next() {
+        while let Some(c) = {
+            self.skip_comments();
+            self.next()
+        } {
             if c == ']' && !(items.is_empty() && parts.is_empty()) {
                 if !parts.is_empty() {
                     parts.push(items);
@@ -849,8 +903,11 @@ impl RegexParser {
     }
 }
 
-fn parse_regex(pat: &str) -> Result<(Node, usize), String> {
-    let mut p = RegexParser::new(pat);
+fn parse_regex(pat: &str, flags: i32) -> Result<(Node, usize), String> {
+    if flags & FLAG_LITERAL != 0 {
+        return Ok((Node::Seq(pat.chars().map(Node::Lit).collect()), 0));
+    }
+    let mut p = RegexParser::new(pat, flags);
     let node = p.parse_alt()?;
     if p.pos < p.chars.len() {
         return Err(format!("正規表現に余分な文字があります: '{}'", p.chars[p.pos]));
@@ -859,8 +916,12 @@ fn parse_regex(pat: &str) -> Result<(Node, usize), String> {
 }
 
 fn group_index(pat: &str, name: &str) -> Option<usize> {
-    let mut p = RegexParser::new(pat);
-    p.parse_alt().ok()?;
+    let mut p = RegexParser::new(pat, 0);
+    if p.parse_alt().is_err() {
+        // コメントの中のかっこなど、`COMMENTS` を付けないと読めないもの
+        p = RegexParser::new(pat, FLAG_COMMENTS);
+        p.parse_alt().ok()?;
+    }
     p.names.iter().find(|(n, _)| n == name).map(|(_, i)| *i)
 }
 
@@ -890,11 +951,7 @@ fn eval_node(
     match node {
         Node::Lit(target) => {
             if let Some(&c) = chars.get(state.pos) {
-                let ok = if ci {
-                    c.to_lowercase().eq(target.to_lowercase())
-                } else {
-                    c == *target
-                };
+                let ok = c == *target || (ci && same_ignoring_case(c, *target, flags));
                 if ok {
                     let mut next = state;
                     next.pos += 1;
@@ -933,14 +990,14 @@ fn eval_node(
             states
         }
         Node::WordBoundary(neg) => {
-            let prev_w = state.pos > 0 && is_word_char(chars[state.pos - 1]);
-            let next_w = state.pos < chars.len() && is_word_char(chars[state.pos]);
+            let prev_w = state.pos > 0 && is_boundary_char(chars[state.pos - 1], flags);
+            let next_w = state.pos < chars.len() && is_boundary_char(chars[state.pos], flags);
             let is_b = prev_w != next_w;
             if is_b != *neg { vec![state] } else { Vec::new() }
         }
         Node::Class { negated, items } => {
             if let Some(&c) = chars.get(state.pos) {
-                let matched = items.iter().any(|it| match_class_item(it, c, ci));
+                let matched = items.iter().any(|it| match_class_item(it, c, flags));
                 if matched != *negated {
                     let mut next = state;
                     next.pos += 1;
@@ -990,7 +1047,7 @@ fn eval_node(
             let end = state.pos + (e - s);
             let same = chars.get(state.pos..end).is_some_and(|text| {
                 text.iter().zip(&chars[s..e]).all(|(a, b)| {
-                    a == b || (ci && a.to_lowercase().eq(b.to_lowercase()))
+                    a == b || (ci && same_ignoring_case(*a, *b, flags))
                 })
             });
             if same {
@@ -1069,15 +1126,27 @@ fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-fn match_class_item(item: &ClassItem, c: char, ci: bool) -> bool {
+fn is_boundary_char(c: char, flags: i32) -> bool {
+    is_word_char(c) || (flags & FLAG_UNICODE_CLASS != 0 && is_unicode_word(c))
+}
+
+fn is_unicode_word(c: char) -> bool {
+    c == '_' || c.is_alphanumeric() || matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}' | '\u{203f}' | '\u{ff3f}')
+}
+
+/// 大文字と小文字を区別しない比較。`UNICODE_CASE` がなければ、ASCII の文字だけに効く
+fn same_ignoring_case(a: char, b: char, flags: i32) -> bool {
+    if flags & (FLAG_UNICODE_CASE | FLAG_UNICODE_CLASS) == 0 {
+        return a.eq_ignore_ascii_case(&b);
+    }
+    a.to_lowercase().eq(b.to_lowercase())
+}
+
+fn match_class_item(item: &ClassItem, c: char, flags: i32) -> bool {
+    let ci = flags & FLAG_CASE_INSENSITIVE != 0;
+    let is_unicode = flags & FLAG_UNICODE_CLASS != 0;
     match item {
-        ClassItem::Single(t) => {
-            if ci {
-                c.to_lowercase().eq(t.to_lowercase())
-            } else {
-                c == *t
-            }
-        }
+        ClassItem::Single(t) => c == *t || (ci && same_ignoring_case(c, *t, flags)),
         ClassItem::Range(lo, hi) => {
             if ci {
                 let cl = c.to_ascii_lowercase();
@@ -1086,13 +1155,16 @@ fn match_class_item(item: &ClassItem, c: char, ci: bool) -> bool {
                 c >= *lo && c <= *hi
             }
         }
+        ClassItem::Digit(neg) if is_unicode => crate::value::decimal_digit(c).is_some() != *neg,
+        ClassItem::Word(neg) if is_unicode => is_unicode_word(c) != *neg,
         ClassItem::Digit(neg) => c.is_ascii_digit() != *neg,
         ClassItem::Word(neg) => is_word_char(c) != *neg,
-        ClassItem::Space(neg) => c.is_whitespace() != *neg,
+        ClassItem::Space(neg) if is_unicode => c.is_whitespace() != *neg,
+        ClassItem::Space(neg) => matches!(c, ' ' | '\t'..='\r') != *neg,
         ClassItem::Blank(neg) => matches!(c, ' ' | '\t' | '\u{a0}' | '\u{1680}' | '\u{180e}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}') != *neg,
-        ClassItem::Property(property, neg) => property.matches(c) != *neg,
-        ClassItem::Set { negated, items } => items.iter().any(|it| match_class_item(it, c, ci)) != *negated,
-        ClassItem::All(parts) => parts.iter().all(|items| items.iter().any(|it| match_class_item(it, c, ci))),
+        ClassItem::Property(property, neg) => (if is_unicode { property.widened() } else { *property }).matches(c) != *neg,
+        ClassItem::Set { negated, items } => items.iter().any(|it| match_class_item(it, c, flags)) != *negated,
+        ClassItem::All(parts) => parts.iter().all(|items| items.iter().any(|it| match_class_item(it, c, flags))),
     }
 }
 
@@ -1102,7 +1174,7 @@ fn regex_match_at(
     input: &str,
     start: usize,
 ) -> Option<Vec<Option<(usize, usize)>>> {
-    let (node, gcount) = parse_regex(pat).ok()?;
+    let (node, gcount) = parse_regex(pat, flags).ok()?;
     let chars: Vec<char> = input.chars().collect();
     if start > chars.len() {
         return None;
@@ -1121,7 +1193,7 @@ fn regex_match_at(
 }
 
 fn regex_full_match(pat: &str, flags: i32, input: &str) -> Option<Vec<Option<(usize, usize)>>> {
-    let (node, gcount) = parse_regex(pat).ok()?;
+    let (node, gcount) = parse_regex(pat, flags).ok()?;
     let chars: Vec<char> = input.chars().collect();
     let init = MatchState {
         pos: 0,
@@ -1148,7 +1220,7 @@ fn regex_find_after(
     from: usize,
     last_end: usize,
 ) -> Option<Vec<Option<(usize, usize)>>> {
-    let (node, gcount) = parse_regex(pat).ok()?;
+    let (node, gcount) = parse_regex(pat, flags).ok()?;
     let chars: Vec<char> = input.chars().collect();
     for start in from..=chars.len() {
         let init = MatchState {
@@ -1166,7 +1238,23 @@ fn regex_find_after(
     None
 }
 
-fn matcher_value(st: &MatcherState) -> Value {
+/// `text` の中で最初に一致した部分と、その終わりのバイト位置
+pub(crate) fn find_first(pattern: &str, flags: i32, text: &str) -> Option<(MatcherState, usize)> {
+    let groups = regex_find_from(pattern, flags, text, 0)?;
+    let (_, end) = (*groups.first()?)?;
+    let offset = text.char_indices().nth(end).map_or(text.len(), |(i, _)| i);
+    let input = text.to_string();
+    let matched = MatcherState { pattern: pattern.to_string(), flags, input, search_pos: end, last_groups: Some(groups) };
+    Some((matched, offset))
+}
+
+/// 一致した部分全体の文字列
+pub(crate) fn matched_text(st: &MatcherState) -> String {
+    let (start, end) = st.last_groups.as_ref().and_then(|g| *g.first()?).unwrap_or((0, 0));
+    st.input.chars().skip(start).take(end - start).collect()
+}
+
+pub(crate) fn matcher_value(st: &MatcherState) -> Value {
     Value::Native(NativeValue::Matcher(Rc::new(RefCell::new(st.clone()))))
 }
 

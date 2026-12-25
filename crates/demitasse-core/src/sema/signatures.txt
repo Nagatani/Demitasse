@@ -1,4 +1,9 @@
 @Math
+.sinh d
+.cosh d
+.tanh d
+.log1p d
+.expm1 d
 #equals *
 #hashCode
 #toString
@@ -167,6 +172,12 @@
 .toString f
 .valueOf S|f
 @Character
+.isSpaceChar c|i
+.isIdeographic i
+.isISOControl c|i
+.isTitleCase c|i
+.isDefined c|i
+.getType c|i
 #charValue
 #compareTo R
 #equals *
@@ -243,6 +254,10 @@
 .toUnsignedInt b
 .valueOf S|S,i|b
 @String
+.new |S|R|A|A,i,i|A,R|A,S|A,i,i,R|A,i,i,S
+#codePoints
+#describeConstable
+#getChars i,i,A,i
 #charAt i
 #chars
 #codePointAt i
@@ -292,6 +307,9 @@
 .join Q,+Q|Q,R
 .valueOf *|A|A,i,i|c|d|f|i|j|z
 @StringBuilder
+.new |i|Q
+#codePoints
+#getChars i,i,A,i
 #append *|A|A,i,i|Q|Q,i,i|R|S|c|d|f|i|j|z
 #appendCodePoint i
 #charAt i
@@ -376,6 +394,11 @@
 .unmodifiableMap R
 .unmodifiableSet R
 @LocalDate
+#datesUntil LocalDate|LocalDate,Period
+#withDayOfYear i
+.ofYearDay i,i
+.from R
+.ofInstant Instant,ZoneId
 #adjustInto R
 #atStartOfDay |R
 #atTime LocalTime|R|i,i|i,i,i|i,i,i,i
@@ -419,6 +442,8 @@
 .ofEpochDay j
 .parse Q|Q,R
 @LocalTime
+.from R
+.ofInstant Instant,ZoneId
 #adjustInto R
 #compareTo LocalTime
 #equals *
@@ -455,6 +480,9 @@
 .of i,i|i,i,i|i,i,i,i
 .parse Q|Q,R
 @LocalDateTime
+#withDayOfYear i
+.from R
+.ofInstant Instant,ZoneId
 #adjustInto R
 #atZone ZoneId
 #compareTo LocalDateTime
@@ -556,9 +584,9 @@
 .now |R
 .of LocalDateTime,ZoneId|R,R,ZoneId|i,i,i,i,i,i,i,ZoneId
 @DecimalFormat
-.new |S
+.new |S|S,R
 #equals *
-#format d|j|R
+#format d|j|R|z
 #getMaximumFractionDigits
 #getMinimumFractionDigits
 #getMinimumIntegerDigits
@@ -584,7 +612,7 @@
 .getNumberInstance |Locale
 .getPercentInstance |Locale
 #equals *
-#format d|j|R
+#format d|j|R|z
 #getMaximumFractionDigits
 #getMinimumFractionDigits
 #getMinimumIntegerDigits
@@ -609,6 +637,7 @@
 .ofHoursMinutes i,i
 .ofTotalSeconds i
 @Duration
+#dividedBy j|Duration
 #abs
 #compareTo R
 #equals *
@@ -714,6 +743,7 @@
 .ofEpochSecond j|j,j
 .parse Q
 @DayOfWeek
+.from R
 #adjustInto R
 #compareTo R
 #equals *
@@ -732,6 +762,10 @@
 .valueOf R,S|S
 .values
 @Month
+#maxLength
+#minLength
+#firstMonthOfQuarter
+.from R
 #adjustInto R
 #compareTo R
 #equals *
@@ -751,6 +785,7 @@
 .valueOf R,S|S
 .values
 @Year
+#atMonth Month|i
 #adjustInto R
 #atDay i
 #compareTo R
@@ -776,6 +811,8 @@
 .of i
 .parse Q|Q,R
 @YearMonth
+#isValidDay i
+.from R
 #adjustInto R
 #atDay i
 #atEndOfMonth
@@ -832,6 +869,10 @@
 .valueOf R,S|S
 .values
 @BigDecimal
+.new A|S|A,R|S,R|d|d,R|i|i,R|j|j,R|BigInteger|BigInteger,R|BigInteger,i|BigInteger,i,R|A,i,i|A,i,i,R
+#intValueExact
+#longValueExact
+#divideToIntegralValue BigDecimal|BigDecimal,R
 #abs |R
 #add BigDecimal|BigDecimal,R
 #compareTo BigDecimal
@@ -866,6 +907,9 @@
 #unscaledValue
 .valueOf d|j|j,i
 @BigInteger
+.new A|S|S,i|i,A|i,R|A,i,i|i,A,i,i
+#intValueExact
+#longValueExact
 #abs
 #add BigInteger
 #and BigInteger
@@ -906,6 +950,8 @@
 #xor BigInteger
 .valueOf j
 @Random
+.new |j
+#nextBytes A
 #doubles |d,d|j|j,d,d
 #equals *
 #hashCode
@@ -1231,3 +1277,48 @@
 .of S|S,S
 .setDefault Locale
 .new S|S,S
+
+@StringJoiner
+.new Q|Q,Q,Q
+#add Q
+#length
+#merge StringJoiner
+#setEmptyValue Q
+#toString
+@Scanner
+.new R|R,S|R,R
+#useDelimiter S|Pattern
+#next |S|Pattern
+#nextLine
+#nextInt |i
+#nextLong |i
+#nextDouble
+#nextFloat
+#nextBoolean
+#hasNext |S|Pattern
+#hasNextInt |i
+#hasNextLong |i
+#hasNextLine
+#hasNextDouble
+#hasNextFloat
+#hasNextBoolean
+#close
+#findInLine S|Pattern
+#match
+@Pattern
+.compile S|S,i
+.matches S,Q
+.quote S
+#matcher Q
+#split Q|Q,i
+#splitAsStream Q
+#pattern
+#flags
+@StringTokenizer
+.new S|S,S|S,S,z
+@StringReader
+.new S
+@BufferedReader
+.new R|R,i
+@BitSet
+.new |i

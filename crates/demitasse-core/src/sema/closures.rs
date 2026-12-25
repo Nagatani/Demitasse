@@ -1011,6 +1011,7 @@ impl Analyzer {
                 let takes_key = name != "thenComparing"
                     || !rest.is_empty()
                     || matches!(&key.kind, ExprKind::MethodRef { .. })
+                    || matches!(&key.kind, ExprKind::MethodCall { name, args, .. } if name == "identity" && args.is_empty())
                     || matches!(&key.kind, ExprKind::Lambda { params, .. } if params.len() == 1);
                 let mut other = if takes_key {
                     self.analyze_expr_with_expected(key, Some(Type::Function(elem, any)))

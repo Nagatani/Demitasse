@@ -199,7 +199,7 @@ impl Analyzer {
         let mut typed = Vec::with_capacity(stmts.len());
         let mut terminated = false;
         for s in stmts {
-            if terminated && !matches!(s.kind, StmtKind::Empty) {
+            if terminated {
                 self.error("到達不能な文です（unreachable statement）", s.span);
                 terminated = false;
             }
