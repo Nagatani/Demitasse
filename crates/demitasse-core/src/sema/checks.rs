@@ -976,6 +976,13 @@ impl Analyzer {
         }
     }
 
+    /// `for` の初期化と更新の部分には、`;` を付ければ文になる式だけを書ける
+    pub(super) fn check_for_part(&mut self, part: &Expr) {
+        if !is_statement_expr(part) {
+            self.error("文ではありません。for の初期化と更新の部分には、i++ や i += 2 のような代入やメソッド呼び出しを書いてください", part.span);
+        }
+    }
+
     /// `switch` に使えない基本型
     pub(super) fn check_switch_selector(&mut self, selector: &TypedExpr, span: Span) {
         let is_unusable = matches!(selector.ty, Type::Long | Type::Float | Type::Double | Type::Boolean);

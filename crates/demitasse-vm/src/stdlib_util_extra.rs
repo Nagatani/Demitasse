@@ -887,24 +887,21 @@ fn next_token(st: &mut ScannerState) -> Option<String> {
     if st.pos >= st.text.len() {
         return None;
     }
-    if let Some(ref delim) = st.delimiter {
-        if !delim.is_empty() {
-            while st.text[st.pos..].starts_with(delim.as_str()) {
-                st.pos += delim.len();
-            }
-            if st.pos >= st.text.len() {
-                return None;
-            }
-            if let Some(idx) = st.text[st.pos..].find(delim.as_str()) {
-                let tok = st.text[st.pos..st.pos + idx].to_string();
-                st.pos += idx + delim.len();
-                return Some(tok);
-            } else {
-                let tok = st.text[st.pos..].to_string();
-                st.pos = st.text.len();
-                return Some(tok);
-            }
+    if let Some(delim) = &st.delimiter {
+        use crate::stdlib_regex::find_delimiter;
+        // 先頭の区切りを1つだけ読み飛ばす。区切りが続いていれば、その間は空の文字列になる
+        if let Some((0, end)) = find_delimiter(delim, &st.text[st.pos..], 0) {
+            st.pos += end;
         }
+        let rest = &st.text[st.pos..];
+        if rest.is_empty() {
+            return None;
+        }
+        let next = find_delimiter(delim, rest, 0);
+        let next = next.filter(|&(_, end)| end > 0).or_else(|| find_delimiter(delim, rest, 1).filter(|_| next.is_some()));
+        let token = rest[..next.map_or(rest.len(), |(start, _)| start)].to_string();
+        st.pos += token.len();
+        return Some(token);
     }
     // Default whitespace delimiter
     let rest = &st.text[st.pos..];

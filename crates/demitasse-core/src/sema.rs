@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
-use crate::bytecode::{BuiltinId, ClassMeta, TypeTag};
+use crate::bytecode::{ArrayBase, ArrayType, BuiltinId, ClassMeta, TypeTag};
 use crate::diagnostic::Diagnostic;
 use crate::exceptions;
 use crate::functional;
@@ -32,6 +32,8 @@ pub struct TypedProgram {
     pub functions: Vec<TypedFunction>,
     pub classes: Vec<ClassMeta>,
     pub global_count: u16,
+    /// 基本型の static フィールドと、その型。初期化の前は 0 や false になる
+    pub primitive_globals: Vec<(u16, ElemType)>,
     pub global_owner_class: Vec<Option<u16>>,
     /// func_id ごとの（所属クラス, static か）。ラムダなど、どのクラスにも属さない関数は `None`
     pub function_owners: Vec<Option<(u16, bool)>>,
@@ -289,6 +291,8 @@ pub enum TypedExprKind {
         cols: Box<TypedExpr>,
     },
     BuildArray(Vec<TypedExpr>),
+    /// 作ったばかりの配列に、型を覚えさせる
+    TagArray { array: Box<TypedExpr>, array_type: ArrayType },
     BuildList(Vec<TypedExpr>),
     BuildSet(Vec<TypedExpr>),
     BuildMap(Vec<TypedExpr>),
@@ -550,6 +554,7 @@ pub struct Analyzer {
     functions: HashMap<String, Vec<FuncSig>>,
     globals: HashMap<String, GlobalVar>,
     next_global_slot: u16,
+    primitive_globals: Vec<(u16, ElemType)>,
     next_func_id: u16,
     lambda_functions: Vec<TypedFunction>,
     /// 解析中のラムダを囲む関数のスコープと、そこから捕捉した変数（外側から順に積む）
@@ -624,6 +629,8 @@ pub struct Analyzer {
     yield_types: Vec<Option<Type>>,
     /// 型パラメータを持つクラスの宣言（元のクラスの番号 → 宣言）
     generic_decls: HashMap<u16, Rc<GenericDecl>>,
+    /// 外側のクラスの型パラメータを使える、内部クラス
+    inner_decls: HashMap<u16, Rc<GenericDecl>>,
     /// `extends` / `implements` に型引数を書いているクラスの、その内容
     super_args: HashMap<u16, Rc<SuperArgs>>,
     /// メソッドの番号ごとの、宣言したクラスと、その中での位置
@@ -673,6 +680,7 @@ impl Analyzer {
             functions: HashMap::new(),
             globals: HashMap::new(),
             next_global_slot: 0,
+            primitive_globals: Vec::new(),
             next_func_id: 0,
             lambda_functions: Vec::new(),
             capture_stack: Vec::new(),
@@ -725,6 +733,7 @@ impl Analyzer {
             local_classes: HashSet::new(),
             has_prelude: false,
             generic_decls: HashMap::new(),
+            inner_decls: HashMap::new(),
             super_args: HashMap::new(),
             method_decls: HashMap::new(),
             instances: HashMap::new(),
@@ -1086,6 +1095,8 @@ impl Analyzer {
             }
             if !g.ty.base.is_primitive() {
                 self.boxed_globals.insert(slot);
+            } else if g.ty.dims == 0 {
+                self.primitive_globals.extend(ElemType::from_type(gty).map(|e| (slot, e)));
             }
             self.globals.insert(
                 g.name.clone(),
@@ -1166,6 +1177,8 @@ impl Analyzer {
                     }
                     if !f.ty.base.is_primitive() {
                         self.boxed_globals.insert(slot);
+                    } else if f.ty.dims == 0 {
+                        self.primitive_globals.extend(ElemType::from_type(fty).map(|e| (slot, e)));
                     }
                     self.classes[i].static_fields.insert(
                         f.name.clone(),
@@ -1517,7 +1530,13 @@ impl Analyzer {
         for (i, cls) in program.classes.iter().enumerate() {
             if !cls.type_params.is_empty() {
                 self.generic_decls
-                    .insert(i as u16, Rc::new(GenericDecl::new(cls, class_method_func_ids[i].clone())));
+                    .insert(i as u16, Rc::new(GenericDecl::new(cls, cls.type_params.clone(), class_method_func_ids[i].clone())));
+            } else if cls.enclosing_class.is_some() && !cls.is_static_nested {
+                let outer_params = type_params_in_scope(program, cls);
+                if !outer_params.is_empty() {
+                    let decl = GenericDecl::new(cls, outer_params, class_method_func_ids[i].clone());
+                    self.inner_decls.insert(i as u16, Rc::new(decl));
+                }
             }
             let supers: Vec<(u16, Vec<TypeAnn>)> = cls
                 .super_args
@@ -1674,7 +1693,9 @@ impl Analyzer {
         // 5b. Build lazy per-class <clinit> functions (JLS 12.4.1)
         let mut class_clinit_ids: Vec<Option<u16>> = vec![None; program.classes.len()];
         for (i, cls) in program.classes.iter().enumerate() {
-            let static_fields = std::mem::take(&mut class_static_inits[i]);
+            let mut static_fields = std::mem::take(&mut class_static_inits[i]);
+            // 初期化子のないフィールドは、初めから 0 や null になっている
+            static_fields.retain(|(_, _, init, ..)| init.is_some());
             if cls.is_enum || (static_fields.is_empty() && cls.static_inits.is_empty()) {
                 continue;
             }
@@ -1687,6 +1708,7 @@ impl Analyzer {
             self.current_class = Some(i as u16);
             self.current_nest_host = Some(self.classes[i].nest_host.clone());
             self.push_scope();
+            self.in_static_method = true;
             let mut body = Vec::new();
             for (slot, gty, init_opt, span, name) in static_fields {
                 let val_expr = if let Some(expr) = init_opt {
@@ -1715,6 +1737,7 @@ impl Analyzer {
                     line: span.line,
                 });
             }
+            self.in_static_method = false;
             self.analyze_static_blocks(i as u16, &cls.static_inits, &mut body);
             self.pop_scope();
             self.current_class = None;
@@ -1800,6 +1823,7 @@ impl Analyzer {
                 functions: typed_functions,
                 classes: class_metas,
                 global_count: self.next_global_slot,
+                primitive_globals: std::mem::take(&mut self.primitive_globals),
                 global_owner_class,
                 function_owners,
                 init_function,
@@ -2613,6 +2637,13 @@ impl Analyzer {
                     self.error("for の条件が常に false なので、中の文は実行されません（unreachable statement）", c.span);
                 }
                 let when_false = cond.as_ref().map(|c| self.hide_vars(&pattern_vars(c, false))).unwrap_or_default();
+                let initial = init.iter().filter_map(|s| match &s.kind {
+                    StmtKind::ExprStmt(e) => Some(e),
+                    _ => None,
+                });
+                for e in initial.chain(update) {
+                    self.check_for_part(e);
+                }
                 let tu: Vec<TypedExpr> = update.iter().map(|u| self.analyze_expr(u)).collect();
                 self.loop_depth += 1;
                 self.loop_break_inits.push(Vec::new());
@@ -3541,6 +3572,9 @@ impl Analyzer {
                             ty: Type::Class(cid),
                             line,
                         },
+                        (Type::Array(_, 1), Type::Array(ElemType::Object, 1)) if !self.is_primitive_array(&ti) => {
+                            TypedExpr { kind: ti.kind, ty: target, line }
+                        }
                         (Type::Array(ElemType::Object, d1), Type::Array(e, d2)) if d1 == d2 => TypedExpr {
                             kind: ti.kind,
                             ty: Type::Array(e, d2),
@@ -3549,7 +3583,7 @@ impl Analyzer {
                         (Type::Object | Type::Any, Type::Array(e, d)) => TypedExpr {
                             kind: TypedExprKind::CheckCast {
                                 expr: Box::new(ti),
-                                tag: TypeTag::Array,
+                                tag: TypeTag::Array(self.written_array_type(target_ty, target)),
                             },
                             ty: Type::Array(e, d),
                             line,
@@ -3582,6 +3616,14 @@ impl Analyzer {
                             ty: Type::Object,
                             line,
                         },
+                        (Type::Builtin(BuiltinClass::NumberFormat), Type::Builtin(BuiltinClass::DecimalFormat)) => TypedExpr {
+                            kind: TypedExprKind::CheckCast { expr: Box::new(ti), tag: TypeTag::Builtin(BuiltinClass::DecimalFormat) },
+                            ty: target,
+                            line,
+                        },
+                        (Type::Builtin(BuiltinClass::DecimalFormat), Type::Builtin(BuiltinClass::NumberFormat)) => {
+                            TypedExpr { kind: ti.kind, ty: target, line }
+                        }
                         // `(T) e` は、実行時には何も調べない
                         (from, Type::Any)
                             if (from.is_numeric() && from != Type::Char
@@ -5524,7 +5566,7 @@ impl Analyzer {
                 };
                 // `new Integer[3]` の要素は、0 ではなく null で始まる
                 let initial = if elem_ty.is_boxed_primitive() { ElemType::Object } else { elem };
-                match (sizes.len(), *empty_dims) {
+                let created = match (sizes.len(), *empty_dims) {
                     (1, 0) => {
                         let s0 = self.analyze_expr(&sizes[0]);
                         let s0 = self.coerce_to_primitive(s0, Type::Int, sizes[0].span, "配列サイズ");
@@ -5583,7 +5625,9 @@ impl Analyzer {
                             line,
                         }
                     }
-                }
+                };
+                let array_type = self.written_array_type(elem_ty, created.ty);
+                Self::tag_array(created, array_type)
             }
             ExprKind::ArrayLiteral { elem_ty, elements } => {
                 let arr_ty = if let Some(tr) = elem_ty {
@@ -5631,11 +5675,11 @@ impl Analyzer {
                     };
                     typed_elems.push(te);
                 }
-                TypedExpr {
-                    kind: TypedExprKind::BuildArray(typed_elems),
-                    ty: arr_ty,
-                    line,
-                }
+                let array_type = match elem_ty {
+                    Some(written) => self.written_array_type(&written.base, arr_ty),
+                    None => self.array_type(arr_ty, kind, width),
+                };
+                Self::tag_array(TypedExpr { kind: TypedExprKind::BuildArray(typed_elems), ty: arr_ty, line }, array_type)
             }
             ExprKind::Index { target, index } => {
                 let tt = self.analyze_expr(target);
@@ -7023,7 +7067,7 @@ impl Analyzer {
                         self.error("String.format にはフォーマット文字列が必要です", span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::String, line };
                     }
-                    if passes_array(&typed_args) {
+                    if self.passes_array(&typed_args) {
                         let kind = TypedExprKind::CallNative { name: "String::formatArray".to_string(), args: typed_args };
                         return TypedExpr { kind, ty: Type::String, line };
                     }
@@ -7508,9 +7552,18 @@ impl Analyzer {
             if let Type::Stream(elem) = tt.ty {
                 return self.analyze_stream_method(tt, elem, name, args, span);
             }
-            if let Type::Array(elem, dims) = tt.ty {
+            if tt.ty.is_array() {
                 if name == "getClass" && args.is_empty() {
-                    return self.class_object(self.format_array_jvm_prefix(elem, dims), line);
+                    let kind = self.array_kind(&tt).or(Some(ArrayKind::Primitive));
+                    let array_type = self.array_type(tt.ty, kind, 32);
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Object::getClass".to_string(),
+                            args: vec![Self::tag_array(tt, array_type)],
+                        },
+                        ty: Type::Builtin(BuiltinClass::Class),
+                        line,
+                    };
                 }
             }
             if let Type::Array(elem, dims) = tt.ty {
@@ -8006,9 +8059,18 @@ impl Analyzer {
             if tt.ty == Type::String {
                 return self.analyze_string_method(tt, name, typed_args, args, span);
             }
-            if let Type::Array(elem, dims) = tt.ty {
+            if tt.ty.is_array() {
                 if name == "getClass" && args.is_empty() {
-                    return self.class_object(self.format_array_jvm_prefix(elem, dims), line);
+                    let kind = self.array_kind(&tt).or(Some(ArrayKind::Primitive));
+                    let array_type = self.array_type(tt.ty, kind, 32);
+                    return TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "Object::getClass".to_string(),
+                            args: vec![Self::tag_array(tt, array_type)],
+                        },
+                        ty: Type::Builtin(BuiltinClass::Class),
+                        line,
+                    };
                 }
             }
             if let Type::Array(elem, dims) = tt.ty {
@@ -8415,10 +8477,7 @@ impl Analyzer {
         let first = self.analyze_expr_with_expected(&args[0], elem_expected);
         if args.len() == 1 {
             if let Type::Array(arr_elem, 1) = first.ty {
-                if !matches!(
-                    arr_elem,
-                    ElemType::Int | ElemType::Long | ElemType::Float | ElemType::Double | ElemType::Char | ElemType::Boolean
-                ) {
+                if !self.is_primitive_array(&first) {
                     return TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: "List::ofArray".to_string(),
@@ -8486,10 +8545,7 @@ impl Analyzer {
         let first = self.analyze_expr_with_expected(&args[0], elem_expected);
         if args.len() == 1 {
             if let Type::Array(arr_elem, 1) = first.ty {
-                if !matches!(
-                    arr_elem,
-                    ElemType::Int | ElemType::Long | ElemType::Float | ElemType::Double | ElemType::Char | ElemType::Boolean
-                ) {
+                if !self.is_primitive_array(&first) {
                     return TypedExpr {
                         kind: TypedExprKind::CallNative {
                             name: "List::ofArray".to_string(),
@@ -11327,7 +11383,7 @@ impl Analyzer {
                     self.error(format!("{}.printf にはフォーマット文字列が必要です", prefix), span);
                     return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                 }
-                if passes_array(&typed_args) && !is_err {
+                if self.passes_array(&typed_args) && !is_err {
                     let kind = TypedExprKind::CallNative { name: "String::formatArray".to_string(), args: typed_args };
                     let text = TypedExpr { kind, ty: Type::String, line };
                     let kind = TypedExprKind::CallBuiltin { builtin: BuiltinId::IoPrint, args: vec![text] };
@@ -11960,6 +12016,7 @@ impl Analyzer {
         // If caller passed an array directly matching the vararg parameter
         if typed_args.len() == params.len()
             && self.is_assignable(typed_args[fixed].ty, vararg_arr_ty)
+            && !self.is_single_element(&typed_args[fixed], vararg_arr_ty)
         {
             let mut out = Vec::with_capacity(typed_args.len());
             for (i, ((arg, &pty), raw)) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()).enumerate() {
@@ -11977,11 +12034,8 @@ impl Analyzer {
                 rest.push(self.coerce_argument(arg, elem_ty, (func_id, fixed), raw.span, ctx));
             }
         }
-        out.push(TypedExpr {
-            kind: TypedExprKind::BuildArray(rest),
-            ty: vararg_arr_ty,
-            line,
-        });
+        let array_type = self.array_type(vararg_arr_ty, None, 0);
+        out.push(Self::tag_array(TypedExpr { kind: TypedExprKind::BuildArray(rest), ty: vararg_arr_ty, line }, array_type));
         out
     }
 
@@ -12282,7 +12336,11 @@ impl Analyzer {
             || self.same_generic(expr.ty, target)
             || self.fits_prelude(expr.ty, target)
             || self.backing_fits(expr.ty, target)
-            || (expr.ty, target) == (Type::Builtin(BuiltinClass::ZoneOffset), Type::Builtin(BuiltinClass::ZoneId))
+            || matches!(
+                (expr.ty, target),
+                (Type::Builtin(BuiltinClass::ZoneOffset), Type::Builtin(BuiltinClass::ZoneId))
+                    | (Type::Builtin(BuiltinClass::DecimalFormat), Type::Builtin(BuiltinClass::NumberFormat))
+            )
         {
             return expr;
         }
@@ -12682,7 +12740,7 @@ impl Analyzer {
                     if method != "new" || !target.last().is_some_and(|t| t.ends_with("[]")) {
                         self.error("toArray には 'String[]::new' のような配列のコンストラクタを渡してください", arg.span);
                     } else if target.last().is_some_and(|t| t == "Object[]") {
-                        return self.to_array_call(call_args, Type::Array(ElemType::Object, 1), span);
+                        return self.to_array_call(call_args, Type::Array(ElemType::Object, 1), true, span);
                     }
                 }
                 of_elem
@@ -12712,12 +12770,19 @@ impl Analyzer {
                 Type::Error
             }
         };
-        self.to_array_call(call_args, ty, span)
+        self.to_array_call(call_args, ty, !args.is_empty(), span)
     }
 
-    fn to_array_call(&self, args: Vec<TypedExpr>, ty: Type, span: Span) -> TypedExpr {
+    fn to_array_call(&self, args: Vec<TypedExpr>, ty: Type, has_generator: bool, span: Span) -> TypedExpr {
         let owner = if matches!(args[0].ty, Type::Stream(_)) { "Stream" } else { "List" };
-        TypedExpr { kind: TypedExprKind::CallNative { name: format!("{owner}::toArray"), args }, ty, line: span.line }
+        // `toArray(Integer[]::new)` と `List` の結果は、参照型の配列
+        let is_boxed = has_generator || owner == "List";
+        let kind = match is_boxed {
+            true => Some(ArrayKind::Boxed),
+            false => Some(ArrayKind::Primitive).filter(|_| is_primitive_stream(&args[0])),
+        };
+        let array_type = self.array_type(ty, kind, 32);
+        Self::tag_array(TypedExpr { kind: TypedExprKind::CallNative { name: format!("{owner}::toArray"), args }, ty, line: span.line }, array_type)
     }
 
     /// `Map.entry(k, v)` と `new AbstractMap.SimpleEntry<>(k, v)`
@@ -14422,9 +14487,15 @@ impl Analyzer {
             }
             ("Arrays", "asList") => {
                 if typed_args.len() == 1 {
-                    if let Type::Array(e, 1) = typed_args[0].ty {
+                    if let (Type::Array(e, 1), false) = (typed_args[0].ty, self.is_primitive_array(&typed_args[0])) {
                         Type::List(e)
                     } else {
+                        // `int[]` は、要素を並べるのではなく、1つの値になる
+                        if typed_args[0].ty.is_array() {
+                            let single = typed_args.remove(0);
+                            let (ty, line) = (single.ty, single.line);
+                            typed_args.push(TypedExpr { kind: TypedExprKind::BuildArray(vec![single]), ty, line });
+                        }
                         let e = type_to_elem_opt(typed_args[0].ty).unwrap_or(ElemType::Object);
                         Type::List(e)
                     }
@@ -14982,8 +15053,24 @@ impl Analyzer {
             (BuiltinClass::ByteArrayOutputStream, "toByteArray") => Type::Array(ElemType::Int, 1),
             (BuiltinClass::ByteArrayOutputStream, "toString") => Type::String,
 
-            (BuiltinClass::DecimalFormat, "format") => Type::String,
-            (BuiltinClass::NumberFormat, "format") => Type::String,
+            (BuiltinClass::DecimalFormat | BuiltinClass::NumberFormat, "format") => Type::String,
+            (
+                BuiltinClass::DecimalFormat | BuiltinClass::NumberFormat,
+                "setMaximumFractionDigits" | "setMinimumFractionDigits" | "setMinimumIntegerDigits" | "setGroupingUsed" | "setRoundingMode",
+            ) => Type::Void,
+            (
+                BuiltinClass::DecimalFormat | BuiltinClass::NumberFormat,
+                "getMaximumFractionDigits" | "getMinimumFractionDigits" | "getMinimumIntegerDigits",
+            ) => Type::Int,
+            (BuiltinClass::DecimalFormat | BuiltinClass::NumberFormat, "isGroupingUsed") => Type::Boolean,
+            (BuiltinClass::DecimalFormat | BuiltinClass::NumberFormat, "getRoundingMode") => {
+                Type::Builtin(BuiltinClass::RoundingMode)
+            }
+            (
+                BuiltinClass::DecimalFormat,
+                "setGroupingSize" | "setDecimalSeparatorAlwaysShown" | "setPositivePrefix" | "setPositiveSuffix"
+                | "setNegativePrefix" | "setNegativeSuffix",
+            ) => Type::Void,
 
             (BuiltinClass::Year, "isLeap") => Type::Boolean,
             (BuiltinClass::Year, "getValue" | "length") => Type::Int,
@@ -15256,6 +15343,9 @@ impl Analyzer {
 
     /// `type_to_tag` と同じだが、`Type` では区別しない型を、書かれた型名から補う
     fn type_ref_to_tag(&mut self, written: &TypeRef, target: Type, span: Span) -> TypeTag {
+        if target.is_array() {
+            return TypeTag::Array(self.written_array_type(&written.base, target));
+        }
         if let (0, TypeAnn::Named(name)) = (written.dims, &written.base) {
             match name.as_str() {
                 "Number" if self.is_object_like(name) => return TypeTag::Number,
@@ -15278,7 +15368,7 @@ impl Analyzer {
             Type::Boolean => TypeTag::Boolean,
             Type::Class(cid) => TypeTag::Class(self.origin(cid)),
             Type::Builtin(bc) => TypeTag::Builtin(bc),
-            Type::Array(_, _) => TypeTag::Array,
+            Type::Array(..) => TypeTag::Array(self.array_type(target, None, 0)),
             Type::List(_) => TypeTag::List,
             Type::Collection(_) => TypeTag::Collection,
             Type::Set(_) => TypeTag::Set,
@@ -15569,9 +15659,6 @@ fn code_point_text(expr: TypedExpr) -> TypedExpr {
 }
 
 /// `String.format("%s %s", 配列)` のように、可変長引数へ配列をそのまま渡しているか
-fn passes_array(args: &[TypedExpr]) -> bool {
-    matches!(args, [_, a] if matches!(a.ty, Type::Array(ElemType::String | ElemType::Object | ElemType::Class(_), 1)))
-}
 
 fn to_string_if_needed(expr: TypedExpr) -> TypedExpr {
     if expr.ty == Type::String {

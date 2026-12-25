@@ -249,17 +249,23 @@ pub(crate) fn dispatch_lang_stream(
         }
 
         // ===== java.lang.Character =====
-        "Character::isDigit" => Some(Ok(Value::Bool(arg_char(args.first()).is_ascii_digit()))),
+        "Character::isDigit" => Some(Ok(Value::Bool(crate::value::decimal_digit(arg_char(args.first())).is_some()))),
         "Character::isLetter" | "Character::isAlphabetic" => {
             Some(Ok(Value::Bool(arg_char(args.first()).is_alphabetic())))
         }
-        "Character::isLetterOrDigit" => Some(Ok(Value::Bool(arg_char(args.first()).is_alphanumeric()))),
+        "Character::isLetterOrDigit" => {
+            let c = arg_char(args.first());
+            Some(Ok(Value::Bool(c.is_alphabetic() || crate::value::decimal_digit(c).is_some())))
+        },
         "Character::isWhitespace" => Some(Ok(Value::Bool(arg_char(args.first()).is_whitespace()))),
         "Character::isUpperCase" => Some(Ok(Value::Bool(arg_char(args.first()).is_uppercase()))),
         "Character::isLowerCase" => Some(Ok(Value::Bool(arg_char(args.first()).is_lowercase()))),
         "Character::toUpperCase" => {
             let c = arg_char(args.first());
-            Some(Ok(Value::Char(c.to_uppercase().next().unwrap_or(c) as u32 as u16)))
+            // 'ß' のように、大文字が2文字になるものは変わらない
+            let mut upper = c.to_uppercase();
+            let upper = if upper.len() == 1 { upper.next().unwrap_or(c) } else { c };
+            Some(Ok(Value::Char(upper as u32 as u16)))
         }
         "Character::toLowerCase" => {
             let c = arg_char(args.first());
@@ -284,7 +290,7 @@ pub(crate) fn dispatch_lang_stream(
         }
         "Character::getNumericValue" => {
             let c = arg_char(args.first());
-            let v = c.to_digit(36).map(|d| d as i32).unwrap_or(-1);
+            let v = c.to_digit(36).or_else(|| crate::value::decimal_digit(c)).map_or(-1, |d| d as i32);
             Some(Ok(Value::Int(v)))
         }
         "Character::toString" => Some(Ok(Value::str(arg_char(args.first()).to_string()))),
@@ -1134,7 +1140,8 @@ pub(crate) fn dispatch_lang_stream(
         }
         "Character::digit" => {
             let radix = u32::try_from(arg_i32(args.get(1))).ok().filter(|r| (2..=36).contains(r));
-            let digit = radix.and_then(|r| arg_char(args.first()).to_digit(r));
+            let c = arg_char(args.first());
+            let digit = radix.and_then(|r| c.to_digit(36).or_else(|| crate::value::decimal_digit(c)).filter(|d| *d < r));
             Some(Ok(Value::Int(digit.map_or(-1, |d| d as i32))))
         }
         "Integer::reverse" => Some(Ok(Value::Int(arg_i32(args.first()).reverse_bits()))),

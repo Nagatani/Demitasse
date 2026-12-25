@@ -485,12 +485,8 @@ pub(crate) fn dispatch_math(
             Some(Ok(Value::Int(s)))
         }
         "BigInteger::intValue" => {
-            let a = extract_bi(args.first()?)?;
-            let mut n = a.0.parse::<i64>().unwrap_or(0) as i32;
-            if a.1 {
-                n = -n;
-            }
-            Some(Ok(Value::Int(n)))
+            let (digits, negative) = extract_bi(args.first()?)?;
+            Some(Ok(Value::Int(low_long(&digits, negative) as i32)))
         }
         "BigInteger::longValue" => {
             let (digits, negative) = extract_bi(args.first()?)?;

@@ -545,6 +545,48 @@
 #withZoneSameLocal ZoneId
 .now |R
 .of LocalDateTime,ZoneId|R,R,ZoneId|i,i,i,i,i,i,i,ZoneId
+@DecimalFormat
+.new |S
+#equals *
+#format d|j|R
+#getMaximumFractionDigits
+#getMinimumFractionDigits
+#getMinimumIntegerDigits
+#getRoundingMode
+#hashCode
+#isGroupingUsed
+#setGroupingUsed z
+#setMaximumFractionDigits i
+#setMinimumFractionDigits i
+#setMinimumIntegerDigits i
+#setRoundingMode RoundingMode
+#toString
+#setDecimalSeparatorAlwaysShown z
+#setGroupingSize i
+#setNegativePrefix S
+#setNegativeSuffix S
+#setPositivePrefix S
+#setPositiveSuffix S
+@NumberFormat
+.getCurrencyInstance |Locale
+.getInstance |Locale
+.getIntegerInstance |Locale
+.getNumberInstance |Locale
+.getPercentInstance |Locale
+#equals *
+#format d|j|R
+#getMaximumFractionDigits
+#getMinimumFractionDigits
+#getMinimumIntegerDigits
+#getRoundingMode
+#hashCode
+#isGroupingUsed
+#setGroupingUsed z
+#setMaximumFractionDigits i
+#setMinimumFractionDigits i
+#setMinimumIntegerDigits i
+#setRoundingMode RoundingMode
+#toString
 @ZoneOffset
 #compareTo ZoneOffset
 #equals *
