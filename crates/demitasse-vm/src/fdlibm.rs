@@ -1,4 +1,5 @@
 //! `Math.sinh` などの計算。JDK が使う fdlibm の式に合わせ、最後の桁までそろえる。
+//! `tanh` は、JDK の計算のしかたが CPU によって違うので、最後の桁が合わないことがある。
 
 const LN2: f64 = std::f64::consts::LN_2;
 const LN2_HI: f64 = 6.931_471_803_691_238e-1;
