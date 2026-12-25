@@ -45,6 +45,7 @@
 #equals *
 #hashCode
 #toString
+.checkIndex i,i|j,j
 .compare *,*,R
 .deepEquals *,*
 .equals *,*
@@ -1234,6 +1235,18 @@
 @MissingFormatArgumentException
 .new S
 @UnknownFormatConversionException
+.new S
+@DuplicateFormatFlagsException
+.new S
+@FormatFlagsConversionMismatchException
+.new S,c
+@IllegalFormatFlagsException
+.new S
+@IllegalFormatPrecisionException
+.new i
+@IllegalFormatWidthException
+.new i
+@MissingFormatWidthException
 .new S
 @PatternSyntaxException
 .new S,S,i

@@ -60,6 +60,14 @@ impl GenericDecl {
 }
 
 impl GenericDecl {
+    pub(super) fn type_params(&self) -> &[(String, Option<String>)] {
+        &self.type_params
+    }
+
+    pub(super) fn field_type(&self, name: &str) -> Option<&TypeRef> {
+        self.fields.iter().find(|(n, _)| n == name).map(|f| &f.1)
+    }
+
     /// メソッド `func_id` を宣言したクラスなら、型パラメータ `name` の位置と上限
     pub(super) fn type_param_of(&self, func_id: u16, name: &str) -> Option<(usize, Option<String>)> {
         self.methods.iter().find(|m| m.0 == func_id)?;
@@ -110,7 +118,7 @@ impl Analyzer {
         }
     }
 
-    fn fits_bound(&self, arg: Type, bound: &str, is_exact: bool) -> bool {
+    pub(super) fn fits_bound(&self, arg: Type, bound: &str, is_exact: bool) -> bool {
         if let Some(&b) = self.class_name_to_id.get(bound) {
             return match arg {
                 Type::Class(a) if is_exact => self.is_subclass(self.origin(a), b),

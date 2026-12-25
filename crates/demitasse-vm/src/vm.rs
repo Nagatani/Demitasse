@@ -2744,18 +2744,14 @@ impl Vm {
             BuiltinId::DoubleParseDouble => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 match val {
-                    Value::Str(s) => match s.trim().parse::<f64>() {
-                        Ok(d) => {
+                    Value::Str(s) => match crate::format_check::parse_double(&s) {
+                        Some(d) => {
                             self.stack.push(Value::Double(d));
                             None
                         }
-                        Err(_) => self.raise_exception_jdk(
+                        None => self.raise_exception_jdk(
                             "NumberFormatException",
-                            Some(if s.is_empty() {
-                                "empty String".to_string()
-                            } else {
-                                format!("For input string: \"{}\"", s)
-                            }),
+                            Some(crate::format_check::double_error(&s)),
                             format!(
                                 "文字列 '{}' を double 型の小数に変換できません（NumberFormatException）",
                                 s
@@ -7278,6 +7274,9 @@ where
     let (locale, fmt) =
         with_locale.and_then(|rest| rest.split_once(crate::stdlib_time::FORMAT_LOCALE)).unwrap_or((default_locale, fmt));
     let mut out = String::new();
+    if let Err((class, message)) = crate::format_check::check_format(fmt) {
+        return Err((out, class, message));
+    }
     let chars: Vec<char> = fmt.chars().collect();
     let mut i = 0;
     let mut arg_idx = 0;
@@ -7378,6 +7377,12 @@ where
         }
         let spec = chars[i];
         i += 1;
+        if spec == '%' {
+            // `%5%` は、幅をそろえた `%`
+            let pad = " ".repeat(width.unwrap_or(1).saturating_sub(1));
+            out.push_str(&if left_align { format!("%{pad}") } else { format!("{pad}%") });
+            continue;
+        }
         // `%tY` の `Y`
         let time_field = if matches!(spec, 't' | 'T') { chars.get(i).copied().filter(char::is_ascii_alphabetic) } else { None };
         if let Some(field) = time_field {
@@ -7415,6 +7420,9 @@ where
             ));
         };
 
+        // `%x` と `%o` は、符号の付け方を選べない
+        let signed_flags: String =
+            [(plus_sign, '+'), (space_sign, ' '), (parenthesize, '(')].iter().filter(|(on, _)| *on).map(|f| f.1).collect();
         let raw = match spec {
             't' | 'T' => match time_field.and_then(|field| format_time_field(val, field, locale)) {
                 Some(text) if spec == 'T' => text.to_uppercase(),
@@ -7536,7 +7544,7 @@ where
                             s.insert(0, ' ');
                         }
                     }
-                    s
+                    if comma_group && d.is_finite() { insert_thousands_commas(&s) } else { s }
                 }
                 Value::Float(f) => {
                     let d = *f as f64;
@@ -7556,7 +7564,7 @@ where
                             s.insert(0, ' ');
                         }
                     }
-                    s
+                    if comma_group && d.is_finite() { insert_thousands_commas(&s) } else { s }
                 }
                 other => {
                     return Err((
@@ -7568,6 +7576,10 @@ where
             },
             'o' => match val {
                 Value::Null => "null".to_string(),
+                Value::Int(_) | Value::Long(_) if !signed_flags.is_empty() => {
+                    let (class, message) = crate::format_check::mismatch(spec.to_ascii_lowercase(), &signed_flags);
+                    return Err((out, class, message));
+                }
                 Value::Int(n) => format!("{}{n:o}", if alternate { "0" } else { "" }),
                 Value::Long(n) => format!("{}{n:o}", if alternate { "0" } else { "" }),
                 other => {
@@ -7580,6 +7592,10 @@ where
             },
             'x' | 'X' => match val {
                 Value::Null => "null".to_string(),
+                Value::Int(_) | Value::Long(_) if !signed_flags.is_empty() => {
+                    let (class, message) = crate::format_check::mismatch(spec.to_ascii_lowercase(), &signed_flags);
+                    return Err((out, class, message));
+                }
                 Value::Int(_) | Value::Long(_) => {
                     let digits = match val {
                         Value::Int(n) => format!("{n:x}"),
@@ -7597,6 +7613,10 @@ where
                 }
             },
             's' | 'S' => {
+                if alternate {
+                    let (class, message) = crate::format_check::mismatch('s', "#");
+                    return Err((out, class, message));
+                }
                 let mut s = format_val(val);
                 if let Some(p) = precision {
                     s = utf16_substring(&s, 0, p.min(utf16_len(&s))).unwrap_or(s);
@@ -7627,6 +7647,7 @@ where
                     Value::Null => "false",
                     _ => "true",
                 };
+                let s = &s[..precision.unwrap_or(5).min(s.len())];
                 if spec == 'B' { s.to_uppercase() } else { s.to_string() }
             }
             'h' | 'H' => {

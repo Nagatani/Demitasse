@@ -30810,6 +30810,354 @@ show(days);
 "###,
         expected_output: "java.util.ImmutableCollections$MapN MapN\njava.util.ImmutableCollections$Map1 Map1\njava.util.ImmutableCollections$MapN MapN\njava.util.ImmutableCollections$SetN SetN\njava.util.ImmutableCollections$Set12 Set12\njava.util.ImmutableCollections$Set12 Set12\njava.util.ImmutableCollections$SetN SetN\njava.util.ImmutableCollections$ListN ListN\njava.util.ImmutableCollections$List12 List12\njava.util.ImmutableCollections$ListN ListN\njava.util.ImmutableCollections$List12 List12\njava.util.ImmutableCollections$Map1 Map1\njava.util.ImmutableCollections$Set12 Set12\njava.util.ImmutableCollections$Map1 Map1\njava.util.LinkedList LinkedList\njava.util.LinkedList LinkedList\njava.util.LinkedList LinkedList\njava.util.Vector Vector\njava.util.ArrayList ArrayList\njava.util.LinkedList LinkedList\njava.util.Collections$EmptyList EmptyList\njava.util.Collections$EmptyMap EmptyMap\njava.util.Collections$EmptySet EmptySet\njava.util.Collections$SingletonList SingletonList\njava.util.Collections$SingletonSet SingletonSet\njava.util.Collections$SingletonMap SingletonMap\njava.util.Collections$CopiesList CopiesList\njava.util.Collections$UnmodifiableRandomAccessList UnmodifiableRandomAccessList\njava.util.Collections$UnmodifiableList UnmodifiableList\njava.util.Collections$UnmodifiableMap UnmodifiableMap\njava.util.Collections$UnmodifiableSet UnmodifiableSet\njava.util.HashMap$KeySet KeySet\njava.util.HashMap$Values Values\njava.util.HashMap$EntrySet EntrySet\njava.util.HashMap HashMap\njava.util.TreeMap$KeySet KeySet\njava.util.TreeMap$Values Values\njava.util.TreeMap$EntrySet EntrySet\njava.util.LinkedHashMap$LinkedKeySet LinkedKeySet\njava.util.LinkedHashMap$LinkedValues LinkedValues\njava.util.LinkedHashMap$LinkedEntrySet LinkedEntrySet\njava.util.ArrayList$SubList SubList\njava.util.ArrayList ArrayList\njava.util.Arrays$ArrayList ArrayList\njava.util.ImmutableCollections$ListN ListN\njava.util.RegularEnumSet RegularEnumSet\njava.util.EnumMap EnumMap\n",
     },
+    PositiveCase {
+        name: "issue239_generic_lambdas",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+static <T> Predicate<T> no(Predicate<T> p) { return p.negate();
+}
+static <T> Predicate<T> all(List<Predicate<T>> ps) { return ps.stream().reduce(x -> true, Predicate::and);
+}
+static <T> Comparator<T> flip(Comparator<T> c) { return (a, b) -> c.compare(b, a);
+}
+static <A, B, C> Function<A, C> join(Function<A, B> f, Function<B, C> g) { return a -> g.apply(f.apply(a));
+}
+static <T> T pick(boolean b, Supplier<T> x, Supplier<T> y) { return b ? x.get() : y.get();
+}
+class Tools { static <T> Predicate<T> not(Predicate<T> p) { return p.negate();
+} <T> Function<T, T> twice(Function<T, T> f) { return x -> f.apply(f.apply(x));
+} }
+Predicate<Integer> small() { return no(x -> x > 3);
+}
+void main() { IO.println(Stream.of(1, 4).filter(no(x -> x > 2)).toList());
+IO.println(Stream.of(1, 4, 12).filter(all(List.of(x -> x % 2 == 0, x -> x > 4))).toList());
+
+Predicate<String> both = all(Arrays.asList(s -> s.length() > 1, s -> s.startsWith("a")));
+IO.println(both.test("ab") + " " + both.test("b"));
+IO.println(small().test(1));
+
+List<String> words = new ArrayList<>(List.of("a", "ccc", "bb"));
+words.sort(flip((a, b) -> a.length() - b.length()));
+IO.println(words);
+
+Function<Integer, String> h = join(x -> x + 1, y -> "v" + y);
+IO.println(h.apply(3));
+int n = pick(true, () -> 1, () -> 2);
+IO.println(n);
+Predicate<Integer> p = Tools.not(x -> x > 2);
+Function<Integer, Integer> t = new Tools().twice(x -> x * 3);
+IO.println(p.test(1) + " " + t.apply(2));
+}
+"###,
+        expected_output: "[1]\n[12]\ntrue false\ntrue\n[ccc, bb, a]\nv4\n1\ntrue 18\n",
+    },
+    PositiveCase {
+        name: "issue239_parse_double_check_index",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { for (String s : new String[]{"1.5f", "1.5d", "1F", "0x1p3", "-0X1.8P-2f", "NaN", "-Infinity", "1.", ".5", " 2 ", "+1", "nan", "inf", "", " ", "1L", "f", "0x1", "1 2"}) { try { IO.println(Double.parseDouble(s) + " " + Double.valueOf(s) + " " + Float.parseFloat(s));
+} catch (NumberFormatException e) { IO.println(e.getMessage());
+} }
+IO.println(Objects.checkIndex(1, 2));
+long size = 3;
+IO.println(Objects.checkIndex(2, size));
+for (int i : new int[]{2, -1}) { try { Objects.checkIndex(i, 2);
+} catch (IndexOutOfBoundsException e) { IO.println(e.getMessage());
+} } }
+"###,
+        expected_output: "1.5 1.5 1.5\n1.5 1.5 1.5\n1.0 1.0 1.0\n8.0 8.0 8.0\n-0.375 -0.375 -0.375\nNaN NaN NaN\n-Infinity -Infinity -Infinity\n1.0 1.0 1.0\n0.5 0.5 0.5\n2.0 2.0 2.0\n1.0 1.0 1.0\nFor input string: \"nan\"\nFor input string: \"inf\"\nempty String\nempty String\nFor input string: \"1L\"\nFor input string: \"f\"\nFor input string: \"0x1\"\nFor input string: \"1 2\"\n1\n2\nIndex 2 out of bounds for length 2\nIndex -1 out of bounds for length 2\n",
+    },
+    PositiveCase {
+        name: "issue240_type_variables",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+<T> void show(T a) { IO.println(a.toString() + a.equals(a) + (a.hashCode() == a.hashCode()) + a.getClass().getSimpleName());
+}
+<T extends Comparable<T>> T max(T a, T b) { return a.compareTo(b) > 0 ? a : b;
+}
+<T extends Comparable<? super T>> void sort(T[] a) { for (int i = 1; i < a.length; i++) { for (int j = i; j > 0 && a[j].compareTo(a[j - 1]) < 0; j--) { T t = a[j];
+a[j] = a[j - 1];
+a[j - 1] = t;
+} } }
+<T extends Number> double sum(List<T> l) { double s = 0;
+for (T t : l) { s += t.doubleValue();
+} return s;
+}
+<T extends Number & Comparable<T>> T top(List<T> l) { T b = l.get(0);
+for (T t : l) { if (t.compareTo(b) > 0 && t.intValue() > 0) { b = t;
+} } return b;
+}
+<U extends Object & Comparable<? super U>> U low(U a, U b) { return a.compareTo(b) < 0 ? a : b;
+}
+class Range<N extends Comparable<N> & java.io.Serializable> { N lo;
+Range(N lo) { this.lo = lo;
+} boolean over(N x) { return x.compareTo(lo) > 0;
+} }
+<T extends CharSequence> int len(T t) { return t.length();
+}
+<E extends Enum<E>> String name(E e) { return e.name() + e.ordinal();
+}
+enum Color { RED, BLUE }
+interface Shape { double area();
+}
+record Square(double a) implements Shape { public double area() { return a * a;
+} }
+<T extends Shape> double total(List<T> l) { double s = 0;
+for (T t : l) { s += t.area();
+} return s;
+}
+class Node<T extends Comparable<T>> { T v;
+Node<T> l, r;
+Node(T v) { this.v = v;
+} boolean has(T x) { Node<T> n = this;
+while (n != null) { if (n.v.compareTo(x) == 0) { return true;
+} n = n.v.compareTo(x) > 0 ? n.l : n.r;
+} return false;
+} }
+class Stack2<T> { class Item { T v;
+Item next;
+} Item head;
+void push(T v) { Item n = new Item();
+n.v = v;
+n.next = head;
+head = n;
+} boolean same(T x) { return head.v.equals(x);
+} }
+record P(int a) implements Comparable<P> { public int compareTo(P o) { return a - o.a;
+} }
+void main() { IO.println(top(List.of(1, 3, 2)) + low("b", "a") + new Range<>(2).over(3));
+show("x");
+show(1);
+IO.println(max(1, 2) + max("a", "b") + max(1.5, 0.5) + max(new P(1), new P(2)));
+Integer w = 5;
+int j = 6;
+IO.println(max(w, j));
+Integer[] a = {3, 1, 2};
+sort(a);
+IO.println(Arrays.toString(a));
+IO.println(sum(List.of(1, 2)) + len("abc") + name(Color.BLUE) + total(List.of(new Square(2))));
+
+IO.println(new Node<>(5).has(5));
+Stack2<String> s = new Stack2<>();
+s.push("a");
+IO.println(s.same("a") + s.head.v.toUpperCase());
+}
+"###,
+        expected_output: "3atrue\nxtruetrueString\n1truetrueInteger\n2b1.5P[a=2]\n6\n[1, 2, 3]\n6.0BLUE14.0\ntrue\ntrueA\n",
+    },
+    PositiveCase {
+        name: "issue240_field_order_and_casts",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A { int b = 2;
+int a = b + 1;
+static final int X = 1;
+static int y = X + 1;
+int c = X;
+int p = 1, q = p, r = p + q;
+}
+class B { int a = this.b + 1;
+int b = 2;
+int c = f();
+int d = 4;
+int f() { return d;
+} int e = S;
+static int S = 7;
+Supplier<Integer> s = () -> this.z;
+Runnable run = new Runnable() { public void run() { IO.println(z);
+} };
+int z = 9;
+}
+enum E { C(1), D(2);
+static final int COUNT = values().length;
+final int v;
+E(int v) { this.v = v;
+} int w = 3;
+int z = w + 1;
+}
+interface I { int A = 1;
+int B = A + 1;
+}
+Function<Integer, Integer> fact = n -> n <= 1 ? 1 : n * this.fact.apply(n - 1);
+
+void main() { IO.println(new A().a + A.y + new A().r);
+B b = new B();
+IO.println(b.a + " " + b.c + " " + b.e + " " + b.s.get());
+b.run.run();
+IO.println(E.COUNT + E.C.z + I.B);
+IO.println(fact.apply(4));
+
+double d = 1.5;
+int i = (int) d;
+Integer w = (Integer) i;
+Double x = (Double) d;
+char c = (char) (int) w;
+long l = (long) w;
+Object o = (Integer) 5;
+long m = (Long) (long) w;
+byte t = 1;
+Byte u = (Byte) t;
+double k = (Integer) o;
+IO.println(i + w + x + (int) c + l + m + u + k);
+}
+"###,
+        expected_output: "7\n1 0 7 9\n9\n8\n24\n12.5\n",
+    },
+    PositiveCase {
+        name: "issue240_element_types",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Double> l = Arrays.asList(1.0, 2.0);
+List<Object> o = Arrays.asList("a", 1);
+List<Number> n = Arrays.asList(1, 2.5);
+List<Long> g = Arrays.asList(1L);
+List<Integer> e = Arrays.asList(1, null);
+List<? super Integer> s = Arrays.asList(1);
+Collection<Integer> c = Arrays.asList(1);
+IO.println(l + "" + o + n + g + e + s + c);
+
+Optional<Object> a = Optional.of(1);
+Optional<Number> b = Optional.of(1);
+Optional<? extends Number> d = Optional.of(1);
+Optional<Long> f = Optional.of(1L);
+Optional<String> h = Optional.ofNullable(null);
+IO.println(a + "" + b + d + f + h);
+
+IO.println(IntStream.range(0, 3).map(x -> x * 2).sum() + IntStream.of(1).map(x -> 'a').sum() + LongStream.of(1).map(x -> 2).sum() + DoubleStream.of(1).map(x -> 2).sum());
+IO.println(IntStream.range(1, 3).map(Integer::bitCount).sum() + "ab".chars().map(x -> x - 'a').sum());
+IO.println(IntStream.range(0, 3).map(x -> { int y = x; return y + 1; }).boxed().map(x -> "a" + x).toList());
+}
+"###,
+        expected_output: "[1.0, 2.0][a, 1][1, 2.5][1][1, null][1][1]\nOptional[1]Optional[1]Optional[1]Optional[1]Optional.empty\n107.0\n3\n[a1, a2, a3]\n",
+    },
+    PositiveCase {
+        name: "issue240_imports",
+        source: r###"import java.util.*;
+import java.util.Map.Entry;
+import java.util.Map.*;
+import java.util.stream.*;
+import java.util.Scanner;
+import java.util.function.*;
+import java.util.concurrent.TimeUnit;
+import java.time.LocalDate;
+import java.io.IOException;
+import java.nio.file.*;
+import java.awt.event.ActionListener;
+import java.sql.Connection;
+import java.lang.String;
+import javax.swing.*;
+import static java.lang.Math.*;
+import static java.util.stream.Collectors.toSet;
+import static java.util.Map.Entry.comparingByKey;
+import module java.base;
+
+void main() { IO.println(max(1, 2));
+IO.println(toList(Stream.of(1)));
+Entry<String, Integer> e = Map.entry("a", 1);
+IO.println(e);
+Scanner s = new Scanner("5");
+IO.println(s.nextInt());
+IO.println(LocalDate.of(2025, 1, 2));
+}
+static <T> List<T> toList(Stream<T> s) { return s.collect(Collectors.toList());
+}
+"###,
+        expected_output: "2\n[1]\na=1\n5\n2025-01-02\n",
+    },
+    PositiveCase {
+        name: "issue240_overloads",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void f(Integer a, int b) { IO.println(1);
+} void f(int a, int b) { IO.println(2);
+} void f(long a, int b) { IO.println(3);
+}
+void g(Object a, int b) { IO.println(1);
+} void g(Integer a, int b) { IO.println(2);
+}
+void h(char a) { IO.println("c");
+} void h(int a) { IO.println("i");
+} void h(Integer a) { IO.println("I");
+}
+void k(List<String> l) { IO.println("L");
+} void k(Set<String> l) { IO.println("S");
+} <T> void m(T a) { IO.println("T");
+} void m(String a) { IO.println("s");
+}
+void v(String s, int... a) { IO.println(a.length);
+} record R(int... a) { }
+void main() { f(1, 1);
+Integer x = 1;
+f(x, 1);
+f(1L, 1);
+g(1, 1);
+h('a');
+h(1);
+h(x);
+byte b = 1;
+h(b);
+k(List.of());
+k(Set.of());
+m("a");
+m(1);
+v("a");
+v("a", 1, 2);
+IO.println(new R(1, 2).a().length);
+int[][][] z = new int[2][3][];
+IO.println(z[0].length);
+}
+"###,
+        expected_output: "2\n1\n3\n2\nc\ni\nI\ni\nL\nS\ns\nT\n0\n2\n2\n3\n",
+    },
+    PositiveCase {
+        name: "issue240_static_before_instance",
+        source: r###"import java.util.*;
+
+int a = b;
+static int b = 1;
+static int c = b + 1;
+int d = c + a;
+static String t = "t" + c;
+String u = t + d;
+int e = E.B.v;
+static int next = 5;
+
+enum E { A, B;
+final int v = next++;
+}
+void main() { IO.println(a + " " + d + " " + u + " " + e);
+}
+"###,
+        expected_output: "1 3 t23 6\n",
+    },
+    PositiveCase {
+        name: "issue241_format_errors",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { for (String f : new String[]{"%.2d", "%-d", "%05s", "%,s", "%+s", "%#s", "%05d", "%0d", "%-05d", "%+ d", "%#d", "%,x", "%+x", "%(o", "%,e", "%#g", "%.1c", "%5%", "%-5%|", "%-%", "%5n", "%-n", "%--5d", "%0$d", "%5", "%.d", "%q", "%", "%tq", "%-tY", "%.3tY", "%99999999999d", "%-S", "%+ X", "%,B", "%d %d", "%s %-s", "%1$-d", "%<s"}) { try { IO.println(f + " => " + String.format(f, 1234));
+} catch (IllegalFormatException e) { IO.println(f + " => " + e.getClass().getSimpleName() + ": " + e.getMessage());
+} }
+IO.println(String.format("[%,g][%.2b][%-6b][%(,.2f]", 1234.5, true, false, -1234.5));
+try { System.out.printf("a%db%-d%n", 1, 2);
+} catch (MissingFormatWidthException e) { IO.println(e.getMessage());
+} }
+"###,
+        expected_output: "%.2d => IllegalFormatPrecisionException: 2\n%-d => MissingFormatWidthException: %-d\n%05s => FormatFlagsConversionMismatchException: Conversion = s, Flags = 0\n%,s => FormatFlagsConversionMismatchException: Conversion = s, Flags = ,\n%+s => FormatFlagsConversionMismatchException: Conversion = s, Flags = +\n%#s => FormatFlagsConversionMismatchException: Conversion = s, Flags = #\n%05d => 01234\n%0d => MissingFormatWidthException: %0d\n%-05d => IllegalFormatFlagsException: Flags = '-0'\n%+ d => IllegalFormatFlagsException: Flags = '+ '\n%#d => FormatFlagsConversionMismatchException: Conversion = d, Flags = #\n%,x => FormatFlagsConversionMismatchException: Conversion = x, Flags = ,\n%+x => FormatFlagsConversionMismatchException: Conversion = x, Flags = +\n%(o => FormatFlagsConversionMismatchException: Conversion = o, Flags = (\n%,e => FormatFlagsConversionMismatchException: Conversion = e, Flags = ,\n%#g => FormatFlagsConversionMismatchException: Conversion = g, Flags = #\n%.1c => IllegalFormatPrecisionException: 1\n%5% =>     %\n%-5%| => %    |\n%-% => MissingFormatWidthException: %-%\n%5n => IllegalFormatWidthException: 5\n%-n => IllegalFormatFlagsException: Flags = '-'\n%--5d => DuplicateFormatFlagsException: Flags = '-'\n%0$d => IllegalFormatArgumentIndexException: Illegal format argument index = 0\n%5 => UnknownFormatConversionException: Conversion = '5'\n%.d => UnknownFormatConversionException: Conversion = '.'\n%q => UnknownFormatConversionException: Conversion = 'q'\n% => UnknownFormatConversionException: Conversion = '%'\n%tq => UnknownFormatConversionException: Conversion = 'tq'\n%-tY => MissingFormatWidthException: %-tY\n%.3tY => IllegalFormatPrecisionException: 3\n%99999999999d => IllegalFormatWidthException: -2147483648\n%-S => MissingFormatWidthException: %-S\n%+ X => IllegalFormatFlagsException: Flags = '^+ '\n%,B => FormatFlagsConversionMismatchException: Conversion = b, Flags = ,\n%d %d => MissingFormatArgumentException: Format specifier '%d'\n%s %-s => MissingFormatWidthException: %-s\n%1$-d => MissingFormatWidthException: %-1$d\n%<s => MissingFormatArgumentException: Format specifier '%<s'\n[1,234.50][tr][false ][(1,234.50)]\n%-d\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -45995,6 +46343,431 @@ void main() {
 List<Integer> l = new ArrayList<>(List.of(1));
 l.set(0, 'c');
 
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_import_type",
+        source: r###"import java.util.Scaner;
+
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_import_case",
+        source: r###"import java.util.scanner;
+
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_import_package",
+        source: r###"import java.utill.*;
+
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_import_capital",
+        source: r###"import Java.util.Scanner;
+
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_import_static",
+        source: r###"import static java.lang.Mth.max;
+
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_import_package_as_type",
+        source: r###"import java.util;
+
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_type_var_length",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+<T> void f(T a) { a.length();
+}
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_type_var_field",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class B<T> { T v;
+int f() { return v.compareTo(v);
+} }
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_type_var_node",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Node<T> { T v;
+Node<T> next;
+int f() { return next.v.length();
+} }
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_type_var_inner",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class St<T> { class N { T v;
+N next;
+} N head;
+int f() { return head.next.v.length();
+} }
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_type_var_array",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+<T> void f(T[] a) { if (a[0].compareTo(a[1]) > 0) { IO.println(1);
+} }
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_type_var_number",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+<T extends Number> int f(T a) { return a.compareTo(a);
+}
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_type_var_captured",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+<T> void f(T a) { T b = a;
+Runnable r = () -> b.size();
+}
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_cast_double",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { double d = 1;
+Integer i = (Integer) d;
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_cast_long",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int i = 1;
+Long l = (Long) i;
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_cast_char",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { char c = 'a';
+Integer i = (Integer) c;
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_later_field",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A { int a = b + 1;
+int b = 2;
+}
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_later_static",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A { static int a = b;
+static final int b = 2;
+}
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_later_self",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A { int a = a + 1;
+}
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_later_lambda",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A { Supplier<Integer> s = () -> b;
+int b = 2;
+}
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_later_top_level",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+int a = b + 1;
+int b = 2;
+
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_later_recursive_lambda",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+Function<Integer, Integer> f = n -> n <= 1 ? 1 : n * f.apply(n - 1);
+
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_as_list",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Integer> l = Arrays.asList("a", "b");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_as_list_long",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Long> l = Arrays.asList(1, 2);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_optional_of",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Optional<String> o = Optional.of(1);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_optional_float",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Optional<Double> o = Optional.ofNullable(1.5f);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_bound_mixed",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+<T extends Comparable<T>> T max(T a, T b) { return a.compareTo(b) > 0 ? a : b;
+}
+void main() { max("a", 1);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_bound_widening",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+<T extends Comparable<T>> T max(T a, T b) { return a.compareTo(b) > 0 ? a : b;
+}
+void main() { max(1, 2L);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_bound_number",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+<T extends Number> void f(T a) { }
+void main() { f("a");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_bound_class",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A { }
+<T extends Comparable<T>> T max(T a, T b) { return a.compareTo(b) > 0 ? a : b;
+}
+void main() { max(new A(), new A());
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_int_stream_double",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { IntStream.range(0, 3).map(x -> x * 1.5);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_int_stream_string",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { IntStream.range(0, 3).map(x -> "a");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_compare_to_object",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A implements Comparable<A> { public int compareTo(Object o) { return 0;
+} }
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_compare_objects",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A implements Comparator<String> { public int compare(Object a, Object b) { return 0;
+} }
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_array_size_order",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int[][] a = new int[][3];
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_varargs_not_last",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+int f(int... a, int b) { return 1;
+}
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_varargs_record",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+record R(int... a, int b) { }
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_same_erasure",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void f(List<String> l) { }
+void f(List<Integer> l) { }
+void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue240_ambiguous_boxing",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void f(Integer a, int b) { }
+void f(int a, Integer b) { }
+void main() { f(1, 1);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue240_ambiguous_widening",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void f(long a, int b) { }
+void f(int a, long b) { }
+void main() { f(1, 1);
 }
 "###,
     },

@@ -41,6 +41,14 @@ impl GenericSig {
         !self.type_params.is_empty()
     }
 
+    pub(super) fn type_params(&self) -> &[(String, Option<String>)] {
+        &self.type_params
+    }
+
+    pub(super) fn params(&self) -> &[TypeRef] {
+        &self.params
+    }
+
     pub(super) fn with_class_args(&self, class_args: HashMap<String, Type>) -> Rc<Self> {
         Rc::new(Self {
             class_type_params: self.class_type_params.clone(),
@@ -156,6 +164,13 @@ pub(super) fn is_anon_class_name(name: &str) -> bool {
 
 pub(super) fn is_lambda_like(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Lambda { .. } | ExprKind::MethodRef { .. })
+}
+
+/// `List.of(x -> …, y -> …)` のように、ラムダ式を並べた式
+fn holds_lambdas(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::MethodCall { target: Some(target), args, .. }
+        if matches!(&target.kind, ExprKind::Ident(c) if matches!(c.as_str(), "List" | "Set" | "Arrays" | "Stream" | "Optional"))
+            && args.iter().any(is_lambda_like))
 }
 
 /// 代入先の型が決まらないと、型を決められない式
@@ -739,6 +754,7 @@ impl Analyzer {
         if !args.iter().any(|a| is_lambda_like(a) || needs_target_type(a)) {
             return args.iter().map(|a| self.analyze_expr(a)).collect();
         }
+        let expected = self.call_expected.take();
         let n = args.len();
         let mut specs: Vec<ArgSpec> = candidates.iter().map(ArgSpec::from).collect();
         for s in &mut specs {
@@ -748,7 +764,9 @@ impl Analyzer {
 
         let mut typed: Vec<Option<TypedExpr>> = Vec::with_capacity(n);
         for (i, a) in args.iter().enumerate() {
-            typed.push(if is_lambda_like(a) {
+            // `T` が決まってから解析する
+            let is_deferred = holds_lambdas(a) && specs.first().is_some_and(|s| s.generic.is_some());
+            typed.push(if is_lambda_like(a) || is_deferred {
                 None
             } else {
                 let expected = match specs.as_slice() {
@@ -772,6 +790,7 @@ impl Analyzer {
                         self.expected_lambda_signature(Some(p))
                             .is_some_and(|(ps, r)| ps.len() == params.len() && !(returns_value && r == Type::Void))
                     }
+                    _ if holds_lambdas(a) => true,
                     _ => self.expected_lambda_signature(Some(p)).is_some(),
                 }
             })
@@ -783,6 +802,14 @@ impl Analyzer {
             for (r, t) in g.params.iter().zip(&typed) {
                 if let Some(t) = t {
                     self.infer_from_ref(g, r, self.inference_type(t), &mut bindings);
+                }
+            }
+            // 引数だけでは決まらない型は、代入先の型から決める
+            if let Some(expected) = expected {
+                let mut from_result = Bindings::new();
+                self.infer_from_ref(g, &g.ret, expected, &mut from_result);
+                for (name, ty) in from_result {
+                    bindings.entry(name).or_insert(ty);
                 }
             }
         }
@@ -851,6 +878,7 @@ impl Analyzer {
         for (r, &t) in g.params.iter().zip(arg_types) {
             self.infer_from_ref(g, r, t, &mut bindings);
         }
+        self.check_method_bounds(g, &bindings, arg_types, span);
         if bindings.is_empty() || declared == Type::Void {
             return declared;
         }
