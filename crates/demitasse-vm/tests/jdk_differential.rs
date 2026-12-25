@@ -27741,6 +27741,57 @@ void main(){
 "##,
         expected_output: "java.time.DateTimeException: Invalid date 'FEBRUARY 30'\njava.time.DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13\njava.time.DateTimeException: Invalid value for HourOfDay (valid values 0 - 23): 25\njava.time.DateTimeException: Invalid value for MinuteOfHour (valid values 0 - 59): 60\njava.time.DateTimeException: Invalid value for SecondOfMinute (valid values 0 - 59): 60\n2025-01-01T23:59:59.000001\njava.time.DateTimeException: Invalid value for HourOfDay (valid values 0 - 23): 24\njava.time.DateTimeException: Invalid value for HourOfDay (valid values 0 - 23): -1\njava.time.DateTimeException: Invalid value for NanoOfSecond (valid values 0 - 999999999): 1000000000\n01:02:03.500\n01:02:03.000120\n01:02:00.000000001\njava.time.DateTimeException: Invalid date 'February 29' as '2025' is not a leap year\n2025-01-02T03:04\n1970-01-01T00:00:01.500Z\n1970-01-01T00:00:01.000000120Z\n2023-11-15T07:13:20.120+09:00[Asia/Tokyo]\n2025-01-02T03:04Z\nPT1.5S\n2024 2024-02 false\n",
     },
+    PositiveCase {
+        name: "issue215_zones",
+        source: r##"
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+class Main {
+    static void attempt(Runnable r) {
+        try { r.run(); } catch (DateTimeException e) { System.out.println(e.getClass().getSimpleName() + ": " + e.getMessage()); }
+    }
+
+    public static void main(String[] args) {
+        for (String id : List.of("Asia/Tokyo", "America/New_York", "UTC", "+05:30", "Z")) {
+            ZonedDateTime z = ZonedDateTime.of(2025, 7, 1, 9, 30, 0, 0, ZoneId.of(id));
+            ZoneOffset o = z.getOffset();
+            System.out.println(z + " " + o + " " + o.getId() + " " + o.getTotalSeconds() + " " + z.toEpochSecond());
+            System.out.println(z.withZoneSameInstant(ZoneOffset.UTC) + " " + z.withZoneSameLocal(ZoneOffset.ofHours(-3)));
+            System.out.println(z.plusYears(1) + " " + z.minusMonths(8) + " " + z.plusWeeks(2) + " " + z.minusDays(200) + " " + z.plusHours(5000) + " " + z.minusMinutes(90) + " " + z.plusSeconds(86401));
+        }
+        ZonedDateTime ny = ZonedDateTime.of(2025, 3, 8, 2, 30, 0, 0, ZoneId.of("America/New_York"));
+        System.out.println(ny.plusDays(1) + " " + ny.plusHours(24) + " " + ny.plusDays(1).getOffset());
+        ZonedDateTime twice = ZonedDateTime.of(2025, 11, 2, 1, 30, 0, 0, ZoneId.of("America/New_York"));
+        System.out.println(twice + " " + twice.plusHours(1) + " " + twice.plusHours(1).plusDays(0) + " " + twice.plusHours(1).minusYears(1) + " " + twice.plusHours(1).plusDays(7));
+        ZonedDateTime a = ZonedDateTime.of(2025, 1, 1, 9, 0, 0, 0, ZoneId.of("Asia/Tokyo")), b = a.withZoneSameInstant(ZoneId.of("UTC"));
+        System.out.println(a.isBefore(b) + " " + a.isAfter(b) + " " + a.isEqual(b) + " " + a.equals(b) + " " + a.plusSeconds(1).isAfter(b) + " " + ChronoUnit.HOURS.between(a, b.plusHours(5)));
+        ZoneId zone = ZoneOffset.of("+09:00");
+        System.out.println(zone + " " + zone.equals(ZoneOffset.ofHours(9)) + " " + zone.equals(ZoneId.of("+9")) + " " + ZoneOffset.UTC + " " + ZoneOffset.MIN + ZoneOffset.MAX + " " + ZoneOffset.ofHoursMinutes(5, 30) + ZoneOffset.ofHoursMinutes(-3, -30) + ZoneOffset.ofTotalSeconds(3661) + " " + ZoneOffset.UTC.compareTo(ZoneOffset.MAX));
+        attempt(() -> ZoneOffset.ofHours(19));
+        attempt(() -> ZoneOffset.of("Asia/Tokyo"));
+        attempt(() -> ZoneOffset.ofHoursMinutes(1, -30));
+        attempt(() -> ZoneOffset.ofHoursMinutes(-1, 30));
+        attempt(() -> ZoneOffset.ofHoursMinutes(1, 60));
+        attempt(() -> ZoneOffset.ofHoursMinutes(18, 1));
+        attempt(() -> ZoneOffset.ofTotalSeconds(64801));
+
+        System.out.println(TimeZone.getDefault().getID() + " " + TimeZone.getDefault().toZoneId() + " " + TimeZone.getDefault().getRawOffset());
+        for (String id : List.of("Asia/Tokyo", "America/New_York", "Australia/Sydney", "UTC", "GMT", "GMT+9", "GMT+09:00", "GMT-3:30", "+09:00", "UTC+9")) {
+            TimeZone t = TimeZone.getTimeZone(id);
+            System.out.println(id + " " + t.getID() + " " + t.toZoneId() + " " + t.getRawOffset() / 60000 + " " + t.getOffset(1_751_328_000_000L) / 60000 + " " + t.equals(TimeZone.getTimeZone(id)));
+        }
+        System.out.println(TimeZone.getTimeZone(ZoneId.of("Asia/Seoul")).getID() + " " + TimeZone.getTimeZone(ZoneOffset.ofHours(9)).getID() + " " + TimeZone.getTimeZone(ZoneOffset.UTC).getID());
+        ZonedDateTime now = ZonedDateTime.now();
+        System.out.println(now.getOffset() + " " + now.format(DateTimeFormatter.ofPattern("xxx")));
+        System.out.println(LocalDateTime.of(2025, 1, 1, 0, 0).atZone(ZoneOffset.UTC).toInstant());
+    }
+}
+"##,
+        expected_output: "2025-07-01T09:30+09:00[Asia/Tokyo] +09:00 +09:00 32400 1751329800\n2025-07-01T00:30Z 2025-07-01T09:30-03:00\n2026-07-01T09:30+09:00[Asia/Tokyo] 2024-11-01T09:30+09:00[Asia/Tokyo] 2025-07-15T09:30+09:00[Asia/Tokyo] 2024-12-13T09:30+09:00[Asia/Tokyo] 2026-01-25T17:30+09:00[Asia/Tokyo] 2025-07-01T08:00+09:00[Asia/Tokyo] 2025-07-02T09:30:01+09:00[Asia/Tokyo]\n2025-07-01T09:30-04:00[America/New_York] -04:00 -04:00 -14400 1751376600\n2025-07-01T13:30Z 2025-07-01T09:30-03:00\n2026-07-01T09:30-04:00[America/New_York] 2024-11-01T09:30-04:00[America/New_York] 2025-07-15T09:30-04:00[America/New_York] 2024-12-13T09:30-05:00[America/New_York] 2026-01-25T16:30-05:00[America/New_York] 2025-07-01T08:00-04:00[America/New_York] 2025-07-02T09:30:01-04:00[America/New_York]\n2025-07-01T09:30Z[UTC] Z Z 0 1751362200\n2025-07-01T09:30Z 2025-07-01T09:30-03:00\n2026-07-01T09:30Z[UTC] 2024-11-01T09:30Z[UTC] 2025-07-15T09:30Z[UTC] 2024-12-13T09:30Z[UTC] 2026-01-25T17:30Z[UTC] 2025-07-01T08:00Z[UTC] 2025-07-02T09:30:01Z[UTC]\n2025-07-01T09:30+05:30 +05:30 +05:30 19800 1751342400\n2025-07-01T04:00Z 2025-07-01T09:30-03:00\n2026-07-01T09:30+05:30 2024-11-01T09:30+05:30 2025-07-15T09:30+05:30 2024-12-13T09:30+05:30 2026-01-25T17:30+05:30 2025-07-01T08:00+05:30 2025-07-02T09:30:01+05:30\n2025-07-01T09:30Z Z Z 0 1751362200\n2025-07-01T09:30Z 2025-07-01T09:30-03:00\n2026-07-01T09:30Z 2024-11-01T09:30Z 2025-07-15T09:30Z 2024-12-13T09:30Z 2026-01-25T17:30Z 2025-07-01T08:00Z 2025-07-02T09:30:01Z\n2025-03-09T03:30-04:00[America/New_York] 2025-03-09T03:30-04:00[America/New_York] -04:00\n2025-11-02T01:30-04:00[America/New_York] 2025-11-02T01:30-05:00[America/New_York] 2025-11-02T01:30-05:00[America/New_York] 2024-11-02T01:30-04:00[America/New_York] 2025-11-09T01:30-05:00[America/New_York]\nfalse false true false true 5\n+09:00 true true Z -18:00+18:00 +05:30-03:30+01:01:01 64800\nDateTimeException: Zone offset hours not in valid range: value 19 is not in the range -18 to 18\nDateTimeException: Invalid ID for ZoneOffset, invalid format: Asia/Tokyo\nDateTimeException: Zone offset minutes and seconds must be positive because hours is positive\nDateTimeException: Zone offset minutes and seconds must be negative because hours is negative\nDateTimeException: Zone offset minutes not in valid range: value 60 is not in the range -59 to 59\nDateTimeException: Zone offset not in valid range: -18:00 to +18:00\nDateTimeException: Zone offset not in valid range: -18:00 to +18:00\nAsia/Tokyo Asia/Tokyo 32400000\nAsia/Tokyo Asia/Tokyo Asia/Tokyo 540 540 true\nAmerica/New_York America/New_York America/New_York -300 -240 true\nAustralia/Sydney Australia/Sydney Australia/Sydney 600 600 true\nUTC UTC UTC 0 0 true\nGMT GMT GMT 0 0 true\nGMT+9 GMT+09:00 GMT+09:00 540 540 true\nGMT+09:00 GMT+09:00 GMT+09:00 540 540 true\nGMT-3:30 GMT-03:30 GMT-03:30 -210 -210 true\n+09:00 GMT GMT 0 0 true\nUTC+9 GMT GMT 0 0 true\nAsia/Seoul GMT+09:00 UTC\n+09:00 +09:00\n2025-01-01T00:00:00Z\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -41683,6 +41734,110 @@ class Main {
     public static void main(String[] args) {
         ZonedDateTime z = ZonedDateTime.now(ZoneId.of("UTC"));
         System.out.println(ZonedDateTime.of(LocalDateTime.now()));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue215_offset_as_int",
+        source: r#"
+import java.time.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        int o = ZonedDateTime.now().getOffset();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue215_zone_to_offset",
+        source: r#"
+import java.time.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        ZoneOffset o = ZoneId.of("+09:00");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue215_offset_of_int",
+        source: r#"
+import java.time.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        ZoneOffset o = ZoneOffset.of(9);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue215_zone_to_string",
+        source: r#"
+import java.time.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        String s = TimeZone.getDefault();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue215_zone_from_int",
+        source: r#"
+import java.time.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        TimeZone t = TimeZone.getTimeZone(9);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue215_compare_local",
+        source: r#"
+import java.time.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        boolean b = ZonedDateTime.now().isBefore(LocalDateTime.now());
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue215_zone_new",
+        source: r#"
+import java.time.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        TimeZone t = new TimeZone(ZoneOffset.UTC);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue215_plus_string",
+        source: r#"
+import java.time.*;
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        ZonedDateTime z = ZonedDateTime.now().plusDays("1");
     }
 }
 "#,

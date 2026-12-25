@@ -85,11 +85,12 @@ fn uses_prelude(tokens: &[lexer::Token]) -> bool {
 }
 
 /// Java で書いた標準ライブラリ（宣言するクラス、ソース）。使うプログラムにだけ加える
-const JAVA_LIBRARIES: [(&[&str], &str); 5] = [
+const JAVA_LIBRARIES: [(&[&str], &str); 6] = [
     (&["AtomicInteger", "AtomicLong", "AtomicBoolean"], include_str!("atomic.java")),
     (&["AutoCloseable", "Closeable"], include_str!("closeable.java")),
     (&["MathContext"], include_str!("math_context.java")),
     (&["TemporalAdjuster", "TemporalAdjusters"], include_str!("temporal_adjusters.java")),
+    (&["TimeZone"], include_str!("time_zone.java")),
     (&["Logger", "Level", "Handler", "LogRecord", "ConsoleHandler"], include_str!("logging.java")),
 ];
 

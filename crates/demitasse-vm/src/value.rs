@@ -490,6 +490,7 @@ impl NativeValue {
             NativeValue::Year(_) => BuiltinClass::Year,
             NativeValue::YearMonth { .. } => BuiltinClass::YearMonth,
             NativeValue::MonthDay { .. } => BuiltinClass::MonthDay,
+            NativeValue::ZoneId(id) if !crate::zone::is_region(id) => BuiltinClass::ZoneOffset,
             NativeValue::ZoneId(_) => BuiltinClass::ZoneId,
             NativeValue::ZonedDateTime { .. } => BuiltinClass::ZonedDateTime,
             NativeValue::MapEntry(_) => BuiltinClass::MapEntry,

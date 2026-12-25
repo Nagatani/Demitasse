@@ -40,6 +40,7 @@ fn accepts(code: &str, ty: Type) -> bool {
         "A" => ty.is_array() || ty == Type::Null,
         "R" => !is_primitive && ty != Type::Void,
         class => match ty {
+            Type::Builtin(BuiltinClass::ZoneOffset) if class == "ZoneId" => true,
             Type::Builtin(bc) => bc.display_name() == class,
             _ => ty == Type::Null,
         },

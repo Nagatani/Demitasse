@@ -221,7 +221,81 @@ pub(crate) fn dispatch_text_time(
             Some(Err(vm.raise_and_stop("ZoneRulesException", Some(format!("Unknown time-zone ID: {text}")), message, line)))
         }
         "ZoneId::systemDefault" => Some(Ok(Value::Native(NativeValue::ZoneId(SYSTEM_ZONE.to_string())))),
-        "ZoneId::getId" => {
+        "ZoneOffset::of" => {
+            let text = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
+            if let Some(id) = crate::zone::zone_id(&text).filter(|id| !crate::zone::is_region(id)) {
+                return Some(Ok(Value::Native(NativeValue::ZoneId(id))));
+            }
+            let jdk = format!("Invalid ID for ZoneOffset, invalid format: {text}");
+            let message = format!("'{text}' は、+09:00 のような時差の形になっていません");
+            Some(Err(vm.raise_and_stop("DateTimeException", Some(jdk), message, line)))
+        }
+        "ZoneOffset::ofHours" | "ZoneOffset::ofHoursMinutes" | "ZoneOffset::ofTotalSeconds" => {
+            let part = |i: usize| args.get(i).and_then(Value::as_int).unwrap_or(0);
+            let (hours, minutes) = (part(0), part(1));
+            let error = if name == "ZoneOffset::ofTotalSeconds" {
+                (!(-64_800..=64_800).contains(&hours)).then(|| "Zone offset not in valid range: -18:00 to +18:00".to_string())
+            } else if !(-18..=18).contains(&hours) {
+                Some(format!("Zone offset hours not in valid range: value {hours} is not in the range -18 to 18"))
+            } else if hours > 0 && minutes < 0 || hours < 0 && minutes > 0 {
+                let sign = if hours > 0 { "positive" } else { "negative" };
+                Some(format!("Zone offset minutes and seconds must be {sign} because hours is {sign}"))
+            } else if !(-59..=59).contains(&minutes) {
+                Some(format!("Zone offset minutes not in valid range: value {minutes} is not in the range -59 to 59"))
+            } else {
+                (hours.abs() == 18 && minutes != 0).then(|| "Zone offset not in valid range: -18:00 to +18:00".to_string())
+            };
+            if let Some(jdk) = error {
+                let message = "時差は -18:00 から +18:00 の範囲で、時と分の符号をそろえて指定してください".to_string();
+                return Some(Err(vm.raise_and_stop("DateTimeException", Some(jdk), message, line)));
+            }
+            let seconds = if name == "ZoneOffset::ofTotalSeconds" { hours } else { hours * 3600 + minutes * 60 };
+            Some(Ok(offset_value(seconds)))
+        }
+        "ZonedDateTime::getOffset" => {
+            let Value::Native(NativeValue::ZonedDateTime { offset, .. }) = args.first()? else { return None };
+            Some(Ok(offset_value(*offset)))
+        }
+        "ZoneOffset::getTotalSeconds" => Some(Ok(Value::Int(offset_seconds(args.first()?)?))),
+        // JDK と同じく、時差の大きいほうが先
+        "ZoneOffset::compareTo" => Some(Ok(Value::Int(offset_seconds(args.get(1)?)? - offset_seconds(args.first()?)?))),
+        "ZonedDateTime::isBefore" => Some(Ok(Value::Bool(instant_of(args.first()?)? < instant_of(args.get(1)?)?))),
+        "ZonedDateTime::isAfter" => Some(Ok(Value::Bool(instant_of(args.first()?)? > instant_of(args.get(1)?)?))),
+        "ZonedDateTime::isEqual" => Some(Ok(Value::Bool(instant_of(args.first()?)? == instant_of(args.get(1)?)?))),
+        "ZonedDateTime::toEpochSecond" => Some(Ok(Value::Long(instant_of(args.first()?)?.0))),
+        "ZonedDateTime::withZoneSameLocal" => {
+            let local = local_of(args.first()?)?;
+            Some(zoned_of(vm, &local, args.get(1), line))
+        }
+        // 時・分・秒は実際に過ぎた時間で、日・月・年は時計の日時で数える
+        _ if name.starts_with("ZonedDateTime::plus") || name.starts_with("ZonedDateTime::minus") => {
+            let base = args.first()?;
+            let Value::Native(NativeValue::ZonedDateTime { zone, offset, .. }) = base else { return None };
+            let amount = args.get(1).and_then(Value::as_long)?;
+            let (sign, unit) = match name["ZonedDateTime::".len()..].strip_prefix("plus") {
+                Some(unit) => (1, unit),
+                None => (-1, &name["ZonedDateTime::minus".len()..]),
+            };
+            let seconds = match unit {
+                "Hours" => 3600,
+                "Minutes" => 60,
+                "Seconds" => 1,
+                _ => {
+                    let local = match crate::stdlib_time::dispatch_time(vm, &format!("LocalDateTime::{}", &name["ZonedDateTime::".len()..]), &[local_of(base)?, args[1].clone()], line)? {
+                        Ok(local) => local,
+                        Err(outcome) => return Some(Err(outcome)),
+                    };
+                    let moved = match zoned_of(vm, &local, Some(&Value::Native(NativeValue::ZoneId(zone.clone()))), line) {
+                        Ok(moved) => moved,
+                        Err(outcome) => return Some(Err(outcome)),
+                    };
+                    return Some(Ok(keep_offset(moved, *offset)));
+                }
+            };
+            let (epoch, nano) = instant_of(base)?;
+            Some(zoned_at(vm, epoch + sign * amount * seconds, nano, zone, line))
+        }
+        "ZoneId::getId" | "ZoneOffset::getId" => {
             if let Some(Value::Native(NativeValue::ZoneId(z))) = args.first() {
                 return Some(Ok(Value::str(z.clone())));
             }
@@ -409,6 +483,27 @@ fn null_zone(vm: &mut Vm, line: u32) -> VmOutcome {
 fn unknown_offset(vm: &mut Vm, zone: &str, line: u32) -> VmOutcome {
     let message = format!("Demitasse は、古い年の {zone} の時差に対応していません");
     vm.raise_and_stop("UnsupportedOperationException", None, message, line)
+}
+
+fn offset_value(seconds: i32) -> Value {
+    let id = if seconds == 0 { "Z".to_string() } else { crate::zone::offset_text(seconds, ":") };
+    Value::Native(NativeValue::ZoneId(id))
+}
+
+fn offset_seconds(value: &Value) -> Option<i32> {
+    let Value::Native(NativeValue::ZoneId(id)) = value else { return None };
+    crate::zone::offset_at(id, 0)
+}
+
+/// 夏時間の終わりに2回ある時刻は、できれば元と同じ時差のほうにする
+fn keep_offset(moved: Value, offset: i32) -> Value {
+    let Some((epoch, nano)) = instant_of(&moved) else { return moved };
+    let Value::Native(NativeValue::ZonedDateTime { zone, offset: found, .. }) = &moved else { return moved };
+    let local = epoch + i64::from(*found);
+    if crate::zone::offset_at(zone, local - i64::from(offset)) == Some(offset) {
+        return zoned_value(local, nano, zone, offset);
+    }
+    moved
 }
 
 /// `ZonedDateTime` の、地域の時計での日時
