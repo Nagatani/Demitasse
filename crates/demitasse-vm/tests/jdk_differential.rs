@@ -83,8 +83,8 @@ fn jdk_compile_and_run(source: &str) -> Result<String, String> {
         .arg("-XX:-UsePerfData")
         // 既定の大きさは環境によって違うので、深い再帰のケースのために大きくする
         .arg("-Xss16m")
-        // Demitasse の既定のロケールに合わせる
-        .args(["-Duser.language=ja", "-Duser.country=JP"])
+        // Demitasse の既定のロケールとタイムゾーンに合わせる
+        .args(["-Duser.language=ja", "-Duser.country=JP", "-Duser.timezone=Asia/Tokyo"])
         .arg("-cp")
         .arg(&tmp.0)
         .arg("Main")
