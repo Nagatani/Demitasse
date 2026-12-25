@@ -432,7 +432,7 @@ impl Analyzer {
                     _ => (left, right),
                 }
             }
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => (left, right),
+            BinaryOp::Add if !is_value_type(left.ty) || !is_value_type(right.ty) => (left, right),
             _ => (self.unbox(left), self.unbox(right)),
         }
     }

@@ -30108,6 +30108,708 @@ IO.println(pr);
 "###,
         expected_output: "[1.0, 2.0]\n[7, 9, 1, 2]\n[1.0, 1.0, 1.0]\n[2.0, 4.0, -1.0, 3.0]\n[1, 2]\n[a, b, y]\n1.0\n{a=1.0, b=2.0, c=3.0}\n",
     },
+    PositiveCase {
+        name: "issue229_null_sources",
+        source: r###"import java.util.*;
+import java.util.function.*;
+
+static class P { String name;
+int[] arr;
+P next;
+int v;
+static String st;
+String getName() { return name;
+} P me() { return next;
+} void go() { t(() -> IO.println(name.length()));
+try { name.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} try { next.v = 1;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} } }
+static void t(Runnable r) { try { r.run();
+IO.println("no");
+} catch (RuntimeException e) { IO.println(e.getMessage());
+} }
+static String nul() { return null;
+} static int[] na() { return null;
+}
+void main() { String s = null;
+P p = new P();
+P q = null;
+int[] a = null;
+String[] sa = new String[2];
+Integer n = null;
+List<String> l = null;
+Map<String, Integer> m = new HashMap<>();
+int i = 1;
+int[][] aa = new int[2][];
+
+try { s.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { s.toUpperCase();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { s.charAt(0);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { s.equals("a");
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { s.substring(1, 2);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { q.getName();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { IO.println(q.v);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { q.v = 3;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { p.next.v++;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { p.name.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { p.getName().length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { p.me().me();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { P.st.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { nul().length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { IO.println(na()[0]);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { IO.println(a[0]);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { a[i] = 1;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { IO.println(a.length);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sa[0].length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sa[i].length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sa[i - 1].length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { aa[1][0] = 2;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { int x = n;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { int x = m.get("a");
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { int x = n + 1;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { l.add("a");
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { l.size();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { for (String x : l) { } } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { for (int x : a) { } } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { p.arr[0] = 1;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { throw null;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { switch (s) { case "a" -> { } default -> { } } } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { synchronized (s) { } } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+p.go();
+}
+"###,
+        expected_output: "Cannot invoke \"String.length()\" because \"<local1>\" is null\nCannot invoke \"String.toUpperCase()\" because \"<local1>\" is null\nCannot invoke \"String.charAt(int)\" because \"<local1>\" is null\nCannot invoke \"String.equals(Object)\" because \"<local1>\" is null\nCannot invoke \"String.substring(int, int)\" because \"<local1>\" is null\nCannot invoke \"Main$P.getName()\" because \"<local3>\" is null\nCannot read field \"v\" because \"<local3>\" is null\nCannot assign field \"v\" because \"<local3>\" is null\nCannot read field \"v\" because \"<local2>.next\" is null\nCannot invoke \"String.length()\" because \"<local2>.name\" is null\nCannot invoke \"String.length()\" because the return value of \"Main$P.getName()\" is null\nCannot invoke \"Main$P.me()\" because the return value of \"Main$P.me()\" is null\nCannot invoke \"String.length()\" because \"Main$P.st\" is null\nCannot invoke \"String.length()\" because the return value of \"Main.nul()\" is null\nCannot load from int array because the return value of \"Main.na()\" is null\nCannot load from int array because \"<local4>\" is null\nCannot store to int array because \"<local4>\" is null\nCannot read the array length because \"<local4>\" is null\nCannot invoke \"String.length()\" because \"<local5>[0]\" is null\nCannot invoke \"String.length()\" because \"<local5>[<local9>]\" is null\nCannot invoke \"String.length()\" because \"<local5>[...]\" is null\nCannot store to int array because \"<local10>[1]\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local6>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because the return value of \"java.util.Map.get(Object)\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local6>\" is null\nCannot invoke \"java.util.List.add(Object)\" because \"<local7>\" is null\nCannot invoke \"java.util.List.size()\" because \"<local7>\" is null\nCannot invoke \"java.util.List.iterator()\" because \"<local7>\" is null\nCannot read the array length because \"<local11>\" is null\nCannot store to int array because \"<local2>.arr\" is null\nCannot throw exception because \"null\" is null\nCannot invoke \"String.hashCode()\" because \"<local11>\" is null\nCannot enter synchronized block because \"<local1>\" is null\nCannot invoke \"String.length()\" because \"this.name\" is null\nCannot invoke \"String.length()\" because \"this.name\" is null\nCannot assign field \"v\" because \"this.next\" is null\n",
+    },
+    PositiveCase {
+        name: "issue229_null_library",
+        source: r###"import java.util.*;
+import java.util.function.*;
+
+enum C { A, B } record R(String s, R r) { int len() { return s.length();
+} } interface Sh { double area();
+} static class B<T> { T v;
+T get() { return v;
+} }
+static void f(String x, long y, String z) { try { z.trim();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} }
+int g(int[] arr) { return arr[0];
+}
+void main() { f("a", 1, null);
+C c = null;
+R r = new R(null, null);
+Sh sh = null;
+B<String> b = new B<>();
+Object o = null;
+StringBuilder sb = null;
+Optional<String> op = null;
+Double d = null;
+Runnable run = null;
+Function<String, Integer> fn = null;
+Set<Integer> st = null;
+Map<String, Integer> m = null;
+Map<String, String> m2 = new HashMap<>();
+List<String> l = new ArrayList<>();
+l.add(null);
+long w = 1;
+Scanner sc = null;
+Deque<Integer> dq = new ArrayDeque<>();
+String[] sa = {null};
+
+try { c.name();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { c.ordinal();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { switch (c) { case A -> { } default -> { } } } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { r.s().length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { r.len();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { r.r().s();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sh.area();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { b.get().length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { b.v.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { o.toString();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { o.equals(o);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { o.hashCode();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sb.append("a");
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sb.append(1);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sb.reverse();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { op.isPresent();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { double x = d * 2;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { run.run();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { fn.apply("a");
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { st.contains(1);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { m.put("a", 1);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { m.get("a");
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { m2.get("a").length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { l.get(0).length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { for (String x : l) x.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { for (String x : sa) x.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { for (int i = 0; i < 1; i++) { sa[i].isEmpty();
+} } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sc.nextInt();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { int x = dq.poll();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { g(null);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { l.forEach(x -> x.length());
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { l.stream().map(String::length).toList();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { m.entrySet();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { sa[0].split(",");
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { ((String) o).length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+try { (w > 0 ? sa[0] : "a").length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} }
+"###,
+        expected_output: "Cannot invoke \"String.trim()\" because \"<parameter3>\" is null\nCannot invoke \"Main$C.name()\" because \"<local1>\" is null\nCannot invoke \"Main$C.ordinal()\" because \"<local1>\" is null\nCannot invoke \"Main$C.ordinal()\" because \"<local1>\" is null\nCannot invoke \"String.length()\" because the return value of \"Main$R.s()\" is null\nCannot invoke \"String.length()\" because \"this.s\" is null\nCannot invoke \"Main$R.s()\" because the return value of \"Main$R.r()\" is null\nCannot invoke \"Main$Sh.area()\" because \"<local3>\" is null\nCannot invoke \"String.length()\" because the return value of \"Main$B.get()\" is null\nCannot invoke \"String.length()\" because \"<local4>.v\" is null\nCannot invoke \"Object.toString()\" because \"<local5>\" is null\nCannot invoke \"Object.equals(Object)\" because \"<local5>\" is null\nCannot invoke \"Object.hashCode()\" because \"<local5>\" is null\nCannot invoke \"java.lang.StringBuilder.append(String)\" because \"<local6>\" is null\nCannot invoke \"java.lang.StringBuilder.append(int)\" because \"<local6>\" is null\nCannot invoke \"java.lang.StringBuilder.reverse()\" because \"<local6>\" is null\nCannot invoke \"java.util.Optional.isPresent()\" because \"<local7>\" is null\nCannot invoke \"java.lang.Double.doubleValue()\" because \"<local8>\" is null\nCannot invoke \"java.lang.Runnable.run()\" because \"<local9>\" is null\nCannot invoke \"java.util.function.Function.apply(Object)\" because \"<local10>\" is null\nCannot invoke \"java.util.Set.contains(Object)\" because \"<local11>\" is null\nCannot invoke \"java.util.Map.put(Object, Object)\" because \"<local12>\" is null\nCannot invoke \"java.util.Map.get(Object)\" because \"<local12>\" is null\nCannot invoke \"String.length()\" because the return value of \"java.util.Map.get(Object)\" is null\nCannot invoke \"String.length()\" because the return value of \"java.util.List.get(int)\" is null\nCannot invoke \"String.length()\" because \"<local21>\" is null\nCannot invoke \"String.length()\" because \"<local23>\" is null\nCannot invoke \"String.isEmpty()\" because \"<local19>[<local20>]\" is null\nCannot invoke \"java.util.Scanner.nextInt()\" because \"<local17>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because the return value of \"java.util.Deque.poll()\" is null\nCannot load from int array because \"<parameter1>\" is null\nCannot invoke \"String.length()\" because \"<parameter1>\" is null\nnull\nCannot invoke \"java.util.Map.entrySet()\" because \"<local12>\" is null\nCannot invoke \"String.split(String)\" because \"<local19>[0]\" is null\nCannot invoke \"String.length()\" because \"<local5>\" is null\nCannot invoke \"String.length()\"\n",
+    },
+    PositiveCase {
+        name: "issue229_null_numbering",
+        source: r###"import java.util.*;
+import java.util.function.*;
+
+class Node { int val;
+Node next;
+Node(int v) { val = v;
+} Node getNext() { return next;
+} }
+class Stock { private Map<String, Integer> m = new HashMap<>();
+private ArrayList<String> names;
+Deque<Integer> dq;
+int get(String k) { return m.get(k);
+} void add(String s) { names.add(s);
+} int poll() { return dq.poll();
+} static ArrayList<String> all;
+static int cnt() { return all.size();
+} class In { int f() { return names.size();
+} } }
+enum Lv { A(null), B("x");
+final String s;
+Lv(String s) { this.s = s;
+} int len() { return s.length();
+} }
+abstract class Sh { abstract double area(Node n, List<Integer> l);
+}
+String top;
+static String stop;
+int[] tarr;
+
+void t(Runnable r) { try { r.run();
+IO.println("ok");
+} catch (RuntimeException e) { IO.println(e.getMessage());
+} }
+Node find(int a, String b, double[] c) { return null;
+}
+static long sl(long a, Object o) { return o.hashCode() + a;
+}
+<T> void gen(T x) { try { x.toString();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} }
+void main() {
+  Node n = new Node(1);
+
+  t(() -> n.next.next.val++);
+
+  t(() -> IO.println(n.getNext().getNext().val));
+
+  t(() -> IO.println(find(1, "a", null).val));
+
+  t(() -> find(1, "a", null).getNext());
+
+  t(() -> new Stock().get("x"));
+t(() -> new Stock().add("x"));
+t(() -> new Stock().poll());
+t(() -> Stock.cnt());
+t(() -> new Stock().new In().f());
+
+  t(() -> Lv.A.len());
+t(() -> sl(1L, null));
+t(() -> top.length());
+t(() -> stop.length());
+t(() -> tarr[0]++);
+t(() -> { int x = tarr.length; });
+
+  gen(null);
+
+  t(() -> { long a = 1; double b = 2; String s = null; s.length(); });
+
+  t(() -> { String s = null; top.length(); });
+
+  int total = 0;
+long lg = 5;
+Integer bx = null;
+Long bl = null;
+Boolean bb = null;
+Character bc = null;
+Double bd = null;
+
+  try { total += bx;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { bx++;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { bx += 2;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { long z = lg * bl;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { if (bb) { } } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { char c = bc;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { double d = bd / 2 + bx;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { if (bx > 1) { } } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { if (bx == 1) { } } catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { int d = bx + bx;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try { int[] a = new int[2];
+a[bx] = 1;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  { int p = 1;
+int q = 2;
+} { String r = null;
+try { r.trim();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} }
+  int u, v;
+String w = null;
+try { w.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  Object o = "s";
+if (o instanceof String s1) { String k = null;
+try { k.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} }
+  String af = null;
+try { af.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  if (!(o instanceof String s2)) return;
+
+  String ag = null;
+try { ag.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  switch (total) { case 0: String h = null;
+try { h.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} break;
+default: }
+  switch ("a") { case "a" -> { String h2 = null;
+try { h2.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} } default -> { } }
+  switch (o) { case String h3 -> { String h4 = null;
+try { h4.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} } default -> { } }
+  try { int sw = switch (bx) { case 1 -> 2;
+default -> 1;
+};
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  try (Scanner sc = new Scanner("a")) { String y = null;
+y.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  synchronized (o) { String y = null;
+try { y.length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+} }
+  Sh sh = null;
+try { sh.area(null, null);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  ArrayList<Node> an = new ArrayList<>();
+an.add(null);
+try { an.get(0).getNext();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  Node[] na = new Node[2];
+try { na[1].val = 3;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  Node[][] nb = new Node[2][2];
+try { nb[1][0].next.val = 3;
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  Optional<String> op = null;
+try { op.map(z -> z);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  Supplier<String> su = () -> null;
+try { su.get().length();
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+  BinaryOperator<Integer> bo = null;
+try { bo.apply(1, 2);
+} catch (NullPointerException e) { IO.println(e.getMessage());
+}
+}
+"###,
+        expected_output: "Cannot read field \"next\" because \"<parameter1>.next\" is null\nCannot invoke \"Main$Node.getNext()\" because the return value of \"Main$Node.getNext()\" is null\nCannot read field \"val\" because the return value of \"Main.find(int, String, double[])\" is null\nCannot invoke \"Main$Node.getNext()\" because the return value of \"Main.find(int, String, double[])\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because the return value of \"java.util.Map.get(Object)\" is null\nCannot invoke \"java.util.ArrayList.add(Object)\" because \"this.names\" is null\nCannot invoke \"java.util.Deque.poll()\" because \"this.dq\" is null\nCannot invoke \"java.util.ArrayList.size()\" because \"Main$Stock.all\" is null\nCannot invoke \"java.util.ArrayList.size()\" because \"this.this$1.names\" is null\nCannot invoke \"String.length()\" because \"this.s\" is null\nCannot invoke \"Object.hashCode()\" because \"<parameter2>\" is null\nCannot invoke \"String.length()\" because \"this.top\" is null\nCannot invoke \"String.length()\" because \"Main.stop\" is null\nCannot load from int array because \"this.tarr\" is null\nCannot read the array length because \"this.tarr\" is null\nCannot invoke \"Object.toString()\" because \"<parameter1>\" is null\nCannot invoke \"String.length()\" because \"<local4>\" is null\nCannot invoke \"String.length()\" because \"this.top\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local5>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local5>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local5>\" is null\nCannot invoke \"java.lang.Long.longValue()\" because \"<local6>\" is null\nCannot invoke \"java.lang.Boolean.booleanValue()\" because \"<local7>\" is null\nCannot invoke \"java.lang.Character.charValue()\" because \"<local8>\" is null\nCannot invoke \"java.lang.Double.doubleValue()\" because \"<local9>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local5>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local5>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local5>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local5>\" is null\nCannot invoke \"String.trim()\" because \"<local10>\" is null\nCannot invoke \"String.length()\" because \"<local12>\" is null\nCannot invoke \"String.length()\" because \"<local15>\" is null\nCannot invoke \"String.length()\" because \"<local14>\" is null\nCannot invoke \"String.length()\" because \"<local16>\" is null\nCannot invoke \"String.length()\" because \"<local17>\" is null\nCannot invoke \"String.length()\" because \"<local19>\" is null\nCannot invoke \"String.length()\" because \"<local20>\" is null\nCannot invoke \"java.lang.Integer.intValue()\" because \"<local5>\" is null\nCannot invoke \"String.length()\" because \"<local18>\" is null\nCannot invoke \"String.length()\" because \"<local18>\" is null\nCannot invoke \"Main$Sh.area(Main$Node, java.util.List)\" because \"<local17>\" is null\nCannot invoke \"Main$Node.getNext()\" because the return value of \"java.util.ArrayList.get(int)\" is null\nCannot assign field \"val\" because \"<local19>[1]\" is null\nCannot read field \"next\" because \"<local20>[1][0]\" is null\nCannot invoke \"java.util.Optional.map(java.util.function.Function)\" because \"<local21>\" is null\nCannot invoke \"String.length()\" because the return value of \"java.util.function.Supplier.get()\" is null\nCannot invoke \"java.util.function.BinaryOperator.apply(Object, Object)\" because \"<local23>\" is null\n",
+    },
+    PositiveCase {
+        name: "issue229_null_arguments",
+        source: r###"import java.util.*;
+import java.util.function.*;
+
+void t(Runnable r) { try { r.run();
+IO.println("ok");
+} catch (RuntimeException e) { IO.println(e.getClass().getSimpleName() + ": " + e.getMessage());
+} }
+void main() { String s = "a,b";
+String z = null;
+
+t(() -> s.split(z));
+t(() -> s.contains(z));
+t(() -> s.indexOf(z));
+t(() -> s.replace(z, ""));
+t(() -> s.replace("a", z));
+t(() -> s.startsWith(z));
+t(() -> s.endsWith(z));
+t(() -> s.concat(z));
+t(() -> s.compareTo(z));
+t(() -> s.split("["));
+t(() -> s.split("("));
+t(() -> s.split("*"));
+t(() -> s.split("+", 2));
+t(() -> s.split("a|"));
+t(() -> s.replaceFirst("[", ""));
+t(() -> Integer.parseInt(z));
+t(() -> Double.parseDouble(z));
+t(() -> List.of(z));
+t(() -> Objects.requireNonNull(z));
+t(() -> Objects.requireNonNull(z, "msg"));
+t(() -> String.join(",", (List<String>) null));
+t(() -> new ArrayList<String>((List<String>) null));
+t(() -> Collections.sort((List<String>) null));
+t(() -> s.equalsIgnoreCase(z));
+t(() -> new StringBuilder(z));
+t(() -> { int[] a = null; Arrays.sort(a); });
+t(() -> { int[] a = null; Arrays.fill(a, 1); });
+
+}
+"###,
+        expected_output: "NullPointerException: Cannot invoke \"String.length()\" because \"regex\" is null\nNullPointerException: Cannot invoke \"java.lang.CharSequence.toString()\" because \"s\" is null\nNullPointerException: Cannot invoke \"String.coder()\" because \"str\" is null\nNullPointerException: Cannot invoke \"java.lang.CharSequence.toString()\" because \"target\" is null\nNullPointerException: Cannot invoke \"java.lang.CharSequence.toString()\" because \"replacement\" is null\nNullPointerException: Cannot invoke \"String.length()\" because \"prefix\" is null\nNullPointerException: Cannot invoke \"String.length()\" because \"suffix\" is null\nNullPointerException: Cannot invoke \"String.isEmpty()\" because \"str\" is null\nNullPointerException: Cannot read field \"value\" because \"anotherString\" is null\nPatternSyntaxException: Unclosed character class near index 0\n[\n^\nPatternSyntaxException: Unclosed group near index 1\n(\nPatternSyntaxException: Dangling meta character '*' near index 0\n*\n^\nPatternSyntaxException: Dangling meta character '+' near index 0\n+\n^\nok\nPatternSyntaxException: Unclosed character class near index 0\n[\n^\nNumberFormatException: Cannot parse null string\nNullPointerException: Cannot invoke \"String.length()\" because \"in\" is null\nNullPointerException: null\nNullPointerException: null\nNullPointerException: msg\nNullPointerException: null\nNullPointerException: Cannot invoke \"java.util.Collection.toArray()\" because \"c\" is null\nNullPointerException: Cannot invoke \"java.util.List.sort(java.util.Comparator)\" because \"list\" is null\nok\nNullPointerException: Cannot invoke \"String.length()\" because \"str\" is null\nNullPointerException: Cannot read the array length because \"a\" is null\nNullPointerException: Cannot read the array length because \"a\" is null\n",
+    },
+    PositiveCase {
+        name: "issue229_date_messages",
+        source: r###"import java.time.*;
+import java.time.format.*;
+import java.util.function.*;
+
+void t(Supplier<Object> r) { try { IO.println(r.get());
+} catch (RuntimeException e) { IO.println(e.getClass().getName() + ": " + e.getMessage());
+} }
+void main() { t(() -> LocalDate.parse("2025-02-30"));
+t(() -> LocalDate.parse("2025/01/01"));
+t(() -> LocalDate.parse(""));
+t(() -> LocalDate.parse("abc"));
+t(() -> LocalDate.parse("2025-13-01"));
+t(() -> LocalDate.parse("2025-1-1"));
+t(() -> LocalDate.parse("2025-01-01x"));
+t(() -> LocalDate.parse("2025-01"));
+t(() -> LocalDate.parse("2025-01-32"));
+t(() -> LocalDate.parse("2025-04-31"));
+t(() -> LocalDate.parse("2023-02-29"));
+t(() -> LocalDate.parse("25-01-01"));
+t(() -> LocalDate.parse("2025-01-0a"));
+
+t(() -> LocalTime.parse("25:00"));
+t(() -> LocalTime.parse("10:60"));
+t(() -> LocalTime.parse("1:00"));
+t(() -> LocalTime.parse("10"));
+t(() -> LocalTime.parse("10:00:61"));
+t(() -> LocalTime.parse("10:00x"));
+t(() -> LocalTime.parse("10-00"));
+t(() -> LocalTime.parse(""));
+
+t(() -> LocalDateTime.parse("2025-01-01 10:00"));
+t(() -> LocalDateTime.parse("2025-01-01"));
+t(() -> LocalDateTime.parse("2025-02-30T10:00"));
+t(() -> LocalDateTime.parse("2025-01-01T25:00"));
+t(() -> LocalDateTime.parse("x"));
+
+var f = DateTimeFormatter.ofPattern("yyyy/MM/dd");
+t(() -> LocalDate.parse("2025-01-01", f));
+t(() -> LocalDate.parse("2025/13/01", f));
+t(() -> LocalDate.parse("2025/02/30", f));
+t(() -> LocalDate.parse("2025/02/40", f));
+t(() -> LocalDate.parse("2025/2/3", f));
+t(() -> LocalDate.parse("2025/02/03 ", f));
+t(() -> LocalDateTime.parse("2025/02/03", f));
+t(() -> LocalTime.parse("10:61", DateTimeFormatter.ofPattern("HH:mm")));
+t(() -> LocalDateTime.parse("2025/02/03 24:00", DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")));
+t(() -> LocalDate.parse("2025年2月3", DateTimeFormatter.ofPattern("yyyy年M月d日")));
+ t(() -> LocalDate.parse("10:00", DateTimeFormatter.ofPattern("HH:mm")));
+
+t(() -> LocalDate.of(2025, 2, 30));
+t(() -> LocalDate.of(2025, 13, 1));
+t(() -> LocalDate.of(2023, 2, 29));
+t(() -> LocalTime.of(25, 0));
+ t(() -> YearMonth.parse("x"));
+t(() -> Instant.parse("x"));
+    t(() -> LocalDate.now().format(DateTimeFormatter.ofPattern("HH")));
+t(() -> LocalTime.NOON.format(DateTimeFormatter.ofPattern("yyyy")));
+ }
+"###,
+        expected_output: "java.time.format.DateTimeParseException: Text '2025-02-30' could not be parsed: Invalid date 'FEBRUARY 30'\njava.time.format.DateTimeParseException: Text '2025/01/01' could not be parsed at index 4\njava.time.format.DateTimeParseException: Text '' could not be parsed at index 0\njava.time.format.DateTimeParseException: Text 'abc' could not be parsed at index 0\njava.time.format.DateTimeParseException: Text '2025-13-01' could not be parsed: Invalid value for MonthOfYear (valid values 1 - 12): 13\njava.time.format.DateTimeParseException: Text '2025-1-1' could not be parsed at index 5\njava.time.format.DateTimeParseException: Text '2025-01-01x' could not be parsed, unparsed text found at index 10\njava.time.format.DateTimeParseException: Text '2025-01' could not be parsed at index 7\njava.time.format.DateTimeParseException: Text '2025-01-32' could not be parsed: Invalid value for DayOfMonth (valid values 1 - 28/31): 32\njava.time.format.DateTimeParseException: Text '2025-04-31' could not be parsed: Invalid date 'APRIL 31'\njava.time.format.DateTimeParseException: Text '2023-02-29' could not be parsed: Invalid date 'February 29' as '2023' is not a leap year\njava.time.format.DateTimeParseException: Text '25-01-01' could not be parsed at index 0\njava.time.format.DateTimeParseException: Text '2025-01-0a' could not be parsed at index 8\njava.time.format.DateTimeParseException: Text '25:00' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 25\njava.time.format.DateTimeParseException: Text '10:60' could not be parsed: Invalid value for MinuteOfHour (valid values 0 - 59): 60\njava.time.format.DateTimeParseException: Text '1:00' could not be parsed at index 0\njava.time.format.DateTimeParseException: Text '10' could not be parsed at index 2\njava.time.format.DateTimeParseException: Text '10:00:61' could not be parsed: Invalid value for SecondOfMinute (valid values 0 - 59): 61\njava.time.format.DateTimeParseException: Text '10:00x' could not be parsed, unparsed text found at index 5\njava.time.format.DateTimeParseException: Text '10-00' could not be parsed at index 2\njava.time.format.DateTimeParseException: Text '' could not be parsed at index 0\njava.time.format.DateTimeParseException: Text '2025-01-01 10:00' could not be parsed at index 10\njava.time.format.DateTimeParseException: Text '2025-01-01' could not be parsed at index 10\njava.time.format.DateTimeParseException: Text '2025-02-30T10:00' could not be parsed: Invalid date 'FEBRUARY 30'\njava.time.format.DateTimeParseException: Text '2025-01-01T25:00' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 25\njava.time.format.DateTimeParseException: Text 'x' could not be parsed at index 0\njava.time.format.DateTimeParseException: Text '2025-01-01' could not be parsed at index 4\njava.time.format.DateTimeParseException: Text '2025/13/01' could not be parsed: Invalid value for MonthOfYear (valid values 1 - 12): 13\n2025-02-28\njava.time.format.DateTimeParseException: Text '2025/02/40' could not be parsed: Invalid value for DayOfMonth (valid values 1 - 28/31): 40\njava.time.format.DateTimeParseException: Text '2025/2/3' could not be parsed at index 5\njava.time.format.DateTimeParseException: Text '2025/02/03 ' could not be parsed, unparsed text found at index 10\njava.time.format.DateTimeParseException: Text '2025/02/03' could not be parsed: Unable to obtain LocalDateTime from TemporalAccessor: {},ISO resolved to 2025-02-03 of type java.time.format.Parsed\njava.time.format.DateTimeParseException: Text '10:61' could not be parsed: Invalid value for MinuteOfHour (valid values 0 - 59): 61\n2025-02-04T00:00\njava.time.format.DateTimeParseException: Text '2025年2月3' could not be parsed at index 8\njava.time.format.DateTimeParseException: Text '10:00' could not be parsed: Unable to obtain LocalDate from TemporalAccessor: {},ISO resolved to 10:00 of type java.time.format.Parsed\njava.time.DateTimeException: Invalid date 'FEBRUARY 30'\njava.time.DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13\njava.time.DateTimeException: Invalid date 'February 29' as '2023' is not a leap year\njava.time.DateTimeException: Invalid value for HourOfDay (valid values 0 - 23): 25\njava.time.format.DateTimeParseException: Text 'x' could not be parsed at index 0\njava.time.format.DateTimeParseException: Text 'x' could not be parsed at index 0\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: HourOfDay\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: YearOfEra\n",
+    },
+    PositiveCase {
+        name: "issue229_regex_messages",
+        source: r###"import java.util.*;
+import java.util.regex.*;
+
+void main() { for (String p : new String[]{"(", ")", "a)", "[", "[a", "[]", "*", "+a", "a**", "a{", "a{2", "a{3,2}", "\\", "\\q", "(?<n>a", "(?<1>a)", "(?a)", "(?<a>x)(?<a>y)", "\\k<z>", "\\p{Foo}", "\\p{", "[z-a]", "?", "(?:", "((a)", "a{,3}", "|*", "[a-", "(?<n", "\\k", "[\\", "\\x1", "\\u12", "a++b+++", "(?=a", "[[a]", "\\p", "[^", "a{x}", "{", "x{1}{", "a|*b", "(*a)"}) { try { Pattern.compile(p);
+IO.println(p + " ok");
+} catch (PatternSyntaxException e) { IO.println(p + " => " + e.getMessage() + "|" + e.getIndex() + "|" + e.getDescription() + "|" + e.getPattern());
+} } try { "a".matches("(");
+} catch (IllegalArgumentException e) { IO.println(e.getMessage());
+} try { "a".split("[");
+} catch (PatternSyntaxException e) { IO.println(e.getMessage());
+} try { "a".replaceAll("*", "");
+} catch (PatternSyntaxException e) { IO.println(e.getMessage());
+} }
+"###,
+        expected_output: "( => Unclosed group near index 1\n(|1|Unclosed group|(\n) => Unmatched closing ')'\n)|-1|Unmatched closing ')'|)\na) => Unmatched closing ')' near index 0\na)\n^|0|Unmatched closing ')'|a)\n[ => Unclosed character class near index 0\n[\n^|0|Unclosed character class|[\n[a => Unclosed character class near index 1\n[a\n ^|1|Unclosed character class|[a\n[] => Unclosed character class near index 1\n[]\n ^|1|Unclosed character class|[]\n* => Dangling meta character '*' near index 0\n*\n^|0|Dangling meta character '*'|*\n+a => Dangling meta character '+' near index 0\n+a\n^|0|Dangling meta character '+'|+a\na** => Dangling meta character '*' near index 2\na**\n  ^|2|Dangling meta character '*'|a**\na{ => Illegal repetition near index 2\na{|2|Illegal repetition|a{\na{2 => Unclosed counted closure near index 3\na{2|3|Unclosed counted closure|a{2\na{3,2} => Illegal repetition range near index 5\na{3,2}\n     ^|5|Illegal repetition range|a{3,2}\n\\ => Unescaped trailing backslash near index 1\n\\|1|Unescaped trailing backslash|\\\n\\q => Illegal/unsupported escape sequence near index 1\n\\q\n ^|1|Illegal/unsupported escape sequence|\\q\n(?<n>a => Unclosed group near index 6\n(?<n>a|6|Unclosed group|(?<n>a\n(?<1>a) => capturing group name does not start with a Latin letter near index 3\n(?<1>a)\n   ^|3|capturing group name does not start with a Latin letter|(?<1>a)\n(?a) => Unknown inline modifier near index 2\n(?a)\n  ^|2|Unknown inline modifier|(?a)\n(?<a>x)(?<a>y) => Named capturing group <a> is already defined near index 11\n(?<a>x)(?<a>y)\n           ^|11|Named capturing group <a> is already defined|(?<a>x)(?<a>y)\n\\k<z> => named capturing group <z> does not exist near index 4\n\\k<z>\n    ^|4|named capturing group <z> does not exist|\\k<z>\n\\p{Foo} => Unknown character property name {Foo} near index 6\n\\p{Foo}\n      ^|6|Unknown character property name {Foo}|\\p{Foo}\n\\p{ => Unclosed character family near index 3\n\\p{|3|Unclosed character family|\\p{\n[z-a] => Illegal character range near index 3\n[z-a]\n   ^|3|Illegal character range|[z-a]\n? => Dangling meta character '?' near index 0\n?\n^|0|Dangling meta character '?'|?\n(?: => Unclosed group near index 3\n(?:|3|Unclosed group|(?:\n((a) => Unclosed group near index 4\n((a)|4|Unclosed group|((a)\na{,3} => Illegal repetition near index 2\na{,3}\n  ^|2|Illegal repetition|a{,3}\n|* => Dangling meta character '*' near index 1\n|*\n ^|1|Dangling meta character '*'||*\n[a- => Illegal character range near index 3\n[a-|3|Illegal character range|[a-\n(?<n => named capturing group is missing trailing '>' near index 4\n(?<n|4|named capturing group is missing trailing '>'|(?<n\n\\k => \\k is not followed by '<' for named capturing group near index 2\n\\k|2|\\k is not followed by '<' for named capturing group|\\k\n[\\ => Unclosed character class near index 2\n[\\|2|Unclosed character class|[\\\n\\x1 => Illegal hexadecimal escape sequence near index 3\n\\x1|3|Illegal hexadecimal escape sequence|\\x1\n\\u12 => Illegal Unicode escape sequence near index 4\n\\u12|4|Illegal Unicode escape sequence|\\u12\na++b+++ => Dangling meta character '+' near index 6\na++b+++\n      ^|6|Dangling meta character '+'|a++b+++\n(?=a => Unclosed group near index 4\n(?=a|4|Unclosed group|(?=a\n[[a] => Unclosed character class near index 3\n[[a]\n   ^|3|Unclosed character class|[[a]\n\\p => Unknown character property name {\x00} near index 2\n\\p|2|Unknown character property name {\x00}|\\p\n[^ => Unclosed character class near index 1\n[^\n ^|1|Unclosed character class|[^\na{x} => Illegal repetition near index 2\na{x}\n  ^|2|Illegal repetition|a{x}\n{ => Illegal repetition near index 1\n{|1|Illegal repetition|{\nx{1}{ => Illegal repetition near index 5\nx{1}{|5|Illegal repetition|x{1}{\na|*b => Dangling meta character '*' near index 2\na|*b\n  ^|2|Dangling meta character '*'|a|*b\n(*a) => Dangling meta character '*' near index 1\n(*a)\n ^|1|Dangling meta character '*'|(*a)\nUnclosed group near index 1\n(\nUnclosed character class near index 0\n[\n^\nDangling meta character '*' near index 0\n*\n^\n",
+    },
+    PositiveCase {
+        name: "issue229_nested_class_names",
+        source: r###"import java.util.*;
+
+class Stock { class In { class Deep { } } static class SIn { enum E { X } } In mk() { return new In();
+} }
+record R(int a) { interface I { } static class J implements I { } }
+void main() { Stock.In i = new Stock().new In();
+Stock.In.Deep d = i.new Deep();
+Object[] os = {new Stock(), i, d, new Stock.SIn(), Stock.SIn.E.X, new R(1), new R.J(), new Stock() { }, new Object() { }};
+for (Object o : os) IO.println(o.getClass().getName() + " " + o.getClass().getSimpleName());
+class L { class LI { } } IO.println(new L().getClass().getName());
+IO.println(new L().new LI().getClass().getName());
+}
+"###,
+        expected_output: "Main$Stock Stock\nMain$Stock$In In\nMain$Stock$In$Deep Deep\nMain$Stock$SIn SIn\nMain$Stock$SIn$E E\nMain$R R\nMain$R$J J\nMain$1 \nMain$2 \nMain$1L\nMain$1L$LI\n",
+    },
+    PositiveCase {
+        name: "issue229_collection_classes",
+        source: r###"import java.time.*;
+import java.util.*;
+import java.util.stream.*;
+
+void show(Object o) { IO.println(o.getClass().getName() + " " + o.getClass().getSimpleName());
+}
+void main() {
+    show(Map.of());
+show(Map.of(1, 2));
+show(Map.of(1, 2, 3, 4));
+show(Set.of());
+show(Set.of(1));
+show(Set.of(1, 2));
+show(Set.of(1, 2, 3));
+
+    show(List.of());
+show(List.of(1));
+show(List.of(1, 2, 3));
+show(List.copyOf(new ArrayList<>(List.of(1))));
+
+    show(Map.copyOf(new HashMap<>(Map.of(1, 2))));
+show(Set.copyOf(new ArrayList<>(List.of(1))));
+show(Map.ofEntries(Map.entry(1, 2)));
+
+    LinkedList<Integer> linked = new LinkedList<>(List.of(1));
+List<Object> list = new ArrayList<>();
+list.add(linked);
+show(list.get(0));
+
+    List<Integer> declared = new LinkedList<>();
+show(declared);
+Queue<Integer> queue = new LinkedList<>();
+show(queue);
+show(new Vector<>());
+show(new ArrayList<>(linked));
+
+    show(Stream.of(1).collect(Collectors.toCollection(LinkedList::new)));
+
+    show(Collections.emptyList());
+show(Collections.emptyMap());
+show(Collections.emptySet());
+show(Collections.singletonList(1));
+show(Collections.singleton(1));
+show(Collections.singletonMap(1, 2));
+show(Collections.nCopies(2, 1));
+
+    show(Collections.unmodifiableList(new ArrayList<>()));
+show(Collections.unmodifiableList(new LinkedList<>()));
+show(Collections.unmodifiableMap(new HashMap<>()));
+show(Collections.unmodifiableSet(new HashSet<>()));
+
+    Map<Integer, Integer> map = new HashMap<>(Map.of(1, 2));
+show(map.keySet());
+show(map.values());
+show(map.entrySet());
+show(new HashMap<>(Collections.unmodifiableMap(map)));
+
+    Map<Integer, Integer> sorted = new TreeMap<>(map);
+show(sorted.keySet());
+show(sorted.values());
+show(sorted.entrySet());
+
+    Map<Integer, Integer> ordered = new LinkedHashMap<>(map);
+show(ordered.keySet());
+show(ordered.values());
+show(ordered.entrySet());
+
+    show(new ArrayList<>(List.of(1, 2)).subList(0, 1));
+show(new ArrayList<>(new ArrayList<>(List.of(1, 2)).subList(0, 1)));
+show(Arrays.asList(1));
+show(Stream.of(1).toList());
+
+    show(EnumSet.of(DayOfWeek.MONDAY));
+Map<DayOfWeek, Integer> days = new EnumMap<>(DayOfWeek.class);
+show(days);
+
+}
+"###,
+        expected_output: "java.util.ImmutableCollections$MapN MapN\njava.util.ImmutableCollections$Map1 Map1\njava.util.ImmutableCollections$MapN MapN\njava.util.ImmutableCollections$SetN SetN\njava.util.ImmutableCollections$Set12 Set12\njava.util.ImmutableCollections$Set12 Set12\njava.util.ImmutableCollections$SetN SetN\njava.util.ImmutableCollections$ListN ListN\njava.util.ImmutableCollections$List12 List12\njava.util.ImmutableCollections$ListN ListN\njava.util.ImmutableCollections$List12 List12\njava.util.ImmutableCollections$Map1 Map1\njava.util.ImmutableCollections$Set12 Set12\njava.util.ImmutableCollections$Map1 Map1\njava.util.LinkedList LinkedList\njava.util.LinkedList LinkedList\njava.util.LinkedList LinkedList\njava.util.Vector Vector\njava.util.ArrayList ArrayList\njava.util.LinkedList LinkedList\njava.util.Collections$EmptyList EmptyList\njava.util.Collections$EmptyMap EmptyMap\njava.util.Collections$EmptySet EmptySet\njava.util.Collections$SingletonList SingletonList\njava.util.Collections$SingletonSet SingletonSet\njava.util.Collections$SingletonMap SingletonMap\njava.util.Collections$CopiesList CopiesList\njava.util.Collections$UnmodifiableRandomAccessList UnmodifiableRandomAccessList\njava.util.Collections$UnmodifiableList UnmodifiableList\njava.util.Collections$UnmodifiableMap UnmodifiableMap\njava.util.Collections$UnmodifiableSet UnmodifiableSet\njava.util.HashMap$KeySet KeySet\njava.util.HashMap$Values Values\njava.util.HashMap$EntrySet EntrySet\njava.util.HashMap HashMap\njava.util.TreeMap$KeySet KeySet\njava.util.TreeMap$Values Values\njava.util.TreeMap$EntrySet EntrySet\njava.util.LinkedHashMap$LinkedKeySet LinkedKeySet\njava.util.LinkedHashMap$LinkedValues LinkedValues\njava.util.LinkedHashMap$LinkedEntrySet LinkedEntrySet\njava.util.ArrayList$SubList SubList\njava.util.ArrayList ArrayList\njava.util.Arrays$ArrayList ArrayList\njava.util.ImmutableCollections$ListN ListN\njava.util.RegularEnumSet RegularEnumSet\njava.util.EnumMap EnumMap\n",
+    },
 ];
 
 /// 異常系コーパス:

@@ -425,7 +425,7 @@ pub(crate) fn dispatch_more(vm: &mut Vm, name: &str, args: &[Value], line: u32) 
                     format.pattern.push_str("-dd");
                     crate::stdlib_time::parse_local_date(&format!("{given}-01"), Some(&format))
                         .map(|(year, month, _)| (year, month))
-                        .map_err(|_| "could not be parsed at index 0".to_string())
+                        .map_err(|jdk| jdk.split_once("-01' ").map_or(jdk.clone(), |(_, reason)| reason.to_string()))
                 }
                 _ => parse_year_month(&given),
             };

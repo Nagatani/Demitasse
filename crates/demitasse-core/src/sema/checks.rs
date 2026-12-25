@@ -1,5 +1,6 @@
 //! 宣言や式のうち、javac がエラーにするものの検査
 use super::*;
+use crate::parser::is_alias;
 
 /// クラスの宣言から得た、メソッド1つ分の情報（名前, 解決済みの情報, static か, @Override があるか, 位置）
 pub(super) type OwnMethod = (String, ClassMethodInfo, bool, bool, Span);
@@ -301,6 +302,48 @@ impl Analyzer {
 
     pub(super) fn is_read_only_span(&self, span: Span) -> bool {
         self.read_only_vars.contains(&(span.start, span.line, span.column))
+    }
+
+    pub(super) fn declared_name(&self, span: Span) -> Option<String> {
+        self.declared_types.get(&(span.start, span.line, span.column)).cloned()
+    }
+
+    /// クラスファイルでの、引数の型
+    pub(super) fn jvm_params(&self, params: &[Param]) -> Vec<JvmParam> {
+        let class_name = |p: &Param| match &p.ty.base {
+            TypeAnn::Int => "int".to_string(),
+            TypeAnn::Long => "long".to_string(),
+            TypeAnn::Short => "short".to_string(),
+            TypeAnn::Byte => "byte".to_string(),
+            TypeAnn::Double => "double".to_string(),
+            TypeAnn::Float => "float".to_string(),
+            TypeAnn::Char => "char".to_string(),
+            TypeAnn::Boolean => "boolean".to_string(),
+            TypeAnn::String => "String".to_string(),
+            TypeAnn::Named(name) => match (self.lookup_type_param(name), self.class_name_to_id.get(name)) {
+                (Some(Type::Class(cid)), _) | (None, Some(&cid)) => self.classes[cid as usize].jvm_name.clone(),
+                (Some(_), _) => "Object".to_string(),
+                (None, None) => qualified_name(name),
+            },
+            _ if matches!(p.type_name.as_str(), "" | "Object") => "Object".to_string(),
+            _ => qualified_name(&p.type_name),
+        };
+        let describe = |p: &Param| JvmParam {
+            class_name: class_name(p) + &"[]".repeat(p.ty.dims as usize),
+            width: if p.ty.dims == 0 && matches!(p.ty.base, TypeAnn::Long | TypeAnn::Double) { 2 } else { 1 },
+            declared: is_alias(&p.type_name).then(|| p.type_name.clone()),
+        };
+        params.iter().map(describe).collect()
+    }
+
+    pub(super) fn abstract_method_ids(&self) -> HashMap<(u16, String), u16> {
+        let mut ids = HashMap::new();
+        for (cid, class) in self.classes.iter().enumerate() {
+            for method in class.methods.values().flatten().filter(|m| m.is_abstract) {
+                ids.insert((cid as u16, method.key.clone()), method.func_id);
+            }
+        }
+        ids
     }
 
     /// `List<? extends Number>` のように、要素の型が決まらない型で宣言した変数・フィールド・戻り値か
@@ -1045,7 +1088,7 @@ impl Analyzer {
             self.error("synchronized の ( ) には、オブジェクトを書いてください", lock.span);
         }
         let (ty, line) = (value.ty, value.line);
-        TypedExpr { kind: TypedExprKind::CallNative { name: "Objects::requireNonNull".to_string(), args: vec![value] }, ty, line }
+        TypedExpr { kind: TypedExprKind::CallNative { name: crate::parser::LOCK_CHECK.to_string(), args: vec![value] }, ty, line }
     }
 
     /// `case A a:` の前後で、次の case に処理が続くと、変数 a の値が決まらない

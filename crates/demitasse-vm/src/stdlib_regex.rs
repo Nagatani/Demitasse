@@ -15,6 +15,17 @@ const FLAG_UNICODE_CASE: i32 = 64;
 /// `\\w` や `\\d` などを、ASCII 以外の文字にも一致させる
 const FLAG_UNICODE_CLASS: i32 = 256;
 
+/// 正しくない正規表現なら `PatternSyntaxException` を起こす（`raise_exception_jdk` の結果を返す）
+pub(crate) fn check_pattern(vm: &mut Vm, pattern: &str, flags: i32, line: u32) -> Option<Option<VmOutcome>> {
+    // `","` のような、記号のない区切り文字は調べない
+    if !pattern.contains(|c: char| c.is_ascii_punctuation() && c != ',') {
+        return None;
+    }
+    let error = parse_regex(pattern, flags).err()?;
+    let jdk = error.jdk_message(pattern);
+    Some(vm.raise_exception_jdk("PatternSyntaxException", Some(jdk), error.message, line))
+}
+
 pub(crate) fn dispatch_regex(
     vm: &mut Vm,
     name: &str,
@@ -29,14 +40,26 @@ pub(crate) fn dispatch_regex(
     };
     if let Some(Value::Str(pat)) = regex_arg {
         let flags = args.get(1).filter(|_| name == "Pattern::compile").and_then(|v| v.as_int()).unwrap_or(0);
-        if let Err(msg) = parse_regex(pat, flags) {
-            return Some(match vm.raise_exception("PatternSyntaxException", msg, line) {
-                Some(o) => Err(o),
-                None => Ok(Value::Null),
-            });
+        if let Some(raised) = check_pattern(vm, pat, flags, line) {
+            return Some(raised.map_or(Ok(Value::Null), Err));
         }
     }
     match name {
+        "PatternSyntaxException::getDescription" | "PatternSyntaxException::getIndex" | "PatternSyntaxException::getPattern" => {
+            let Some(Value::Exception { message, .. }) = args.first() else { return None };
+            let message = message.clone().unwrap_or_default();
+            let (first, rest) = message.split_once('\n').unwrap_or((&message, ""));
+            let (reason, index) = first.rsplit_once(" near index ").unwrap_or((first, "-1"));
+            let index: i32 = index.parse().unwrap_or(-1);
+            Some(Ok(match name {
+                "PatternSyntaxException::getDescription" => Value::str(reason.to_string()),
+                "PatternSyntaxException::getIndex" => Value::Int(index),
+                _ => {
+                    let mark = format!("\n{}^", " ".repeat(index.max(0) as usize));
+                    Value::str(rest.strip_suffix(&mark).unwrap_or(rest).to_string())
+                }
+            }))
+        }
         // ===== Pattern =====
         "Pattern::compile" => {
             let pat = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
@@ -214,7 +237,7 @@ pub(crate) fn dispatch_regex(
                     .as_ref()
                     .map(|g| g.len().saturating_sub(1) as i32)
                     .unwrap_or_else(|| {
-                        parse_regex(&st.pattern, st.flags).map(|(_, g)| g as i32).unwrap_or(0)
+                        parse_regex(&st.pattern, st.flags).map_or(0, |(_, g)| g as i32)
                     });
                 return Some(Ok(Value::Int(cnt)));
             }
@@ -450,6 +473,38 @@ impl Property {
     }
 }
 
+/// 正しくない（または対応していない）正規表現
+struct RegexError {
+    /// JDK での理由と、場所
+    jdk: Option<(String, Option<usize>)>,
+    message: String,
+}
+
+impl RegexError {
+    fn new(reason: &str, index: Option<usize>, message: &str) -> Self {
+        Self { jdk: Some((reason.to_string(), index)), message: message.to_string() }
+    }
+
+    fn unsupported(syntax: &str) -> Self {
+        Self { jdk: None, message: format!("対応していない正規表現の構文です: '{syntax}'") }
+    }
+
+    /// `PatternSyntaxException` の `getMessage()`
+    fn jdk_message(&self, pattern: &str) -> String {
+        let Some((reason, index)) = &self.jdk else { return self.message.clone() };
+        let chars: Vec<char> = pattern.chars().collect();
+        // 場所は、UTF-16 の単位で数える
+        let index = index.map(|i| {
+            let width: usize = chars[..i.min(chars.len())].iter().map(|c| c.len_utf16()).sum();
+            width + i.saturating_sub(chars.len())
+        });
+        let near = index.map_or(String::new(), |i| format!(" near index {i}"));
+        let length = chars.iter().map(|c| c.len_utf16()).sum();
+        let mark = index.filter(|&i| i < length).map_or(String::new(), |i| format!("\n{}^", " ".repeat(i)));
+        format!("{reason}{near}\n{pattern}{mark}")
+    }
+}
+
 struct RegexParser {
     chars: Vec<char>,
     pos: usize,
@@ -502,7 +557,7 @@ impl RegexParser {
         Some(c)
     }
 
-    fn parse_alt(&mut self) -> Result<Node, String> {
+    fn parse_alt(&mut self) -> Result<Node, RegexError> {
         let mut branches = vec![self.parse_seq()?];
         while self.peek() == Some('|') {
             self.next();
@@ -515,7 +570,7 @@ impl RegexParser {
         }
     }
 
-    fn parse_seq(&mut self) -> Result<Node, String> {
+    fn parse_seq(&mut self) -> Result<Node, RegexError> {
         let mut items = Vec::new();
         self.skip_comments();
         while let Some(c) = self.peek() {
@@ -533,19 +588,32 @@ impl RegexParser {
     }
 
     /// `>` までの名前を読む
-    fn parse_name(&mut self) -> Result<String, String> {
+    fn parse_name(&mut self) -> Result<String, RegexError> {
         let mut name = String::new();
         loop {
             match self.next() {
+                Some(c) if c.is_ascii_digit() && name.is_empty() => {
+                    let reason = "capturing group name does not start with a Latin letter";
+                    return Err(self.error_at_last(reason, "正規表現のグループ名は、英字で始めてください"));
+                }
                 Some('>') if !name.is_empty() => return Ok(name),
                 Some(c) if c.is_ascii_alphanumeric() => name.push(c),
-                _ => return Err("正規表現のグループ名が正しくありません".to_string()),
+                last => return Err({
+                    // 終わりまで読んだときも、JDK は1文字進んだものとして場所を数える
+                    self.pos += usize::from(last.is_none());
+                    let reason = if name.is_empty() {
+                        "capturing group name does not start with a Latin letter"
+                    } else {
+                        "named capturing group is missing trailing '>'"
+                    };
+                    self.error_at_last(reason, "正規表現のグループ名が正しくありません")
+                }),
             }
         }
     }
 
     /// `(` に続く部分を読む
-    fn parse_group(&mut self) -> Result<Node, String> {
+    fn parse_group(&mut self) -> Result<Node, RegexError> {
         let outer_flags = self.inline_flags;
         let mut index = None;
         let mut look = None;
@@ -560,6 +628,10 @@ impl RegexParser {
                 }
                 Some('<') => {
                     let name = self.parse_name()?;
+                    if self.names.iter().any(|(n, _)| *n == name) {
+                        let reason = format!("Named capturing group <{name}> is already defined");
+                        return Err(self.error_at_last(&reason, "正規表現に、同じ名前のグループが2つあります"));
+                    }
                     self.group_count += 1;
                     self.names.push((name, self.group_count));
                     index = Some(self.group_count);
@@ -567,7 +639,7 @@ impl RegexParser {
                 Some('>') => {
                     let inner = self.parse_alt()?;
                     if self.next() != Some(')') {
-                        return Err("正規表現の ')' が閉じていません".to_string());
+                        return Err(self.unclosed_group());
                     }
                     self.inline_flags = outer_flags;
                     return Ok(Node::Atomic(Box::new(inner)));
@@ -585,7 +657,8 @@ impl RegexParser {
                             // `(?i)`：いまのグループの残りすべてに効く
                             Some(')') => return Ok(Node::Seq(Vec::new())),
                             Some(':') => break,
-                            _ => return Err("対応していない正規表現の構文です: '(?...'".to_string()),
+                            Some('d' | '-') => return Err(RegexError::unsupported("(?...")),
+                            _ => return Err(self.error_at_last("Unknown inline modifier", "正規表現の '(?' に続く文字が正しくありません")),
                         }
                         cur = self.next();
                     }
@@ -597,7 +670,7 @@ impl RegexParser {
         }
         let inner = Box::new(self.parse_alt()?);
         if self.next() != Some(')') {
-            return Err("正規表現の ')' が閉じていません".to_string());
+            return Err(self.unclosed_group());
         }
         self.inline_flags = outer_flags;
         Ok(match look {
@@ -606,7 +679,7 @@ impl RegexParser {
         })
     }
 
-    fn parse_quantified(&mut self) -> Result<Node, String> {
+    fn parse_quantified(&mut self) -> Result<Node, RegexError> {
         let flags = self.inline_flags;
         let mut atom = self.parse_atom()?;
         if flags != 0 {
@@ -630,11 +703,8 @@ impl RegexParser {
                 (0, Some(1))
             }
             Some('{') => {
-                if let Some((lo, hi)) = self.try_parse_brace_quant() {
-                    (lo, hi)
-                } else {
-                    return Ok(atom);
-                }
+                self.next();
+                self.parse_brace_quant()?
             }
             _ => return Ok(atom),
         };
@@ -658,66 +728,76 @@ impl RegexParser {
         Ok(repeat)
     }
 
-    fn try_parse_brace_quant(&mut self) -> Option<(usize, Option<usize>)> {
-        let saved = self.pos;
-        self.next(); // '{'
-        let mut s1 = String::new();
-        while let Some(c) = self.peek() {
-            if c.is_ascii_digit() {
-                s1.push(c);
-                self.next();
-            } else {
-                break;
-            }
+    fn parse_number(&mut self) -> Option<usize> {
+        let start = self.pos;
+        while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+            self.pos += 1;
         }
-        if s1.is_empty() {
-            self.pos = saved;
-            return None;
-        }
-        let min: usize = s1.parse().ok()?;
-        match self.peek() {
-            Some('}') => {
-                self.next();
-                Some((min, Some(min)))
-            }
-            Some(',') => {
-                self.next();
-                let mut s2 = String::new();
-                while let Some(c) = self.peek() {
-                    if c.is_ascii_digit() {
-                        s2.push(c);
-                        self.next();
-                    } else {
-                        break;
-                    }
-                }
-                if self.peek() == Some('}') {
-                    self.next();
-                    let max = if s2.is_empty() { None } else { Some(s2.parse().ok()?) };
-                    Some((min, max))
-                } else {
-                    self.pos = saved;
-                    None
-                }
-            }
-            _ => {
-                self.pos = saved;
-                None
-            }
-        }
+        self.chars[start..self.pos].iter().collect::<String>().parse().ok()
     }
 
-    fn parse_atom(&mut self) -> Result<Node, String> {
-        let c = self.next().ok_or_else(|| "正規表現が予期せず終了しました".to_string())?;
+    /// `{` に続く、繰り返しの回数
+    fn parse_brace_quant(&mut self) -> Result<(usize, Option<usize>), RegexError> {
+        let Some(min) = self.parse_number() else {
+            self.pos += 1;
+            return Err(self.error_at_last("Illegal repetition", "正規表現の '{' の後に、繰り返しの回数がありません"));
+        };
+        let mut max = Some(min);
+        if self.peek() == Some(',') {
+            self.next();
+            max = match self.peek() {
+                Some('}') => None,
+                _ => Some(self.parse_number().unwrap_or(0)),
+            };
+        }
+        self.pos += 1;
+        if self.chars.get(self.pos - 1) != Some(&'}') {
+            return Err(self.error_at_last("Unclosed counted closure", "正規表現の '{' が閉じていません"));
+        }
+        if max.is_some_and(|max| max < min) {
+            return Err(self.error_at_last("Illegal repetition range", "正規表現の繰り返しの回数は、少ないほうを先に書いてください"));
+        }
+        Ok((min, max))
+    }
+
+    fn unclosed_group(&self) -> RegexError {
+        RegexError::new("Unclosed group", Some(self.chars.len()), "正規表現の ')' が閉じていません")
+    }
+
+    /// 最後に読んだ文字を指すエラー
+    fn error_at_last(&self, reason: &str, message: &str) -> RegexError {
+        RegexError::new(reason, self.pos.checked_sub(1), message)
+    }
+
+    /// 英数字のエスケープのうち、使えないもの。JDK にあるものは、対応していないことを伝える
+    fn unknown_escape(&self, esc: char) -> RegexError {
+        if matches!(esc, '0' | 'c' | 'N' | 'v' | 'V' | 'X' | 'E') {
+            return RegexError::unsupported(&format!("\\{esc}"));
+        }
+        let message = format!("正規表現で '\\{esc}' は使えません");
+        self.error_at_last("Illegal/unsupported escape sequence", &message)
+    }
+
+    fn parse_atom(&mut self) -> Result<Node, RegexError> {
+        let c = self.next().ok_or_else(|| self.unclosed_group())?;
         match c {
             '.' => Ok(Node::Dot),
             '^' => Ok(Node::AnchorStart),
             '$' => Ok(Node::AnchorEnd),
             '(' => self.parse_group(),
-            '*' | '+' | '?' => Err(format!("正規表現の '{}' の前に、繰り返す対象がありません", c)),
+            '*' | '+' | '?' => {
+                let message = format!("正規表現の '{c}' の前に、繰り返す対象がありません");
+                Err(self.error_at_last(&format!("Dangling meta character '{c}'"), &message))
+            }
+            '{' => {
+                self.pos += 1;
+                Err(self.error_at_last("Illegal repetition", "正規表現の '{' の前に、繰り返す対象がありません"))
+            }
             '[' => self.parse_class(),
             '\\' => {
-                let esc = self.next().ok_or_else(|| "正規表現末尾の単独 '\\' です".to_string())?;
+                let esc = self.next().ok_or_else(|| {
+                    RegexError::new("Unescaped trailing backslash", Some(self.chars.len()), "正規表現が '\\' で終わっています")
+                })?;
                 match esc {
                     'd' => Ok(Node::Class { negated: false, items: vec![ClassItem::Digit(false)] }),
                     'D' => Ok(Node::Class { negated: false, items: vec![ClassItem::Digit(true)] }),
@@ -759,20 +839,29 @@ impl RegexParser {
                     '1'..='9' => {
                         let index = esc as usize - '0' as usize;
                         if index > self.group_count {
-                            return Err(format!("正規表現の後方参照 '\\{}' に当たるグループがありません", index));
+                            let message = format!("正規表現の後方参照 '\\{index}' に当たるグループがありません");
+                            return Err(RegexError { jdk: None, message });
                         }
                         Ok(Node::BackRef(index))
                     }
-                    'k' if self.next() == Some('<') => {
+                    'k' if self.peek() != Some('<') => {
+                        self.pos += 1;
+                        let reason = "\\k is not followed by '<' for named capturing group";
+                        Err(self.error_at_last(reason, "正規表現の '\\k' の後には、<グループ名> を書いてください"))
+                    }
+                    'k' => {
+                        self.next();
                         let name = self.parse_name()?;
                         match self.names.iter().find(|(n, _)| *n == name) {
                             Some((_, index)) => Ok(Node::BackRef(*index)),
-                            None => Err(format!("正規表現に、名前付きグループ '{}' がありません", name)),
+                            None => {
+                                let reason = format!("named capturing group <{name}> does not exist");
+                                let message = format!("正規表現に、名前付きグループ '{name}' がありません");
+                                Err(self.error_at_last(&reason, &message))
+                            }
                         }
                     }
-                    other if other.is_ascii_alphanumeric() => {
-                        Err(format!("対応していない正規表現の構文です: '\\{}'", other))
-                    }
+                    other if other.is_ascii_alphanumeric() => Err(self.unknown_escape(other)),
                     other => Ok(Node::Lit(other)),
                 }
             }
@@ -781,27 +870,41 @@ impl RegexParser {
     }
 
     /// `\\p` に続く `{Alpha}` や `L`
-    fn parse_property(&mut self, negated: bool) -> Result<ClassItem, String> {
+    fn parse_property(&mut self, negated: bool) -> Result<ClassItem, RegexError> {
         let mut name = String::new();
         match self.next() {
             Some('{') => loop {
                 match self.next() {
                     Some('}') => break,
                     Some(c) => name.push(c),
-                    None => return Err("正規表現の '\\p{' が閉じていません".to_string()),
+                    None => {
+                        let end = Some(self.chars.len());
+                        return Err(RegexError::new("Unclosed character family", end, "正規表現の '\\p{' が閉じていません"));
+                    }
                 }
             },
             Some(c) => name.push(c),
-            None => return Err("正規表現末尾の単独 '\\p' です".to_string()),
+            None => {
+                self.pos += 1;
+                let reason = "Unknown character property name {\0}";
+                return Err(self.error_at_last(reason, "正規表現が '\\p' で終わっています"));
+            }
         }
         match Property::of(&name) {
             Some(property) => Ok(ClassItem::Property(property, negated)),
-            None => Err(format!("対応していない正規表現の構文です: '\\p{{{name}}}'")),
+            // 名前が正しくても、対応していないだけのことがあるもの
+            None if name.chars().count() == 2 || name.contains('=') || ["Is", "In", "java"].iter().any(|p| name.starts_with(p)) => {
+                Err(RegexError::unsupported(&format!("\\p{{{name}}}")))
+            }
+            None => {
+                let message = format!("正規表現の '\\p{{{name}}}' という文字の種類はありません");
+                Err(self.error_at_last(&format!("Unknown character property name {{{name}}}"), &message))
+            }
         }
     }
 
     /// `\\n`・`\\x41`・`\\u3042` など、1文字を表すもの
-    fn parse_char_escape(&mut self, esc: char) -> Result<char, String> {
+    fn parse_char_escape(&mut self, esc: char) -> Result<char, RegexError> {
         let digits = match esc {
             'n' => return Ok('\n'),
             'r' => return Ok('\r'),
@@ -814,18 +917,30 @@ impl RegexParser {
         };
         let mut code = 0;
         for _ in 0..digits {
-            let digit = self.next().and_then(|c| c.to_digit(16));
-            code = code * 16 + digit.ok_or_else(|| format!("正規表現の '\\{esc}' の後には、16進数を{digits}桁書いてください"))?;
+            if esc == 'x' && self.peek() == Some('{') {
+                return Err(RegexError::unsupported("\\x{...}"));
+            }
+            let digit = self.peek().and_then(|c| c.to_digit(16));
+            self.pos += 1;
+            let Some(digit) = digit else {
+                let kind = if esc == 'x' { "hexadecimal" } else { "Unicode" };
+                let message = format!("正規表現の '\\{esc}' の後には、16進数を{digits}桁書いてください");
+                return Err(self.error_at_last(&format!("Illegal {kind} escape sequence"), &message));
+            };
+            code = code * 16 + digit;
         }
-        char::from_u32(code).ok_or_else(|| format!("正規表現の '\\{esc}' の文字コードが正しくありません"))
+        char::from_u32(code).ok_or_else(|| {
+            let message = format!("正規表現の '\\{esc}' の文字コードが正しくありません");
+            RegexError { jdk: None, message }
+        })
     }
 
-    fn parse_class(&mut self) -> Result<Node, String> {
+    fn parse_class(&mut self) -> Result<Node, RegexError> {
         let (negated, items) = self.parse_class_items()?;
         Ok(Node::Class { negated, items })
     }
 
-    fn parse_class_items(&mut self) -> Result<(bool, Vec<ClassItem>), String> {
+    fn parse_class_items(&mut self) -> Result<(bool, Vec<ClassItem>), RegexError> {
         let negated = if self.peek() == Some('^') {
             self.next();
             true
@@ -857,7 +972,7 @@ impl RegexParser {
                 continue;
             }
             if c == '\\' {
-                let esc = self.next().ok_or_else(|| "文字クラス内のエスケープが不正です".to_string())?;
+                let esc = self.next().ok_or_else(|| self.unclosed_class(self.chars.len()))?;
                 match esc {
                     'd' => items.push(ClassItem::Digit(false)),
                     'D' => items.push(ClassItem::Digit(true)),
@@ -879,38 +994,63 @@ impl RegexParser {
                                 }
                                 other => other.unwrap_or(lo),
                             };
+                            self.check_range(lo, hi)?;
                             items.push(ClassItem::Range(lo, hi));
                         } else {
                             items.push(ClassItem::Single(lo));
                         }
                     }
                     other if other.is_ascii_alphanumeric() => {
-                        return Err(format!("対応していない正規表現の構文です: '\\{other}'"));
+                        return Err(self.unknown_escape(other));
                     }
                     other => items.push(ClassItem::Single(other)),
                 }
                 continue;
             }
+            if self.peek() == Some('-') && self.pos + 1 == self.chars.len() {
+                self.pos += 2;
+                return Err(self.illegal_range());
+            }
             if self.peek() == Some('-') && self.chars.get(self.pos + 1).is_some_and(|&n| n != ']') {
                 self.next(); // '-'
-                let end = self.next().unwrap();
+                let end = match self.next() {
+                    Some('\\') => match self.next() {
+                        Some(esc @ ('n' | 'r' | 't' | 'f' | 'e' | 'a' | 'x' | 'u')) => self.parse_char_escape(esc)?,
+                        other => other.unwrap_or('\0'),
+                    },
+                    other => other.unwrap_or('\0'),
+                };
+                self.check_range(c, end)?;
                 items.push(ClassItem::Range(c, end));
             } else {
                 items.push(ClassItem::Single(c));
             }
         }
-        Err("文字クラス '[...]' が閉じていません".to_string())
+        Err(self.unclosed_class(self.chars.len() - 1))
+    }
+
+    fn unclosed_class(&self, index: usize) -> RegexError {
+        RegexError::new("Unclosed character class", Some(index), "文字クラス '[...]' が閉じていません")
+    }
+
+    fn illegal_range(&self) -> RegexError {
+        self.error_at_last("Illegal character range", "文字クラスの範囲は、文字コードの小さいほうを先に書いてください")
+    }
+
+    fn check_range(&self, from: char, to: char) -> Result<(), RegexError> {
+        if from > to { Err(self.illegal_range()) } else { Ok(()) }
     }
 }
 
-fn parse_regex(pat: &str, flags: i32) -> Result<(Node, usize), String> {
+fn parse_regex(pat: &str, flags: i32) -> Result<(Node, usize), RegexError> {
     if flags & FLAG_LITERAL != 0 {
         return Ok((Node::Seq(pat.chars().map(Node::Lit).collect()), 0));
     }
     let mut p = RegexParser::new(pat, flags);
     let node = p.parse_alt()?;
     if p.pos < p.chars.len() {
-        return Err(format!("正規表現に余分な文字があります: '{}'", p.chars[p.pos]));
+        // 残るのは、対応する `(` のない `)` だけ
+        return Err(RegexError::new("Unmatched closing ')'", p.pos.checked_sub(1), "正規表現の ')' に対応する '(' がありません"));
     }
     Ok((node, p.group_count))
 }

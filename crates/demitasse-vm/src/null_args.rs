@@ -9,7 +9,9 @@ use std::rc::Rc;
 /// null を受け付けない引数か（`index` は、インスタンスメソッドなら 0 が呼び出す対象）
 fn rejects_null(owner: &str, method: &str, index: usize, count: usize) -> bool {
     match (owner, method) {
-        ("String", "formatArray" | "join") => index == 0,
+        ("String", "formatArray") => index == 0,
+        ("String", "join") => index == 0 || count == 2,
+        ("Collections", "sort") | ("Arrays", "fill") => index == 0,
         ("String", _) => true,
         // 数値の `toString` などは、`null` の表示にも使う
         (
@@ -30,6 +32,23 @@ fn rejects_null(owner: &str, method: &str, index: usize, count: usize) -> bool {
     }
 }
 
+/// `String` のメソッドの引数に null を渡したときの、JDK のメッセージ（`index` は、呼び出す対象が 0）
+pub(crate) fn null_argument(method: &str, index: usize) -> Option<&'static str> {
+    Some(match (method, index) {
+        ("split" | "splitLimit", 1) => "Cannot invoke \"String.length()\" because \"regex\" is null",
+        ("contains", 1) => "Cannot invoke \"java.lang.CharSequence.toString()\" because \"s\" is null",
+        ("replace", 1) => "Cannot invoke \"java.lang.CharSequence.toString()\" because \"target\" is null",
+        ("replace", 2) => "Cannot invoke \"java.lang.CharSequence.toString()\" because \"replacement\" is null",
+        ("indexOf" | "lastIndexOf", 1) => "Cannot invoke \"String.coder()\" because \"str\" is null",
+        ("startsWith", 1) => "Cannot invoke \"String.length()\" because \"prefix\" is null",
+        ("endsWith", 1) => "Cannot invoke \"String.length()\" because \"suffix\" is null",
+        ("concat", 1) => "Cannot invoke \"String.isEmpty()\" because \"str\" is null",
+        ("compareTo", 1) => "Cannot read field \"value\" because \"anotherString\" is null",
+        ("StringBuilder", _) => "Cannot invoke \"String.length()\" because \"str\" is null",
+        _ => return None,
+    })
+}
+
 impl Vm {
     /// `args` の中の null が、`name` のメソッドで使えないものなら例外にする
     pub(crate) fn check_null_args(&mut self, name: &str, args: &[Value], line: u32) -> Result<(), VmOutcome> {
@@ -42,7 +61,20 @@ impl Vm {
         }
         let is_null = |i: usize| matches!(args[i], Value::Null) && rejects_null(owner, method, i, args.len());
         match (0..args.len()).find(|&i| is_null(i)) {
-            Some(_) => self.reject_null(&Value::Null, &format!("{owner}.{method}"), line),
+            Some(i) => {
+                let message = match (owner, method, i) {
+                    ("Collections", "sort", _) => {
+                        Some("Cannot invoke \"java.util.List.sort(java.util.Comparator)\" because \"list\" is null")
+                    }
+                    ("Arrays", "fill", _) => Some("Cannot read the array length because \"a\" is null"),
+                    // 呼び出す対象が null
+                    ("String", _, 0) => Some(crate::vm::NULL_USE),
+                    ("String", ..) => null_argument(method, i),
+                    _ => None,
+                };
+                let shown = format!("{owner}.{method} に null は使えません（NullPointerException）");
+                Err(self.raise_and_stop("NullPointerException", message.map(str::to_string), shown, line))
+            }
             None => Ok(()),
         }
     }
