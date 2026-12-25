@@ -298,15 +298,7 @@ pub(crate) fn dispatch_lang_stream(
         // ===== java.lang.Integer / Double extras =====
         "Integer::valueOf" => match args.first() {
             Some(Value::Int(n)) => Some(Ok(Value::Int(*n))),
-            Some(Value::Str(s)) => match s.trim().parse::<i32>() {
-                Ok(n) => Some(Ok(Value::Int(n))),
-                Err(_) => {
-                    if let Some(o) = vm.raise_exception_jdk("NumberFormatException", Some(format!("For input string: \"{}\"", s)), format!("整数に変換できません: '{}'", s), line) {
-                        return Some(Err(o));
-                    }
-                    Some(Ok(Value::Int(0)))
-                }
-            },
+            value @ Some(Value::Str(_) | Value::Null) => Some(vm.exec_native("Integer::parseIntRadix", &[value?.clone(), Value::Int(10)], line)),
             _ => Some(Ok(Value::Int(0))),
         },
         "Integer::toString" => Some(Ok(Value::str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
@@ -699,6 +691,10 @@ pub(crate) fn dispatch_lang_stream(
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let chars: Vec<Value> = s.encode_utf16().map(Value::Char).collect();
             Some(Ok(Value::new_array(chars)))
+        }
+        "String::contentEquals" => {
+            let text = |i: usize| args.get(i).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(Ok(Value::Bool(text(0) == text(1))))
         }
         "String::compareTo" => {
             let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default();

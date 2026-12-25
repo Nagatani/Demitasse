@@ -471,6 +471,8 @@ pub enum ExprKind {
         init: Option<Box<Expr>>,
         /// `java.util.Stack` なら true（末尾が先頭要素になる）
         stack: bool,
+        /// `java.util.ArrayDeque` なら true（null を入れられない）
+        deque: bool,
     },
     NewSet {
         elem_ty: Option<TypeAnn>,

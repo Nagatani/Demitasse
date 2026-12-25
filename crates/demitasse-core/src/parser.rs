@@ -520,6 +520,7 @@ impl Parser {
                         elem_ty: Some(elem_ty.base.clone()),
                         init: None,
                         stack: false,
+                        deque: false,
                     },
                     span,
                 }),
@@ -799,33 +800,8 @@ impl Parser {
             let is_final = mods.is_final;
             let is_abstract = mods.is_abstract;
             let is_override = mods.is_override;
-            // Nested class / record / enum / interface inside record
-            if self.peek_kind() == &TokenKind::KwClass {
-                let mut dummy_top = Vec::new();
-                let mut nested = Vec::new();
-                self.parse_class(is_abstract, is_final, mods.is_sealed, mods.is_non_sealed, &mut dummy_top, &mut nested);
-                self.anon_classes.extend(nested);
-            } else if self.peek_kind() == &TokenKind::KwRecord {
-                if let Some(cls) = self.parse_record() {
-                    self.anon_classes.push(cls);
-                } else {
-                    self.synchronize_top_level();
-                }
-            } else if self.peek_kind() == &TokenKind::KwEnum {
-                if let Some(cls) = self.parse_enum() {
-                    self.anon_classes.push(cls);
-                } else {
-                    self.synchronize_top_level();
-                }
-            } else if self.peek_kind() == &TokenKind::KwInterface {
-                let mut dummy_top = Vec::new();
-                let mut nested = Vec::new();
-                if let Some(cls) = self.parse_interface(mods.is_sealed, mods.is_non_sealed, &mut dummy_top, &mut nested) {
-                    self.anon_classes.push(cls);
-                } else {
-                    self.synchronize_top_level();
-                }
-                self.anon_classes.extend(nested);
+            if self.parse_member_type(&mods, &name) {
+                // `anon_classes` に追加済み
             }
             // Compact constructor: `public RecordName { ... }`
             else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
@@ -1207,6 +1183,46 @@ impl Parser {
         })
     }
 
+    /// record や enum の中に書かれた型の宣言。型の宣言でなければ、何も読まずに false を返す
+    fn parse_member_type(&mut self, mods: &Modifiers, owner: &str) -> bool {
+        let mut nested = Vec::new();
+        let first_local = self.anon_classes.len();
+        let mut main_methods = Vec::new();
+        let declared = match self.peek_kind() {
+            TokenKind::KwClass => {
+                self.parse_class(
+                    mods.is_abstract,
+                    mods.is_final,
+                    mods.is_sealed,
+                    mods.is_non_sealed,
+                    &mut main_methods,
+                    &mut nested,
+                );
+                if let Some(class) = nested.iter_mut().find(|c| c.enclosing_class.is_none()) {
+                    class.is_static_nested |= mods.is_static;
+                }
+                None
+            }
+            TokenKind::KwInterface => {
+                self.parse_interface(mods.is_sealed, mods.is_non_sealed, &mut main_methods, &mut nested)
+            }
+            TokenKind::KwRecord => self.parse_record(),
+            TokenKind::KwEnum => self.parse_enum(),
+            _ => return false,
+        };
+        if declared.is_none() && nested.is_empty() {
+            self.synchronize_top_level();
+        }
+        nested.extend(declared);
+        self.anon_classes.extend(nested);
+        for class in &mut self.anon_classes[first_local..] {
+            if class.enclosing_class.is_none() && !class.name.starts_with("__Anon_") {
+                class.enclosing_class = Some(owner.to_string());
+            }
+        }
+        true
+    }
+
     fn parse_enum(&mut self) -> Option<ClassDecl> {
         self.in_class_scope(Self::parse_enum_decl)
     }
@@ -1334,7 +1350,9 @@ impl Parser {
             let is_final = mods.is_final;
             let is_abstract = mods.is_abstract;
             let is_override = mods.is_override;
-            if is_static && self.peek_kind() == &TokenKind::LBrace {
+            if self.parse_member_type(&mods, &enum_name) {
+                // `anon_classes` に追加済み
+            } else if is_static && self.peek_kind() == &TokenKind::LBrace {
                 static_inits.extend(self.parse_block_stmts());
             } else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &enum_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
@@ -1712,6 +1730,11 @@ impl Parser {
                                 cond: Expr {
                                     kind: ExprKind::MethodCall {
                                         target: Some(Box::new(Expr {
+                                            kind: ExprKind::Ident("__n".to_string()),
+                                            span: start,
+                                        })),
+                                        name: "equals".to_string(),
+                                        args: vec![Expr {
                                             kind: ExprKind::MethodCall {
                                                 target: Some(Box::new(Expr {
                                                     kind: ExprKind::Ident("__v".to_string()),
@@ -1720,11 +1743,6 @@ impl Parser {
                                                 name: "name".to_string(),
                                                 args: vec![],
                                             },
-                                            span: start,
-                                        })),
-                                        name: "equals".to_string(),
-                                        args: vec![Expr {
-                                            kind: ExprKind::Ident("__n".to_string()),
                                             span: start,
                                         }],
                                     },
@@ -4482,6 +4500,10 @@ impl Parser {
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "Stack"
         );
+        let is_deque = matches!(
+            self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
+            Some(TokenKind::Ident(s)) if s == "ArrayDeque"
+        );
         if matches!(base, TypeAnn::List | TypeAnn::Set | TypeAnn::Map) && self.is_generic_array_creation() {
             self.skip_type_args();
             return self.parse_new_array(base, start);
@@ -4510,7 +4532,7 @@ impl Parser {
             let end = self.prev_span();
             let args: Vec<TypeAnn> = elem_ty.clone().into_iter().collect();
             let kind = if base == TypeAnn::List {
-                ExprKind::NewList { elem_ty, init, stack: is_stack }
+                ExprKind::NewList { elem_ty, init, stack: is_stack, deque: is_deque }
             } else {
                 ExprKind::NewSet { elem_ty, init, linked: is_linked, sorted: is_sorted }
             };

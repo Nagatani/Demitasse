@@ -330,12 +330,6 @@ export const EXPECTED = {
     "output": "4499998500000\n",
     "error": ""
   },
-  "diff-deque": {
-    "status": "runtime_error",
-    "output": "",
-    "exception": "NullPointerException",
-    "error": "Exception in thread \"main\" java.lang.NullPointerException\n"
-  },
   "diff-format": {
     "status": "runtime_error",
     "output": "",

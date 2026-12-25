@@ -28461,6 +28461,469 @@ void main() {
 "###,
         expected_output: "Hello World Its a testcase 「日本語」、です。Hello World It s a test case 「日本語」、です。Hello World Its a testcase 日本語ですHello World Its a testcase 日本語です8Hello, World! It's a test-case. HelloWorldItsatestcase日本語です\na+b++cx_yabtabTx_z_9*e**o/d3truefalsetrue\n",
     },
+    PositiveCase {
+        name: "issue231_types_in_record",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+record Order(int id, Status st) { enum Status { NEW, DONE;
+Status next() { return values()[(ordinal() + 1) % 2];
+} } record Line(String name, int q) { int t() { return q * 2;
+} } interface Priced { int p();
+} static class Box implements Priced { private int v = 3;
+public int p() { return v;
+} } private static int secret() { return 7;
+} static class Peek { int s() { return secret();
+} } Order next() { return new Order(id, st.next());
+} } void main() { var o = new Order(1, Order.Status.NEW);
+IO.println(o.next() + " " + new Order.Line("a", 2).t() + new Order.Box().p() + new Order.Peek().s());
+Order.Priced p = () -> 9;
+IO.println(p.p() + new Order.Box().v);
+IO.println(switch (o.st()) { case NEW -> "n"; case DONE -> "d"; });
+}
+"##,
+        expected_output: "Order[id=1, st=DONE] 437\n12\nn\n",
+    },
+    PositiveCase {
+        name: "issue231_types_in_enum",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Shape { CIRCLE(new Helper(2)), SQ(new Helper(3)) { int area() { return 9;
+} };
+static class Helper { int v;
+Helper(int v) { this.v = v;
+} } enum Kind { A, B } record Pt(int x) { static Pt zero() { return new Pt(0);
+} } interface F { int f(int x);
+} private final Helper h;
+private static final int K = 5;
+Shape(Helper h) { this.h = h;
+} int area() { return h.v * K;
+} static F twice() { return x -> x * 2;
+} } void main() { for (Shape s : Shape.values()) IO.println(s + " " + s.area());
+IO.println(Shape.Kind.B + "" + Shape.Pt.zero() + Shape.twice().f(4) + Shape.Kind.values().length);
+Shape.F g = x -> x + 1;
+IO.println(g.f(1));
+}
+"##,
+        expected_output: "CIRCLE 10\nSQ 9\nBPt[x=0]82\n2\n",
+    },
+    PositiveCase {
+        name: "issue231_nested_deeply",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Game { enum State { ON, OFF;
+record Info(String s) {} enum Sub { P } Info info() { return new Info(name() + Sub.P);
+} } record Move(int a) { enum Dir { L, R } sealed interface Res permits Ok, Ng {} record Ok(int v) implements Res {} record Ng() implements Res {} Res go(Dir d) { return d == Dir.L ? new Ok(a) : new Ng();
+} } } void main() { IO.println(Game.State.ON.info() + "" + new Game.Move(3).go(Game.Move.Dir.L));
+Game.Move.Res r = new Game.Move(1).go(Game.Move.Dir.R);
+IO.println(switch (r) { case Game.Move.Ok(int v) -> "ok" + v; case Game.Move.Ng() -> "ng"; });
+}
+"##,
+        expected_output: "Info[s=ONP]Ok[v=3]\nng\n",
+    },
+    PositiveCase {
+        name: "issue231_in_interface",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Node<T> { record Leaf<T>(T v) implements Node<T> { enum C { X } } record Br<T>(Node<T> l, Node<T> r) implements Node<T> { static class Cnt { static int n = 0;
+} } } void main() { Node<Integer> n = new Node.Br<>(new Node.Leaf<>(1), new Node.Leaf<>(2));
+IO.println(n);
+IO.println(Node.Leaf.C.X);
+IO.println(++Node.Br.Cnt.n);
+}
+"##,
+        expected_output: "Br[l=Leaf[v=1], r=Leaf[v=2]]\nX\n1\n",
+    },
+    PositiveCase {
+        name: "issue231_nested_classes",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Op { ADD { int f(int a, int b) { return new H().h(a + b);
+} };
+abstract int f(int a, int b);
+static class H { int h(int x) { return x + 1;
+} } static { IO.println("init");
+} abstract static class Q { abstract int q();
+} static final class Z extends Q { int q() { return 4;
+} } } record P(int x) { class In { int g() { return 8;
+} } int k() { return new In().g() + x;
+} } void main() { IO.println(Op.ADD.f(1, 2) + " " + new Op.Z().q() + new P(1).k());
+}
+"##,
+        expected_output: "init\n4 49\n",
+    },
+    PositiveCase {
+        name: "issue226_switch_types",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+void main() {
+for (int n = 0; n < 4; n++) { IO.println(switch (n) { case 1 -> 2.5; case 2 -> 3; case 3 -> 'c'; default -> "e"; });
+System.out.println("v=" + switch (n) { case 0 -> 1; case 1 -> 2.5; default -> 'a'; });
+var c = switch (n) { case 0 -> 65;
+default -> 'b';
+};
+IO.println(c);
+IO.println(switch (n) { case 0 -> true; case 1 -> "s"; default -> null; });
+var x = switch (n) { case 0 -> 1;
+case 1 -> 2L;
+default -> 3;
+};
+IO.println(x / 2);
+IO.println(switch (n) { case 0 -> { int y = n; yield y; } case 1 -> { final double z; z = 1.5; yield z; } default -> { if (n == 2) yield "two"; yield List.of(n); } });
+}
+}
+"##,
+        expected_output: "e\nv=1.0\nA\ntrue\n0\n0\n2.5\nv=2.5\nb\ns\n1\n1.5\n3\nv=97.0\nb\nnull\n1\ntwo\nc\nv=97.0\nb\nnull\n1\n[3]\n",
+    },
+    PositiveCase {
+        name: "issue226_switch_common_type",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+sealed interface S permits A, B {} record A(int a) implements S {} record B(String b) implements S {} void main() { for (int i = 0; i < 3; i++) { var s = switch (i) { case 0 -> new A(1);
+case 1 -> new B("q");
+default -> new A(3);
+};
+IO.println(s);
+S t = s;
+IO.println(switch (t) { case A(int a) when a > 1 -> a; case A a -> a; case B(var b) -> b; });
+IO.println(switch (i) { case 0 -> 1; case 1 -> switch (i) { case 1 -> 2.5; default -> "x"; }; default -> List.of(1); });
+int w = i;
+Supplier<Object> f = () -> switch (w) { case 0 -> 1;
+case 1 -> "z";
+default -> 2.0;
+};
+IO.println(f.get());
+} String m = "k";
+IO.println((switch (m) { case "k" -> new ArrayList<Integer>(); default -> new LinkedList<Integer>(); }).size());
+IO.println(String.valueOf((Object) switch (m) { case "k" -> 1.5f; default -> 2; }));
+}
+"##,
+        expected_output: "A[a=1]\nA[a=1]\n1\n1\nB[b=q]\nq\n2.5\nz\nA[a=3]\n3\n[1]\n2.0\n0\n1.5\n",
+    },
+    PositiveCase {
+        name: "issue224_with_fields",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+void main() {
+var d = LocalDateTime.of(2024, 2, 29, 13, 45, 50, 123456789);
+var t = d.toLocalTime();
+IO.println(d.withHour(5) + " " + d.withMinute(0) + " " + d.withSecond(1).withNano(0) + " " + t.withHour(0) + " " + t.withNano(5));
+IO.println(d.withYear(2023) + " " + d.withMonth(4) + " " + d.withDayOfMonth(1));
+for (var u : List.of(ChronoUnit.DAYS, ChronoUnit.HALF_DAYS, ChronoUnit.HOURS, ChronoUnit.MINUTES, ChronoUnit.SECONDS, ChronoUnit.MILLIS, ChronoUnit.MICROS, ChronoUnit.NANOS)) IO.println(d.truncatedTo(u) + " " + t.truncatedTo(u));
+
+}
+"##,
+        expected_output: "2024-02-29T05:45:50.123456789 2024-02-29T13:00:50.123456789 2024-02-29T13:45:01 00:45:50.123456789 13:45:50.000000005\n2023-02-28T13:45:50.123456789 2024-04-29T13:45:50.123456789 2024-02-01T13:45:50.123456789\n2024-02-29T00:00 00:00\n2024-02-29T12:00 12:00\n2024-02-29T13:00 13:00\n2024-02-29T13:45 13:45\n2024-02-29T13:45:50 13:45:50\n2024-02-29T13:45:50.123 13:45:50.123\n2024-02-29T13:45:50.123456 13:45:50.123456\n2024-02-29T13:45:50.123456789 13:45:50.123456789\n",
+    },
+    PositiveCase {
+        name: "issue224_plus_amount",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+void main() {
+var d = LocalDateTime.of(2024, 1, 31, 23, 30);
+Duration h = Duration.ofMinutes(90).plusMillis(5);
+IO.println(d.plus(h) + " " + d.minus(h) + " " + d.plus(Period.of(0, 1, 1)) + " " + d.minus(Period.ofMonths(2)) + " " + d.plus(Duration.ofDays(400)) + " " + d.toLocalTime().plus(h) + " " + d.toLocalTime().minus(Duration.ofHours(25)));
+IO.println(d.plus(5, ChronoUnit.NANOS) + " " + d.toLocalTime().plus(5, ChronoUnit.MILLIS) + " " + d.plusNanos(1_000_000_000L) + " " + LocalTime.MIDNIGHT.minusNanos(1) + " " + d.plus(3000000000L, ChronoUnit.SECONDS) + " " + d.plus(2, ChronoUnit.HALF_DAYS) + d.minus(1, ChronoUnit.DECADES));
+IO.println(LocalDate.of(2024, 1, 31).plus(Period.ofMonths(1)) + " " + LocalDate.of(2024, 1, 31).minus(1, ChronoUnit.DAYS));
+
+}
+"##,
+        expected_output: "2024-02-01T01:00:00.005 2024-01-31T21:59:59.995 2024-03-01T23:30 2023-11-30T23:30 2025-03-06T23:30 01:00:00.005 22:30\n2024-01-31T23:30:00.000000005 23:30:00.005 2024-01-31T23:30:01 23:59:59.999999999 2119-02-25T04:50 2024-02-01T23:302014-01-31T23:30\n2024-02-29 2024-01-30\n",
+    },
+    PositiveCase {
+        name: "issue224_errors",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+static void t(Supplier<Object> s) { try { IO.println(s.get());
+} catch (Exception e) { IO.println(e.getClass().getName() + ": " + e.getMessage());
+} } void main() { var d = LocalDateTime.of(2024, 1, 31, 23, 30);
+var t = d.toLocalTime();
+var y = d.toLocalDate();
+t(() -> d.withHour(24));
+t(() -> d.withMinute(-1));
+t(() -> t.withSecond(60));
+t(() -> d.withMonth(13));
+t(() -> y.withMonth(0));
+t(() -> y.withMonth(2));
+t(() -> y.withDayOfMonth(32));
+t(() -> d.withMonth(2).withDayOfMonth(30));
+t(() -> d.truncatedTo(ChronoUnit.MONTHS));
+t(() -> t.plus(Period.ofDays(1)));
+t(() -> t.plus(Period.ofYears(1)));
+t(() -> y.plus(Duration.ofHours(24)));
+t(() -> y.plus(Duration.ZERO));
+t(() -> t.plus(1, ChronoUnit.DAYS));
+t(() -> y.plus(1, ChronoUnit.HOURS));
+t(() -> t.plus(Period.ZERO));
+t(() -> LocalDate.of(2023, 1, 1).withMonth(2).withDayOfMonth(29));
+}
+"##,
+        expected_output: "java.time.DateTimeException: Invalid value for HourOfDay (valid values 0 - 23): 24\njava.time.DateTimeException: Invalid value for MinuteOfHour (valid values 0 - 59): -1\njava.time.DateTimeException: Invalid value for SecondOfMinute (valid values 0 - 59): 60\njava.time.DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13\njava.time.DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 0\n2024-02-29\njava.time.DateTimeException: Invalid value for DayOfMonth (valid values 1 - 28/31): 32\njava.time.DateTimeException: Invalid date 'FEBRUARY 30'\njava.time.temporal.UnsupportedTemporalTypeException: Unit is too large to be used for truncation\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Days\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Years\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Seconds\n2024-01-31\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Days\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported unit: Hours\n23:30\njava.time.DateTimeException: Invalid date 'February 29' as '2023' is not a leap year\n",
+    },
+    PositiveCase {
+        name: "issue227_null_arguments",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+enum Color { RED }
+static void t(String label, Supplier<Object> f) {
+    try {
+        IO.println(label + " = " + f.get());
+    } catch (Exception e) {
+        IO.println(label + " ! " + e.getClass().getSimpleName());
+    }
+}
+
+void main() {
+    String s = "a", z = null;
+    Integer n = null;
+    Double d = null;
+    t("s.compareTo(z)", () -> s.compareTo(z));
+    t("s.compareToIgnoreCase(z)", () -> s.compareToIgnoreCase(z));
+    t("s.startsWith(z)", () -> s.startsWith(z));
+    t("s.startsWith(z, 0)", () -> s.startsWith(z, 0));
+    t("s.endsWith(z)", () -> s.endsWith(z));
+    t("s.indexOf(z)", () -> s.indexOf(z));
+    t("s.indexOf(z, 0)", () -> s.indexOf(z, 0));
+    t("s.lastIndexOf(z)", () -> s.lastIndexOf(z));
+    t("s.contains(z)", () -> s.contains(z));
+    t("s.concat(z)", () -> s.concat(z));
+    t("s.equals(z)", () -> s.equals(z));
+    t("s.equalsIgnoreCase(z)", () -> s.equalsIgnoreCase(z));
+    t("s.replace(z, 'x')", () -> s.replace(z, "x"));
+    t("s.replace('a', z)", () -> s.replace("a", z));
+    t("s.replaceAll(z, 'x')", () -> s.replaceAll(z, "x"));
+    t("s.replaceAll('a', z)", () -> s.replaceAll("a", z));
+    t("s.replaceFirst('a', z)", () -> s.replaceFirst("a", z));
+    t("s.split(z).length", () -> s.split(z).length);
+    t("s.matches(z)", () -> s.matches(z));
+    t("String.join(z, 'a', 'b')", () -> String.join(z, "a", "b"));
+    t("String.join(',', 'a', z)", () -> String.join(",", "a", z));
+    t("String.valueOf((Object) z)", () -> String.valueOf((Object) z));
+    t("s.contentEquals(z)", () -> s.contentEquals(z));
+    t("s.regionMatches(0, z, 0, 1)", () -> s.regionMatches(0, z, 0, 1));
+    t("s + z", () -> s + z);
+    t("z.length()", () -> z.length());
+    t("z.isEmpty()", () -> z.isEmpty());
+    t("z.toUpperCase()", () -> z.toUpperCase());
+    t("z.equals(s)", () -> z.equals(s));
+    t("z.compareTo(s)", () -> z.compareTo(s));
+    t("z.concat(s)", () -> z.concat(s));
+    t("z.lastIndexOf(s)", () -> z.lastIndexOf(s));
+    t("z.toCharArray().length", () -> z.toCharArray().length);
+    t("z.trim()", () -> z.trim());
+    t("z.chars().count()", () -> z.chars().count());
+    t("z.hashCode()", () -> z.hashCode());
+    t("z.indent(1)", () -> z.indent(1));
+    t("z.matches('a')", () -> z.matches("a"));
+    t("z.codePointAt(0)", () -> z.codePointAt(0));
+    t("List.of(1).contains(null)", () -> List.of(1).contains(null));
+    t("List.of(1).indexOf(null)", () -> List.of(1).indexOf(null));
+    t("List.of(1).lastIndexOf(null)", () -> List.of(1).lastIndexOf(null));
+    t("Set.of(1).contains(null)", () -> Set.of(1).contains(null));
+    t("Map.of(1, 2).get(null)", () -> Map.of(1, 2).get(null));
+    t("Map.of(1, 2).containsKey(null)", () -> Map.of(1, 2).containsKey(null));
+    t("Map.of(1, 2).containsValue(null)", () -> Map.of(1, 2).containsValue(null));
+    t("Map.of(1, 2).getOrDefault(null, 3)", () -> Map.of(1, 2).getOrDefault(null, 3));
+    t("List.copyOf(List.of(1)).contains(null)", () -> List.copyOf(List.of(1)).contains(null));
+    t("Set.copyOf(Set.of(1)).contains(null)", () -> Set.copyOf(Set.of(1)).contains(null));
+    t("Map.copyOf(Map.of(1, 2)).get(null)", () -> Map.copyOf(Map.of(1, 2)).get(null));
+    t("Stream.of(1).toList().contains(null)", () -> Stream.of(1).toList().contains(null));
+    t("Stream.of(1).collect(Collectors.toList()).contains(null)", () -> Stream.of(1).collect(Collectors.toList()).contains(null));
+    t("Collections.unmodifiableList(new ArrayList<>(List.of(1))).contains(null)", () -> Collections.unmodifiableList(new ArrayList<>(List.of(1))).contains(null));
+    t("Arrays.asList(1).contains(null)", () -> Arrays.asList(1).contains(null));
+    t("Collections.emptyList().contains(null)", () -> Collections.emptyList().contains(null));
+    t("Collections.singletonList(1).contains(null)", () -> Collections.singletonList(1).contains(null));
+    t("List.of().contains(null)", () -> List.of().contains(null));
+    t("Set.of().contains(null)", () -> Set.of().contains(null));
+    t("Map.of().get(null)", () -> Map.of().get(null));
+    t("new ArrayList<>(List.of(1)).contains(null)", () -> new ArrayList<>(List.of(1)).contains(null));
+    t("new ArrayList<>(List.of(1)).indexOf(null)", () -> new ArrayList<>(List.of(1)).indexOf(null));
+    t("new LinkedList<>(List.of(1)).contains(null)", () -> new LinkedList<>(List.of(1)).contains(null));
+    t("new HashSet<>(Set.of(1)).contains(null)", () -> new HashSet<>(Set.of(1)).contains(null));
+    t("new TreeSet<>(Set.of(1)).contains(null)", () -> new TreeSet<>(Set.of(1)).contains(null));
+    t("new TreeSet<>(Set.of(1)).add(null)", () -> new TreeSet<>(Set.of(1)).add(null));
+    t("new HashMap<>(Map.of(1, 2)).get(null)", () -> new HashMap<>(Map.of(1, 2)).get(null));
+    t("new TreeMap<>(Map.of(1, 2)).get(null)", () -> new TreeMap<>(Map.of(1, 2)).get(null));
+    t("new TreeMap<>(Map.of(1, 2)).containsKey(null)", () -> new TreeMap<>(Map.of(1, 2)).containsKey(null));
+    t("new TreeMap<>(Map.of(1, 2)).put(null, 1)", () -> new TreeMap<>(Map.of(1, 2)).put(null, 1));
+    t("new ArrayDeque<>(List.of(1)).contains(null)", () -> new ArrayDeque<>(List.of(1)).contains(null));
+    t("new ArrayDeque<>(List.of(1)).add(null)", () -> new ArrayDeque<>(List.of(1)).add(null));
+    t("new PriorityQueue<>(List.of(1)).add(null)", () -> new PriorityQueue<>(List.of(1)).add(null));
+    t("new ArrayList<>(List.of(1)).addAll(null)", () -> new ArrayList<>(List.of(1)).addAll(null));
+    t("new ArrayList<>(List.of(1)).containsAll(null)", () -> new ArrayList<>(List.of(1)).containsAll(null));
+    t("new HashMap<>(Map.of(1, 2)).merge(1, null, (a, b) -> a)", () -> new HashMap<>(Map.of(1, 2)).merge(1, null, (a, b) -> a));
+    t("new ConcurrentHashMap<>(Map.of(1, 2)).get(null)", () -> new ConcurrentHashMap<>(Map.of(1, 2)).get(null));
+    t("new ConcurrentHashMap<>(Map.of(1, 2)).put(1, null)", () -> new ConcurrentHashMap<>(Map.of(1, 2)).put(1, null));
+    t("Integer.parseInt(z)", () -> Integer.parseInt(z));
+    t("Integer.valueOf(z)", () -> Integer.valueOf(z));
+    t("Long.parseLong(z)", () -> Long.parseLong(z));
+    t("Double.parseDouble(z)", () -> Double.parseDouble(z));
+    t("Boolean.parseBoolean(z)", () -> Boolean.parseBoolean(z));
+    t("new StringBuilder(z)", () -> new StringBuilder(z));
+    t("new StringBuilder('a').append(z)", () -> new StringBuilder("a").append(z));
+    t("new StringBuilder('a').indexOf(z)", () -> new StringBuilder("a").indexOf(z));
+    t("new StringBuilder('a').insert(0, z)", () -> new StringBuilder("a").insert(0, z));
+    t("new BigDecimal(z)", () -> new BigDecimal(z));
+    t("new BigInteger(z)", () -> new BigInteger(z));
+    t("Integer.valueOf(1).compareTo(n)", () -> Integer.valueOf(1).compareTo(n));
+    t("Integer.valueOf(1).equals(n)", () -> Integer.valueOf(1).equals(n));
+    t("Double.valueOf(1).compareTo(d)", () -> Double.valueOf(1).compareTo(d));
+    t("Objects.requireNonNull(z)", () -> Objects.requireNonNull(z));
+    t("Objects.equals(z, null)", () -> Objects.equals(z, null));
+    t("Objects.requireNonNullElse(z, 'q')", () -> Objects.requireNonNullElse(z, "q"));
+    t("Optional.of(z)", () -> Optional.of(z));
+    t("Optional.ofNullable(z)", () -> Optional.ofNullable(z));
+    t("LocalDate.parse(z)", () -> LocalDate.parse(z));
+    t("LocalDate.of(2024, 1, 1).isBefore(null)", () -> LocalDate.of(2024, 1, 1).isBefore(null));
+    t("LocalDate.of(2024, 1, 1).compareTo(null)", () -> LocalDate.of(2024, 1, 1).compareTo(null));
+    t("LocalDate.of(2024, 1, 1).equals(null)", () -> LocalDate.of(2024, 1, 1).equals(null));
+    t("Color.valueOf(z)", () -> Color.valueOf(z));
+    t("Color.RED.compareTo(null)", () -> Color.RED.compareTo(null));
+    t("Color.RED.equals(null)", () -> Color.RED.equals(null));
+    t("Pattern.compile(z)", () -> Pattern.compile(z));
+    t("Pattern.matches(z, 'a')", () -> Pattern.matches(z, "a"));
+    t("String.format(z)", () -> String.format(z));
+    t("List.of(1, n)", () -> List.of(1, n));
+    t("Set.of(1, n)", () -> Set.of(1, n));
+    t("Map.of(1, n)", () -> Map.of(1, n));
+    t("List.copyOf(null)", () -> List.copyOf(null));
+    t("Collections.max(new ArrayList<>(Arrays.asList(1, n)))", () -> Collections.max(new ArrayList<>(Arrays.asList(1, n))));
+    t("Arrays.asList(z, 'a').get(0)", () -> Arrays.asList(z, "a").get(0));
+    t("new StringJoiner(z)", () -> new StringJoiner(z));
+    t("new StringJoiner(',').add(z)", () -> new StringJoiner(",").add(z));
+    t("Character.toString(s.charAt(0)).compareTo(z)", () -> Character.toString(s.charAt(0)).compareTo(z));
+    t("new BigDecimal('1').add(null)", () -> new BigDecimal("1").add(null));
+    t("new BigInteger('1').add(null)", () -> new BigInteger("1").add(null));
+    t("new BigDecimal('1').compareTo(null)", () -> new BigDecimal("1").compareTo(null));
+}
+"##,
+        expected_output: "s.compareTo(z) ! NullPointerException\ns.compareToIgnoreCase(z) ! NullPointerException\ns.startsWith(z) ! NullPointerException\ns.startsWith(z, 0) ! NullPointerException\ns.endsWith(z) ! NullPointerException\ns.indexOf(z) ! NullPointerException\ns.indexOf(z, 0) ! NullPointerException\ns.lastIndexOf(z) ! NullPointerException\ns.contains(z) ! NullPointerException\ns.concat(z) ! NullPointerException\ns.equals(z) = false\ns.equalsIgnoreCase(z) = false\ns.replace(z, 'x') ! NullPointerException\ns.replace('a', z) ! NullPointerException\ns.replaceAll(z, 'x') ! NullPointerException\ns.replaceAll('a', z) ! NullPointerException\ns.replaceFirst('a', z) ! NullPointerException\ns.split(z).length ! NullPointerException\ns.matches(z) ! NullPointerException\nString.join(z, 'a', 'b') ! NullPointerException\nString.join(',', 'a', z) = a,null\nString.valueOf((Object) z) = null\ns.contentEquals(z) ! NullPointerException\ns.regionMatches(0, z, 0, 1) ! NullPointerException\ns + z = anull\nz.length() ! NullPointerException\nz.isEmpty() ! NullPointerException\nz.toUpperCase() ! NullPointerException\nz.equals(s) ! NullPointerException\nz.compareTo(s) ! NullPointerException\nz.concat(s) ! NullPointerException\nz.lastIndexOf(s) ! NullPointerException\nz.toCharArray().length ! NullPointerException\nz.trim() ! NullPointerException\nz.chars().count() ! NullPointerException\nz.hashCode() ! NullPointerException\nz.indent(1) ! NullPointerException\nz.matches('a') ! NullPointerException\nz.codePointAt(0) ! NullPointerException\nList.of(1).contains(null) ! NullPointerException\nList.of(1).indexOf(null) ! NullPointerException\nList.of(1).lastIndexOf(null) ! NullPointerException\nSet.of(1).contains(null) ! NullPointerException\nMap.of(1, 2).get(null) ! NullPointerException\nMap.of(1, 2).containsKey(null) ! NullPointerException\nMap.of(1, 2).containsValue(null) ! NullPointerException\nMap.of(1, 2).getOrDefault(null, 3) ! NullPointerException\nList.copyOf(List.of(1)).contains(null) ! NullPointerException\nSet.copyOf(Set.of(1)).contains(null) ! NullPointerException\nMap.copyOf(Map.of(1, 2)).get(null) ! NullPointerException\nStream.of(1).toList().contains(null) = false\nStream.of(1).collect(Collectors.toList()).contains(null) = false\nCollections.unmodifiableList(new ArrayList<>(List.of(1))).contains(null) = false\nArrays.asList(1).contains(null) = false\nCollections.emptyList().contains(null) = false\nCollections.singletonList(1).contains(null) = false\nList.of().contains(null) ! NullPointerException\nSet.of().contains(null) ! NullPointerException\nMap.of().get(null) ! NullPointerException\nnew ArrayList<>(List.of(1)).contains(null) = false\nnew ArrayList<>(List.of(1)).indexOf(null) = -1\nnew LinkedList<>(List.of(1)).contains(null) = false\nnew HashSet<>(Set.of(1)).contains(null) = false\nnew TreeSet<>(Set.of(1)).contains(null) ! NullPointerException\nnew TreeSet<>(Set.of(1)).add(null) ! NullPointerException\nnew HashMap<>(Map.of(1, 2)).get(null) = null\nnew TreeMap<>(Map.of(1, 2)).get(null) ! NullPointerException\nnew TreeMap<>(Map.of(1, 2)).containsKey(null) ! NullPointerException\nnew TreeMap<>(Map.of(1, 2)).put(null, 1) ! NullPointerException\nnew ArrayDeque<>(List.of(1)).contains(null) = false\nnew ArrayDeque<>(List.of(1)).add(null) ! NullPointerException\nnew PriorityQueue<>(List.of(1)).add(null) ! NullPointerException\nnew ArrayList<>(List.of(1)).addAll(null) ! NullPointerException\nnew ArrayList<>(List.of(1)).containsAll(null) ! NullPointerException\nnew HashMap<>(Map.of(1, 2)).merge(1, null, (a, b) -> a) ! NullPointerException\nnew ConcurrentHashMap<>(Map.of(1, 2)).get(null) ! NullPointerException\nnew ConcurrentHashMap<>(Map.of(1, 2)).put(1, null) ! NullPointerException\nInteger.parseInt(z) ! NumberFormatException\nInteger.valueOf(z) ! NumberFormatException\nLong.parseLong(z) ! NumberFormatException\nDouble.parseDouble(z) ! NullPointerException\nBoolean.parseBoolean(z) = false\nnew StringBuilder(z) ! NullPointerException\nnew StringBuilder('a').append(z) = anull\nnew StringBuilder('a').indexOf(z) ! NullPointerException\nnew StringBuilder('a').insert(0, z) = nulla\nnew BigDecimal(z) ! NullPointerException\nnew BigInteger(z) ! NullPointerException\nInteger.valueOf(1).compareTo(n) ! NullPointerException\nInteger.valueOf(1).equals(n) = false\nDouble.valueOf(1).compareTo(d) ! NullPointerException\nObjects.requireNonNull(z) ! NullPointerException\nObjects.equals(z, null) = true\nObjects.requireNonNullElse(z, 'q') = q\nOptional.of(z) ! NullPointerException\nOptional.ofNullable(z) = Optional.empty\nLocalDate.parse(z) ! NullPointerException\nLocalDate.of(2024, 1, 1).isBefore(null) ! NullPointerException\nLocalDate.of(2024, 1, 1).compareTo(null) ! NullPointerException\nLocalDate.of(2024, 1, 1).equals(null) = false\nColor.valueOf(z) ! NullPointerException\nColor.RED.compareTo(null) ! NullPointerException\nColor.RED.equals(null) = false\nPattern.compile(z) ! NullPointerException\nPattern.matches(z, 'a') ! NullPointerException\nString.format(z) ! NullPointerException\nList.of(1, n) ! NullPointerException\nSet.of(1, n) ! NullPointerException\nMap.of(1, n) ! NullPointerException\nList.copyOf(null) ! NullPointerException\nCollections.max(new ArrayList<>(Arrays.asList(1, n))) ! NullPointerException\nArrays.asList(z, 'a').get(0) = null\nnew StringJoiner(z) ! NullPointerException\nnew StringJoiner(',').add(z) = null\nCharacter.toString(s.charAt(0)).compareTo(z) ! NullPointerException\nnew BigDecimal('1').add(null) ! NullPointerException\nnew BigInteger('1').add(null) ! NullPointerException\nnew BigDecimal('1').compareTo(null) ! NullPointerException\n",
+    },
+    PositiveCase {
+        name: "issue227_array_deque",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+void main() {
+Deque<Integer> q = new ArrayDeque<>();
+try { q.add(null);
+} catch (NullPointerException e) { IO.println("1");
+} try { q.push(null);
+} catch (NullPointerException e) { IO.println("2");
+} try { q.offer(null);
+} catch (NullPointerException e) { IO.println("3");
+} Queue<Integer> l = new LinkedList<>();
+l.add(null);
+l.offer(null);
+IO.println(l + " " + q.size() + q.contains(null) + q.peek() + q.poll());
+q = new ArrayDeque<>(List.of(1, 2));
+q.addAll(List.of(3));
+q.push(0);
+q.addLast(9);
+IO.println(q + " " + q.getClass().getSimpleName() + q.pollLast() + q.pop());
+Supplier<Deque<String>> s = ArrayDeque::new;
+var e = s.get();
+e.offerFirst("a");
+IO.println(e);
+var z = new ArrayDeque<String>(16);
+z.addFirst("p");
+IO.println(z.peekFirst());
+for (int i : q) IO.print(i);
+IO.println(new ArrayList<>(q));
+IO.println(new HashSet<>(Set.of(1)).contains(null) + " " + new HashMap<>(Map.of(1, 2)).get(null) + new ArrayList<>(List.of(1)).contains(null) + Stream.of("a").collect(Collectors.toCollection(ArrayDeque::new)));
+
+}
+"##,
+        expected_output: "1\n2\n3\n[null, null] 0falsenullnull\n[0, 1, 2, 3, 9] ArrayDeque90\n[a]\np\n123[1, 2, 3]\nfalse nullfalse[a]\n",
+    },
+    PositiveCase {
+        name: "issue227_sort_null",
+        source: r##"import java.math.*;
+import java.time.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.*;
+static void t(Supplier<Object> s) { try { IO.println(s.get());
+} catch (Exception e) { IO.println(e.getClass().getSimpleName());
+} } void main() { String[] a = {"b", null, "a"};
+t(() -> { Arrays.sort(a); return "x"; });
+t(() -> { var l = new ArrayList<>(Arrays.asList(a)); Collections.sort(l); return "x"; });
+t(() -> { var l = new ArrayList<>(Arrays.asList(a)); l.sort(null); return l; });
+t(() -> { var l = new ArrayList<>(Arrays.asList(a)); l.sort(Comparator.naturalOrder()); return l; });
+t(() -> Stream.of(a).sorted().toList());
+t(() -> Collections.min(Arrays.asList(a)));
+t(() -> { var l = new ArrayList<>(Arrays.asList(a)); l.sort(Comparator.nullsFirst(Comparator.naturalOrder())); return l; });
+t(() -> { var l = new ArrayList<>(Arrays.asList(a)); l.sort(Comparator.comparing(x -> x.length())); return l; });
+t(() -> { Integer[] k = {3, null, 1}; Arrays.sort(k); return k[0]; });
+t(() -> { Integer[] k = {3, 2, null}; Arrays.sort(k, 0, 2); return k[0]; });
+t(() -> { var l = new ArrayList<>(Arrays.asList(a)); l.sort(Comparator.reverseOrder()); return l; });
+t(() -> { var l = new ArrayList<String>(); l.add(null); Collections.sort(l); return l; });
+t(() -> Stream.of(a).max(Comparator.naturalOrder()));
+}
+"##,
+        expected_output: "NullPointerException\nNullPointerException\nNullPointerException\nNullPointerException\nNullPointerException\nNullPointerException\n[null, a, b]\nNullPointerException\nNullPointerException\n2\nNullPointerException\n[null]\nNullPointerException\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -42624,6 +43087,143 @@ class Main {
         for (i; i < 3; i++) {
             System.out.println(i);
         }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue231_private_member",
+        source: r#"
+record Order(int id) {
+    private record Line(int n) {}
+}
+
+class Main {
+    public static void main(String[] args) {
+        Order.Line l = new Order.Line(1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue231_record_member_field",
+        source: r#"
+enum Shape {
+    CIRCLE;
+    static class Helper {
+        int v;
+    }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(Shape.Helper.v);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue226_switch_to_int",
+        source: r#"
+class Main {
+    public static void main(String[] args) {
+        int n = switch (args.length) {
+            case 0 -> 1;
+            default -> "a";
+        };
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue226_switch_var_object",
+        source: r#"
+class Main {
+    public static void main(String[] args) {
+        var v = switch (args.length) {
+            case 0 -> 1;
+            default -> "a";
+        };
+        System.out.println(v + 1 - 1);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue226_switch_narrowing",
+        source: r#"
+class Main {
+    public static void main(String[] args) {
+        var v = switch (args.length) {
+            case 0 -> 1;
+            default -> 2.5;
+        };
+        int n = v;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue224_with_hour_string",
+        source: r#"
+import java.time.*;
+import java.time.temporal.*;
+
+class Main {
+    public static void main(String[] args) {
+        LocalTime t = LocalTime.NOON.withHour("5");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue224_date_with_hour",
+        source: r#"
+import java.time.*;
+import java.time.temporal.*;
+
+class Main {
+    public static void main(String[] args) {
+        LocalDate d = LocalDate.of(2024, 1, 1).withHour(5);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue224_truncated_to_duration",
+        source: r#"
+import java.time.*;
+import java.time.temporal.*;
+
+class Main {
+    public static void main(String[] args) {
+        LocalTime t = LocalTime.NOON.truncatedTo(Duration.ofHours(1));
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue224_plus_number",
+        source: r#"
+import java.time.*;
+import java.time.temporal.*;
+
+class Main {
+    public static void main(String[] args) {
+        LocalDateTime t = LocalDateTime.now().plus(5);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue227_push_wrong_type",
+        source: r#"
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        Deque<Integer> q = new ArrayDeque<>();
+        q.push("a");
     }
 }
 "#,

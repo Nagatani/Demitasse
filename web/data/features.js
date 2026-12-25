@@ -933,17 +933,6 @@ void main() {
 `,
       },
       {
-        id: "diff-deque",
-        status: "diff",
-        title: "ArrayDeque への null の追加",
-        code: String.raw`void main() {
-    Deque<String> d = new ArrayDeque<>();
-    d.add(null);
-    IO.println(d.size());
-}
-`,
-      },
-      {
         id: "diff-format",
         status: "diff",
         title: "組み合わせられない書式",

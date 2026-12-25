@@ -464,6 +464,42 @@ impl Analyzer {
         }
     }
 
+    /// 使う側から型が決まらない switch 式の、値の型を覚えておく
+    pub(super) fn note_arm_type(&mut self, value: &TypedExpr) {
+        if let Some(Some(types)) = self.arm_types.last_mut() {
+            let fits_char = matches!(value.kind, TypedExprKind::IntLit(n) if (0..=65535).contains(&n));
+            types.push(ArmType { ty: value.ty, fits_char });
+        }
+    }
+
+    /// 値の型が最初の値の型に合わせられない switch 式の、全体の型（JLS 15.28.1）。合わせられれば None
+    pub(super) fn common_arm_type(&self, arms: &[ArmType]) -> Option<Type> {
+        let first = arms.first()?.ty;
+        if arms.iter().any(|a| matches!(a.ty, Type::Error | Type::Void)) {
+            return None;
+        }
+        if arms.iter().all(|a| a.ty.is_numeric()) {
+            let has = |ty| arms.iter().any(|a| a.ty == ty);
+            let widest = [Type::Double, Type::Float, Type::Long].into_iter().find(|&ty| has(ty));
+            let is_char = has(Type::Char) && arms.iter().all(|a| a.ty == Type::Char || a.fits_char);
+            let common = widest.unwrap_or(if is_char { Type::Char } else { Type::Int });
+            return Some(common).filter(|&ty| ty != first);
+        }
+        if arms.iter().all(|a| a.ty == first || (first.is_reference() && self.is_assignable(a.ty, first))) {
+            return None;
+        }
+        let mut common = Type::Null;
+        for arm in arms {
+            common = match (common, arm.ty) {
+                (a, b) if a == b => a,
+                (Type::Null, b) if b.is_reference() => b,
+                (a, Type::Null) if a.is_reference() => a,
+                (a, b) => self.common_type(a, b, None),
+            };
+        }
+        Some(common)
+    }
+
     /// 三項演算子などで、2つの参照型の両方を受けられる型
     pub(super) fn common_type(&self, a: Type, b: Type, expected: Option<Type>) -> Type {
         if let Some(e) = expected.filter(|e| e.is_reference() && *e != Type::Any) {

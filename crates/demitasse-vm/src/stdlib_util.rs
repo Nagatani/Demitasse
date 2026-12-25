@@ -1213,7 +1213,7 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.first());
             let list = Value::new_list(items);
             if let Value::List(ref rc) = list {
-                vm.mark_list_mutability(rc, ListMutability::Snapshot);
+                vm.mark_list_mutability(rc, ListMutability::ListOf);
             }
             Some(Ok(list))
         }
@@ -1365,7 +1365,9 @@ pub(crate) fn dispatch_util(
             let items = extract_collection(args.first());
             let set = try_vm!(vm.make_set(items, line));
             if let Value::Set(ref rc) = set {
-                rc.borrow_mut().immutable = true;
+                let mut set = rc.borrow_mut();
+                set.immutable = true;
+                set.rejects_null = true;
             }
             Some(Ok(set))
         }
@@ -1625,6 +1627,7 @@ pub(crate) fn dispatch_util(
             if let Some(Value::Map(rc)) = args.first() {
                 let mut cloned = rc.borrow().clone();
                 cloned.immutable = true;
+                cloned.rejects_null = true;
                 Some(Ok(Value::Map(Rc::new(RefCell::new(cloned)))))
             } else {
                 let mut m = crate::hash_table::JavaHashMap::new();
@@ -1776,6 +1779,20 @@ pub(crate) fn dispatch_util(
             vm.mark_list_mutability(&list, ListMutability::Stack);
             Some(Ok(Value::List(list)))
         }
+        "ArrayDeque::new" => {
+            let items = match args.first() {
+                None | Some(Value::Int(_)) => Vec::new(),
+                Some(null @ Value::Null) => return vm.reject_null(null, "ArrayDeque のコンストラクタ", line).err().map(Err),
+                source => extract_collection(source),
+            };
+            for item in &items {
+                try_vm!(vm.reject_null(item, "ArrayDeque", line));
+            }
+            let list = Rc::new(crate::value::Fields::new(items));
+            vm.mark_list_mutable(&list);
+            vm.mark_list_mutability(&list, ListMutability::Deque);
+            Some(Ok(Value::List(list)))
+        }
         "ConcurrentHashMap::new" => {
             let map = Rc::new(RefCell::new(JavaHashMap::new()));
             if let Some(Value::Map(src)) = args.first() {
@@ -1785,7 +1802,11 @@ pub(crate) fn dispatch_util(
                     try_vm!(vm.map_put(&map, k, v, line));
                 }
             }
-            map.borrow_mut().concurrent = true;
+            {
+                let mut map = map.borrow_mut();
+                map.concurrent = true;
+                map.rejects_null = true;
+            }
             Some(Ok(Value::Map(map)))
         }
         "Hashtable::new" => {

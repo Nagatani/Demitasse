@@ -166,6 +166,8 @@ pub struct JavaHashMap {
     tree: Option<TreeEntries<Value>>,
     next_seq: u64,
     pub immutable: bool,
+    /// `Set.of` や `Map.of` のように、`contains(null)` や `get(null)` も例外になるか
+    pub rejects_null: bool,
     pub mod_count: u64,
     /// 中身が変わるたびに増える（値だけの変更も数える）
     pub version: u64,
@@ -212,6 +214,7 @@ impl JavaHashMap {
             tree: None,
             next_seq: 0,
             immutable: false,
+            rejects_null: false,
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
@@ -231,6 +234,7 @@ impl JavaHashMap {
             tree: None,
             next_seq: 0,
             immutable: false,
+            rejects_null: false,
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
@@ -250,6 +254,7 @@ impl JavaHashMap {
             tree: Some(TreeEntries::new(comparator)),
             next_seq: 0,
             immutable: false,
+            rejects_null: false,
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
@@ -668,6 +673,8 @@ pub struct JavaHashSet {
     /// 最後に取り込んだときの、`backing_map` の版
     seen: u64,
     pub immutable: bool,
+    /// `Set.of` や `Map.of` のように、`contains(null)` や `get(null)` も例外になるか
+    pub rejects_null: bool,
     pub mod_count: u64,
     /// 中身が変わるたびに増える（値だけの変更も数える）
     pub version: u64,
@@ -694,6 +701,7 @@ impl JavaHashSet {
             is_entry_set: false,
             seen: 0,
             immutable: false,
+            rejects_null: false,
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
@@ -712,6 +720,7 @@ impl JavaHashSet {
             is_entry_set: false,
             seen: 0,
             immutable: false,
+            rejects_null: false,
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),
@@ -730,6 +739,7 @@ impl JavaHashSet {
             is_entry_set: false,
             seen: 0,
             immutable: false,
+            rejects_null: false,
             mod_count: 0,
             version: 0,
             view: ViewSlot::default(),

@@ -181,6 +181,8 @@ pub(crate) enum ListMutability {
     Snapshot,
     /// `java.util.Stack`（末尾が先頭要素になる）
     Stack,
+    /// `java.util.ArrayDeque`（null を入れられない）
+    Deque,
 }
 
 impl ListMutability {
@@ -318,6 +320,10 @@ impl Vm {
         self.list_mutability.remove(&ptr);
         self.list_mod_count.remove(&ptr);
         self.list_backing_set.remove(&ptr);
+    }
+
+    pub(crate) fn list_kind(&self, rc: &Rc<crate::value::Fields>) -> Option<ListMutability> {
+        self.list_mutability.get(&(Rc::as_ptr(rc) as usize)).copied()
     }
 
     pub(crate) fn is_stack(&self, rc: &Rc<crate::value::Fields>) -> bool {
@@ -2624,6 +2630,9 @@ impl Vm {
                 let count = argc as usize;
                 let start = self.stack.len().saturating_sub(count);
                 let args: Vec<Value> = self.stack.drain(start..).collect();
+                if let Some(Value::Null) = args.first() {
+                    return self.reject_null(&Value::Null, "String.format の書式", line).err();
+                }
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
                 let args = match self.printf_args(&args, line) {
                     Ok(args) => args,
@@ -3019,6 +3028,9 @@ impl Vm {
                 let count = argc as usize;
                 let start = self.stack.len().saturating_sub(count);
                 let args: Vec<Value> = self.stack.drain(start..).collect();
+                if let Some(Value::Null) = args.first() {
+                    return self.reject_null(&Value::Null, "String.format の書式", line).err();
+                }
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
                 let args = match self.printf_args(&args, line) {
                     Ok(args) => args,
@@ -3144,6 +3156,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.reject_list_null(&list, &val, true, line) {
+                    return Some(e);
+                }
                 if let Err(e) = self.check_list_structural_edit(&list, line) {
                     return e;
                 }
@@ -3308,6 +3323,9 @@ impl Vm {
                     Ok(l) => l,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.reject_list_null(&list, &target, false, line) {
+                    return Some(e);
+                }
                 let elems = list.borrow().clone();
                 let mut found = false;
                 for v in &elems {
@@ -3445,6 +3463,11 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
+                if set.borrow().rejects_null {
+                    if let Err(e) = self.reject_null(&val, "Set.of で作った Set の contains", line) {
+                        return Some(e);
+                    }
+                }
                 let h = match self.set_key_hash(&set, &val, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
@@ -3526,6 +3549,9 @@ impl Vm {
                         line,
                     );
                 }
+                if let Err(e) = self.reject_map_null(&map, &[&key, &val], line) {
+                    return Some(e);
+                }
                 let old = match self.map_put(&map, key, val, line) {
                     Ok(v) => v.unwrap_or(Value::Null),
                     Err(e) => return Some(e),
@@ -3539,6 +3565,9 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.reject_map_null(&map, &[&key], line) {
+                    return Some(e);
+                }
                 let h = match self.map_key_hash(&map, &key, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
@@ -3563,6 +3592,9 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.reject_map_null(&map, &[&key], line) {
+                    return Some(e);
+                }
                 let h = match self.map_key_hash(&map, &key, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
@@ -3586,6 +3618,9 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.reject_map_null(&map, &[&key], line) {
+                    return Some(e);
+                }
                 let h = match self.map_key_hash(&map, &key, line) {
                     Ok(h) => h,
                     Err(e) => return Some(e),
@@ -3606,6 +3641,9 @@ impl Vm {
                     Ok(m) => m,
                     Err(e) => return e,
                 };
+                if let Err(e) = self.reject_map_null(&map, &[&val], line) {
+                    return Some(e);
+                }
                 let vals = map.borrow().values();
                 let mut found = false;
                 for v in &vals {
@@ -4492,7 +4530,7 @@ impl Vm {
     fn exec_collection_native(&mut self, name: &str, args: &[Value], line: u32) -> Option<Result<Value, VmOutcome>> {
         let (owner, method) = name.split_once("::")?;
         let is_copy = method == "new"
-            && matches!(owner, "TreeSet" | "LinkedHashSet" | "TreeMap" | "LinkedHashMap" | "HashMap" | "Hashtable" | "PriorityQueue");
+            && matches!(owner, "TreeSet" | "LinkedHashSet" | "TreeMap" | "LinkedHashMap" | "HashMap" | "Hashtable" | "PriorityQueue" | "ArrayDeque");
         if !(is_copy || matches!(owner, "List" | "Set" | "Map" | "HashSet" | "Collection" | "Collections" | "String"))
             || method.starts_with("singleton")
         {
@@ -4541,6 +4579,9 @@ impl Vm {
     }
 
     pub(crate) fn exec_native(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        if args.iter().any(|a| matches!(a, Value::Null)) {
+            self.check_null_args(name, args, line)?;
+        }
         if matches!(name, "Map::computeIfAbsent" | "Map::compute" | "Map::computeIfPresent" | "Map::merge")
             && !args.iter().any(|a| self.collection_contents(a).is_some())
         {
@@ -5580,6 +5621,7 @@ impl Vm {
     fn build_set_of(&mut self, items: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
         let mut set = crate::hash_table::JavaHashSet::new();
         set.immutable = true;
+        set.rejects_null = true;
         let set = Rc::new(RefCell::new(set));
         for item in items {
             self.reject_null(&item, "Set.of", line)?;
@@ -5593,6 +5635,7 @@ impl Vm {
     pub(crate) fn build_map_of(&mut self, items: &[Value], line: u32) -> Result<Value, VmOutcome> {
         let mut map = crate::hash_table::JavaHashMap::new();
         map.immutable = true;
+        map.rejects_null = true;
         let map = Rc::new(RefCell::new(map));
         for pair in items.chunks_exact(2) {
             self.reject_null(&pair[0], "Map.of", line)?;
@@ -5646,10 +5689,16 @@ impl Vm {
         b: &Value,
         line: u32,
     ) -> Result<std::cmp::Ordering, VmOutcome> {
+        self.reject_null_compare(a, b, line)?;
         Ok(match self.call_compare_to(a, b, line)? {
             Some(result) => result.cmp(&0),
             None => compare_sortable_values(a, b),
         })
+    }
+
+    fn reject_null_compare(&mut self, a: &Value, b: &Value, line: u32) -> Result<(), VmOutcome> {
+        self.reject_null(a, "大小の比較", line)?;
+        self.reject_null(b, "大小の比較", line)
     }
 
     /// 自作の `compareTo` があれば、その戻り値
@@ -5685,6 +5734,7 @@ impl Vm {
         if let (Value::Str(a), Value::Str(b)) = (a, b) {
             return Ok(compare_strings(a, b));
         }
+        self.reject_null_compare(a, b, line)?;
         match self.call_compare_to(a, b, line)? {
             Some(result) => Ok(result),
             None => Ok(compare_sortable_values(a, b) as i32),
@@ -5696,6 +5746,9 @@ impl Vm {
         items: &mut [Value],
         line: u32,
     ) -> Result<(), VmOutcome> {
+        if items.len() > 1 && items.iter().any(|v| matches!(v, Value::Null)) {
+            self.reject_null(&Value::Null, "並べ替え", line)?;
+        }
         if !items.iter().any(|v| matches!(v, Value::Object { .. })) {
             items.sort_by(compare_sortable_values);
             return Ok(());
@@ -6010,6 +6063,7 @@ impl Vm {
             Value::Optional(_) => lib("Optional"),
             Value::List(rc) => match self.list_mutability.get(&(Rc::as_ptr(rc) as usize)) {
                 Some(ListMutability::Stack) => lib("Stack"),
+                Some(ListMutability::Deque) => lib("ArrayDeque"),
                 Some(ListMutability::ListOf) if rc.borrow().len() <= 2 && !rc.borrow().is_empty() => {
                     "java.util.ImmutableCollections$List12".to_string()
                 }
