@@ -550,6 +550,15 @@ impl CompoundRhs {
     }
 }
 
+
+/// switch 式の値の型
+#[derive(Debug, Clone, Copy)]
+struct ArmType {
+    ty: Type,
+    /// `char` に入る整数の定数か
+    fits_char: bool,
+}
+
 pub struct Analyzer {
     functions: HashMap<String, Vec<FuncSig>>,
     globals: HashMap<String, GlobalVar>,
@@ -627,6 +636,8 @@ pub struct Analyzer {
     static_init_class: Option<u16>,
     /// 解析中の switch 式の値の型（外側から順に積む）
     yield_types: Vec<Option<Type>>,
+    /// 使う側から型が決まらない switch 式の、それぞれの値の型（`yield_types` と同じ順。型が決まっていれば None）
+    arm_types: Vec<Option<Vec<ArmType>>>,
     /// 型パラメータを持つクラスの宣言（元のクラスの番号 → 宣言）
     generic_decls: HashMap<u16, Rc<GenericDecl>>,
     /// 外側のクラスの型パラメータを使える、内部クラス
@@ -756,6 +767,7 @@ impl Analyzer {
             blank_statics: HashMap::new(),
             static_init_class: None,
             yield_types: Vec::new(),
+            arm_types: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -2314,6 +2326,7 @@ impl Analyzer {
             StmtKind::Yield(expr) => {
                 let expected = self.yield_types.last().copied().flatten();
                 let te = self.analyze_expr_with_expected(expr, expected);
+                self.note_arm_type(&te);
                 let te = match expected {
                     Some(ty) => self.coerce_for_assignment(te, ty, expr.span, "switch 式の値"),
                     None => te,
@@ -5066,7 +5079,7 @@ impl Analyzer {
             ExprKind::MethodCall { .. } | ExprKind::Binary { .. } => {
                 unreachable!("analyze_expr_with_expected で処理済み")
             }
-            ExprKind::NewList { elem_ty, init, stack } => {
+            ExprKind::NewList { elem_ty, init, stack, deque } => {
                 let typed_init = init.as_ref().map(|e| {
                     let value = self.analyze_expr_with_expected(e, expected);
                     self.as_collection(value)
@@ -5093,6 +5106,15 @@ impl Analyzer {
                         kind: TypedExprKind::CallNative {
                             name: "Stack::new".to_string(),
                             args: vec![],
+                        },
+                        ty,
+                        line,
+                    }
+                } else if *deque {
+                    TypedExpr {
+                        kind: TypedExprKind::CallNative {
+                            name: "ArrayDeque::new".to_string(),
+                            args: typed_init.into_iter().collect(),
                         },
                         ty,
                         line,
@@ -5339,6 +5361,9 @@ impl Analyzer {
                 }
             }
             ExprKind::SwitchExpr { selector, arms } => {
+                let expected = expected.filter(|&t| t != Type::Error);
+                let before = (self.diagnostics.len(), self.next_slot);
+                let scopes = expected.is_none().then(|| self.scopes.clone());
                 let ts = self.analyze_expr(selector);
                 self.check_switch_selector(&ts, selector.span);
                 let sel_ty = ts.ty;
@@ -5347,7 +5372,8 @@ impl Analyzer {
                 if self.next_slot > self.max_slot {
                     self.max_slot = self.next_slot;
                 }
-                self.yield_types.push(expected.filter(|&t| t != Type::Error));
+                self.yield_types.push(expected);
+                self.arm_types.push(expected.is_none().then(Vec::new));
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
                 let mut seen_case_keys = std::collections::HashSet::new();
@@ -5475,6 +5501,7 @@ impl Analyzer {
                         SwitchExprBody::Expr(e) => {
                             let known = self.yield_types.last().copied().flatten();
                             let te = self.analyze_expr_with_expected(e, known);
+                            self.note_arm_type(&te);
                             let te = match known {
                                 Some(ty) => self.coerce_for_assignment(te, ty, e.span, "switch 式の値"),
                                 None => te,
@@ -5515,6 +5542,14 @@ impl Analyzer {
                     self.error(message, expr.span);
                 }
                 let result_ty = self.yield_types.pop().flatten().unwrap_or(Type::Error);
+                let arm_types = self.arm_types.pop().flatten().unwrap_or_default();
+                if let (Some(common), Some(scopes)) = (self.common_arm_type(&arm_types), scopes) {
+                    // 最初の値の型に合わせられないので、全体の型を決めてから、もう一度解析する
+                    self.diagnostics.truncate(before.0);
+                    self.next_slot = before.1;
+                    self.scopes = scopes;
+                    return self.analyze_expr_with_expected(expr, Some(common));
+                }
                 TypedExpr {
                     kind: TypedExprKind::SwitchExpr {
                         selector: Box::new(ts),
@@ -9280,7 +9315,7 @@ impl Analyzer {
             "offer" | "addLast" => {
                 let mut call_args = vec![receiver];
                 for (a, raw) in typed_args.into_iter().zip(raw_args) {
-                    call_args.push(self.coerce_for_assignment(a, elem_ty, raw.span, &format!("{name} の引数")));
+                    call_args.push(self.coerce_element(a, elem_ty, raw.span, &format!("{name} の引数")));
                 }
                 TypedExpr {
                     kind: TypedExprKind::CallNative {
@@ -9294,7 +9329,7 @@ impl Analyzer {
             "addFirst" | "push" => {
                 let mut call_args = vec![receiver];
                 for (a, raw) in typed_args.into_iter().zip(raw_args) {
-                    call_args.push(self.coerce_for_assignment(a, elem_ty, raw.span, &format!("{name} の引数")));
+                    call_args.push(self.coerce_element(a, elem_ty, raw.span, &format!("{name} の引数")));
                 }
                 TypedExpr {
                     kind: TypedExprKind::CallNative {
@@ -9308,7 +9343,7 @@ impl Analyzer {
             "offerFirst" | "offerLast" => {
                 let mut call_args = vec![receiver];
                 for (a, raw) in typed_args.into_iter().zip(raw_args) {
-                    call_args.push(self.coerce_for_assignment(a, elem_ty, raw.span, &format!("{name} の引数")));
+                    call_args.push(self.coerce_element(a, elem_ty, raw.span, &format!("{name} の引数")));
                 }
                 TypedExpr {
                     kind: TypedExprKind::CallNative {
@@ -13829,7 +13864,7 @@ impl Analyzer {
             let class_name = target.last().cloned().unwrap_or_default();
             if matches!(class_name.as_str(), "ArrayList" | "LinkedList" | "ArrayDeque" | "Vector") {
                 Expr {
-                    kind: ExprKind::NewList { elem_ty: None, init: None, stack: false },
+                    kind: ExprKind::NewList { elem_ty: None, init: None, stack: false, deque: class_name == "ArrayDeque" },
                     span,
                 }
             } else if matches!(class_name.as_str(), "HashSet" | "LinkedHashSet" | "TreeSet") {
@@ -14858,17 +14893,24 @@ impl Analyzer {
                 | "minusMonths" | "plusYears" | "minusYears" | "withYear" | "withMonth"
                 | "withDayOfMonth",
             ) => Type::Builtin(BuiltinClass::LocalDate),
-            (BuiltinClass::LocalDate, "plus" | "minus")
+            (BuiltinClass::LocalDate | BuiltinClass::LocalTime | BuiltinClass::LocalDateTime, "plus" | "minus")
                 if match call_args.get(1..) {
-                    Some([amount]) => amount.ty == Type::Builtin(BuiltinClass::Period),
+                    Some([amount]) => {
+                        matches!(amount.ty, Type::Builtin(BuiltinClass::Period | BuiltinClass::Duration))
+                    }
                     Some([_, unit]) => unit.ty == Type::Builtin(BuiltinClass::ChronoUnit),
                     _ => false,
                 } =>
             {
-                Type::Builtin(BuiltinClass::LocalDate)
+                Type::Builtin(bc)
             }
-            (BuiltinClass::LocalTime | BuiltinClass::LocalDateTime, "plus" | "minus")
-                if call_args.get(2).is_some_and(|unit| unit.ty == Type::Builtin(BuiltinClass::ChronoUnit)) =>
+            (
+                BuiltinClass::LocalTime | BuiltinClass::LocalDateTime,
+                "withHour" | "withMinute" | "withSecond" | "withNano" | "plusNanos" | "minusNanos",
+            )
+            | (BuiltinClass::LocalDateTime, "withYear" | "withMonth" | "withDayOfMonth") => Type::Builtin(bc),
+            (BuiltinClass::LocalTime | BuiltinClass::LocalDateTime, "truncatedTo")
+                if call_args.get(1).is_some_and(|unit| unit.ty == Type::Builtin(BuiltinClass::ChronoUnit)) =>
             {
                 Type::Builtin(bc)
             }

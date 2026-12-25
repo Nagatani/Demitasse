@@ -349,33 +349,97 @@ pub(crate) fn dispatch_time(
             if args.len() == 3 =>
         {
             let Some(Value::Native(NativeValue::ChronoUnit(unit))) = args.get(2) else { return None };
+            let amount = args.get(1).and_then(Value::as_long).unwrap_or(0);
             let (method, times) = match unit.as_str() {
-                "HOURS" => ("Hours", 1),
-                "HALF_DAYS" => ("Hours", 12),
-                "MINUTES" => ("Minutes", 1),
-                "SECONDS" => ("Seconds", 1),
                 "DAYS" => ("Days", 1),
                 "WEEKS" => ("Weeks", 1),
                 "MONTHS" => ("Months", 1),
                 "YEARS" => ("Years", 1),
                 "DECADES" => ("Years", 10),
                 "CENTURIES" => ("Years", 100),
-                _ => return unsupported_unit(vm, unit, line),
+                _ => {
+                    return match unit_nanos(unit) {
+                        Some(nanos) if !name.starts_with("LocalDate::") => {
+                            shift_nanos(name, args.first()?, i128::from(amount) * nanos)
+                        }
+                        _ => unsupported_unit(vm, unit, line),
+                    }
+                }
             };
-            let is_time_unit = matches!(method, "Hours" | "Minutes" | "Seconds");
-            if name.starts_with("LocalDate::") && is_time_unit || name.starts_with("LocalTime::") && !is_time_unit {
+            if name.starts_with("LocalTime::") {
                 return unsupported_unit(vm, unit, line);
             }
-            let amount = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).wrapping_mul(times);
-            dispatch_time(vm, &format!("{name}{method}"), &[args[0].clone(), Value::Int(amount)], line)
+            let amount = amount.wrapping_mul(times);
+            let amount = if matches!(method, "Months" | "Years") { Value::Int(amount as i32) } else { Value::Long(amount) };
+            dispatch_time(vm, &format!("{name}{method}"), &[args[0].clone(), amount], line)
         }
-        "LocalDate::plus" | "LocalDate::minus" => {
-            let (y, m, d) = extract_date(args.first()?)?;
-            let (years, months, days) = extract_period(args.get(1)?)?;
-            let sign = if name == "LocalDate::plus" { 1 } else { -1 };
-            let (y, m, d) = add_months(y, m, d, sign * (years * 12 + months));
-            let (year, month, day) = civil_from_days(days_from_civil(y, m, d) + i64::from(sign * days));
-            Some(Ok(Value::Native(NativeValue::LocalDate { year, month, day })))
+        "LocalDate::plus" | "LocalDate::minus" | "LocalTime::plus" | "LocalTime::minus" | "LocalDateTime::plus"
+        | "LocalDateTime::minus" => {
+            let amount = args.get(1)?;
+            if let Some(nanos) = dur_nanos(amount) {
+                if name.starts_with("LocalDate::") && nanos != 0 {
+                    let unit = if nanos.div_euclid(1_000_000_000) != 0 { "SECONDS" } else { "NANOS" };
+                    return unsupported_unit(vm, unit, line);
+                }
+                return shift_nanos(name, args.first()?, nanos).or_else(|| args.first().cloned().map(Ok));
+            }
+            let (years, months, days) = extract_period(amount)?;
+            if name.starts_with("LocalTime::") {
+                let unit = match (years, months, days) {
+                    (0, 0, 0) => return args.first().cloned().map(Ok),
+                    (0, 0, _) => "DAYS",
+                    (_, 0, _) => "YEARS",
+                    _ => "MONTHS",
+                };
+                return unsupported_unit(vm, unit, line);
+            }
+            let sign = if name.ends_with("::plus") { 1 } else { -1 };
+            let (date, time) = split_date_time(args.first()?)?;
+            let (y, m, d) = add_months(date.0, date.1, date.2, sign * (years * 12 + months));
+            Some(Ok(join_date_time(civil_from_days(days_from_civil(y, m, d) + i64::from(sign * days)), time)))
+        }
+        "LocalTime::plusNanos" | "LocalTime::minusNanos" | "LocalDateTime::plusNanos" | "LocalDateTime::minusNanos" => {
+            shift_nanos(name, args.first()?, i128::from(args.get(1).and_then(Value::as_long).unwrap_or(0)))
+        }
+        "LocalTime::withHour" | "LocalTime::withMinute" | "LocalTime::withSecond" | "LocalTime::withNano" => {
+            let (hour, minute, second, nano) = extract_time(args.first()?)?;
+            let mut parts = [i32::from(hour), i32::from(minute), i32::from(second), nano as i32].map(Value::Int);
+            let index = ["Hour", "Minute", "Second", "Nano"].iter().position(|f| name.ends_with(f))?;
+            parts[index] = args.get(1)?.clone();
+            dispatch_time(vm, "LocalTime::of", &parts, line)
+        }
+        "LocalDateTime::withHour" | "LocalDateTime::withMinute" | "LocalDateTime::withSecond"
+        | "LocalDateTime::withNano" | "LocalDateTime::withYear" | "LocalDateTime::withMonth"
+        | "LocalDateTime::withDayOfMonth" | "LocalDateTime::truncatedTo" => {
+            let (date, time) = split_date_time(args.first()?)?;
+            let time = time?;
+            let method = &name["LocalDateTime::".len()..];
+            let is_date = matches!(method, "withYear" | "withMonth" | "withDayOfMonth");
+            let (owner, part) = if is_date {
+                ("LocalDate", join_date_time(date, None))
+            } else {
+                let (hour, minute, second, nano) = time;
+                ("LocalTime", Value::Native(NativeValue::LocalTime { hour, minute, second, nano }))
+            };
+            let changed = match dispatch_time(vm, &format!("{owner}::{method}"), &[part, args.get(1)?.clone()], line)? {
+                Ok(value) => value,
+                Err(outcome) => return Some(Err(outcome)),
+            };
+            Some(Ok(if is_date {
+                join_date_time(extract_date(&changed)?, Some(time))
+            } else {
+                join_date_time(date, Some(extract_time(&changed)?))
+            }))
+        }
+        "LocalTime::truncatedTo" => {
+            let Some(Value::Native(NativeValue::ChronoUnit(unit))) = args.get(1) else { return None };
+            let Some(size) = unit_nanos(unit).or((unit == "DAYS").then_some(DAY_NANOS)) else {
+                let message = "Unit is too large to be used for truncation".to_string();
+                return Some(Err(vm.raise_and_stop("UnsupportedTemporalTypeException", Some(message.clone()), message, line)));
+            };
+            let nanos = time_nanos(extract_time(args.first()?)?);
+            let (hour, minute, second, nano) = time_of_nanos(nanos - nanos % size);
+            Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })))
         }
         "LocalDate::plusDays" => {
             let (y, m, d) = extract_date(args.first()?)?;
@@ -433,14 +497,14 @@ pub(crate) fn dispatch_time(
         }
         "LocalDate::withMonth" => {
             let (y, _, d) = extract_date(args.first()?)?;
-            let nm = args.get(1).and_then(|v| v.as_int()).unwrap_or(1).clamp(1, 12) as u8;
-            let nd = d.min(days_in_month(y, nm));
-            Some(Ok(Value::Native(NativeValue::LocalDate { year: y, month: nm, day: nd })))
+            let nm = args.get(1).and_then(|v| v.as_int()).unwrap_or(1);
+            let nd = if (1..=12).contains(&nm) { d.min(days_in_month(y, nm as u8)) } else { d };
+            dispatch_time(vm, "LocalDate::of", &[y, nm, i32::from(nd)].map(Value::Int), line)
         }
         "LocalDate::withDayOfMonth" => {
             let (y, m, _) = extract_date(args.first()?)?;
-            let nd = args.get(1).and_then(|v| v.as_int()).unwrap_or(1).clamp(1, days_in_month(y, m) as i32) as u8;
-            Some(Ok(Value::Native(NativeValue::LocalDate { year: y, month: m, day: nd })))
+            let nd = args.get(1).and_then(|v| v.as_int()).unwrap_or(1);
+            dispatch_time(vm, "LocalDate::of", &[y, i32::from(m), nd].map(Value::Int), line)
         }
         "LocalDate::isBefore" => {
             let a = extract_date(args.first()?)?;
@@ -1098,6 +1162,65 @@ fn extract_period(v: &Value) -> Option<(i32, i32, i32)> {
         Value::Native(NativeValue::Period { years, months, days }) => Some((*years, *months, *days)),
         _ => None,
     }
+}
+
+const DAY_NANOS: i128 = 86_400_000_000_000;
+
+type Date = (i32, u8, u8);
+type Time = (u8, u8, u8, u32);
+
+/// 1日より短い単位の長さ
+fn unit_nanos(unit: &str) -> Option<i128> {
+    Some(match unit {
+        "NANOS" => 1,
+        "MICROS" => 1_000,
+        "MILLIS" => 1_000_000,
+        "SECONDS" => 1_000_000_000,
+        "MINUTES" => 60_000_000_000,
+        "HOURS" => 3_600_000_000_000,
+        "HALF_DAYS" => DAY_NANOS / 2,
+        _ => return None,
+    })
+}
+
+fn time_nanos((hour, minute, second, nano): Time) -> i128 {
+    (i128::from(hour) * 3600 + i128::from(minute) * 60 + i128::from(second)) * 1_000_000_000 + i128::from(nano)
+}
+
+fn time_of_nanos(nanos: i128) -> Time {
+    let seconds = nanos / 1_000_000_000;
+    ((seconds / 3600) as u8, (seconds / 60 % 60) as u8, (seconds % 60) as u8, (nanos % 1_000_000_000) as u32)
+}
+
+/// `LocalDate` か `LocalDateTime` を、日付と時刻に分ける
+fn split_date_time(value: &Value) -> Option<(Date, Option<Time>)> {
+    if let Some(date) = extract_date(value) {
+        return Some((date, None));
+    }
+    let (y, m, d, hour, minute, second, nano) = extract_dt(value)?;
+    Some(((y, m, d), Some((hour, minute, second, nano))))
+}
+
+fn join_date_time((year, month, day): Date, time: Option<Time>) -> Value {
+    Value::Native(match time {
+        Some((hour, minute, second, nano)) => {
+            NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano }
+        }
+        None => NativeValue::LocalDate { year, month, day },
+    })
+}
+
+/// `name` が `minus` で始まるメソッドなら引き、そうでなければ足す。`LocalDate` なら None
+fn shift_nanos(name: &str, value: &Value, nanos: i128) -> Option<Result<Value, VmOutcome>> {
+    let nanos = if name.contains("::minus") { -nanos } else { nanos };
+    if let Some(time) = extract_time(value) {
+        let (hour, minute, second, nano) = time_of_nanos((time_nanos(time) + nanos).rem_euclid(DAY_NANOS));
+        return Some(Ok(Value::Native(NativeValue::LocalTime { hour, minute, second, nano })));
+    }
+    let ((y, m, d), time) = split_date_time(value)?;
+    let total = time_nanos(time?) + nanos;
+    let date = civil_from_days(days_from_civil(y, m, d) + total.div_euclid(DAY_NANOS) as i64);
+    Some(Ok(join_date_time(date, Some(time_of_nanos(total.rem_euclid(DAY_NANOS))))))
 }
 
 /// 日付・時刻・期間どうしの大小。比べられない組み合わせなら None

@@ -51,7 +51,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `java.util.logging` | `Logger`, `Level`, `Handler`, `ConsoleHandler`, `LogRecord`（標準エラー出力には、日時を付けず `WARNING: メッセージ` の形で表示。既定のロケールが日本語なら `警告: メッセージ`） |
 | `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst`。`\p{Punct}` / `\p{L}` / `\p{IsHiragana}` などの文字の種類、`[a-z&&[^aeiou]]`、`\G`、`\Q…\E` も使える（`(?x)` と `Pattern.COMMENTS`・`UNICODE_CHARACTER_CLASS` は非対応） |
 | `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
-| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し）, `DateTimeFormatter`, `ResolverStyle`, `TextStyle`, `DayOfWeek` / `Month`（`getDisplayName` は日本語と英語だけ）, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`（主な地域と、`+09:00` のような時差だけ）, `ZoneOffset`, `ZonedDateTime`（`of`・`now`・`format`・`getOffset`・`withZoneSameInstant`・`plusDays`・`isBefore`・`toInstant` など。`parse` と `withHour` などはできません） |
+| `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し。`LocalDateTime.plus(Duration)` のように日時にも足せる）, `withHour`・`truncatedTo` など, `DateTimeFormatter`, `ResolverStyle`, `TextStyle`, `DayOfWeek` / `Month`（`getDisplayName` は日本語と英語だけ）, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`（主な地域と、`+09:00` のような時差だけ）, `ZoneOffset`, `ZonedDateTime`（`of`・`now`・`format`・`getOffset`・`withZoneSameInstant`・`plusDays`・`isBefore`・`toInstant` など。`parse` と `withHour` などはできません） |
 | `java.text` | `DecimalFormat`, `NumberFormat`（通貨は日本・米国・英国など、円・ドル・ポンドの地域だけ。小数の桁数・桁区切り・丸め方の設定に対応。`parse` は非対応） |
 | `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
 
@@ -84,7 +84,6 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 
 | 内容 | Demitasse の動作 |
 | --- | --- |
-| `ArrayDeque`・`PriorityQueue` への `null` の追加 | `NullPointerException` にならず、追加できます |
 | `%.2d`・`%-d`・`%,s` のような、組み合わせられない書式 | 例外にならず、値をそのまま表示します |
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |

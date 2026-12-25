@@ -11,6 +11,7 @@ macro_rules! try_vm {
 pub mod clock;
 pub mod locale;
 mod nested;
+mod null_args;
 pub mod random;
 pub mod hash_table;
 pub mod views;

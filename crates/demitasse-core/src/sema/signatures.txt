@@ -444,15 +444,20 @@
 #range R
 #toSecondOfDay
 #toString
+#truncatedTo R
 #until R,R
 #with R|R,j
+#withHour i
+#withMinute i
+#withNano i
+#withSecond i
 .now |R
 .of i,i|i,i,i|i,i,i,i
 .parse Q|Q,R
 @LocalDateTime
 #adjustInto R
-#compareTo LocalDateTime
 #atZone ZoneId
+#compareTo LocalDateTime
 #equals *
 #format R
 #get R
@@ -492,10 +497,15 @@
 #toLocalDate
 #toLocalTime
 #toString
+#truncatedTo R
 #until R,R
 #with R|R,j
 #withDayOfMonth i
+#withHour i
+#withMinute i
 #withMonth i
+#withNano i
+#withSecond i
 #withYear i
 .now |R
 .of LocalDate,LocalTime|i,Month,i,i,i|i,Month,i,i,i,i|i,Month,i,i,i,i,i|i,i,i,i,i|i,i,i,i,i,i|i,i,i,i,i,i,i

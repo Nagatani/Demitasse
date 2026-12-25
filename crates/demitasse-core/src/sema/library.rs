@@ -168,7 +168,7 @@ impl Analyzer {
             }
             (Type::String, "contentEquals", [other]) => {
                 let other = self.analyze_expr(other);
-                Some(native("Objects::equals", vec![receiver.clone(), as_text(other)], Type::Boolean, line))
+                Some(native("String::contentEquals", vec![receiver.clone(), if other.ty == Type::StringBuilder { as_text(other) } else { other }], Type::Boolean, line))
             }
             (Type::String, "translateEscapes", []) => {
                 Some(native("String::translateEscapes", vec![receiver.clone()], Type::String, line))
