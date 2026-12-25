@@ -561,6 +561,7 @@ impl Type {
                 | (Type::Null, Type::Comparator(_))
                 | (Type::Null, Type::Runnable)
                 | (Type::Builtin(BuiltinClass::ZoneOffset), Type::Builtin(BuiltinClass::ZoneId))
+                | (Type::Builtin(BuiltinClass::DecimalFormat), Type::Builtin(BuiltinClass::NumberFormat))
         )
     }
 

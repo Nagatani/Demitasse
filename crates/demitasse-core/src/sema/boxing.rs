@@ -235,7 +235,89 @@ impl Analyzer {
                 self.func_arrays.get(&func_id).copied()
             }
             TypedExprKind::CallNative { name, args } if name == "Array::clone" => self.array_kind(args.first()?),
+            TypedExprKind::TagArray { array_type, .. } => match array_type.base {
+                ArrayBase::Primitive(_) => Some(ArrayKind::Primitive),
+                ArrayBase::Boxed(_) => Some(ArrayKind::Boxed),
+                _ => None,
+            },
             _ => None,
+        }
+    }
+
+    /// `Object...` に渡した `int[]` か。要素を並べるのではなく、配列を1つの値として渡す
+    pub(super) fn is_single_element(&self, arg: &TypedExpr, params: Type) -> bool {
+        matches!(params, Type::Array(ElemType::Object, 1)) && self.is_primitive_array(arg)
+    }
+
+    /// `String.format("%s %s", array)` のように、書式の引数を1つの配列で渡しているか
+    pub(super) fn passes_array(&self, args: &[TypedExpr]) -> bool {
+        matches!(args, [_, array] if matches!(array.ty, Type::Array(..)) && !self.is_primitive_array(array))
+    }
+
+    /// `int[]` など、基本型の1次元の配列か
+    pub(super) fn is_primitive_array(&self, array: &TypedExpr) -> bool {
+        matches!(array.ty, Type::Array(elem, 1) if is_value_type(elem.to_type()))
+            && self.array_kind(array) != Some(ArrayKind::Boxed)
+    }
+
+    /// 実行時に覚えさせる配列の型。`int[]` か `Integer[]` かが分からなければ `None`
+    pub(super) fn array_type(&self, ty: Type, kind: Option<ArrayKind>, width: u8) -> Option<ArrayType> {
+        let Type::Array(elem, mut dims) = ty else { return None };
+        let mut elem = elem.to_type();
+        while let Type::Array(e, d) = elem {
+            dims += d;
+            elem = e.to_type();
+        }
+        let letter = match (elem, width) {
+            (Type::Int, 8) => b'B',
+            (Type::Int, 16) => b'S',
+            (Type::Int, 32) => b'I',
+            (Type::Int, _) => 0,
+            (Type::Long, _) => b'J',
+            (Type::Float, _) => b'F',
+            (Type::Double, _) => b'D',
+            (Type::Char, _) => b'C',
+            (Type::Boolean, _) => b'Z',
+            _ => {
+                let base = match elem {
+                    Type::Any | Type::Error => return None,
+                    Type::String => ArrayBase::String,
+                    Type::Object => ArrayBase::Object,
+                    Type::Class(cid) => ArrayBase::Class(self.origin(cid)),
+                    Type::Exception(i) => ArrayBase::Exception(i),
+                    Type::Builtin(bc) => ArrayBase::Builtin(bc),
+                    _ => ArrayBase::Other,
+                };
+                return Some(ArrayType { base, dims });
+            }
+        };
+        let base = match kind? {
+            _ if letter == 0 => return None,
+            ArrayKind::Primitive => ArrayBase::Primitive(letter),
+            ArrayKind::Boxed => ArrayBase::Boxed(letter),
+        };
+        Some(ArrayType { base, dims })
+    }
+
+    /// 書かれた配列の型。`Number[]` などは `Object[]` と区別しないので、`ArrayBase::Other` にする
+    pub(super) fn written_array_type(&self, written: &TypeAnn, ty: Type) -> Option<ArrayType> {
+        let mut base = written;
+        while let TypeAnn::Array(inner, _) | TypeAnn::Parameterized(inner, _) = base {
+            base = inner;
+        }
+        let scalar = TypeRef { dims: 1, ..TypeRef::scalar(base.clone()) };
+        let mut found = self.array_type(ty, ArrayKind::of(&scalar), int_width(&scalar))?;
+        if found.base == ArrayBase::Object && *base != TypeAnn::Object {
+            found.base = ArrayBase::Other;
+        }
+        Some(found)
+    }
+
+    pub(super) fn tag_array(array: TypedExpr, array_type: Option<ArrayType>) -> TypedExpr {
+        let (ty, line) = (array.ty, array.line);
+        match array_type {
+            Some(array_type) => TypedExpr { kind: TypedExprKind::TagArray { array: Box::new(array), array_type }, ty, line },
+            None => array,
         }
     }
 

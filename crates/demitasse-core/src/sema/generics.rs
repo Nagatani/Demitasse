@@ -40,9 +40,9 @@ pub(super) fn type_params_in_scope(program: &Program, cls: &ClassDecl) -> Vec<(S
 }
 
 impl GenericDecl {
-    pub(super) fn new(cls: &ClassDecl, method_ids: Vec<u16>) -> Self {
+    pub(super) fn new(cls: &ClassDecl, type_params: Vec<(String, Option<String>)>, method_ids: Vec<u16>) -> Self {
         Self {
-            type_params: cls.type_params.clone(),
+            type_params,
             fields: cls.fields.iter().filter(|f| !f.is_static).map(|f| (f.name.clone(), f.ty.clone())).collect(),
             ctors: cls.constructors.iter().map(|c| c.params.clone()).collect(),
             methods: cls
@@ -131,8 +131,34 @@ impl Analyzer {
     /// クラスに型引数を当てはめる。型引数が分からなければ元のクラスを返す
     pub(super) fn instantiate(&mut self, cid: u16, args: Vec<Type>) -> u16 {
         let cid = self.origin(cid);
-        if args.len() != self.classes[cid as usize].type_param_count
-            || args.iter().all(|a| matches!(a, Type::Any | Type::Object | Type::Error))
+        if args.len() != self.classes[cid as usize].type_param_count {
+            return cid;
+        }
+        self.instantiate_unchecked(cid, args)
+    }
+
+    /// `BST<String, Integer>` から見た内部クラス `Node` に、外側の型引数を当てはめる
+    fn bind_inner(&mut self, ty: Type, class_args: &Bindings) -> Type {
+        match ty {
+            Type::Class(cid) => {
+                let Some(decl) = self.inner_decls.get(&cid).cloned() else { return ty };
+                let args = decl.type_params.iter().map(|(n, _)| class_args.get(n).copied().unwrap_or(Type::Any));
+                Type::Class(self.instantiate_unchecked(cid, args.collect()))
+            }
+            Type::Array(e, dims) => {
+                let bound = self.bind_inner(e.to_type(), class_args);
+                ElemType::from_type(bound).map_or(ty, |e| Type::Array(e, dims))
+            }
+            Type::List(e) => {
+                let bound = self.bind_inner(e.to_type(), class_args);
+                ElemType::from_type(bound).map_or(ty, Type::List)
+            }
+            _ => ty,
+        }
+    }
+
+    fn instantiate_unchecked(&mut self, cid: u16, args: Vec<Type>) -> u16 {
+        if args.iter().all(|a| matches!(a, Type::Any | Type::Object | Type::Error))
         {
             return cid;
         }
@@ -148,7 +174,8 @@ impl Analyzer {
             .iter()
             .map(|&a| ElemType::from_type(a).unwrap_or(ElemType::Object).boxed_display_name())
             .collect();
-        push_class_name(format!("{}<{}>", self.classes[cid as usize].name, shown.join(", ")));
+        let name = self.classes[cid as usize].name.clone();
+        push_class_name(if self.is_generic(cid) { format!("{name}<{}>", shown.join(", ")) } else { name });
         let mut info = self.classes[cid as usize].clone();
         info.type_args = args.clone();
         self.classes.push(info);
@@ -237,7 +264,9 @@ impl Analyzer {
     }
 
     fn fill_instance(&mut self, id: u16) {
-        let Some(decl) = self.generic_decls.get(&self.origin(id)).cloned() else { return };
+        let origin = self.origin(id);
+        let decl = self.generic_decls.get(&origin).or_else(|| self.inner_decls.get(&origin)).cloned();
+        let Some(decl) = decl else { return };
         let mut info = self.classes[id as usize].clone();
         let class_args: Bindings = decl
             .type_params
@@ -255,6 +284,7 @@ impl Analyzer {
 
         for (name, ty) in &decl.fields {
             let ty = self.resolve_type_ref(ty, span, false, false);
+            let ty = self.bind_inner(ty, &class_args);
             if let Some(f) = info.fields.iter_mut().rev().find(|f| &f.name == name) {
                 f.is_boxed |= f.ty == Type::Any;
                 f.ty = ty;
@@ -267,6 +297,7 @@ impl Analyzer {
             self.push_type_params(type_params);
             let params: Vec<Type> = params.iter().map(|p| self.resolve_type_ref(p, span, false, false)).collect();
             let ret = self.resolve_type_ref(ret, span, true, false);
+            let ret = self.bind_inner(ret, &class_args);
             self.pop_type_params();
             for m in info.methods.values_mut().flatten().filter(|m| m.func_id == *func_id) {
                 m.params = params.clone();

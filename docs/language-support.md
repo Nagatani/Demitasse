@@ -49,10 +49,10 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `java.util.stream` | `Stream`, `IntStream`, `LongStream`, `DoubleStream`, `Collectors` (`toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `counting`, `summing*`, `averaging*`, `summarizing*`, `toCollection`, `collectingAndThen`, `teeing`, `reducing`) |
 | `java.util.concurrent` | `ConcurrentHashMap`（`HashMap` と同じ並び順。たどっている途中で変更しても例外にならない）, `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
 | `java.util.logging` | `Logger`, `Level`, `Handler`, `ConsoleHandler`, `LogRecord`（標準エラー出力には、日時を付けず `WARNING: メッセージ` の形で表示。既定のロケールが日本語なら `警告: メッセージ`） |
-| `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst` |
+| `java.util.regex` | `Pattern`, `Matcher`, `MatchResult`, `String.matches` / `replaceAll` / `replaceFirst`。`\p{Punct}` / `\p{L}` / `\p{IsHiragana}` などの文字の種類、`[a-z&&[^aeiou]]`、`\G`、`\Q…\E` も使える（`(?x)` と `Pattern.COMMENTS`・`UNICODE_CHARACTER_CLASS` は非対応） |
 | `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し）, `DateTimeFormatter`, `ResolverStyle`, `TextStyle`, `DayOfWeek` / `Month`（`getDisplayName` は日本語と英語だけ）, `ChronoUnit`, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`（主な地域と、`+09:00` のような時差だけ）, `ZoneOffset`, `ZonedDateTime`（`of`・`now`・`format`・`getOffset`・`withZoneSameInstant`・`plusDays`・`isBefore`・`toInstant` など。`parse` と `withHour` などはできません） |
-| `java.text` | `DecimalFormat`, `NumberFormat`（通貨は日本・米国・英国など、円・ドル・ポンドの地域だけ） |
+| `java.text` | `DecimalFormat`, `NumberFormat`（通貨は日本・米国・英国など、円・ドル・ポンドの地域だけ。小数の桁数・桁区切り・丸め方の設定に対応。`parse` は非対応） |
 | `java.io` / `java.nio.charset` | インメモリ I/O（`StringReader`, `BufferedReader`, `StringWriter`, `PrintWriter`（`new PrintWriter(System.out)` も可）, `ByteArrayInputStream`, `ByteArrayOutputStream`）, `StandardCharsets`, `Charset` |
 
 ---

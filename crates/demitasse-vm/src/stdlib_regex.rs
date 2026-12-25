@@ -16,7 +16,7 @@ pub(crate) fn dispatch_regex(
     // 正しくない（または対応していない）正規表現は、一致しない扱いにせず例外にする
     let regex_arg = match name {
         "Pattern::compile" | "Pattern::matches" => args.first(),
-        "String::matches" | "String::replaceAll" | "String::replaceFirst" => args.get(1),
+        "String::matches" | "String::replaceAll" | "String::replaceFirst" | "String::splitLimit" => args.get(1),
         _ => None,
     };
     if let Some(Value::Str(pat)) = regex_arg {
@@ -42,14 +42,7 @@ pub(crate) fn dispatch_regex(
         }
         "Pattern::quote" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let mut out = String::new();
-            for ch in s.chars() {
-                if "\\.^$|?*+()[]{}".contains(ch) {
-                    out.push('\\');
-                }
-                out.push(ch);
-            }
-            Some(Ok(Value::str(out)))
+            Some(Ok(Value::str(format!("\\Q{}\\E", s.replace("\\E", "\\E\\\\E\\Q")))))
         }
         "Pattern::pattern" => {
             if let Some(Value::Native(NativeValue::Pattern { pattern, .. })) = args.first() {
@@ -149,9 +142,14 @@ pub(crate) fn dispatch_regex(
                 } else {
                     st.search_pos
                 };
-                if let Some(groups) = regex_find_from(&st.pattern, st.flags, &st.input, start_from) {
-                    let end = groups[0].map(|(_, e)| e).unwrap_or(start_from);
-                    st.search_pos = if end == start_from { end + 1 } else { end };
+                // `find(位置)` は、初めからやり直すのと同じ
+                let last_end = match (&st.last_groups, args.len()) {
+                    (Some(groups), 1) => groups[0].map_or(start_from, |(_, end)| end),
+                    _ => start_from,
+                };
+                if let Some(groups) = regex_find_after(&st.pattern, st.flags, &st.input, start_from, last_end) {
+                    let (start, end) = groups[0].unwrap_or((start_from, start_from));
+                    st.search_pos = if end == start { end + 1 } else { end };
                     st.last_groups = Some(groups);
                     return Some(Ok(Value::Bool(true)));
                 }
@@ -307,6 +305,12 @@ enum Node {
     Dot,
     AnchorStart,
     AnchorEnd,
+    /// `\\A`
+    InputStart,
+    /// `\\z`
+    InputEnd,
+    /// `\\G`（直前に一致した場所の終わり）
+    LastMatch,
     WordBoundary(bool),
     Class { negated: bool, items: Vec<ClassItem> },
     Group { index: Option<usize>, inner: Box<Node> },
@@ -315,6 +319,8 @@ enum Node {
     WithFlags { flags: i32, inner: Box<Node> },
     /// 先読み・後読み
     Look { behind: bool, negated: bool, inner: Box<Node> },
+    /// 一度決めた一致を変えない `(?>…)` と `X*+`
+    Atomic(Box<Node>),
     /// 後方参照（`\1`、`\k<name>`）
     BackRef(usize),
 }
@@ -326,6 +332,99 @@ enum ClassItem {
     Digit(bool),
     Word(bool),
     Space(bool),
+    /// `\\h`（空白とタブ）
+    Blank(bool),
+    /// `\\p{Alpha}` など
+    Property(Property, bool),
+    /// `[a-c[x-z]]` の内側
+    Set { negated: bool, items: Vec<ClassItem> },
+    /// `[a-z&&[^b]]` の、すべてに当てはまるもの
+    All(Vec<Vec<ClassItem>>),
+}
+
+/// `\\p{…}` で調べる、文字の種類
+#[derive(Debug, Clone, Copy)]
+enum Property {
+    Ascii(fn(&u8) -> bool),
+    Letter,
+    Upper,
+    Lower,
+    Number,
+    DecimalDigit,
+    Punctuation,
+    Space,
+    Ranges(&'static [(u32, u32)]),
+}
+
+const HAN: &[(u32, u32)] = &[
+    (0x2E80, 0x2FD5), (0x3005, 0x3005), (0x3007, 0x3007), (0x3021, 0x3029), (0x3038, 0x303B),
+    (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF), (0x20000, 0x3FFFF),
+];
+const HIRAGANA: &[(u32, u32)] = &[(0x3041, 0x3096), (0x309D, 0x309F)];
+const KATAKANA: &[(u32, u32)] = &[(0x30A1, 0x30FA), (0x30FD, 0x30FF), (0x31F0, 0x31FF), (0x32D0, 0x3357), (0xFF66, 0xFF6F), (0xFF71, 0xFF9D)];
+/// `P`（句読点・かっこ・線など）。英語と日本語でよく使う範囲
+const PUNCTUATION: &[(u32, u32)] = &[
+    (0x21, 0x23), (0x25, 0x2A), (0x2C, 0x2F), (0x3A, 0x3B), (0x3F, 0x40), (0x5B, 0x5D), (0x5F, 0x5F), (0x7B, 0x7B),
+    (0x7D, 0x7D), (0xA1, 0xA1), (0xA7, 0xA7), (0xAB, 0xAB), (0xB6, 0xB7), (0xBB, 0xBB), (0xBF, 0xBF),
+    (0x2010, 0x2027), (0x2030, 0x2043), (0x2045, 0x2051), (0x2053, 0x205E), (0x3001, 0x3003), (0x3008, 0x3011),
+    (0x3014, 0x301F), (0x3030, 0x3030), (0x303D, 0x303D), (0x30A0, 0x30A0), (0x30FB, 0x30FB), (0xFF01, 0xFF03),
+    (0xFF05, 0xFF0A), (0xFF0C, 0xFF0F), (0xFF1A, 0xFF1B), (0xFF1F, 0xFF20), (0xFF3B, 0xFF3D), (0xFF3F, 0xFF3F),
+    (0xFF5B, 0xFF5B), (0xFF5D, 0xFF5D), (0xFF5F, 0xFF65),
+];
+
+impl Property {
+    fn of(name: &str) -> Option<Self> {
+        let script = name.strip_prefix("script=").or_else(|| name.strip_prefix("sc=")).or_else(|| name.strip_prefix("Is"));
+        if let Some(found) = script.and_then(|script| match script {
+            "Hiragana" => Some(HIRAGANA),
+            "Katakana" => Some(KATAKANA),
+            "Han" => Some(HAN),
+            _ => None,
+        }) {
+            return Some(Self::Ranges(found));
+        }
+        Some(match name {
+            "Lower" => Self::Ascii(u8::is_ascii_lowercase),
+            "Upper" => Self::Ascii(u8::is_ascii_uppercase),
+            "ASCII" => Self::Ascii(|_| true),
+            "Alpha" => Self::Ascii(u8::is_ascii_alphabetic),
+            "Digit" => Self::Ascii(u8::is_ascii_digit),
+            "Alnum" => Self::Ascii(u8::is_ascii_alphanumeric),
+            "Punct" => Self::Ascii(u8::is_ascii_punctuation),
+            "Graph" => Self::Ascii(u8::is_ascii_graphic),
+            "Print" => Self::Ascii(|b| (0x20..0x7F).contains(b)),
+            "Blank" => Self::Ascii(|b| matches!(b, b' ' | b'\t')),
+            "Cntrl" => Self::Ascii(u8::is_ascii_control),
+            "XDigit" => Self::Ascii(u8::is_ascii_hexdigit),
+            "Space" => Self::Ascii(|b| matches!(b, b' ' | 9..=13)),
+            "L" | "IsL" | "IsAlphabetic" | "javaLetter" => Self::Letter,
+            "Lu" | "IsLu" | "IsUppercase" | "javaUpperCase" => Self::Upper,
+            "Ll" | "IsLl" | "IsLowercase" | "javaLowerCase" => Self::Lower,
+            "N" | "IsN" => Self::Number,
+            "Nd" | "IsNd" | "IsDigit" | "javaDigit" => Self::DecimalDigit,
+            "P" | "IsP" | "IsPunctuation" => Self::Punctuation,
+            "IsWhite_Space" => Self::Space,
+            "InHiragana" => Self::Ranges(&[(0x3040, 0x309F)]),
+            "InKatakana" => Self::Ranges(&[(0x30A0, 0x30FF)]),
+            "InCJKUnifiedIdeographs" | "InCJK_Unified_Ideographs" => Self::Ranges(&[(0x4E00, 0x9FFF)]),
+            _ => return None,
+        })
+    }
+
+    fn matches(self, c: char) -> bool {
+        let within = |ranges: &[(u32, u32)]| ranges.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32)));
+        match self {
+            Self::Ascii(test) => u8::try_from(c).is_ok_and(|b| b < 0x80 && test(&b)),
+            Self::Letter => c.is_alphabetic(),
+            Self::Upper => c.is_uppercase(),
+            Self::Lower => c.is_lowercase(),
+            Self::Number => c.is_numeric(),
+            Self::DecimalDigit => crate::value::decimal_digit(c).is_some(),
+            Self::Punctuation => within(PUNCTUATION),
+            Self::Space => c.is_whitespace(),
+            Self::Ranges(ranges) => within(ranges),
+        }
+    }
 }
 
 struct RegexParser {
@@ -419,6 +518,14 @@ impl RegexParser {
                     self.names.push((name, self.group_count));
                     index = Some(self.group_count);
                 }
+                Some('>') => {
+                    let inner = self.parse_alt()?;
+                    if self.next() != Some(')') {
+                        return Err("正規表現の ')' が閉じていません".to_string());
+                    }
+                    self.inline_flags = outer_flags;
+                    return Ok(Node::Atomic(Box::new(inner)));
+                }
                 first => {
                     let mut cur = first;
                     loop {
@@ -487,12 +594,17 @@ impl RegexParser {
         } else {
             false
         };
-        Ok(Node::Repeat {
+        let repeat = Node::Repeat {
             inner: Box::new(atom),
             min,
             max,
             lazy,
-        })
+        };
+        if !lazy && self.peek() == Some('+') {
+            self.next();
+            return Ok(Node::Atomic(Box::new(repeat)));
+        }
+        Ok(repeat)
     }
 
     fn try_parse_brace_quant(&mut self) -> Option<(usize, Option<usize>)> {
@@ -564,9 +676,35 @@ impl RegexParser {
                     'S' => Ok(Node::Class { negated: false, items: vec![ClassItem::Space(true)] }),
                     'b' => Ok(Node::WordBoundary(false)),
                     'B' => Ok(Node::WordBoundary(true)),
-                    'n' => Ok(Node::Lit('\n')),
-                    'r' => Ok(Node::Lit('\r')),
-                    't' => Ok(Node::Lit('\t')),
+                    'h' => Ok(Node::Class { negated: false, items: vec![ClassItem::Blank(false)] }),
+                    'H' => Ok(Node::Class { negated: false, items: vec![ClassItem::Blank(true)] }),
+                    'p' | 'P' => Ok(Node::Class { negated: false, items: vec![self.parse_property(esc == 'P')?] }),
+                    'A' => Ok(Node::InputStart),
+                    'z' => Ok(Node::InputEnd),
+                    'Z' => Ok(Node::AnchorEnd),
+                    'G' => Ok(Node::LastMatch),
+                    'R' => {
+                        // 改行。`\r\n` は2文字でひとまとまり
+                        let single = ['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'];
+                        let items = single.into_iter().map(ClassItem::Single).collect();
+                        let pair = Node::Seq(vec![Node::Lit('\r'), Node::Lit('\n')]);
+                        Ok(Node::Alt(vec![pair, Node::Class { negated: false, items }]))
+                    }
+                    'Q' => {
+                        let mut quoted = Vec::new();
+                        while let Some(c) = self.next() {
+                            if c == '\\' && self.peek() == Some('E') {
+                                self.next();
+                                break;
+                            }
+                            quoted.push(Node::Lit(c));
+                        }
+                        Ok(match quoted.len() {
+                            1 => quoted.remove(0),
+                            _ => Node::Group { index: None, inner: Box::new(Node::Seq(quoted)) },
+                        })
+                    }
+                    'n' | 'r' | 't' | 'f' | 'e' | 'a' | 'x' | 'u' => Ok(Node::Lit(self.parse_char_escape(esc)?)),
                     '1'..='9' => {
                         let index = esc as usize - '0' as usize;
                         if index > self.group_count {
@@ -591,7 +729,52 @@ impl RegexParser {
         }
     }
 
+    /// `\\p` に続く `{Alpha}` や `L`
+    fn parse_property(&mut self, negated: bool) -> Result<ClassItem, String> {
+        let mut name = String::new();
+        match self.next() {
+            Some('{') => loop {
+                match self.next() {
+                    Some('}') => break,
+                    Some(c) => name.push(c),
+                    None => return Err("正規表現の '\\p{' が閉じていません".to_string()),
+                }
+            },
+            Some(c) => name.push(c),
+            None => return Err("正規表現末尾の単独 '\\p' です".to_string()),
+        }
+        match Property::of(&name) {
+            Some(property) => Ok(ClassItem::Property(property, negated)),
+            None => Err(format!("対応していない正規表現の構文です: '\\p{{{name}}}'")),
+        }
+    }
+
+    /// `\\n`・`\\x41`・`\\u3042` など、1文字を表すもの
+    fn parse_char_escape(&mut self, esc: char) -> Result<char, String> {
+        let digits = match esc {
+            'n' => return Ok('\n'),
+            'r' => return Ok('\r'),
+            't' => return Ok('\t'),
+            'f' => return Ok('\u{c}'),
+            'e' => return Ok('\u{1b}'),
+            'a' => return Ok('\u{7}'),
+            'x' => 2,
+            _ => 4,
+        };
+        let mut code = 0;
+        for _ in 0..digits {
+            let digit = self.next().and_then(|c| c.to_digit(16));
+            code = code * 16 + digit.ok_or_else(|| format!("正規表現の '\\{esc}' の後には、16進数を{digits}桁書いてください"))?;
+        }
+        char::from_u32(code).ok_or_else(|| format!("正規表現の '\\{esc}' の文字コードが正しくありません"))
+    }
+
     fn parse_class(&mut self) -> Result<Node, String> {
+        let (negated, items) = self.parse_class_items()?;
+        Ok(Node::Class { negated, items })
+    }
+
+    fn parse_class_items(&mut self) -> Result<(bool, Vec<ClassItem>), String> {
         let negated = if self.peek() == Some('^') {
             self.next();
             true
@@ -599,9 +782,25 @@ impl RegexParser {
             false
         };
         let mut items = Vec::new();
+        // `&&` で区切られた、前の部分
+        let mut parts = Vec::new();
         while let Some(c) = self.next() {
-            if c == ']' && !items.is_empty() {
-                return Ok(Node::Class { negated, items });
+            if c == ']' && !(items.is_empty() && parts.is_empty()) {
+                if !parts.is_empty() {
+                    parts.push(items);
+                    items = vec![ClassItem::All(parts)];
+                }
+                return Ok((negated, items));
+            }
+            if c == '[' {
+                let (negated, items_in) = self.parse_class_items()?;
+                items.push(ClassItem::Set { negated, items: items_in });
+                continue;
+            }
+            if c == '&' && self.peek() == Some('&') {
+                self.next();
+                parts.push(std::mem::take(&mut items));
+                continue;
             }
             if c == '\\' {
                 let esc = self.next().ok_or_else(|| "文字クラス内のエスケープが不正です".to_string())?;
@@ -612,9 +811,28 @@ impl RegexParser {
                     'W' => items.push(ClassItem::Word(true)),
                     's' => items.push(ClassItem::Space(false)),
                     'S' => items.push(ClassItem::Space(true)),
-                    'n' => items.push(ClassItem::Single('\n')),
-                    'r' => items.push(ClassItem::Single('\r')),
-                    't' => items.push(ClassItem::Single('\t')),
+                    'h' => items.push(ClassItem::Blank(false)),
+                    'H' => items.push(ClassItem::Blank(true)),
+                    'p' | 'P' => items.push(self.parse_property(esc == 'P')?),
+                    'n' | 'r' | 't' | 'f' | 'e' | 'a' | 'x' | 'u' => {
+                        let lo = self.parse_char_escape(esc)?;
+                        if self.peek() == Some('-') && self.chars.get(self.pos + 1).is_some_and(|&n| n != ']') {
+                            self.next(); // '-'
+                            let hi = match self.next() {
+                                Some('\\') => {
+                                    let esc = self.next().unwrap_or('x');
+                                    self.parse_char_escape(esc)?
+                                }
+                                other => other.unwrap_or(lo),
+                            };
+                            items.push(ClassItem::Range(lo, hi));
+                        } else {
+                            items.push(ClassItem::Single(lo));
+                        }
+                    }
+                    other if other.is_ascii_alphanumeric() => {
+                        return Err(format!("対応していない正規表現の構文です: '\\{other}'"));
+                    }
                     other => items.push(ClassItem::Single(other)),
                 }
                 continue;
@@ -650,6 +868,8 @@ fn group_index(pat: &str, name: &str) -> Option<usize> {
 struct MatchState {
     pos: usize,
     groups: Vec<Option<(usize, usize)>>,
+    /// `\\G` の場所
+    last_end: usize,
 }
 
 fn eval_node(
@@ -698,8 +918,19 @@ fn eval_node(
             if ok { vec![state] } else { Vec::new() }
         }
         Node::AnchorEnd => {
-            let ok = state.pos == chars.len() || (multiline && chars.get(state.pos) == Some(&'\n'));
+            // 最後の改行の前にも一致する
+            let ok = state.pos == chars.len()
+                || (chars.get(state.pos) == Some(&'\n') && (multiline || state.pos + 1 == chars.len()));
             if ok { vec![state] } else { Vec::new() }
+        }
+        Node::InputStart if state.pos == 0 => vec![state],
+        Node::InputEnd if state.pos == chars.len() => vec![state],
+        Node::LastMatch if state.pos == state.last_end => vec![state],
+        Node::InputStart | Node::InputEnd | Node::LastMatch => Vec::new(),
+        Node::Atomic(inner) => {
+            let mut states = eval_node(inner, chars, flags, state, steps);
+            states.truncate(1);
+            states
         }
         Node::WordBoundary(neg) => {
             let prev_w = state.pos > 0 && is_word_char(chars[state.pos - 1]);
@@ -858,6 +1089,10 @@ fn match_class_item(item: &ClassItem, c: char, ci: bool) -> bool {
         ClassItem::Digit(neg) => c.is_ascii_digit() != *neg,
         ClassItem::Word(neg) => is_word_char(c) != *neg,
         ClassItem::Space(neg) => c.is_whitespace() != *neg,
+        ClassItem::Blank(neg) => matches!(c, ' ' | '\t' | '\u{a0}' | '\u{1680}' | '\u{180e}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}') != *neg,
+        ClassItem::Property(property, neg) => property.matches(c) != *neg,
+        ClassItem::Set { negated, items } => items.iter().any(|it| match_class_item(it, c, ci)) != *negated,
+        ClassItem::All(parts) => parts.iter().all(|items| items.iter().any(|it| match_class_item(it, c, ci))),
     }
 }
 
@@ -875,6 +1110,7 @@ fn regex_match_at(
     let init = MatchState {
         pos: start,
         groups: vec![None; gcount + 1],
+        last_end: start,
     };
     let mut steps = 0;
     let results = eval_node(&node, &chars, flags, init, &mut steps);
@@ -890,6 +1126,7 @@ fn regex_full_match(pat: &str, flags: i32, input: &str) -> Option<Vec<Option<(us
     let init = MatchState {
         pos: 0,
         groups: vec![None; gcount + 1],
+        last_end: 0,
     };
     let mut steps = 0;
     let results = eval_node(&node, &chars, flags, init, &mut steps);
@@ -899,11 +1136,17 @@ fn regex_full_match(pat: &str, flags: i32, input: &str) -> Option<Vec<Option<(us
     })
 }
 
-fn regex_find_from(
+fn regex_find_from(pat: &str, flags: i32, input: &str, from: usize) -> Option<Vec<Option<(usize, usize)>>> {
+    regex_find_after(pat, flags, input, from, from)
+}
+
+/// `from` から先で、最初に一致する場所。`last_end` は、直前に一致した場所の終わり
+fn regex_find_after(
     pat: &str,
     flags: i32,
     input: &str,
     from: usize,
+    last_end: usize,
 ) -> Option<Vec<Option<(usize, usize)>>> {
     let (node, gcount) = parse_regex(pat).ok()?;
     let chars: Vec<char> = input.chars().collect();
@@ -911,6 +1154,7 @@ fn regex_find_from(
         let init = MatchState {
             pos: start,
             groups: vec![None; gcount + 1],
+            last_end,
         };
         let mut steps = 0;
         let results = eval_node(&node, &chars, flags, init, &mut steps);
@@ -929,10 +1173,11 @@ fn matcher_value(st: &MatcherState) -> Value {
 /// 先頭から順に、一致した場所ごとの結果を `limit` 個まで求める
 fn match_results(st: &MatcherState, limit: usize) -> Vec<MatcherState> {
     let mut found = Vec::new();
-    let mut from = 0;
+    let (mut from, mut last_end) = (0, 0);
     while found.len() < limit {
-        let Some(groups) = regex_find_from(&st.pattern, st.flags, &st.input, from) else { break };
+        let Some(groups) = regex_find_after(&st.pattern, st.flags, &st.input, from, last_end) else { break };
         let Some((start, end)) = groups[0] else { break };
+        last_end = end;
         from = if end == start { end + 1 } else { end };
         found.push(MatcherState { last_groups: Some(groups), search_pos: from, ..st.clone() });
     }
@@ -972,29 +1217,16 @@ fn expand_replacement(pat: &str, repl: &str, chars: &[char], groups: &[Option<(u
 fn regex_replace_all(pat: &str, flags: i32, input: &str, repl: &str) -> String {
     let chars: Vec<char> = input.chars().collect();
     let mut out = String::new();
-    let mut pos = 0;
+    let (mut pos, mut copied) = (0, 0);
     while pos <= chars.len() {
-        if let Some(groups) = regex_find_from(pat, flags, input, pos) {
-            let (s, e) = groups[0].unwrap();
-            for &c in &chars[pos..s] {
-                out.push(c);
-            }
-            out.push_str(&expand_replacement(pat, repl, &chars, &groups));
-            if e == pos {
-                if pos < chars.len() {
-                    out.push(chars[pos]);
-                }
-                pos += 1;
-            } else {
-                pos = e;
-            }
-        } else {
-            for &c in &chars[pos..] {
-                out.push(c);
-            }
-            break;
-        }
+        let Some(groups) = regex_find_after(pat, flags, input, pos, copied) else { break };
+        let (s, e) = groups[0].unwrap();
+        out.extend(&chars[copied..s]);
+        out.push_str(&expand_replacement(pat, repl, &chars, &groups));
+        copied = e;
+        pos = if e == s { e + 1 } else { e };
     }
+    out.extend(&chars[copied..]);
     out
 }
 
@@ -1017,9 +1249,11 @@ pub(crate) fn regex_split_limit(pat: &str, flags: i32, input: &str, limit: i32) 
     let match_limited = limit > 0;
     let mut index = 0usize;
     let mut search_pos = 0usize;
+    let mut last_end = 0usize;
     while search_pos <= chars.len() {
-        if let Some(groups) = regex_find_from(pat, flags, input, search_pos) {
+        if let Some(groups) = regex_find_after(pat, flags, input, search_pos, last_end) {
             let (s, e) = groups[0].unwrap();
+            last_end = e;
             if !match_limited || out.len() < (limit as usize - 1) {
                 if index == 0 && s == 0 && e == 0 {
                     search_pos = 1;
@@ -1027,7 +1261,7 @@ pub(crate) fn regex_split_limit(pat: &str, flags: i32, input: &str, limit: i32) 
                 }
                 out.push(chars[index..s].iter().collect());
                 index = e;
-                search_pos = if e == search_pos { e + 1 } else { e };
+                search_pos = if e == s { e + 1 } else { e };
             } else {
                 out.push(chars[index..].iter().collect());
                 index = chars.len();
@@ -1049,6 +1283,13 @@ pub(crate) fn regex_split_limit(pat: &str, flags: i32, input: &str, limit: i32) 
         }
     }
     out
+}
+
+/// `Scanner` の区切り。`text` の `from` 文字目から先で、最初に一致する範囲（バイト位置）
+pub(crate) fn find_delimiter(pat: &str, text: &str, from: usize) -> Option<(usize, usize)> {
+    let (start, end) = (*regex_find_from(pat, 0, text, from)?.first()?)?;
+    let offset = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
+    Some((offset(start), offset(end)))
 }
 
 fn regex_split(pat: &str, flags: i32, input: &str) -> Vec<String> {

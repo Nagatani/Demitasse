@@ -379,25 +379,25 @@ pub(crate) fn dispatch_time(
         }
         "LocalDate::plusDays" => {
             let (y, m, d) = extract_date(args.first()?)?;
-            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             let (ny, nm, nd) = civil_from_days(days_from_civil(y, m, d) + n);
             Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
         }
         "LocalDate::minusDays" => {
             let (y, m, d) = extract_date(args.first()?)?;
-            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             let (ny, nm, nd) = civil_from_days(days_from_civil(y, m, d) - n);
             Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
         }
         "LocalDate::plusWeeks" => {
             let (y, m, d) = extract_date(args.first()?)?;
-            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             let (ny, nm, nd) = civil_from_days(days_from_civil(y, m, d) + n * 7);
             Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
         }
         "LocalDate::minusWeeks" => {
             let (y, m, d) = extract_date(args.first()?)?;
-            let n = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64;
+            let n = args.get(1).and_then(Value::as_long).unwrap_or(0);
             let (ny, nm, nd) = civil_from_days(days_from_civil(y, m, d) - n * 7);
             Some(Ok(Value::Native(NativeValue::LocalDate { year: ny, month: nm, day: nd })))
         }
@@ -559,12 +559,12 @@ pub(crate) fn dispatch_time(
             let (h, m, s, _) = extract_time(args.first()?)?;
             Some(Ok(Value::Int(h as i32 * 3600 + m as i32 * 60 + s as i32)))
         }
-        "LocalTime::plusHours" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 3600))),
-        "LocalTime::minusHours" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 3600))),
-        "LocalTime::plusMinutes" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 60))),
-        "LocalTime::minusMinutes" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 60))),
-        "LocalTime::plusSeconds" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64))),
-        "LocalTime::minusSeconds" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64)))),
+        "LocalTime::plusHours" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(Value::as_long).unwrap_or(0) * 3600))),
+        "LocalTime::minusHours" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(Value::as_long).unwrap_or(0)) * 3600))),
+        "LocalTime::plusMinutes" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(Value::as_long).unwrap_or(0) * 60))),
+        "LocalTime::minusMinutes" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(Value::as_long).unwrap_or(0)) * 60))),
+        "LocalTime::plusSeconds" => Some(Ok(shift_time(extract_time(args.first()?)?, args.get(1).and_then(Value::as_long).unwrap_or(0)))),
+        "LocalTime::minusSeconds" => Some(Ok(shift_time(extract_time(args.first()?)?, -(args.get(1).and_then(Value::as_long).unwrap_or(0))))),
         "LocalTime::isBefore" => Some(Ok(Value::Bool(extract_time(args.first()?)? < extract_time(args.get(1)?)?))),
         "LocalTime::isAfter" => Some(Ok(Value::Bool(extract_time(args.first()?)? > extract_time(args.get(1)?)?))),
         "LocalTime::compareTo" => Some(Ok(Value::Int(ord_to_int(extract_time(args.first()?)?.cmp(&extract_time(args.get(1)?)?))))),
@@ -665,16 +665,16 @@ pub(crate) fn dispatch_time(
         "LocalDateTime::getMinute" => Some(Ok(Value::Int(extract_dt(args.first()?)?.4 as i32))),
         "LocalDateTime::getSecond" => Some(Ok(Value::Int(extract_dt(args.first()?)?.5 as i32))),
         "LocalDateTime::getNano" => Some(Ok(Value::Int(extract_dt(args.first()?)?.6 as i32))),
-        "LocalDateTime::plusDays" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 86400))),
-        "LocalDateTime::minusDays" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 86400))),
-        "LocalDateTime::plusWeeks" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 7 * 86400))),
-        "LocalDateTime::minusWeeks" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 7 * 86400))),
-        "LocalDateTime::plusHours" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 3600))),
-        "LocalDateTime::minusHours" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 3600))),
-        "LocalDateTime::plusMinutes" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64 * 60))),
-        "LocalDateTime::minusMinutes" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64) * 60))),
-        "LocalDateTime::plusSeconds" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64))),
-        "LocalDateTime::minusSeconds" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as i64)))),
+        "LocalDateTime::plusDays" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(Value::as_long).unwrap_or(0) * 86400))),
+        "LocalDateTime::minusDays" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(Value::as_long).unwrap_or(0)) * 86400))),
+        "LocalDateTime::plusWeeks" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(Value::as_long).unwrap_or(0) * 7 * 86400))),
+        "LocalDateTime::minusWeeks" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(Value::as_long).unwrap_or(0)) * 7 * 86400))),
+        "LocalDateTime::plusHours" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(Value::as_long).unwrap_or(0) * 3600))),
+        "LocalDateTime::minusHours" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(Value::as_long).unwrap_or(0)) * 3600))),
+        "LocalDateTime::plusMinutes" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(Value::as_long).unwrap_or(0) * 60))),
+        "LocalDateTime::minusMinutes" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(Value::as_long).unwrap_or(0)) * 60))),
+        "LocalDateTime::plusSeconds" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, args.get(1).and_then(Value::as_long).unwrap_or(0)))),
+        "LocalDateTime::minusSeconds" => Some(Ok(shift_dt_seconds(extract_dt(args.first()?)?, -(args.get(1).and_then(Value::as_long).unwrap_or(0))))),
         "LocalDateTime::plusMonths" => {
             let (y, m, d, h, mi, s, n) = extract_dt(args.first()?)?;
             let delta = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);

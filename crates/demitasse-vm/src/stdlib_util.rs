@@ -704,7 +704,7 @@ pub(crate) fn dispatch_util(
             if let Some(Value::Array(rc)) = args.first() {
                 let src = rc.borrow();
                 let mut out = Vec::with_capacity(new_len);
-                let fill = src.first().map(zero_like).unwrap_or(Value::Null);
+                let fill = empty_element(rc);
                 for i in 0..new_len {
                     if i < src.len() {
                         out.push(src[i].clone());
@@ -712,7 +712,7 @@ pub(crate) fn dispatch_util(
                         out.push(fill.clone());
                     }
                 }
-                return Some(Ok(Value::new_array(out)));
+                return Some(Ok(Value::array_like(rc, out)));
             }
             Some(Ok(Value::new_array(Vec::new())))
         }
@@ -722,7 +722,7 @@ pub(crate) fn dispatch_util(
             if let Some(Value::Array(rc)) = args.first() {
                 let src = rc.borrow();
                 let new_len = to.saturating_sub(from);
-                let fill = src.first().map(zero_like).unwrap_or(Value::Null);
+                let fill = empty_element(rc);
                 let mut out = Vec::with_capacity(new_len);
                 for i in from..to {
                     if i < src.len() {
@@ -731,7 +731,7 @@ pub(crate) fn dispatch_util(
                         out.push(fill.clone());
                     }
                 }
-                return Some(Ok(Value::new_array(out)));
+                return Some(Ok(Value::array_like(rc, out)));
             }
             Some(Ok(Value::new_array(Vec::new())))
         }
@@ -2526,6 +2526,23 @@ fn extract_collection(v: Option<&Value>) -> Vec<Value> {
         Some(Value::Set(rc)) => rc.borrow().to_vec(),
         Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.clone(),
         _ => Vec::new(),
+    }
+}
+
+/// 配列を広げたときの、新しい要素の値
+fn empty_element(array: &crate::value::Fields) -> Value {
+    use demitasse_core::bytecode::{ArrayBase, ArrayType};
+    match array.array_type() {
+        Some(ArrayType { base: ArrayBase::Primitive(letter), dims: 1 }) => match letter {
+            b'J' => Value::Long(0),
+            b'F' => Value::Float(0.0),
+            b'D' => Value::Double(0.0),
+            b'C' => Value::Char(0),
+            b'Z' => Value::Bool(false),
+            _ => Value::Int(0),
+        },
+        Some(_) => Value::Null,
+        None => array.borrow().first().map_or(Value::Null, zero_like),
     }
 }
 

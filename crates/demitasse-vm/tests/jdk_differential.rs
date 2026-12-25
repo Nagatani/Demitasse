@@ -27792,6 +27792,675 @@ class Main {
 "##,
         expected_output: "2025-07-01T09:30+09:00[Asia/Tokyo] +09:00 +09:00 32400 1751329800\n2025-07-01T00:30Z 2025-07-01T09:30-03:00\n2026-07-01T09:30+09:00[Asia/Tokyo] 2024-11-01T09:30+09:00[Asia/Tokyo] 2025-07-15T09:30+09:00[Asia/Tokyo] 2024-12-13T09:30+09:00[Asia/Tokyo] 2026-01-25T17:30+09:00[Asia/Tokyo] 2025-07-01T08:00+09:00[Asia/Tokyo] 2025-07-02T09:30:01+09:00[Asia/Tokyo]\n2025-07-01T09:30-04:00[America/New_York] -04:00 -04:00 -14400 1751376600\n2025-07-01T13:30Z 2025-07-01T09:30-03:00\n2026-07-01T09:30-04:00[America/New_York] 2024-11-01T09:30-04:00[America/New_York] 2025-07-15T09:30-04:00[America/New_York] 2024-12-13T09:30-05:00[America/New_York] 2026-01-25T16:30-05:00[America/New_York] 2025-07-01T08:00-04:00[America/New_York] 2025-07-02T09:30:01-04:00[America/New_York]\n2025-07-01T09:30Z[UTC] Z Z 0 1751362200\n2025-07-01T09:30Z 2025-07-01T09:30-03:00\n2026-07-01T09:30Z[UTC] 2024-11-01T09:30Z[UTC] 2025-07-15T09:30Z[UTC] 2024-12-13T09:30Z[UTC] 2026-01-25T17:30Z[UTC] 2025-07-01T08:00Z[UTC] 2025-07-02T09:30:01Z[UTC]\n2025-07-01T09:30+05:30 +05:30 +05:30 19800 1751342400\n2025-07-01T04:00Z 2025-07-01T09:30-03:00\n2026-07-01T09:30+05:30 2024-11-01T09:30+05:30 2025-07-15T09:30+05:30 2024-12-13T09:30+05:30 2026-01-25T17:30+05:30 2025-07-01T08:00+05:30 2025-07-02T09:30:01+05:30\n2025-07-01T09:30Z Z Z 0 1751362200\n2025-07-01T09:30Z 2025-07-01T09:30-03:00\n2026-07-01T09:30Z 2024-11-01T09:30Z 2025-07-15T09:30Z 2024-12-13T09:30Z 2026-01-25T17:30Z 2025-07-01T08:00Z 2025-07-02T09:30:01Z\n2025-03-09T03:30-04:00[America/New_York] 2025-03-09T03:30-04:00[America/New_York] -04:00\n2025-11-02T01:30-04:00[America/New_York] 2025-11-02T01:30-05:00[America/New_York] 2025-11-02T01:30-05:00[America/New_York] 2024-11-02T01:30-04:00[America/New_York] 2025-11-09T01:30-05:00[America/New_York]\nfalse false true false true 5\n+09:00 true true Z -18:00+18:00 +05:30-03:30+01:01:01 64800\nDateTimeException: Zone offset hours not in valid range: value 19 is not in the range -18 to 18\nDateTimeException: Invalid ID for ZoneOffset, invalid format: Asia/Tokyo\nDateTimeException: Zone offset minutes and seconds must be positive because hours is positive\nDateTimeException: Zone offset minutes and seconds must be negative because hours is negative\nDateTimeException: Zone offset minutes not in valid range: value 60 is not in the range -59 to 59\nDateTimeException: Zone offset not in valid range: -18:00 to +18:00\nDateTimeException: Zone offset not in valid range: -18:00 to +18:00\nAsia/Tokyo Asia/Tokyo 32400000\nAsia/Tokyo Asia/Tokyo Asia/Tokyo 540 540 true\nAmerica/New_York America/New_York America/New_York -300 -240 true\nAustralia/Sydney Australia/Sydney Australia/Sydney 600 600 true\nUTC UTC UTC 0 0 true\nGMT GMT GMT 0 0 true\nGMT+9 GMT+09:00 GMT+09:00 540 540 true\nGMT+09:00 GMT+09:00 GMT+09:00 540 540 true\nGMT-3:30 GMT-03:30 GMT-03:30 -210 -210 true\n+09:00 GMT GMT 0 0 true\nUTC+9 GMT GMT 0 0 true\nAsia/Seoul GMT+09:00 UTC\n+09:00 +09:00\n2025-01-01T00:00:00Z\n",
     },
+    PositiveCase {
+        name: "issue217_static_defaults",
+        source: r###"import java.util.*;
+
+class Single {
+    private static final Single INSTANCE = new Single();
+    private static int count = 5;
+    static int made;
+    static double rate;
+    static boolean ready;
+    static char mark;
+    static Integer boxed;
+    private final String seen;
+
+    private Single() {
+        made++;
+        seen = count + " " + rate + " " + ready + " " + (int) mark + " " + boxed;
+    }
+
+    static String get() {
+        return INSTANCE.seen + " | " + count + " " + made;
+    }
+}
+
+record Point(int x, int y) {
+    static final Point ORIGIN = new Point(0, 0);
+    static int made;
+
+    Point {
+        made++;
+    }
+}
+
+class Item {
+    static final List<Item> ALL = new ArrayList<>();
+    static int next;
+    final int id;
+
+    Item() {
+        id = ++next;
+        ALL.add(this);
+    }
+}
+
+class Main {
+    static int later = compute();
+    static int base = 10;
+
+    static int compute() {
+        return base + 1;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(Single.get());
+        System.out.println(Point.ORIGIN + " " + Point.made);
+        new Item();
+        new Item();
+        System.out.println(Item.next + " " + Item.ALL.size() + " " + Item.ALL.get(1).id);
+        System.out.println(later + " " + base);
+    }
+}
+"###,
+        expected_output: "0 0.0 false 0 null | 5 1\nPoint[x=0, y=0] 1\n2 2 2\n1 10\n",
+    },
+    PositiveCase {
+        name: "issue218_array_types",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void a1() {
+int[] a = {};
+for (int i = 0; i < 3; i++) { a = Arrays.copyOf(a, a.length + 1);
+a[i] += i;
+} IO.println(Arrays.toString(a) + Arrays.toString(Arrays.copyOf(new int[0], 2)) + Arrays.toString(Arrays.copyOf(new Integer[] {1}, 3)) + Arrays.toString(Arrays.copyOf(new boolean[0], 1)) + Arrays.toString(Arrays.copyOfRange(new double[] {1, 2}, 1, 4)) + Arrays.toString(Arrays.copyOf(new String[] {"a"}, 2)) + (int) Arrays.copyOf(new char[] {'a'}, 2)[1]);
+
+}
+static void a2() {
+Object[] os = {new int[0], new Integer[0], new String[0], new byte[1], new short[0], new long[0], new int[0][0], new Object[0], new char[0], new Double[1], "s", new Number[0], new List<?>[0], new boolean[0], new int[2][], new String[1][1]};
+for (Object o : os) IO.print(switch (o) { case int[] x -> "int[]"; case byte[] x -> "byte[]"; case short[] x -> "short[]"; case long[] x -> "long[]"; case char[] x -> "char[]"; case boolean[] x -> "boolean[]"; case int[][] x -> "int[][]"; case Integer[] x -> "Integer[]"; case String[] x -> "String[]"; case Double[] x -> "Double[]"; case Object[] x -> "Object[]"; default -> "other"; } + " ");
+IO.println();
+
+}
+static void a3() {
+Object o = new String[] {"a"};
+try { int[] a = (int[]) o;
+IO.println("no");
+} catch (ClassCastException e) { IO.println("CCE");
+} Object[] q = (Object[]) o;
+IO.println(q.length + ((String[]) o)[0]);
+try { Integer[] i = (Integer[]) o;
+} catch (ClassCastException e) { IO.println(e.getMessage());
+} int[][] g = {{1}, {2, 3}};
+Object h = g;
+IO.println(h instanceof int[][] m ? m[1][1] : -1);
+Object r = g[0];
+IO.println(r instanceof int[]);
+Object c = g.clone();
+IO.println(c instanceof int[][]);
+Object e = g[1].clone();
+IO.println(e instanceof int[] && !(e instanceof Object[]));
+
+}
+static void a8() {
+Object[] os = new Integer[2];
+IO.println(os.getClass().getSimpleName() + new int[0].getClass().getName() + new long[1][2].getClass().getName() + new String[0].getClass().getName() + new Byte[0].getClass().getSimpleName() + new byte[0].getClass().getSimpleName());
+int[] a = {};
+IO.println(a.getClass() == new int[] {5}.getClass());
+byte[] b = {1};
+Object ob = b;
+IO.println(ob instanceof byte[]);
+
+}
+void main() {
+    a1();
+    a2();
+    a3();
+    a8();
+}
+"###,
+        expected_output: "[0, 1, 2][0, 0][1, null, null][false][2.0, 0.0, 0.0][a, null]0\nint[] Integer[] String[] byte[] short[] long[] int[][] Object[] char[] Double[] other Object[] Object[] boolean[] int[][] Object[] \nCCE\n1a\nclass [Ljava.lang.String; cannot be cast to class [Ljava.lang.Integer; ([Ljava.lang.String; and [Ljava.lang.Integer; are in module java.base of loader 'bootstrap')\n3\ntrue\ntrue\ntrue\nInteger[][I[[J[Ljava.lang.String;Byte[]byte[]\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue218_array_classes",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static class A {} static class B extends A {} void main() { Object o = new B[] {new B()};
+IO.println(o instanceof A[]);
+IO.println(o instanceof B[]);
+Object p = new A[1];
+IO.println(p instanceof B[]);
+IO.println(p instanceof Object[]);
+IO.println(o instanceof A[] x ? x.length : 0);
+IO.println(p.getClass().getSimpleName() + new B[0].getClass().getSimpleName() + new B[0][0].getClass().getSimpleName());
+}
+"###,
+        expected_output: "true\ntrue\nfalse\ntrue\n1\nA[]B[]B[][]\n",
+    },
+    PositiveCase {
+        name: "issue218_array_fields",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static int[] G = {1};
+static final byte[] BB = {};
+int[] f = {};
+record P(int[] v) {} void main() { Object g = G, b = BB, x = f, p = new P(new int[] {3});
+IO.println((g instanceof int[]) + "" + (x instanceof int[]) + (p instanceof P(int[] v) ? v[0] : 0) + (b instanceof byte[]));
+}
+"###,
+        expected_output: "truetrue3true\n",
+    },
+    PositiveCase {
+        name: "issue218_array_varargs",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void show(Object... xs) { IO.print(xs.length + " ");
+} static int sum(int... xs) { return IntStream.of(xs).sum();
+} static <T> List<T> of(T... xs) { return Arrays.asList(xs);
+} void main() { int[] p = {1, 2, 3};
+Integer[] q = {1, 2};
+show(p);
+show(q);
+show("a", p);
+show(p, p);
+show();
+show((Object[]) q);
+show((Object) q);
+IO.println(sum(p) + sum(1, 2) + sum());
+IO.println(of(q) + "" + of(1, 2) + of("x").get(0) + of(p).size());
+IO.println(String.format("%d-%d", q));
+System.out.printf("%d %d%n", q);
+}
+"###,
+        expected_output: "1 2 2 2 0 2 1 9\n[1, 2][1, 2]x1\n1-2\n1 2\n",
+    },
+    PositiveCase {
+        name: "issue218_array_as_list",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void d1() {
+int[] p = {1, 2};
+Integer[] q = {3, 4};
+var l = Arrays.asList(p);
+IO.println(l.size() + " " + l.get(0)[1]);
+List<Integer> m = Arrays.asList(q);
+IO.println(m);
+IO.println(Stream.of(q).map(x -> x * 2).toList());
+IO.println(List.of(q));
+IO.println(Set.of(q).size());
+IO.println(Stream.of(p).mapToInt(x -> x.length).sum());
+IO.println(Arrays.asList(p).contains(1));
+String[] s = {"a", "b"};
+IO.println(Arrays.asList(s) + "" + List.of(s) + Stream.of(s).toList());
+for (int[] r : Arrays.asList(p)) IO.println(r.length);
+char[] cs = {'a'};
+IO.println(Arrays.asList(cs).size());
+Collections.addAll(new ArrayList<Integer>(), q);
+
+}
+void main() {
+    d1();
+}
+"###,
+        expected_output: "1 2\n[3, 4]\n[6, 8]\n[3, 4]\n2\n2\nfalse\n[a, b][a, b][a, b]\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue218_library_arrays",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void c1() {
+Object a = "a,b".split(",");
+IO.println(a instanceof String[]);
+IO.println(a instanceof Object[]);
+IO.println(a instanceof int[]);
+
+}
+static void c2() {
+Object c = List.of(1, 2).toArray();
+IO.println(c instanceof int[]);
+IO.println(c instanceof Integer[]);
+IO.println(c instanceof Object[]);
+Object d = List.of(1, 2).toArray(new Integer[0]);
+IO.println(d instanceof int[]);
+IO.println(d instanceof Integer[]);
+
+}
+static void c5() {
+String.format("%s", new int[] {1}).length();
+IO.println(String.format("%s %s", new String[] {"a", "b"}) + Arrays.asList(new int[] {1, 2}).size() + Arrays.asList(new Integer[] {1, 2}).size() + Stream.of(new int[] {1, 2}).count() + List.of(new int[] {1, 2}).size() + Stream.of(new Integer[] {1, 2}).count());
+
+}
+void main() {
+    c1();
+    c2();
+    c5();
+}
+"###,
+        expected_output: "true\ntrue\nfalse\nfalse\nfalse\ntrue\nfalse\ntrue\na b12112\n",
+    },
+    PositiveCase {
+        name: "issue219_generic_tree",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static class T<E extends Comparable<E>> { private class Node { E v;
+Node l, r;
+Node(E v) { this.v = v;
+} } private Node root;
+int n;
+boolean add(E v) { if (root == null) { root = new Node(v);
+n++;
+return true;
+} Node c = root;
+while (true) { int k = v.compareTo(c.v);
+if (k == 0) return false;
+if (k < 0) { if (c.l == null) { c.l = new Node(v);
+n++;
+return true;
+} c = c.l;
+} else { if (c.r == null) { c.r = new Node(v);
+n++;
+return true;
+} c = c.r;
+} } } void walk(Consumer<E> f) { walk(root, f);
+} private void walk(Node x, Consumer<E> f) { if (x == null) return;
+walk(x.l, f);
+f.accept(x.v);
+walk(x.r, f);
+} int h(Node x) { return x == null ? 0 : 1 + Math.max(h(x.l), h(x.r));
+} } void main() { T<Integer> t = new T<>();
+for (int i : new int[] {5, 2, 8, 1, 9, 2}) t.add(i);
+t.walk(v -> IO.print(v + " "));
+IO.println(t.n + " " + t.h(t.root) + " " + (t.root.v + t.root.l.v * 2) + (t.root.v > t.root.l.v));
+int x = t.root.r.v;
+var nd = t.root;
+IO.println(x + nd.v);
+}
+"###,
+        expected_output: "1 2 5 8 9 5 3 9true\n13\n",
+    },
+    PositiveCase {
+        name: "issue219_generic_nested",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static class G<T> { static class N<T> { T v;
+N(T v) { this.v = v;
+} } N<T> h;
+void p(T t) { h = new N<>(t);
+} } interface I<E> { class C<E> { E e;
+} } void main() { G<String> g = new G<>();
+g.p("a");
+IO.println(g.h.v.length());
+IO.println(new I.C<Integer>().e);
+}
+"###,
+        expected_output: "1\nnull\n",
+    },
+    PositiveCase {
+        name: "issue220_decimal_format",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void b1() {
+NumberFormat nf = new DecimalFormat("0.0");
+IO.println(nf.format(2.25) + nf.format(3));
+nf.setMaximumFractionDigits(3);
+IO.println(nf.format(1.23456));
+nf.setMinimumFractionDigits(2);
+IO.println(nf.format(1));
+nf.setGroupingUsed(true);
+IO.println(nf.format(1234567));
+nf.setRoundingMode(RoundingMode.UP);
+IO.println(nf.format(1.00001) + nf.getMaximumFractionDigits() + nf.getRoundingMode());
+
+}
+static void b2() {
+for (RoundingMode m : List.of(RoundingMode.UP, RoundingMode.DOWN, RoundingMode.CEILING, RoundingMode.FLOOR, RoundingMode.HALF_UP, RoundingMode.HALF_DOWN, RoundingMode.HALF_EVEN)) { DecimalFormat f = new DecimalFormat("#,##0.0");
+f.setRoundingMode(m);
+for (double d : new double[] {0.25, -0.25, 0.35, 1.05, 99.95, 0.04, -0.04, 1234.5678, 0}) IO.print(f.format(d) + " ");
+IO.println();
+}
+}
+static void b3() {
+for (String p : List.of("0.###E0", "00.00E0", "##0.##E0", "0.00E00", "#E0", "0E0", "##0.###E0")) { for (double d : new double[] {12345, 0.00123, 0, -99999, 1, 123456789, 0.5}) IO.print(new DecimalFormat(p).format(d) + " ");
+IO.println(p);
+}
+}
+static void b4() {
+IO.println(new DecimalFormat("#,##0.00").format(new BigDecimal("12345678901234567890.125")) + new DecimalFormat("0.0").format(new BigDecimal("0.25")) + new DecimalFormat("#,##0").format(new BigInteger("123456789012345678901")) + new DecimalFormat("0%").format(new BigDecimal("0.125")) + new DecimalFormat("000").format(7L) + new DecimalFormat("#,##0").format(Long.MIN_VALUE));
+
+}
+static void b5() {
+for (String p : List.of("0.00;-0.00", "0;(0)", "¤#,##0", "''0''", "'kg'0", "#,####", "0.", "#.", "00000", "#,###.00", "合計: #,##0円", "+#,##0;-#,##0", "#", "##.##", "0.0%", "‰0", "人口#,##0人(概算)")) { for (double d : new double[] {1234.565, -0.5, 0, 0.125, 1e6}) IO.print(new DecimalFormat(p).format(d) + " | ");
+IO.println(p);
+}
+}
+static void b6() {
+IO.println(new DecimalFormat("0.00").format(Double.NaN) + new DecimalFormat("0.00").format(Double.NEGATIVE_INFINITY) + new DecimalFormat("0.00").format(0.005) + new DecimalFormat("0.00").format(1.005) + new DecimalFormat("0.00").format(2.675f) + new DecimalFormat("0.0").format(-0.0) + new DecimalFormat().format(1234.56789));
+
+}
+static void b7() {
+DecimalFormat d = (DecimalFormat) NumberFormat.getInstance();
+IO.println(d.format(1234.5));
+NumberFormat c = NumberFormat.getCurrencyInstance(Locale.US);
+IO.println(c.format(1234.565) + c.format(-2));
+c.setMaximumFractionDigits(0);
+IO.println(c.format(12.5));
+NumberFormat p = NumberFormat.getPercentInstance();
+p.setMaximumFractionDigits(1);
+IO.println(p.format(0.12345));
+p.setMinimumFractionDigits(2);
+IO.println(p.format(0.5));
+Object o = 12;
+IO.println(p.format(o));
+d.setGroupingSize(4);
+d.setPositivePrefix("+");
+IO.println(d.format(12345678));
+NumberFormat q = NumberFormat.getInstance();
+q.setMinimumIntegerDigits(3);
+IO.println(q.format(5));
+IO.println(q.equals(NumberFormat.getInstance()) + "" + new DecimalFormat("0").equals(new DecimalFormat("0")) + d.getClass().getSimpleName());
+
+}
+static void b8() {
+try { new DecimalFormat("0.00.0");
+} catch (IllegalArgumentException e) { IO.println(e.getMessage());
+} try { new DecimalFormat("0").format("x");
+} catch (IllegalArgumentException e) { IO.println(e.getMessage());
+} try { DecimalFormat f = new DecimalFormat("0");
+f.setRoundingMode(RoundingMode.UNNECESSARY);
+f.format(1.5);
+} catch (ArithmeticException e) { IO.println(e.getMessage());
+} String s = null;
+try { new DecimalFormat(s);
+} catch (NullPointerException e) { IO.println("NPE");
+}
+}
+void main() {
+    b1();
+    b2();
+    b3();
+    b4();
+    b5();
+    b6();
+    b7();
+    b8();
+}
+"###,
+        expected_output: "2.23.0\n1.235\n1.00\n1234567.00\n1.0013UP\n0.3 -0.3 0.4 1.1 100.0 0.1 -0.1 1,234.6 0.0 \n0.2 -0.2 0.3 1.0 99.9 0.0 -0.0 1,234.5 0.0 \n0.3 -0.2 0.4 1.1 100.0 0.1 -0.0 1,234.6 0.0 \n0.2 -0.3 0.3 1.0 99.9 0.0 -0.1 1,234.5 0.0 \n0.3 -0.3 0.3 1.1 100.0 0.0 -0.0 1,234.6 0.0 \n0.2 -0.2 0.3 1.1 100.0 0.0 -0.0 1,234.6 0.0 \n0.2 -0.2 0.3 1.1 100.0 0.0 -0.0 1,234.6 0.0 \n1.235E4 1.23E-3 0E0 -1E5 1E0 1.235E8 5E-1 0.###E0\n12.35E3 12.30E-4 00.00E0 -10.00E4 10.00E-1 12.35E7 50.00E-2 00.00E0\n12.345E3 1.23E-3 0E0 -99.999E3 1E0 123.46E6 500E-3 ##0.##E0\n1.23E04 1.23E-03 0.00E00 -1.00E05 1.00E00 1.23E08 5.00E-01 0.00E00\n.1E5 .1E-2 E0 -.1E6 .1E1 .1E9 .5E0 #E0\n1E4 1E-3 0E0 -1E5 1E0 1E8 5E-1 0E0\n12.345E3 1.23E-3 0E0 -99.999E3 1E0 123.457E6 500E-3 ##0.###E0\n12,345,678,901,234,567,890.120.2123,456,789,012,345,678,90112%007-9,223,372,036,854,775,808\n1234.57 | -0.50 | 0.00 | 0.12 | 1000000.00 | 0.00;-0.00\n1235 | (0) | 0 | 0 | 1000000 | 0;(0)\n￥1,235 | -￥0 | ￥0 | ￥0 | ￥1,000,000 | ¤#,##0\n'1235' | -'0' | '0' | '0' | '1000000' | ''0''\nkg1235 | -kg0 | kg0 | kg0 | kg1000000 | 'kg'0\n1235 | -0 | 0 | 0 | 100,0000 | #,####\n1235. | -0. | 0. | 0. | 1000000. | 0.\n1235. | -0. | 0. | 0. | 1000000. | #.\n01235 | -00000 | 00000 | 00000 | 1000000 | 00000\n1,234.57 | -.50 | .00 | .12 | 1,000,000.00 | #,###.00\n合計: 1,235円 | -合計: 0円 | 合計: 0円 | 合計: 0円 | 合計: 1,000,000円 | 合計: #,##0円\n+1,235 | -0 | +0 | +0 | +1,000,000 | +#,##0;-#,##0\n1235 | -0 | 0 | 0 | 1000000 | #\n1234.57 | -0.5 | 0 | 0.12 | 1000000 | ##.##\n123456.5% | -50.0% | 0.0% | 12.5% | 100000000.0% | 0.0%\n‰1234565 | -‰500 | ‰0 | ‰125 | ‰1000000000 | ‰0\n人口1,235人(概算) | -人口0人(概算) | 人口0人(概算) | 人口0人(概算) | 人口1,000,000人(概算) | 人口#,##0人(概算)\nNaN-∞0.011.002.67-0.01,234.568\n1,234.5\n$1,234.57-$2.00\n$12\n12.3%\n50.00%\n1,200.00%\n+1234,5678\n005\nfalsetrueDecimalFormat\nMultiple decimal separators in pattern \"0.00.0\"\nCannot format given Object as a Number\nRounding needed with the rounding mode being set to RoundingMode.UNNECESSARY\nNPE\n",
+    },
+    PositiveCase {
+        name: "issue221_scanner_delimiter",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void b9() {
+Scanner sc = new Scanner("a,,b,c");
+sc.useDelimiter(",");
+while (sc.hasNext()) IO.println("[" + sc.next() + "]");
+Scanner t = new Scanner(",x, y ;z");
+t.useDelimiter("\\s*[,;]\\s*");
+while (t.hasNext()) IO.println("[" + t.next() + "]");
+Scanner u = new Scanner("10, 20, 30\n40, 50");
+u.useDelimiter(",\\s*|\\R");
+int sum = 0;
+while (u.hasNextInt()) sum += u.nextInt();
+IO.println(sum);
+Scanner v = new Scanner("k=v;k2=v2").useDelimiter("[=;]");
+IO.println(v.next() + v.next() + v.next());
+Scanner e = new Scanner("abc").useDelimiter("");
+while (e.hasNext()) IO.print(e.next() + ".");
+Scanner n = new Scanner("a,b\nc,d\n");
+n.useDelimiter(",");
+IO.println(n.next() + n.nextLine() + n.nextLine());
+
+}
+void main() {
+    b9();
+}
+"###,
+        expected_output: "[a]\n[]\n[b]\n[c]\n[x]\n[y]\n[z]\n150\nkvk2\na.b.c.a,bc,d\n",
+    },
+    PositiveCase {
+        name: "issue222_library_values",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void b10() {
+IO.println(Float.MIN_VALUE + " " + Double.MIN_VALUE + " " + 2e-45f + " " + 1e-323 + " " + 1.0E23 + " " + 2e-3f + " " + 1e10f + " " + 9e-324 + " " + 1e-5 + " " + 3e-44f + " " + 1.0e-44f);
+
+}
+static void b11() {
+IO.println(Character.isDigit('５') + "" + Character.isLetterOrDigit('５') + Character.isDigit('a') + Character.getNumericValue('５') + Character.digit('５', 10) + Character.digit('f', 16) + Character.digit('9', 8) + Character.toUpperCase('ß') + Character.toUpperCase('é') + Character.isLetterOrDigit('あ') + Character.isDigit('②') + Character.isLetterOrDigit('②'));
+
+}
+static void b12() {
+IO.println(String.format("%05d|%5.1f|%05.1f|%08.2f|%05d|%,08d|%s", null, Double.NaN, Double.NaN, -3.14159, -42, 12345, null));
+
+}
+static void b13() {
+BigInteger b = new BigInteger("123456789012345678901234567890");
+IO.println(b.intValue() + " " + b.longValue() + " " + b.negate().intValue() + " " + new BigInteger("2147483648").intValue() + " " + new BigInteger("-5").intValue());
+
+}
+static void b14() {
+Matcher m = Pattern.compile("(?=[A-Z])").matcher("aBcDe");
+int c = 0;
+while (m.find()) { c++;
+IO.print(m.start() + ",");
+if (c > 9) break;
+} IO.println("aBcDe".replaceAll("(?=[A-Z])", "-") + "a1b22".replaceAll("\\b", "|") + "line\n".replaceAll("$", "!") + "x\n".matches("x$"));
+IO.println(Arrays.toString("a1b2c3".split("(?<=\\d)(?=\\D)")) + Arrays.toString("".split("(?=x)")) + Arrays.toString("AbcDef".split("(?=\\p{Lu})")) + "abc".split("").length + Arrays.toString("a1b2".split("(?<=\\d)", -1)));
+
+}
+void main() {
+    b10();
+    b11();
+    b12();
+    b13();
+    b14();
+}
+"###,
+        expected_output: "1.4E-45 4.9E-324 1.4E-45 9.9E-324 1.0E23 0.002 1.0E10 9.9E-324 1.0E-5 2.9E-44 9.8E-45\ntruetruefalse5515-1ßÉtruefalsefalse\n null|  NaN|  NaN|-0003.14|-0042|0012,345|null\n1312754386 -4362896299872285998 -1312754386 -2147483648 -5\n1,3,a-Bc-De|a1b22|line!\n!false\n[a1, b2, c3][][Abc, Def]3[a1, b2, ]\n",
+    },
+    PositiveCase {
+        name: "issue223_semicolons",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+interface I { ;
+int f();
+;
+default int g() { return 1;
+};
+static int h() { return 2;
+};
+} enum E { A { int v() { return 1;
+};
+}, B { int v() { return 2;
+} };
+abstract int v();
+;
+} record R(int a) { R { };
+ int b() { return a;
+};
+static int c = 1;
+;
+} class C { ;
+;
+int x = 1;
+;
+{ x++;
+};
+static { };
+C() { };
+} void main() { IO.println(new C().x + new R(2).b() + R.c + E.A.v() + I.h());
+Runnable r = new Runnable() { public void run() { IO.println("r");
+};
+};
+r.run();
+};
+
+"###,
+        expected_output: "8\nr\n",
+    },
+    PositiveCase {
+        name: "issue223_for_parts",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void f3() {
+for (int i = 0, j = 5; i < j; i++, j--) IO.print(i + j);
+for (int i = 0; i < 2; IO.print("u"), i += 1);
+int k = 0;
+for (; k < 3; ++k) { } for (int i = 0; i < 1; new Object(), i++) { } IO.println(k);
+
+}
+void main() {
+    f3();
+}
+"###,
+        expected_output: "555uu3\n",
+    },
+    PositiveCase {
+        name: "issue230_regex",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void a1() {
+IO.println("a.b!c".replaceAll("\\p{Punct}", "_"));
+
+}
+static void a2() {
+IO.println("aBc1".replaceAll("\\p{Lu}", "_") + "aBc".replaceAll("\\p{Upper}", "_") + "a1".replaceAll("\\p{Alpha}|\\p{Digit}", "x"));
+
+}
+static void a3() {
+IO.println("abc".replaceAll("[a-z&&[^b]]", "_"));
+
+}
+static void a4() {
+IO.println("あいうabc漢字カタ".replaceAll("\\p{IsHiragana}", "_") + "漢字x".replaceAll("\\p{IsHan}", "_") + "カx".matches("\\p{InKatakana}x"));
+
+}
+static void a5() {
+IO.println("aaa".matches("a*+") + " " + "aaab".replaceAll("(?>a+)b", "x"));
+
+}
+static void a6() {
+IO.println(Arrays.toString("1234567".split("(?<=\\G.{3})")));
+
+}
+static void a7() {
+IO.println("a\nb".replaceAll("\\R", "/") + "a\tb c".replaceAll("\\h", "_"));
+
+}
+static void a8() {
+IO.println("a.b".matches("\\Qa.b\\E") + " " + "x+y".split(Pattern.quote("+")).length + Pattern.quote("a"));
+
+}
+static void a9() {
+IO.println("abc".replaceAll("\\Aa", "X").replaceAll("c\\z", "Y") + "\u3042".matches("\\u3042") + "A".matches("\\x41"));
+
+}
+static void a10() {
+IO.println("abc".replaceAll("[\\p{L}&&[^a]]", "_") + "a-b".replaceAll("[^\\p{Alnum}]", ""));
+
+}
+void main() {
+    a1();
+    a2();
+    a3();
+    a4();
+    a5();
+    a6();
+    a7();
+    a8();
+    a9();
+    a10();
+}
+"###,
+        expected_output: "a_b_c\na_c1a_cxx\n_b_\n___abc漢字カタ__xtrue\ntrue x\n[123, 456, 7]\na/ba_b_c\ntrue 2\\Qa\\E\nXbYtruetrue\na__ab\n",
+    },
+    PositiveCase {
+        name: "issue230_regex_text",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+static void b15() {
+String text = "Hello, World! It's a test-case. 「日本語」、です。";
+IO.println(text.replaceAll("\\p{Punct}", "") + text.replaceAll("[\\p{Punct}\\s]+", " ") + text.replaceAll("\\p{P}", "") + text.replaceAll("[^\\p{L}\\p{Nd}\\s]", "") + text.toLowerCase().split("[\\s\\p{Punct}]+").length + text.replaceAll("\\P{ASCII}", "") + text.replaceAll("[^\\p{IsAlphabetic}]", ""));
+
+}
+static void b16() {
+IO.println("a&b&&c".replaceAll("[&]", "+") + "x-y".replaceAll("[a\\-z]", "_") + "a^b".replaceAll("[\\^]", "") + "tab\tx".replaceAll("[\\t]", "T") + "az09".replaceAll("[a-c0-4&&[^b3]]", "_") + "hello".replaceAll("[^aeiou&&[a-z]]", "*") + "\\d".replaceAll("\\\\", "/") + "a\r\nb\nc".split("\\R").length + "aab".matches("a++b") + "aaa".matches("a++a") + "1.5".matches("\\d+\\.\\d+"));
+
+}
+void main() {
+    b15();
+    b16();
+}
+"###,
+        expected_output: "Hello World Its a testcase 「日本語」、です。Hello World It s a test case 「日本語」、です。Hello World Its a testcase 日本語ですHello World Its a testcase 日本語です8Hello, World! It's a test-case. HelloWorldItsatestcase日本語です\na+b++cx_yabtabTx_z_9*e**o/d3truefalsetrue\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -41838,6 +42507,123 @@ import java.util.*;
 class Main {
     public static void main(String[] args) {
         ZonedDateTime z = ZonedDateTime.now().plusDays("1");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue218_array_cast",
+        source: r#"
+class Main {
+    public static void main(String[] args) {
+        int[] a = {1};
+        Object[] o = (Object[]) a;
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue218_int_array_as_list",
+        source: r#"
+import java.util.*;
+
+class Main {
+    public static void main(String[] args) {
+        int[] a = {1};
+        List<Integer> list = Arrays.asList(a);
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue219_static_nested_type_param",
+        source: r#"
+class Main {
+    static class Box<T> {
+        static class Node {
+            T value;
+        }
+    }
+
+    public static void main(String[] args) {
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue219_generic_wrong_type",
+        source: r#"
+static class Stack<E> {
+    class Node {
+        E v;
+    }
+    Node head = new Node();
+}
+
+void main() {
+    Stack<String> s = new Stack<>();
+    int n = s.head.v;
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue217_inner_from_static",
+        source: r#"
+class S {
+    static final S INSTANCE = new S();
+}
+
+void main() {
+    IO.println(S.INSTANCE);
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue220_max_digits_string",
+        source: r#"
+import java.text.*;
+
+class Main {
+    public static void main(String[] args) {
+        NumberFormat f = new DecimalFormat("0.0");
+        f.setMaximumFractionDigits("3");
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue220_number_to_decimal",
+        source: r#"
+import java.text.*;
+
+class Main {
+    public static void main(String[] args) {
+        DecimalFormat f = NumberFormat.getInstance();
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue223_for_update_value",
+        source: r#"
+class Main {
+    public static void main(String[] args) {
+        for (int i = 0; i < 3; i + 1) {
+            System.out.println(i);
+        }
+    }
+}
+"#,
+    },
+    NegativeCase {
+        name: "issue223_for_init_value",
+        source: r#"
+class Main {
+    public static void main(String[] args) {
+        int i = 0;
+        for (i; i < 3; i++) {
+            System.out.println(i);
+        }
     }
 }
 "#,

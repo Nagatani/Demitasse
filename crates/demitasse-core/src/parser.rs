@@ -245,6 +245,11 @@ impl Parser {
         }
 
         while !self.is_eof() {
+            // `class A { };` のような、宣言の後ろの余分な `;`
+            if self.peek_kind() == &TokenKind::Semicolon {
+                self.advance();
+                continue;
+            }
             let start_pos = self.pos;
             let mods = self.consume_modifiers_and_annotations();
             let is_static = mods.is_static;
@@ -269,9 +274,11 @@ impl Parser {
 
             if self.peek_kind() == &TokenKind::KwClass {
                 let before_len = classes.len();
+                let class_name = top_level_types.last().map(|(name, _)| name.clone());
                 self.parse_class(is_abstract, is_final, mods.is_sealed, mods.is_non_sealed, &mut methods, &mut classes);
                 if mods.is_static {
-                    if let Some(c) = classes.get_mut(before_len) {
+                    // 中のクラスは、外側のクラスより先に並んでいる
+                    if let Some(c) = classes[before_len..].iter_mut().find(|c| Some(&c.name) == class_name.as_ref()) {
                         c.is_static_nested = true;
                     }
                 }
@@ -638,6 +645,14 @@ impl Parser {
         }
     }
 
+    /// 本体の `}` まで来ていなければ `true`。メンバーの間の余分な `;` は読み飛ばす
+    fn has_more_members(&mut self) -> bool {
+        while self.peek_kind() == &TokenKind::Semicolon {
+            self.advance();
+        }
+        !self.is_eof() && self.peek_kind() != &TokenKind::RBrace
+    }
+
     fn parse_record(&mut self) -> Option<ClassDecl> {
         self.in_class_scope(Self::parse_record_decl)
     }
@@ -777,7 +792,7 @@ impl Parser {
         }
         let mut compact_ctor_prefix: Vec<Stmt> = Vec::new();
         let mut extra_ctors: Vec<ConstructorDecl> = Vec::new();
-        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+        while self.has_more_members() {
             let start_pos = self.pos;
             let mods = self.consume_modifiers_and_annotations();
             let is_static = mods.is_static;
@@ -1063,7 +1078,7 @@ impl Parser {
 
         let mut fields = Vec::new();
         let mut methods = Vec::new();
-        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+        while self.has_more_members() {
             let start_pos = self.pos;
             let mods = self.consume_modifiers_and_annotations();
             let is_static = mods.is_static;
@@ -1074,6 +1089,8 @@ impl Parser {
                 for nc in &mut classes[before_len..] {
                     if nc.enclosing_class.is_none() {
                         nc.enclosing_class = Some(iface_name.clone());
+                        // インターフェースの中のクラスは、書かなくても static
+                        nc.is_static_nested = true;
                     }
                 }
             } else if self.peek_kind() == &TokenKind::KwInterface {
@@ -1310,7 +1327,7 @@ impl Parser {
         let mut private_fields = Vec::new();
         let mut static_inits = Vec::new();
         let mut methods = Vec::new();
-        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+        while self.has_more_members() {
             let start_pos = self.pos;
             let mods = self.consume_modifiers_and_annotations();
             let is_static = mods.is_static;
@@ -1906,7 +1923,7 @@ impl Parser {
         let first_local = self.anon_classes.len();
         let first_nested = classes.len();
 
-        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+        while self.has_more_members() {
             let start_pos = self.pos;
             let mods = self.consume_modifiers_and_annotations();
             let is_static = mods.is_static;
@@ -1940,7 +1957,11 @@ impl Parser {
                 }
                 // 内部クラスの中の内部クラスも `classes` に入っているので、名前で選ぶ
                 let inner = classes[before_len..].iter_mut().find(|c| c.name == inner_name);
-                if let Some(inner_cls) = inner.filter(|_| !is_static) {
+                if let Some(inner_cls) = inner {
+                    if is_static {
+                        inner_cls.is_static_nested = true;
+                        continue;
+                    }
                     let span = inner_cls.span;
                     inner_cls.fields.push(FieldDecl {
                         is_static: false,
@@ -4991,7 +5012,7 @@ impl Parser {
         self.expect(&TokenKind::LBrace, "'{'");
         let mut fields = Vec::new();
         let mut methods = Vec::new();
-        while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
+        while self.has_more_members() {
             let start_pos = self.pos;
             let mods = self.consume_modifiers_and_annotations();
             if self.peek_kind() == &TokenKind::Lt || self.is_type_start() {

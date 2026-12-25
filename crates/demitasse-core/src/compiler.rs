@@ -108,6 +108,7 @@ impl Compiler {
             functions,
             classes: program.classes.clone(),
             global_count: program.global_count,
+            primitive_globals: program.primitive_globals.clone(),
             global_owner_class: program.global_owner_class.clone(),
             init_function: program.init_function,
             entry_function: program.entry_function,
@@ -984,6 +985,10 @@ impl Compiler {
                 self.compile_expr(rows);
                 self.compile_expr(cols);
                 self.emit(OpCode::NewArray2D(*elem), line);
+            }
+            TypedExprKind::TagArray { array, array_type } => {
+                self.compile_expr(array);
+                self.emit(OpCode::TagArray(*array_type), line);
             }
             TypedExprKind::BuildArray(elements) => {
                 for el in elements {

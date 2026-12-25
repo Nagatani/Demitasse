@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use demitasse_core::bytecode::{
+use demitasse_core::bytecode::{ArrayBase, ArrayType, 
     BuiltinId, BytecodeProgram, Constant, OpCode, TypeTag, NO_DEFAULT_METHOD,
 };
 use demitasse_core::diagnostic::Diagnostic;
@@ -232,11 +232,15 @@ impl Vm {
             })
             .collect();
         let class_count = program.classes.len();
+        let mut globals = vec![Value::Null; global_count];
+        for &(slot, elem) in &program.primitive_globals {
+            globals[slot as usize] = default_value_for(elem);
+        }
         Self {
             program: Rc::new(program),
             config,
             stack: Vec::with_capacity(64),
-            globals: vec![Value::Null; global_count],
+            globals,
             frames,
             free_locals: Vec::with_capacity(16),
             handlers: Vec::new(),
@@ -2222,6 +2226,11 @@ impl Vm {
                 let start = self.stack.len().saturating_sub(count);
                 let elems: Vec<Value> = self.stack.drain(start..).collect();
                 self.stack.push(Value::new_array(elems));
+            }
+            OpCode::TagArray(array_type) => {
+                if let Some(Value::Array(array)) = self.stack.last() {
+                    array.tag(array_type);
+                }
             }
             OpCode::BuildList(count) => {
                 let count = count as usize;
@@ -5079,7 +5088,7 @@ impl Vm {
         }
         if name == "Array::clone" {
             return match args.first() {
-                Some(Value::Array(rc)) => Ok(Value::new_array(rc.borrow().clone())),
+                Some(Value::Array(rc)) => Ok(Value::array_like(rc, rc.borrow().clone())),
                 Some(v) => Ok(v.clone()),
                 None => Ok(Value::Null),
             };
@@ -5116,6 +5125,9 @@ impl Vm {
             return res;
         }
         if let Some(res) = crate::stdlib_io::dispatch_io(self, name, args, line) {
+            return res;
+        }
+        if let Some(res) = crate::stdlib_number_format::dispatch(self, name, args, line) {
             return res;
         }
         if let Some(res) = crate::stdlib_text_time::dispatch_text_time(self, name, args, line) {
@@ -5858,6 +5870,64 @@ impl Vm {
         }
     }
 
+    /// 配列 `array` を、`wanted` の型の配列として扱えるか
+    fn array_matches(&self, array: &crate::value::Fields, wanted: ArrayType) -> bool {
+        use ArrayBase as B;
+        let is_letter = |wanted: B, letters: &[u8]| matches!(wanted, B::Primitive(l) | B::Boxed(l) if letters.contains(&l));
+        let Some(actual) = array.array_type() else {
+            // 作ったときの型が分からない配列は、中身で見分ける
+            let first = array.borrow().first().cloned();
+            return match first {
+                None | Some(Value::Null) => true,
+                Some(Value::Array(inner)) if wanted.dims > 1 => {
+                    self.array_matches(&inner, ArrayType { dims: wanted.dims - 1, ..wanted })
+                }
+                Some(Value::Array(_)) => matches!(wanted.base, B::Object | B::Other),
+                Some(_) if wanted.dims > 1 => false,
+                Some(Value::Int(_)) => is_letter(wanted.base, b"IBS"),
+                Some(Value::Long(_)) => is_letter(wanted.base, b"J"),
+                Some(Value::Float(_)) => is_letter(wanted.base, b"F"),
+                Some(Value::Double(_)) => is_letter(wanted.base, b"D"),
+                Some(Value::Char(_)) => is_letter(wanted.base, b"C"),
+                Some(Value::Bool(_)) => is_letter(wanted.base, b"Z"),
+                Some(Value::Str(_)) => matches!(wanted.base, B::String | B::Object | B::Other),
+                Some(_) => !matches!(wanted.base, B::Primitive(_) | B::Boxed(_) | B::String),
+            };
+        };
+        if wanted.dims != actual.dims {
+            return wanted.dims < actual.dims && matches!(wanted.base, B::Object | B::Other);
+        }
+        match (wanted.base, actual.base) {
+            (wanted, actual) if wanted == actual => true,
+            (B::Primitive(_), _) | (_, B::Primitive(_)) => false,
+            (B::Object | B::Other, _) => true,
+            (B::Class(wanted), B::Class(actual)) => self.is_subclass_of(actual, wanted),
+            (B::Exception(wanted), B::Exception(actual)) => {
+                let name = |i: u8| exceptions::BUILTIN_EXCEPTIONS[i as usize].name;
+                exceptions::is_subtype(name(actual), name(wanted))
+            }
+            _ => false,
+        }
+    }
+
+    fn is_subclass_of(&self, class_id: u16, target: u16) -> bool {
+        let mut stack = vec![class_id];
+        let mut visited = Vec::new();
+        while let Some(c) = stack.pop() {
+            if c == target {
+                return true;
+            }
+            if visited.contains(&c) || visited.len() > 64 {
+                continue;
+            }
+            visited.push(c);
+            if let Some(meta) = self.program.classes.get(c as usize) {
+                stack.extend(meta.parent.iter().chain(&meta.interfaces));
+            }
+        }
+        false
+    }
+
     fn value_matches_tag(&self, val: &Value, tag: TypeTag, allow_null: bool) -> bool {
         if matches!(val, Value::Null) {
             return allow_null;
@@ -5894,7 +5964,11 @@ impl Vm {
             TypeTag::Double => matches!(val, Value::Double(_)),
             TypeTag::Char => matches!(val, Value::Char(_)),
             TypeTag::Boolean => matches!(val, Value::Bool(_)),
-            TypeTag::Array => matches!(val, Value::Array(_)),
+            TypeTag::Array(wanted) => match (val, wanted) {
+                (Value::Array(array), Some(wanted)) => self.array_matches(array, wanted),
+                (Value::Array(_), None) => true,
+                _ => false,
+            },
             TypeTag::List => matches!(val, Value::List(_)),
             TypeTag::Collection => matches!(
                 val,
@@ -5904,31 +5978,12 @@ impl Vm {
             TypeTag::Map => matches!(val, Value::Map(_)),
             TypeTag::Optional => matches!(val, Value::Optional(_)),
             TypeTag::Class(target_cid) => match val {
-                Value::Object { class_id, .. } => {
-                    let mut stack = vec![*class_id];
-                    let mut visited = Vec::new();
-                    while let Some(c) = stack.pop() {
-                        if c == target_cid {
-                            return true;
-                        }
-                        if visited.contains(&c) || visited.len() > 64 {
-                            continue;
-                        }
-                        visited.push(c);
-                        if let Some(meta) = self.program.classes.get(c as usize) {
-                            if let Some(p) = meta.parent {
-                                stack.push(p);
-                            }
-                            for &iid in &meta.interfaces {
-                                stack.push(iid);
-                            }
-                        }
-                    }
-                    false
-                }
+                Value::Object { class_id, .. } => self.is_subclass_of(*class_id, target_cid),
                 _ => false,
             },
             TypeTag::Exception(idx) => self.is_throwable_of(val, exceptions::BUILTIN_EXCEPTIONS[idx as usize].name),
+            // `DecimalFormat` は `NumberFormat` でもある
+            TypeTag::Builtin(BuiltinClass::NumberFormat) => matches!(val, Value::Native(crate::value::NativeValue::NumberFormat(_))),
             TypeTag::Builtin(bc) => matches!(val, Value::Native(n) if n.builtin_class() == bc),
         }
     }
@@ -5975,7 +6030,11 @@ impl Vm {
                 m if m.concurrent => "ConcurrentHashMap",
                 _ => "HashMap",
             }),
-            Value::Array(_) => {
+            Value::Array(array) => {
+                if let Some(ArrayType { base: ArrayBase::Class(cid), dims }) = array.array_type() {
+                    let name = self.program.classes.get(cid as usize).map_or("Object", |c| c.jvm_name.as_str());
+                    return format!("{}L{name};", "[".repeat(usize::from(dims)));
+                }
                 let shown = val.to_java_string();
                 shown.split('@').next().unwrap_or("[Ljava.lang.Object;").to_string()
             }
@@ -6018,7 +6077,14 @@ impl Vm {
             TypeTag::Class(cid) => self.program.classes[cid as usize].jvm_name.clone(),
             TypeTag::Exception(i) => self.format_exception_fqn(exceptions::BUILTIN_EXCEPTIONS[i as usize].name),
             TypeTag::Builtin(bc) => qualified_name(bc.display_name()),
-            TypeTag::Array => return format!("class {from} cannot be cast to an array class"),
+            TypeTag::Array(None) => return format!("class {from} cannot be cast to an array class"),
+            TypeTag::Array(Some(wanted)) => {
+                let array = Value::new_array(Vec::new());
+                if let Value::Array(rc) = &array {
+                    rc.tag(wanted);
+                }
+                self.class_name_of(&array)
+            }
             TypeTag::String => qualified_name("String"),
             TypeTag::Int => qualified_name("Integer"),
             TypeTag::Long => qualified_name("Long"),
@@ -7470,6 +7536,9 @@ where
         if let Some(w) = width {
             let char_len = raw.chars().count();
             if char_len < w {
+                // null や NaN は、`%05d` でも空白で埋める
+                let is_number = raw.chars().any(|c| c.is_ascii_digit()) && !matches!(val, Value::Null);
+                let zero_pad = zero_pad && is_number;
                 let pad_char = if zero_pad && !left_align { '0' } else { ' ' };
                 let pad: String = std::iter::repeat(pad_char).take(w - char_len).collect();
                 if left_align {

@@ -169,7 +169,8 @@ pub enum TypeTag {
     Builtin(BuiltinClass),
     /// 組み込み例外（`exceptions::BUILTIN_EXCEPTIONS` での位置）
     Exception(u8),
-    Array,
+    /// 配列。要素の型が分からなければ `None`
+    Array(Option<ArrayType>),
     List,
     Collection,
     Set,
@@ -179,6 +180,27 @@ pub enum TypeTag {
     Number,
     Comparable,
     CharSequence,
+}
+
+/// 配列の型。`int[][]` なら、`int` と 2
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArrayType {
+    pub base: ArrayBase,
+    pub dims: u8,
+}
+
+/// 配列の要素の型。基本型とラッパー型は、JVM の1文字の名前（`I` など）で表す
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayBase {
+    Primitive(u8),
+    Boxed(u8),
+    String,
+    Object,
+    Class(u16),
+    Exception(u8),
+    Builtin(BuiltinClass),
+    /// `List` など、区別しない参照型
+    Other,
 }
 
 /// スタックマシン VM 命令セット
@@ -321,6 +343,8 @@ pub enum OpCode {
     NewArray(ElemType),
     NewArray2D(ElemType),
     BuildArray(u16),
+    /// スタックの先頭の配列に、作ったときの型を覚えさせる
+    TagArray(ArrayType),
     BuildList(u16),
     BuildSet(u16),
     BuildMap(u16),
@@ -424,6 +448,7 @@ pub struct BytecodeProgram {
     pub functions: Vec<FunctionChunk>,
     pub classes: Vec<ClassMeta>,
     pub global_count: u16,
+    pub primitive_globals: Vec<(u16, ElemType)>,
     pub global_owner_class: Vec<Option<u16>>,
     pub init_function: Option<u16>,
     pub entry_function: u16,

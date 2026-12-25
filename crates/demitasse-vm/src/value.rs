@@ -1,3 +1,4 @@
+use demitasse_core::bytecode::{ArrayBase, ArrayType};
 use demitasse_core::types::BuiltinClass;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -42,7 +43,11 @@ pub enum Value {
 /// 自作の連結リストや木のように長くつながったオブジェクトや、深い入れ子のリストを片付けるときに、
 /// Rust のスタックがあふれないように、つながった先は順番待ちに入れて1つずつ片付ける
 #[derive(Debug, Default)]
-pub struct Fields(RefCell<Vec<Value>>);
+pub struct Fields {
+    values: RefCell<Vec<Value>>,
+    /// 配列を作ったときの型。分からなければ `None`
+    array_type: Cell<Option<ArrayType>>,
+}
 
 thread_local! {
     /// 片付けの途中なら、順番待ちのフィールド
@@ -51,7 +56,27 @@ thread_local! {
 
 impl Fields {
     pub fn new(values: Vec<Value>) -> Self {
-        Self(RefCell::new(values))
+        Self { values: RefCell::new(values), array_type: Cell::new(None) }
+    }
+
+    pub(crate) fn array_type(&self) -> Option<ArrayType> {
+        self.array_type.get()
+    }
+
+    /// 配列の型を覚える。すでに分かっていれば変えない
+    pub(crate) fn tag(&self, array_type: ArrayType) {
+        if self.array_type.get().is_some() {
+            return;
+        }
+        self.array_type.set(Some(array_type));
+        if array_type.dims > 1 {
+            let inner = ArrayType { dims: array_type.dims - 1, ..array_type };
+            for value in self.values.borrow().iter() {
+                if let Value::Array(row) = value {
+                    row.tag(inner);
+                }
+            }
+        }
     }
 }
 
@@ -59,14 +84,14 @@ impl std::ops::Deref for Fields {
     type Target = RefCell<Vec<Value>>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.values
     }
 }
 
 impl Drop for Fields {
     fn drop(&mut self) {
-        if !self.0.get_mut().iter().all(is_flat) {
-            release(std::mem::take(self.0.get_mut()));
+        if !self.values.get_mut().iter().all(is_flat) {
+            release(std::mem::take(self.values.get_mut()));
         }
     }
 }
@@ -416,9 +441,8 @@ pub enum NativeValue {
     ByteArrayInputStream(Rc<RefCell<ByteInState>>),
     ByteArrayOutputStream(Rc<RefCell<Vec<u8>>>),
     Charset(String),
-    DecimalFormat(String),
     /// 種類と地域
-    NumberFormat(String, String),
+    NumberFormat(Rc<RefCell<crate::stdlib_number_format::NumberFormatState>>),
     Year(i32),
     YearMonth { year: i32, month: u8 },
     MonthDay { month: u8, day: u8 },
@@ -485,8 +509,7 @@ impl NativeValue {
             NativeValue::ByteArrayInputStream(_) => BuiltinClass::ByteArrayInputStream,
             NativeValue::ByteArrayOutputStream(_) => BuiltinClass::ByteArrayOutputStream,
             NativeValue::Charset(_) => BuiltinClass::Charset,
-            NativeValue::DecimalFormat(_) => BuiltinClass::DecimalFormat,
-            NativeValue::NumberFormat(..) => BuiltinClass::NumberFormat,
+            NativeValue::NumberFormat(_) => BuiltinClass::DecimalFormat,
             NativeValue::Year(_) => BuiltinClass::Year,
             NativeValue::YearMonth { .. } => BuiltinClass::YearMonth,
             NativeValue::MonthDay { .. } => BuiltinClass::MonthDay,
@@ -603,8 +626,7 @@ impl NativeValue {
             NativeValue::ByteArrayInputStream(_) => "java.io.ByteArrayInputStream".to_string(),
             NativeValue::ByteArrayOutputStream(rc) => String::from_utf8_lossy(&rc.borrow()).into_owned(),
             NativeValue::Charset(s) => s.clone(),
-            NativeValue::DecimalFormat(p) => format!("DecimalFormat({})", p),
-            NativeValue::NumberFormat(kind, _) => format!("NumberFormat({kind})"),
+            NativeValue::NumberFormat(rc) => format!("java.text.DecimalFormat@{:x}", identity_hash(rc)),
             NativeValue::Year(y) => format!("{:04}", y),
             NativeValue::YearMonth { year, month } => format!("{:04}-{:02}", year, month),
             NativeValue::MonthDay { month, day } => format!("--{:02}-{:02}", month, day),
@@ -680,6 +702,7 @@ impl NativeValue {
             ) => p1 == p2 && f1 == f2,
             (NativeValue::Matcher(a), NativeValue::Matcher(b)) => Rc::ptr_eq(a, b),
             (NativeValue::Scanner(a), NativeValue::Scanner(b)) => Rc::ptr_eq(a, b),
+            (NativeValue::NumberFormat(a), NativeValue::NumberFormat(b)) => *a.borrow() == *b.borrow(),
             (NativeValue::MapEntry(a), NativeValue::MapEntry(b)) => {
                 a.key.equals(&b.key) && a.value().equals(&b.value())
             }
@@ -911,6 +934,13 @@ impl Value {
         Value::Array(Rc::new(Fields::new(elems)))
     }
 
+    /// `source` と同じ型の配列
+    pub(crate) fn array_like(source: &Fields, elems: Vec<Value>) -> Self {
+        let array = Fields::new(elems);
+        array.array_type.set(source.array_type());
+        Value::Array(Rc::new(array))
+    }
+
     pub fn new_list(elems: Vec<Value>) -> Self {
         Value::List(Rc::new(Fields::new(elems)))
     }
@@ -945,17 +975,7 @@ impl Value {
             Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Value::Str(s) => (**s).clone(),
             Value::Array(rc) => {
-                let prefix = match rc.borrow().first() {
-                    Some(Value::Int(_)) => "[I",
-                    Some(Value::Long(_)) => "[J",
-                    Some(Value::Double(_)) => "[D",
-                    Some(Value::Float(_)) => "[F",
-                    Some(Value::Bool(_)) => "[Z",
-                    Some(Value::Char(_)) => "[C",
-                    Some(Value::Str(_)) => "[Ljava.lang.String;",
-                    Some(Value::Array(_)) => "[[",
-                    _ => "[Ljava.lang.Object;",
-                };
+                let prefix = array_class_name(rc);
                 format!("{}@{:x}", prefix, identity_hash(rc))
             }
             Value::List(rc) => {
@@ -1149,6 +1169,61 @@ pub fn identity_hash<T: ?Sized>(rc: &Rc<T>) -> i32 {
     ((Rc::as_ptr(rc) as *const () as usize >> 3) & 0x7fff_ffff) as i32
 }
 
+/// 最も短い表記が1桁なら、JDK は2桁までのうち、元の値に最も近いものを使う（`1.4E-45`）
+fn scientific<T: std::fmt::LowerExp + std::str::FromStr + PartialEq>(value: T) -> String {
+    let shortest = format!("{value:e}");
+    let two_digits = format!("{value:.1e}");
+    match two_digits.parse::<T>() {
+        Ok(parsed) if !shortest.contains('.') && !two_digits.contains(".0e") && parsed == value => two_digits,
+        _ => shortest,
+    }
+}
+
+/// `[I` や `[Ljava.lang.String;` など、`getClass().getName()` の形の配列の型
+fn array_class_name(array: &Fields) -> String {
+    let object = |name: &str| format!("Ljava.lang.{name};");
+    if let Some(ArrayType { base, dims }) = array.array_type() {
+        let elem = match base {
+            ArrayBase::Primitive(letter) => char::from(letter).to_string(),
+            ArrayBase::Boxed(letter) => object(match letter {
+                b'I' => "Integer",
+                b'J' => "Long",
+                b'F' => "Float",
+                b'D' => "Double",
+                b'C' => "Character",
+                b'Z' => "Boolean",
+                b'B' => "Byte",
+                _ => "Short",
+            }),
+            ArrayBase::String => object("String"),
+            _ => object("Object"),
+        };
+        return "[".repeat(usize::from(dims)) + &elem;
+    }
+    let elem = match array.borrow().first() {
+        Some(Value::Int(_)) => "I".to_string(),
+        Some(Value::Long(_)) => "J".to_string(),
+        Some(Value::Double(_)) => "D".to_string(),
+        Some(Value::Float(_)) => "F".to_string(),
+        Some(Value::Bool(_)) => "Z".to_string(),
+        Some(Value::Char(_)) => "C".to_string(),
+        Some(Value::Str(_)) => object("String"),
+        Some(Value::Array(inner)) => array_class_name(inner),
+        _ => object("Object"),
+    };
+    format!("[{elem}")
+}
+
+/// 全角数字なども含めた、10進数の数字の値
+pub(crate) fn decimal_digit(c: char) -> Option<u32> {
+    // 各文字体系の `0` の文字コード
+    const ZEROS: [u32; 24] = [
+        0x30, 0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66, 0xDE6, 0xE50, 0xED0,
+        0xF20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0xA620, 0xFF10,
+    ];
+    ZEROS.iter().find_map(|zero| (c as u32).checked_sub(*zero).filter(|d| *d < 10))
+}
+
 fn format_java_float(f: f32) -> String {
     if f.is_nan() {
         return "NaN".to_string();
@@ -1169,7 +1244,7 @@ fn format_java_float(f: f32) -> String {
     }
     let neg = f.is_sign_negative();
     let abs = f.abs();
-    let sci = format!("{:e}", abs);
+    let sci = scientific(abs);
     let (mantissa, exp_str) = match sci.split_once('e') {
         Some(pair) => pair,
         None => return format!("{}", f),
@@ -1246,7 +1321,7 @@ fn format_java_double(d: f64) -> String {
             "4.9E-324".to_string()
         };
     }
-    let sci = format!("{:e}", abs);
+    let sci = scientific(abs);
     let (mantissa, exp_str) = match sci.split_once('e') {
         Some(pair) => pair,
         None => return format!("{}", d),
