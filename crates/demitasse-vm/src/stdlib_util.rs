@@ -2368,7 +2368,7 @@ pub(crate) fn dispatch_util(
             let seed = args.first().and_then(|v| v.as_long()).unwrap_or_else(|| vm.next_random_u64() as i64);
             Some(Ok(Value::Native(NativeValue::Random(Rc::new(RefCell::new(JavaRandom::new(seed)))))))
         }
-        _ if name.starts_with("Random::") => {
+        _ if name.starts_with("Random::") && name != "Random::nextBytes" => {
             let Some(Value::Native(NativeValue::Random(rc))) = args.first() else {
                 return Some(Ok(Value::Null));
             };

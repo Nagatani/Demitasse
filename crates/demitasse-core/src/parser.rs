@@ -4265,8 +4265,8 @@ impl Parser {
                         let end_span = self.prev_span();
                         let span = expr.span.merge(end_span);
                         let empty_type = match (&expr.kind, explicit_type) {
-                            (ExprKind::Ident(owner), Some(type_args)) if args.is_empty() => {
-                                empty_collection_type(owner, &member).map(|t| TypeAnn::Parameterized(Box::new(t), type_args))
+                            (ExprKind::Ident(owner), Some(type_args)) => {
+                                explicit_result_type(owner, &member).map(|t| TypeAnn::Parameterized(Box::new(t), type_args))
                             }
                             _ => None,
                         };
@@ -5654,9 +5654,7 @@ impl Parser {
                 break;
             }
         }
-        if self.peek_kind() == &TokenKind::Gt {
-            self.advance();
-        }
+        self.expect(&TokenKind::Gt, "'>'");
         params
     }
 
@@ -5764,6 +5762,8 @@ impl Parser {
                         break;
                     }
                 }
+            } else {
+                self.error("'<>' は new の後にだけ書けます。変数の型には List<String> のように中身の型を書いてください", self.current_span());
             }
             self.expect(&TokenKind::Gt, "'>'");
         }
@@ -6297,13 +6297,13 @@ fn strip_annotations(tokens: Vec<Token>) -> (Vec<Token>, Vec<Diagnostic>) {
 }
 
 /// 空のコレクションを作る呼び出しの、結果の型
-fn empty_collection_type(owner: &str, method: &str) -> Option<TypeAnn> {
+fn explicit_result_type(owner: &str, method: &str) -> Option<TypeAnn> {
     Some(match (owner, method) {
-        ("Optional", "empty") => TypeAnn::Optional,
-        ("Stream", "empty" | "of") => TypeAnn::Stream,
-        ("List", "of") | ("Collections", "emptyList") => TypeAnn::List,
-        ("Set", "of") | ("Collections", "emptySet") => TypeAnn::Set,
-        ("Map", "of") | ("Collections", "emptyMap") => TypeAnn::Map,
+        ("Optional", "empty" | "of" | "ofNullable") => TypeAnn::Optional,
+        ("Stream", "empty" | "of" | "ofNullable" | "iterate" | "generate") => TypeAnn::Stream,
+        ("List", "of" | "copyOf") | ("Arrays", "asList") | ("Collections", "emptyList" | "singletonList") => TypeAnn::List,
+        ("Set", "of" | "copyOf") | ("Collections", "emptySet" | "singleton") => TypeAnn::Set,
+        ("Map", "of" | "copyOf" | "ofEntries") | ("Collections", "emptyMap" | "singletonMap") => TypeAnn::Map,
         _ => return None,
     })
 }
@@ -6324,7 +6324,7 @@ fn collect_method_ref_target(expr: &Expr, out: &mut Vec<String>) -> bool {
     true
 }
 
-fn stdlib_package_for(name: &str) -> Option<&'static str> {
+pub(crate) fn stdlib_package_for(name: &str) -> Option<&'static str> {
     match name {
         "Scanner"
         | "List"
@@ -6413,7 +6413,7 @@ fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "UncheckedIOException" => Some("java.io"),
         "ConcurrentHashMap" | "ConcurrentMap" | "Callable" => Some("java.util.concurrent"),
         "MathContext" => Some("java.math"),
-        "TemporalAdjuster" | "TemporalAdjusters" | "ChronoUnit" | "UnsupportedTemporalTypeException" => Some("java.time.temporal"),
+        "TemporalAdjuster" | "TemporalAdjusters" | "ChronoUnit" | "ChronoField" | "UnsupportedTemporalTypeException" => Some("java.time.temporal"),
         "ZoneRulesException" => Some("java.time.zone"),
         "AtomicInteger" | "AtomicLong" | "AtomicBoolean" => Some("java.util.concurrent.atomic"),
         "StandardCharsets" | "Charset" => Some("java.nio.charset"),

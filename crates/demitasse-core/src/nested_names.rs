@@ -4,6 +4,7 @@
 //! 内側の型の名前を `Node#$List` のように書き換える。名前が重ならないプログラムでは、何もしない。
 
 use crate::lexer::{Token, TokenKind};
+use crate::span::Span;
 use std::collections::{HashMap, HashSet};
 
 /// 一番外側の型からたどった名前（`Outer.Inner` なら `["Outer", "Inner"]`）
@@ -11,8 +12,16 @@ type Path = Vec<String>;
 
 enum Block {
     Type(Path),
-    /// メソッドの本体など。中で宣言された型の名前を持つ
-    Code(HashSet<String>),
+    Code(Code),
+}
+
+/// メソッドや匿名クラスの本体など
+#[derive(Default)]
+struct Code {
+    /// 中で宣言された型の名前
+    locals: HashSet<String>,
+    /// 匿名クラスやローカルクラスの親。そのメンバーの型は、外側の名前なしで使える
+    parents: Vec<Path>,
 }
 
 #[derive(Default)]
@@ -61,6 +70,53 @@ impl NestedNames {
         }
     }
 
+    /// `Outer.Inner` と書くべきところに、外側の名前なしで書いた `Inner`
+    pub(crate) fn unqualified(&self, tokens: &[Token]) -> Vec<(String, Span)> {
+        let mut inner: HashMap<&str, &Path> = HashMap::new();
+        for path in self.types.keys().filter(|p| p.len() > 1) {
+            let shortest = inner.entry(&path[path.len() - 1]).or_insert(path);
+            if path.len() < shortest.len() || (path.len() == shortest.len() && path < *shortest) {
+                *shortest = path;
+            }
+        }
+        // 1文字の名前は型パラメータのことが多く、標準ライブラリにもある名前はそちらを指すことがある
+        inner.retain(|name, _| name.chars().count() > 1 && crate::parser::stdlib_package_for(name).is_none());
+        if inner.is_empty() {
+            return Vec::new();
+        }
+        for name in type_params(tokens) {
+            inner.remove(name);
+        }
+        let imports = tokens.split(|t| t.kind == TokenKind::Semicolon);
+        let mut imported = HashSet::new();
+        for statement in imports.filter(|s| s.iter().any(|t| t.kind == TokenKind::KwImport)) {
+            match statement.last().map(|t| &t.kind) {
+                Some(TokenKind::Ident(name)) => imported.insert(name.as_str()),
+                // `import static app.Outer.*;` では、どの型が使えるようになるのか調べない
+                _ if statement.iter().any(|t| matches!(&t.kind, TokenKind::Ident(n) if self.types.contains_key(&vec![n.clone()]))) => {
+                    return Vec::new();
+                }
+                _ => false,
+            };
+        }
+        let mut found = Vec::new();
+        walk(tokens, |i, stack| {
+            let Some((name, path)) = ident(tokens, i).and_then(|n| inner.get_key_value(n)) else { return };
+            let follows = |kind: TokenKind| i > 0 && tokens[i - 1].kind == kind;
+            let is_type = ident(tokens, i + 1).is_some() || follows(TokenKind::KwNew);
+            let is_nested_new = follows(TokenKind::KwNew) && i > 1 && tokens[i - 2].kind == TokenKind::Dot;
+            let is_local = stack.iter().any(|b| matches!(b, Block::Code(code) if code.locals.contains(*name)));
+            if !is_type || is_nested_new || follows(TokenKind::Dot) || is_local || imported.contains(name) {
+                return;
+            }
+            if self.resolve(tokens, name, stack).is_none() {
+                let message = format!("型 '{name}' はここからは見えません。'{}' のように、外側の名前を付けてください", path.join("."));
+                found.push((message, tokens[i].span));
+            }
+        });
+        found
+    }
+
     /// `i` 番目の名前が指す型
     fn resolve_at(&self, tokens: &[Token], i: usize, stack: &[Block]) -> Option<Path> {
         let name = ident(tokens, i)?;
@@ -89,10 +145,19 @@ impl NestedNames {
 
     /// 修飾なしの名前が指す型
     fn resolve(&self, tokens: &[Token], name: &str, stack: &[Block]) -> Option<Path> {
-        for block in stack.iter().rev() {
+        for (depth, block) in stack.iter().enumerate().rev() {
             match block {
-                Block::Code(locals) if locals.contains(name) => return None,
-                Block::Code(_) => {}
+                Block::Code(code) if code.locals.contains(name) => return None,
+                Block::Code(code) => {
+                    let found = code.parents.iter().find_map(|parent| {
+                        let first = self.resolve(tokens, parent.first()?, &stack[..depth])?;
+                        let parent = parent[1..].iter().try_fold(first, |outer, n| self.member(&outer, n))?;
+                        self.member(&parent, name)
+                    });
+                    if found.is_some() {
+                        return found;
+                    }
+                }
                 Block::Type(path) if path.last().is_some_and(|n| n == name) => return Some(path.clone()),
                 Block::Type(path) => {
                     if let Some(found) = self.member(path, name) {
@@ -260,23 +325,89 @@ fn supertypes(header: &[Token]) -> Vec<Path> {
 fn walk(tokens: &[Token], mut visit: impl FnMut(usize, &[Block])) {
     let mut stack: Vec<Block> = Vec::new();
     let mut pending = None;
+    // record の `(…)` の中からは、その record の内側の型が見える
+    let (mut header_start, mut header_end) = (0, 0);
     for i in 0..tokens.len() {
         if let Some(name) = declared_name(tokens, i) {
             pending = Some(match declared_path(tokens, i, &stack) {
                 Some(path) => Block::Type(path),
-                None => Block::Code(HashSet::new()),
+                None => Block::Code(Code { parents: supertypes(&tokens[i + 1..]), ..Code::default() }),
             });
-            if let Some(Block::Code(locals)) = stack.last_mut() {
-                locals.insert(name.to_string());
+            if let Some(Block::Code(code)) = stack.last_mut() {
+                code.locals.insert(name.to_string());
+            }
+            if tokens[i].kind == TokenKind::KwRecord {
+                header_start = i;
+                header_end = i + tokens[i..].iter().position(|t| matches!(t.kind, TokenKind::LBrace | TokenKind::KwImplements)).unwrap_or(0);
             }
         }
+        let is_header = (header_start + 1..header_end).contains(&i);
+        stack.extend(pending.take_if(|_| is_header));
         visit(i, &stack);
+        if is_header {
+            pending = stack.pop();
+        }
         match tokens[i].kind {
-            TokenKind::LBrace => stack.push(pending.take().unwrap_or(Block::Code(HashSet::new()))),
+            TokenKind::LBrace => stack.push(pending.take().unwrap_or_else(|| {
+                Block::Code(Code { parents: anonymous_parent(tokens, i).into_iter().collect(), ..Code::default() })
+            })),
             TokenKind::RBrace => {
                 stack.pop();
             }
             _ => {}
         }
     }
+}
+
+/// `{` が `new Outer<…>(…) {` のような匿名クラスの始まりなら、その親
+fn anonymous_parent(tokens: &[Token], brace: usize) -> Option<Path> {
+    // `end` の閉じかっこに対応する、開きかっこの位置
+    let opening = |end: usize, open: TokenKind, close: TokenKind| {
+        let mut depth = 0usize;
+        (0..=end).rev().find(|&i| {
+            if tokens[i].kind == close {
+                depth += 1;
+            } else if tokens[i].kind == open {
+                depth = depth.saturating_sub(1);
+            }
+            depth == 0
+        })
+    };
+    let last = brace.checked_sub(1).filter(|&i| tokens[i].kind == TokenKind::RParen)?;
+    let mut end = opening(last, TokenKind::LParen, TokenKind::RParen)?.checked_sub(1)?;
+    if tokens[end].kind == TokenKind::Gt {
+        end = opening(end, TokenKind::Lt, TokenKind::Gt)?.checked_sub(1)?;
+    }
+    let mut path = vec![ident(tokens, end)?.to_string()];
+    while end > 1 && tokens[end - 1].kind == TokenKind::Dot {
+        end -= 2;
+        path.insert(0, ident(tokens, end)?.to_string());
+    }
+    (end > 0 && tokens[end - 1].kind == TokenKind::KwNew).then_some(path)
+}
+
+/// `class Box<Item>` や `<Item> void add(Item item)` で宣言された型パラメータの名前
+fn type_params(tokens: &[Token]) -> HashSet<&str> {
+    let mut names = HashSet::new();
+    for (i, _) in tokens.iter().enumerate().filter(|(_, t)| t.kind == TokenKind::Lt) {
+        let after_name = i > 1 && declared_name(tokens, i - 2).is_some();
+        let is_declaration = i == 0 || after_name || ident(tokens, i - 1).is_none();
+        if !is_declaration {
+            continue;
+        }
+        let mut depth = 0usize;
+        for k in i..tokens.len() {
+            match tokens[k].kind {
+                TokenKind::Lt => depth += 1,
+                TokenKind::Gt if depth <= 1 => break,
+                TokenKind::Gt => depth -= 1,
+                TokenKind::LParen | TokenKind::LBrace | TokenKind::Semicolon => break,
+                _ => {}
+            }
+            if depth == 1 && matches!(tokens[k].kind, TokenKind::Lt | TokenKind::Comma) {
+                names.extend(ident(tokens, k + 1));
+            }
+        }
+    }
+    names
 }

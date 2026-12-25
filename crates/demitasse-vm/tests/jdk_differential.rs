@@ -28924,6 +28924,1190 @@ t(() -> Stream.of(a).max(Comparator.naturalOrder()));
 "##,
         expected_output: "NullPointerException\nNullPointerException\nNullPointerException\nNullPointerException\nNullPointerException\nNullPointerException\n[null, a, b]\nNullPointerException\nNullPointerException\n2\nNullPointerException\n[null]\nNullPointerException\n",
     },
+    PositiveCase {
+        name: "issue224_dates_until",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var a = LocalDate.of(2024, 1, 30);
+IO.println(a.datesUntil(LocalDate.of(2024, 2, 3)).toList());
+IO.println(a.datesUntil(LocalDate.of(2024, 3, 1), Period.ofDays(10)).map(LocalDate::getDayOfMonth).toList());
+IO.println(LocalDate.ofYearDay(2024, 60) + " " + a.withDayOfYear(366));
+
+}
+"###,
+        expected_output: "[2024-01-30, 2024-01-31, 2024-02-01, 2024-02-02]\n[30, 9, 19, 29]\n2024-02-29 2024-12-31\n",
+    },
+    PositiveCase {
+        name: "issue224_chrono_field",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var a = LocalDate.of(2024, 1, 30);
+var d = LocalDateTime.of(2024, 1, 30, 13, 4, 5);
+IO.println(a.get(ChronoField.YEAR) + " " + a.get(ChronoField.MONTH_OF_YEAR) + " " + a.get(ChronoField.DAY_OF_WEEK) + " " + d.get(ChronoField.HOUR_OF_DAY) + " " + d.toLocalTime().get(ChronoField.MINUTE_OF_HOUR) + a.getLong(ChronoField.EPOCH_DAY) + a.isSupported(ChronoField.HOUR_OF_DAY));
+IO.println(a.with(ChronoField.DAY_OF_MONTH, 3));
+try { a.get(ChronoField.HOUR_OF_DAY);
+} catch (DateTimeException e) { IO.println(e.getMessage());
+}
+}
+"###,
+        expected_output: "2024 1 2 13 419752false\n2024-01-03\nUnsupported field: HourOfDay\n",
+    },
+    PositiveCase {
+        name: "issue224_year_month",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var m = YearMonth.of(2024, 2);
+IO.println(m.getMonth() + " " + m.format(DateTimeFormatter.ofPattern("yyyy/MM")) + m.isBefore(YearMonth.of(2024, 3)) + m.isAfter(YearMonth.of(2023, 12)) + YearMonth.from(LocalDate.of(2020, 5, 6)) + m.compareTo(YearMonth.of(2023, 1)) + m.isLeapYear() + m.lengthOfMonth() + m.lengthOfYear() + m.withMonth(5) + m.withYear(2000) + m.plusYears(1) + m.minusMonths(3) + m.isValidDay(30) + YearMonth.parse("2024-07") + m.atEndOfMonth());
+
+}
+"###,
+        expected_output: "FEBRUARY 2024/02truetrue2020-051true293662024-052000-022025-022023-11false2024-072024-02-29\n",
+    },
+    PositiveCase {
+        name: "issue224_duration_parse",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+IO.println(Duration.ofHours(5).dividedBy(2) + " " + Duration.ofHours(5).dividedBy(Duration.ofMinutes(7)) + " " + Duration.parse("PT1H30M") + Duration.parse("P2DT3H4.5S") + Duration.parse("-PT1M") + Duration.parse("pt-1h") + " " + Period.parse("P1Y2M3D") + Period.parse("P2W") + Period.parse("-P1M"));
+for (String s : List.of("x", "PT", "P1H")) { try { IO.println(Duration.parse(s));
+} catch (DateTimeException e) { IO.println(e.getMessage());
+} try { IO.println(Period.parse(s));
+} catch (DateTimeException e) { IO.println(e.getMessage());
+} } try { Duration.ofHours(1).dividedBy(0);
+} catch (ArithmeticException e) { IO.println(e.getMessage());
+}
+}
+"###,
+        expected_output: "PT2H30M 42 PT1H30MPT51H4.5SPT-1MPT-1H P1Y2M3DP14DP-1M\nText cannot be parsed to a Duration\nText cannot be parsed to a Period\nText cannot be parsed to a Duration\nText cannot be parsed to a Period\nText cannot be parsed to a Duration\nText cannot be parsed to a Period\nCannot divide by zero\n",
+    },
+    PositiveCase {
+        name: "issue224_day_and_month",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+IO.println(DayOfWeek.from(LocalDate.of(2024, 1, 30)) + " " + Month.from(LocalDate.of(2024, 1, 30)) + Month.FEBRUARY.maxLength() + Month.FEBRUARY.minLength() + Month.FEBRUARY.length(false) + " " + LocalDateTime.ofInstant(Instant.ofEpochSecond(1700000000L), ZoneId.of("Asia/Tokyo")) + LocalDateTime.ofInstant(Instant.EPOCH, ZoneOffset.UTC) + LocalDate.ofInstant(Instant.EPOCH, ZoneId.of("UTC")) + LocalDate.from(LocalDateTime.of(2024, 1, 2, 3, 4)) + LocalTime.from(LocalDateTime.of(2024, 1, 2, 3, 4)));
+
+}
+"###,
+        expected_output: "TUESDAY JANUARY292828 2023-11-15T07:13:201970-01-01T00:001970-01-012024-01-0203:04\n",
+    },
+    PositiveCase {
+        name: "issue224_range_errors",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void t(Runnable r) { try { r.run();
+} catch (RuntimeException e) { IO.println(e.getClass().getName() + ": " + e.getMessage());
+} }
+void main() { var a = LocalDate.of(2023, 1, 30);
+var d = a.atTime(1, 2);
+var m = YearMonth.of(2023, 2);
+
+t(() -> LocalDate.ofYearDay(2023, 366));
+t(() -> LocalDate.ofYearDay(2023, 0));
+t(() -> a.withDayOfYear(400));
+t(() -> a.withDayOfYear(366));
+
+t(() -> a.datesUntil(LocalDate.of(2020, 1, 1)));
+t(() -> a.datesUntil(a.plusDays(3), Period.ofDays(0)));
+t(() -> a.datesUntil(a.plusDays(3), Period.ofDays(-1)));
+
+t(() -> a.get(ChronoField.EPOCH_DAY));
+t(() -> a.get(ChronoField.PROLEPTIC_MONTH));
+t(() -> d.toLocalTime().get(ChronoField.NANO_OF_DAY));
+t(() -> d.get(ChronoField.EPOCH_DAY));
+t(() -> d.toLocalTime().get(ChronoField.YEAR));
+t(() -> a.getLong(ChronoField.MINUTE_OF_HOUR));
+
+t(() -> a.with(ChronoField.MONTH_OF_YEAR, 13));
+t(() -> a.with(ChronoField.DAY_OF_MONTH, 32));
+t(() -> a.with(ChronoField.DAY_OF_WEEK, 8));
+t(() -> a.with(ChronoField.HOUR_OF_DAY, 1));
+t(() -> d.with(ChronoField.HOUR_OF_DAY, 24));
+t(() -> d.with(ChronoField.MINUTE_OF_HOUR, 60));
+t(() -> a.with(ChronoField.DAY_OF_YEAR, 367));
+t(() -> d.toLocalTime().with(ChronoField.SECOND_OF_DAY, 86400));
+
+t(() -> YearMonth.of(2023, 13));
+t(() -> m.atDay(29));
+t(() -> m.atDay(31));
+t(() -> m.atDay(32));
+t(() -> YearMonth.parse("2023-13"));
+t(() -> YearMonth.parse("abc"));
+t(() -> YearMonth.parse("2023-1"));
+t(() -> m.format(DateTimeFormatter.ofPattern("yyyy-MM-dd")));
+t(() -> m.format(DateTimeFormatter.ofPattern("HH")));
+t(() -> m.withMonth(0));
+t(() -> m.get(ChronoField.DAY_OF_MONTH));
+
+t(() -> Duration.parse(""));
+t(() -> Period.parse("P"));
+t(() -> Period.parse("P1Y2D3M"));
+t(() -> Duration.ZERO.dividedBy(Duration.ZERO));
+}
+"###,
+        expected_output: "java.time.DateTimeException: Invalid date 'DayOfYear 366' as '2023' is not a leap year\njava.time.DateTimeException: Invalid value for DayOfYear (valid values 1 - 365/366): 0\njava.time.DateTimeException: Invalid value for DayOfYear (valid values 1 - 365/366): 400\njava.time.DateTimeException: Invalid date 'DayOfYear 366' as '2023' is not a leap year\njava.lang.IllegalArgumentException: 2020-01-01 < 2023-01-30\njava.lang.IllegalArgumentException: step is zero\njava.lang.IllegalArgumentException: 2023-02-02 > 2023-01-30\njava.time.temporal.UnsupportedTemporalTypeException: Invalid field 'EpochDay' for get() method, use getLong() instead\njava.time.temporal.UnsupportedTemporalTypeException: Invalid field 'ProlepticMonth' for get() method, use getLong() instead\njava.time.temporal.UnsupportedTemporalTypeException: Invalid field 'NanoOfDay' for get() method, use getLong() instead\njava.time.temporal.UnsupportedTemporalTypeException: Invalid field 'EpochDay' for get() method, use getLong() instead\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: Year\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: MinuteOfHour\njava.time.DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13\njava.time.DateTimeException: Invalid value for DayOfMonth (valid values 1 - 28/31): 32\njava.time.DateTimeException: Invalid value for DayOfWeek (valid values 1 - 7): 8\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: HourOfDay\njava.time.DateTimeException: Invalid value for HourOfDay (valid values 0 - 23): 24\njava.time.DateTimeException: Invalid value for MinuteOfHour (valid values 0 - 59): 60\njava.time.DateTimeException: Invalid value for DayOfYear (valid values 1 - 365/366): 367\njava.time.DateTimeException: Invalid value for SecondOfDay (valid values 0 - 86399): 86400\njava.time.DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13\njava.time.DateTimeException: Invalid date 'February 29' as '2023' is not a leap year\njava.time.DateTimeException: Invalid date 'FEBRUARY 31'\njava.time.DateTimeException: Invalid value for DayOfMonth (valid values 1 - 28/31): 32\njava.time.format.DateTimeParseException: Text '2023-13' could not be parsed: Unable to obtain YearMonth from TemporalAccessor: {Year=2023, MonthOfYear=13},ISO of type java.time.format.Parsed\njava.time.format.DateTimeParseException: Text 'abc' could not be parsed at index 0\njava.time.format.DateTimeParseException: Text '2023-1' could not be parsed at index 5\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: DayOfMonth\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: HourOfDay\njava.time.DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 0\njava.time.temporal.UnsupportedTemporalTypeException: Unsupported field: DayOfMonth\njava.time.format.DateTimeParseException: Text cannot be parsed to a Duration\njava.time.format.DateTimeParseException: Text cannot be parsed to a Period\njava.time.format.DateTimeParseException: Text cannot be parsed to a Period\njava.lang.ArithmeticException: Division undefined\n",
+    },
+    PositiveCase {
+        name: "issue224_chrono_field_values",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { var a = LocalDate.of(2023, 11, 30);
+var d = a.atTime(13, 2, 3, 456789012);
+var t = d.toLocalTime();
+var m = YearMonth.of(2023, 2);
+
+for (var f : ChronoField.values()) { IO.println(f + " " + f.name() + f.isDateBased() + f.isTimeBased() + (a.isSupported(f) ? a.getLong(f) : "-") + "," + (d.isSupported(f) ? d.getLong(f) : "-") + "," + (t.isSupported(f) ? t.getLong(f) : "-") + "," + (m.isSupported(f) ? m.getLong(f) : "-"));
+}
+IO.println(a.with(ChronoField.YEAR, 2000) + " " + a.with(ChronoField.MONTH_OF_YEAR, 2) + a.with(ChronoField.DAY_OF_WEEK, 1) + a.with(ChronoField.DAY_OF_YEAR, 1) + a.with(ChronoField.EPOCH_DAY, 1));
+IO.println(d.with(ChronoField.HOUR_OF_DAY, 1) + " " + d.with(ChronoField.DAY_OF_WEEK, 1) + d.with(ChronoField.MINUTE_OF_HOUR, 0) + d.with(ChronoField.SECOND_OF_MINUTE, 0).with(ChronoField.NANO_OF_SECOND, 0) + t.with(ChronoField.SECOND_OF_DAY, 3661) + t.with(ChronoField.MINUTE_OF_DAY, 61) + t.with(ChronoField.MILLI_OF_SECOND, 5));
+IO.println(m.with(ChronoField.YEAR, 2000) + " " + m.with(ChronoField.MONTH_OF_YEAR, 5));
+
+IO.println(a.isSupported(ChronoUnit.HOURS) + " " + a.isSupported(ChronoUnit.DAYS) + d.isSupported(ChronoUnit.HOURS) + t.isSupported(ChronoUnit.DAYS) + t.isSupported(ChronoUnit.NANOS));
+IO.println(ChronoField.YEAR.compareTo(ChronoField.MONTH_OF_YEAR) + " " + ChronoField.valueOf("YEAR"));
+switch (ChronoField.YEAR) { case YEAR -> IO.println("y");
+default -> IO.println("z");
+} EnumMap<ChronoField, Integer> e = new EnumMap<>(ChronoField.class);
+e.put(ChronoField.YEAR, 1);
+IO.println(e);
+}
+"###,
+        expected_output: "NanoOfSecond NANO_OF_SECONDfalsetrue-,456789012,456789012,-\nNanoOfDay NANO_OF_DAYfalsetrue-,46923456789012,46923456789012,-\nMicroOfSecond MICRO_OF_SECONDfalsetrue-,456789,456789,-\nMicroOfDay MICRO_OF_DAYfalsetrue-,46923456789,46923456789,-\nMilliOfSecond MILLI_OF_SECONDfalsetrue-,456,456,-\nMilliOfDay MILLI_OF_DAYfalsetrue-,46923456,46923456,-\nSecondOfMinute SECOND_OF_MINUTEfalsetrue-,3,3,-\nSecondOfDay SECOND_OF_DAYfalsetrue-,46923,46923,-\nMinuteOfHour MINUTE_OF_HOURfalsetrue-,2,2,-\nMinuteOfDay MINUTE_OF_DAYfalsetrue-,782,782,-\nHourOfAmPm HOUR_OF_AMPMfalsetrue-,1,1,-\nClockHourOfAmPm CLOCK_HOUR_OF_AMPMfalsetrue-,1,1,-\nHourOfDay HOUR_OF_DAYfalsetrue-,13,13,-\nClockHourOfDay CLOCK_HOUR_OF_DAYfalsetrue-,13,13,-\nAmPmOfDay AMPM_OF_DAYfalsetrue-,1,1,-\nDayOfWeek DAY_OF_WEEKtruefalse4,4,-,-\nAlignedDayOfWeekInMonth ALIGNED_DAY_OF_WEEK_IN_MONTHtruefalse2,2,-,-\nAlignedDayOfWeekInYear ALIGNED_DAY_OF_WEEK_IN_YEARtruefalse5,5,-,-\nDayOfMonth DAY_OF_MONTHtruefalse30,30,-,-\nDayOfYear DAY_OF_YEARtruefalse334,334,-,-\nEpochDay EPOCH_DAYtruefalse19691,19691,-,-\nAlignedWeekOfMonth ALIGNED_WEEK_OF_MONTHtruefalse5,5,-,-\nAlignedWeekOfYear ALIGNED_WEEK_OF_YEARtruefalse48,48,-,-\nMonthOfYear MONTH_OF_YEARtruefalse11,11,-,2\nProlepticMonth PROLEPTIC_MONTHtruefalse24286,24286,-,24277\nYearOfEra YEAR_OF_ERAtruefalse2023,2023,-,2023\nYear YEARtruefalse2023,2023,-,2023\nEra ERAtruefalse1,1,-,1\nInstantSeconds INSTANT_SECONDSfalsefalse-,-,-,-\nOffsetSeconds OFFSET_SECONDSfalsefalse-,-,-,-\n2000-11-30 2023-02-282023-11-272023-01-011970-01-02\n2023-11-30T01:02:03.456789012 2023-11-27T13:02:03.4567890122023-11-30T13:00:03.4567890122023-11-30T13:0201:01:01.45678901201:01:03.45678901213:02:03.005\n2000-02 2023-05\nfalse truetruefalsetrue\n3 Year\ny\n{Year=1}\n",
+    },
+    PositiveCase {
+        name: "issue224_year_month_more",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { var m = YearMonth.of(2024, Month.FEBRUARY);
+IO.println(m.equals(YearMonth.of(2024, 2)) + " " + m.hashCode() + " " + YearMonth.parse("2024/03", DateTimeFormatter.ofPattern("yyyy/MM")) + m.format(DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH)) + m.minusYears(1) + m.plusMonths(25) + m.compareTo(YearMonth.of(2024, 5)));
+List<YearMonth> l = new ArrayList<>(List.of(m, m.minusMonths(1), m.plusYears(1)));
+Collections.sort(l);
+IO.println(l);
+IO.println(l.stream().max(Comparator.naturalOrder()).get());
+Map<YearMonth, List<LocalDate>> g = Stream.of(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 5), LocalDate.of(2024, 2, 1)).collect(Collectors.groupingBy(YearMonth::from, TreeMap::new, Collectors.toList()));
+IO.println(g);
+IO.println(YearMonth.from(LocalDateTime.of(2020, 1, 1, 1, 1)) + " " + m.until(YearMonth.of(2025, 1), ChronoUnit.MONTHS) + " " + ChronoUnit.MONTHS.between(m, m.plusMonths(5)) + " " + ChronoUnit.YEARS.between(m, m.plusMonths(25)) + " " + m.plus(3, ChronoUnit.MONTHS) + m.minus(1, ChronoUnit.YEARS));
+IO.println(DateTimeFormatter.ofPattern("yyyy-MM").format(m));
+IO.println(Year.of(2024).atMonth(3) + " " + Year.of(2024).atDay(60) + " " + YearMonth.of(12, 3));
+IO.println(Month.MARCH.firstMonthOfQuarter() + " " + Month.from(m) + Month.from(LocalDateTime.of(2020, 5, 1, 1, 1)) + DayOfWeek.from(LocalDateTime.of(2020, 5, 1, 1, 1)));
+}
+"###,
+        expected_output: "true 268437480 2024-03February 20242023-022026-03-3\n[2024-01, 2024-02, 2025-02]\n2025-02\n{2024-01=[2024-01-02, 2024-01-05], 2024-02=[2024-02-01]}\n2020-01 11 5 2 2024-052023-02\n2024-02\n2024-03 2024-02-29 0012-03\nJANUARY FEBRUARYMAYFRIDAY\n",
+    },
+    PositiveCase {
+        name: "issue225_code_points",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+IO.println("aあ𠮷".codePoints().count() + " " + "abc".codePoints().sum() + "aあ𠮷b".codePoints().mapToObj(Character::toString).toList() + "abc".codePoints().map(Character::toUpperCase).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append));
+char[] c = new char[5];
+Arrays.fill(c, '-');
+"hello".getChars(1, 4, c, 0);
+IO.println(new String(c));
+IO.println("ab".describeConstable());
+IO.println("ab".describeConstable().get().length());
+
+}
+"###,
+        expected_output: "3 294[a, あ, 𠮷, b]ABC\nell--\nOptional[ab]\n2\n",
+    },
+    PositiveCase {
+        name: "issue225_reduce_collect",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+IO.println(Stream.of("a", "bb").reduce(0, (n, s) -> n + s.length(), Integer::sum));
+IO.println(List.of(1, 2, 3).parallelStream().reduce("", (s, n) -> s + n, String::concat));
+double t = Stream.of(1, 2).reduce(0.0, (x, y) -> x + y * 1.5, Double::sum);
+IO.println(t);
+IO.println(Stream.of("x", "y").reduce(new ArrayList<String>(), (l, s) -> { l.add(s); return l; }, (p, q) -> p));
+long k = Stream.of(1, 2, 3).reduce(1L, (x, y) -> x * y, (x, y) -> x * y);
+IO.println(k);
+
+}
+"###,
+        expected_output: "3\n123\n4.5\n[x, y]\n6\n",
+    },
+    PositiveCase {
+        name: "issue225_random_math",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+byte[] b = new byte[6];
+new Random(42).nextBytes(b);
+IO.println(Arrays.toString(b));
+IO.println(Math.sinh(1) + " " + Math.cosh(1) + " " + String.format("%.12f", Math.tanh(1)) + " " + Math.log1p(0.5) + " " + Math.expm1(0.5) + " " + String.format("%.12f", Math.tanh(100)) + Math.sinh(0));
+
+}
+"###,
+        expected_output: "[53, -99, 65, -70, -9, -118]\n1.1752011936438014 1.543080634815244 0.761594155956 0.4054651081081644 0.6487212707001282 1.0000000000000.0\n",
+    },
+    PositiveCase {
+        name: "issue225_exact_values",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+IO.println(new BigInteger("123").intValueExact() + 1);
+try { new BigInteger("99999999999").intValueExact();
+} catch (ArithmeticException e) { IO.println(e.getMessage());
+} IO.println(new BigInteger("99999999999").longValueExact());
+try { new BigInteger("99999999999999999999").longValueExact();
+} catch (ArithmeticException e) { IO.println(e.getMessage());
+} IO.println(new BigDecimal("2").sqrt(new MathContext(10)) + " " + new BigDecimal("4").sqrt(MathContext.DECIMAL32) + " " + new BigDecimal("0.0625").sqrt(new MathContext(5)) + " " + new BigDecimal("7.5").divideToIntegralValue(new BigDecimal("2")) + " " + new BigDecimal("100").divideToIntegralValue(new BigDecimal("0.03")) + " " + new BigDecimal("2").sqrt(MathContext.DECIMAL128) + " " + new BigDecimal("1E+4").divideToIntegralValue(new BigDecimal("3")) + " " + new BigDecimal("400.00").sqrt(new MathContext(8)));
+
+}
+"###,
+        expected_output: "124\nBigInteger out of int range\n99999999999\nBigInteger out of long range\n1.414213562 2 0.25 3.0 3333 1.414213562373095048801688724209698 3333 20.0\n",
+    },
+    PositiveCase {
+        name: "issue225_array_list",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var l = new ArrayList<>(List.of(1, 2));
+l.trimToSize();
+var m = (ArrayList<Integer>) l.clone();
+m.add(3);
+IO.println(l + "" + m);
+l.ensureCapacity(10);
+Object o = l.clone();
+IO.println(o);
+IO.println(o.equals(l));
+
+}
+"###,
+        expected_output: "[1, 2][1, 2, 3]\n[1, 2]\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue225_regex_flags",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+IO.println(Pattern.compile("\\w+", Pattern.UNICODE_CHARACTER_CLASS).matcher("あいう abc").results().map(MatchResult::group).toList());
+IO.println(Pattern.compile("(?U)\\w+").matcher("漢字 abc").replaceAll("X"));
+IO.println(Pattern.compile("a b # c\n c", Pattern.COMMENTS).matcher("abc").matches());
+IO.println(Pattern.compile("\\d+\\b", Pattern.UNICODE_CHARACTER_CLASS).matcher("１２ 34").results().count());
+
+}
+"###,
+        expected_output: "[あいう, abc]\nX X\ntrue\n2\n",
+    },
+    PositiveCase {
+        name: "issue225_character_kinds",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+IO.println(Character.isSpaceChar(' ') + " " + Character.isSpaceChar('\t') + Character.isSpaceChar('　') + Character.isIdeographic('漢') + Character.isIdeographic('あ'));
+IO.println(Character.getType('a') + " " + Character.getType('A') + " " + Character.getType('1') + " " + Character.getType('あ') + " " + Character.getType(' ') + Character.getType('_') + Character.getType('$') + Character.getType('+') + Character.getType('(') + Character.getType('\n'));
+IO.println(Character.getType('a') == Character.LOWERCASE_LETTER);
+
+}
+"###,
+        expected_output: "true falsetruetruefalse\n2 1 9 5 122326252115\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue225_find_in_line",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var s = new Scanner("id=12 name=bob\nx=3");
+IO.println(s.findInLine("(\\w+)=(\\d+)"));
+IO.println(s.match().group(2));
+IO.println(s.next());
+IO.println(s.findInLine("zz"));
+s.nextLine();
+IO.println(s.findInLine("\\d"));
+IO.println(s.hasNext());
+
+}
+"###,
+        expected_output: "id=12\n12\nname=bob\nnull\n3\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue225_exact_errors",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void t(Runnable r) { try { r.run();
+} catch (RuntimeException e) { IO.println(e.getClass().getName() + ": " + e.getMessage());
+} }
+void main() { t(() -> new BigDecimal("1.5").intValueExact());
+t(() -> new BigDecimal("99999999999").intValueExact());
+t(() -> new BigDecimal("99999999999999999999").longValueExact());
+IO.println(new BigDecimal("12.00").intValueExact() + new BigDecimal("1E3").longValueExact());
+t(() -> new BigDecimal("-1").sqrt(MathContext.DECIMAL32));
+t(() -> new BigDecimal("2").sqrt(MathContext.UNLIMITED));
+IO.println(new BigDecimal("4").sqrt(MathContext.UNLIMITED) + " " + BigDecimal.ZERO.sqrt(MathContext.DECIMAL32) + " " + new BigDecimal("0.00").sqrt(MathContext.DECIMAL32) + " " + new BigDecimal("1E+3").sqrt(MathContext.DECIMAL32) + " " + new BigDecimal("1E+4").sqrt(MathContext.DECIMAL32) + " " + new BigDecimal("123.456").sqrt(new MathContext(3)) + " " + new BigDecimal("2.0000").sqrt(new MathContext(20, RoundingMode.DOWN)) + " " + new BigDecimal("144").sqrt(new MathContext(1)) + " " + new BigDecimal("400.000000").sqrt(new MathContext(3)));
+t(() -> BigDecimal.ONE.divideToIntegralValue(BigDecimal.ZERO));
+t(() -> BigDecimal.ZERO.divideToIntegralValue(BigDecimal.ZERO));
+for (String p : List.of("1 3", "10 2", "10.00 2", "100 0.1", "7.55 0.5", "-7 2", "0.00 3", "1E+5 5", "1.23 1.2300", "1000 1E+1")) { var q = p.split(" ");
+IO.println(new BigDecimal(q[0]).divideToIntegralValue(new BigDecimal(q[1])));
+} }
+"###,
+        expected_output: "java.lang.ArithmeticException: Rounding necessary\njava.lang.ArithmeticException: Overflow\njava.lang.ArithmeticException: Overflow\n1012\njava.lang.ArithmeticException: Attempted square root of negative BigDecimal\njava.lang.ArithmeticException: Computed square root not exact.\n2 0 0.0 31.62278 1E+2 11.1 1.4142135623730950488 1E+1 20.0\njava.lang.ArithmeticException: Division by zero\njava.lang.ArithmeticException: Division undefined\n0\n5\n5.00\n1.00E+3\n15.0\n-3\n0.00\n2E+4\n1\n100.0\n",
+    },
+    PositiveCase {
+        name: "issue225_get_chars_errors",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void t(Runnable r) { try { r.run();
+} catch (RuntimeException e) { IO.println(e.getClass().getName() + ": " + e.getMessage());
+} }
+void main() { char[] c = new char[5];
+t(() -> "hello".getChars(1, 9, c, 0));
+t(() -> "hello".getChars(3, 2, c, 0));
+t(() -> "hello".getChars(0, 4, c, 3));
+t(() -> "hello".getChars(0, 4, c, -1));
+IO.println("𠮷a".chars().count() + " " + "𠮷a".chars().boxed().toList() + "𠮷a".codePoints().boxed().toList() + " " + "𠮷".length());
+IO.println("𠮷a".chars().mapToObj(x -> (char) x).filter(Character::isLetter).toList().size());
+StringBuilder s = new StringBuilder("aあ");
+IO.println(s.codePoints().count());
+IO.println("hello".chars().filter(x -> x == 'l').count() + "abc".chars().mapToObj(x -> String.valueOf((char) x)).collect(Collectors.joining("-")));
+IO.println(new String(new int[]{97, 0x20BB7, 98}, 0, 3));
+IO.println("abc".codePoints().mapToObj(Character::toString).collect(Collectors.joining(",")));
+IO.println("abc".codePoints().map(x -> x + 1).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString());
+IO.println(Stream.of("a", "b").collect(StringBuilder::new, StringBuilder::append, StringBuilder::append));
+ArrayList<String> l = Stream.of("a", "b").collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
+IO.println(l);
+}
+"###,
+        expected_output: "java.lang.StringIndexOutOfBoundsException: Range [1, 9) out of bounds for length 5\njava.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 5\njava.lang.StringIndexOutOfBoundsException: Range [3, 3 + 4) out of bounds for length 5\njava.lang.StringIndexOutOfBoundsException: Range [-1, -1 + 4) out of bounds for length 5\n3 [55362, 57271, 97][134071, 97] 2\n1\n2\n2a-b-c\na𠮷b\na,b,c\nbcd\nab\n[a, b]\n",
+    },
+    PositiveCase {
+        name: "issue225_regex_comments",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { IO.println(Pattern.compile("a b", Pattern.LITERAL).matcher("a b").matches() + " " + Pattern.compile("a.b", Pattern.LITERAL).matcher("axb").matches() + Pattern.compile("(?x) a b [c d] # x").matcher("abd").matches() + Pattern.compile("(?x)a\\ b").matcher("a b").matches() + Pattern.compile("é", Pattern.CASE_INSENSITIVE).matcher("É").matches() + Pattern.compile("é", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher("É").matches() + Pattern.compile("(?iu)é").matcher("É").matches() + Pattern.compile("(?x) (\\d+) \\s* + (\\w)").matcher("12  a").matches());
+IO.println(Pattern.compile("\\bあ\\b").matcher("あ").find() + " " + Pattern.compile("\\bあ\\b", Pattern.UNICODE_CHARACTER_CLASS).matcher("あ").find() + Pattern.compile("[\\w]+", Pattern.UNICODE_CHARACTER_CLASS).matcher("あa1").matches() + Pattern.compile("\\W", Pattern.UNICODE_CHARACTER_CLASS).matcher("あ").matches() + Pattern.compile("\\s", Pattern.UNICODE_CHARACTER_CLASS).matcher("　").matches() + "　".matches("\\s") + Pattern.compile("\\p{Alpha}", Pattern.UNICODE_CHARACTER_CLASS).matcher("あ").matches() + Pattern.compile("\\p{Punct}", Pattern.UNICODE_CHARACTER_CLASS).matcher("、").matches());
+IO.println(Pattern.CASE_INSENSITIVE + " " + Pattern.UNICODE_CASE + Pattern.COMMENTS + Pattern.LITERAL + Pattern.UNIX_LINES + Pattern.CANON_EQ + Pattern.UNICODE_CHARACTER_CLASS + Pattern.compile("a", Pattern.COMMENTS | Pattern.MULTILINE).flags());
+var m = Pattern.compile("""
+  (?<y>\\d{4})  # year
+  -
+  (?<m>\\d{2})  # month
+  """, Pattern.COMMENTS).matcher("2024-05");
+IO.println(m.matches() + m.group("y") + m.group("m"));
+}
+"###,
+        expected_output: "true falsetruetruefalsetruetruetrue\nfalse truetruefalsetruefalsetruetrue\n2 64416112825612\ntrue202405\n",
+    },
+    PositiveCase {
+        name: "issue225_scanner_match",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void t(Runnable r) { try { r.run();
+} catch (RuntimeException e) { IO.println(e.getClass().getName() + ": " + e.getMessage());
+} }
+void main() { var s = new Scanner("ab12 cd\nef 7");
+t(() -> s.match());
+IO.println(s.findInLine(Pattern.compile("[a-z]+(\\d)")));
+IO.println(s.match().start() + s.match().group(1) + s.match().groupCount());
+IO.println(s.findInLine("ef"));
+t(() -> s.match());
+IO.println(s.nextLine() + "|");
+IO.println(s.findInLine("ef") + s.nextInt());
+IO.println(s.findInLine("x"));
+}
+"###,
+        expected_output: "java.lang.IllegalStateException: No match result available\nab1\n011\nnull\njava.lang.IllegalStateException: No match result available\n2 cd|\nef7\nnull\n",
+    },
+    PositiveCase {
+        name: "issue225_character_types",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { for (int c : new int[]{'a', 'Z', '5', 'あ', 'ア', '漢', 'ー', '々', '、', '。', '「', '」', '（', '）', '　', ' ', '\t', '_', '-', '+', '<', '=', '|', '~', '^', '`', '$', '¥', '%', '&', '@', '#', '!', '"', '\'', '*', ',', '.', '/', ':', ';', '?', '\\', '(', ')', '[', ']', '{', '}', '©', '«', '»', '—', '“', '”', '‘', '…', '→', '★', '①', 'Ⅳ', '½', '１', 'Ａ', 'é', 'ß', 'α', '€', '×', '～', '・', 'ｱ', '\u0301', '\u200b', '\uFEFF'}) IO.print(Character.getType(c) + " ");
+IO.println("");
+IO.println(Character.isSpaceChar('\u00a0') + " " + Character.isSpaceChar('\n') + Character.isIdeographic('々') + Character.isIdeographic('〇') + Character.isIdeographic('ア') + Character.isIdeographic(0x20BB7));
+switch (Character.getType('x')) { case Character.LOWERCASE_LETTER -> IO.println("lower");
+default -> IO.println("other");
+} byte u = Character.UPPERCASE_LETTER;
+IO.println(u);
+IO.println(Character.isTitleCase('A') + " " + Character.isISOControl('\n') + Character.isDefined('a'));
+}
+"###,
+        expected_output: "2 1 9 5 5 5 4 4 24 24 21 22 21 22 12 12 15 23 20 25 25 25 25 25 27 27 26 26 24 24 24 24 24 24 24 24 24 24 24 24 24 24 24 21 22 21 22 21 22 28 29 30 20 29 30 29 24 25 28 11 10 11 9 1 2 2 2 26 25 25 24 5 6 16 16 \ntrue falsefalsetruefalsetrue\nlower\n1\nfalse truetrue\n",
+    },
+    PositiveCase {
+        name: "issue225_hyperbolic",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+for (double x : new double[]{0.1, 0.3, 0.5, 1, 1.5, 2, 3.7, 10, 21.9, 22, 50, 700, 710, 711, -1, -0.2, -5, 0.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) IO.println(Math.sinh(x) + " " + Math.cosh(x) + " " + String.format("%.12f", Math.tanh(x)) + " " + Math.log1p(x) + " " + Math.expm1(x));
+
+}
+"###,
+        expected_output: "0.10016675001984403 1.0050041680558035 0.099667994625 0.09531017980432487 0.10517091807564763\n0.3045202934471426 1.0453385141288605 0.291312612452 0.26236426446749106 0.3498588075760031\n0.5210953054937474 1.1276259652063807 0.462117157260 0.4054651081081644 0.6487212707001282\n1.1752011936438014 1.543080634815244 0.761594155956 0.6931471805599453 1.718281828459045\n2.1292794550948173 2.352409615243247 0.905148253645 0.9162907318741551 3.481689070338065\n3.626860407847019 3.7621956910836314 0.964027580076 1.0986122886681096 6.38905609893065\n20.21129041679853 20.23601394326887 0.998778241281 1.547562508716013 39.4473043600674\n11013.232874703393 11013.232920103324 0.999999995878 2.3978952727983707 22025.465794806718\n1.621881641788824E9 1.621881641788824E9 1.000000000000 3.131136910560194 3.243763282577648E9\n1.792456423065796E9 1.792456423065796E9 1.000000000000 3.1354942159291497 3.584912845131592E9\n2.592352764293536E21 2.592352764293536E21 1.000000000000 3.9318256327243257 5.184705528587072E21\n5.0711602736750225E303 5.0711602736750225E303 1.000000000000 6.55250788703459 1.0142320547350045E304\n1.1169973830808557E308 1.1169973830808557E308 1.000000000000 6.566672429803241 Infinity\nInfinity Infinity 1.000000000000 6.568077911411976 Infinity\n-1.1752011936438014 1.543080634815244 -0.761594155956 -Infinity -0.6321205588285577\n-0.20133600254109402 1.020066755619076 -0.197375320225 -0.22314355131420976 -0.18126924692201815\n-74.20321057778875 74.20994852478785 -0.999909204263 NaN -0.9932620530009145\n0.0 1.0 0.000000000000 0.0 0.0\nNaN NaN NaN NaN NaN\nInfinity Infinity 1.000000000000 Infinity Infinity\n-Infinity Infinity -1.000000000000 NaN -1.0\n",
+    },
+    PositiveCase {
+        name: "issue225_log1p_expm1",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+double x = -0.95;
+while (x < 900) { IO.println(x + " " + Math.sinh(x) + " " + Math.cosh(x) + " " + String.format("%.12f", Math.tanh(x)) + " " + Math.log1p(x) + " " + Math.expm1(x) + " " + Math.expm1(-x));
+x += x < 3 ? 0.0713 : x / 7;
+} IO.println(Math.log1p(1e-10) + " " + Math.log1p(1e17) + " " + Math.log1p(-1) + Math.log1p(1) + " " + Math.expm1(1e-20));
+
+}
+"###,
+        expected_output: "-0.95 -1.0994843179306724 1.4862253413851736 -0.739783051274 -2.99573227355399 -0.6132589765454988 1.585709659315846\n-0.8786999999999999 -0.996222546508179 1.411545026618436 -0.705767458864 -2.109488463032132 -0.5846775198897431 1.4077675731266148\n-0.8073999999999999 -0.8980274075700718 1.3440436096894417 -0.668153474408 -1.6471397796181113 -0.5539837978806303 1.2420710172595135\n-0.7360999999999999 -0.8043994959558308 1.2833777889203144 -0.626783089828 -1.3321850354728582 -0.5210217070355166 1.0877772848761451\n-0.6647999999999998 -0.7148626347107258 1.2292390274090554 -0.581548924799 -1.0930279103742087 -0.4856236073016703 0.9441016621197812\n-0.5934999999999998 -0.6289614533240965 1.181351983858985 -0.532408174632 -0.9001713499942713 -0.4476094694651115 0.8103134371830815\n-0.5221999999999998 -0.5462590717859631 1.1394731122358535 -0.479396192784 -0.7385630440904274 -0.40678595955010965 0.6857321840218167\n-0.45089999999999975 -0.4663348786834383 1.1033894231306993 -0.422638525354 -0.5994747046973097 -0.36294545555273916 0.5697243018141375\n-0.3795999999999997 -0.38878239203668624 1.0729174005289353 -0.362360039874 -0.4773908476797528 -0.31586499150775105 0.46169979256562144\n-0.3082999999999997 -0.3132071919949751 1.047902068476524 -0.298889754508 -0.36860294337559757 -0.2653051235184513 0.36110926047149894\n-0.23699999999999968 -0.23922491487883663 1.0282162028964466 -0.232660129460 -0.27049724769767963 -0.21100871198239005 0.26744111777528323\n-0.16569999999999968 -0.16645929836634338 1.0137596845468926 -0.164199958732 -0.1811622290741078 -0.1526996138194507 0.18021898291323604\n-0.09439999999999968 -0.09454026788162795 1.004458989830411 -0.094120585150 -0.0991575715332182 -0.09008127805121681 0.09899925771203907\n-0.023099999999999676 -0.023102054453312752 1.0002668168643623 -0.023095892080 -0.023370986323239862 -0.022835237588950393 0.02336887131767511\n0.048200000000000326 0.04821866552942697 1.0011618449109208 0.048162707932 0.04707440738592914 0.04938051044034782 -0.04705682061850611\n0.11950000000000033 0.119784618124078 1.0071486259431282 0.118934400583 0.11288215705667276 0.1269332440672062 -0.11263599218094979\n0.19080000000000033 0.19195977660294086 1.018257607795518 0.188517890889 0.17462535015948455 0.21021738439845886 -0.17370216880742284\n0.26210000000000033 0.2651112125644214 1.034545289017053 0.256258682321 0.2327770002824481 0.29965650158147444 -0.23056592354736832\n0.33340000000000036 0.3396109628019259 1.056094506213933 0.321572511554 0.28773207120182287 0.39570546901585896 -0.28351645658799285\n0.4047000000000004 0.4158379214249634 1.0830148553436532 0.383963266407 0.3398237568547274 0.49885277676861656 -0.3328230660813102\n0.4760000000000004 0.49417976685548803 1.1154432491029493 0.443034432503 0.38933572617828105 0.6096230159584375 -0.3787365177525386\n0.5473000000000005 0.5750349334998844 1.1535446132444191 0.498493883026 0.4365114765134902 0.7285795467443036 -0.4214903202554653\n0.6186000000000005 0.6588146381242126 1.197512725363174 0.550152515435 0.48156157807946476 0.8563273634873868 -0.4613019127610383\n0.6899000000000005 0.7459449712385393 1.247571200419465 0.597917754905 0.5246693555866413 0.9935161716580044 -0.4983737708190742\n0.7612000000000005 0.8368690641268131 1.3039746280094902 0.641783241906 0.565995394899462 1.140843692136303 -0.532894436117323\n0.8325000000000006 0.9320493425434555 1.3670098671683713 0.681816104571 0.6056811547786698 1.2990592097118268 -0.5650394753750844\n0.9038000000000006 1.0319698785386218 1.4369975052904642 0.718143124633 0.6438518888350682 1.468967383829086 -0.5949723732481575\n0.9751000000000006 1.1371388523731425 1.514293488586842 0.750936896278 0.6806190299826753 1.6514323409599845 -0.6228453637863007\n1.0464000000000007 1.2480911370440682 1.5992909323722044 0.780402809633 0.7160821518424415 1.8473820694162728 -0.6488002046718637\n1.1177000000000006 1.3653910185653024 1.6924221203880534 0.806767414652 0.7503305940873994 2.057813138953356 -0.6729688981772493\n1.1890000000000005 1.489635065838256 1.7941607033303748 0.830268472090 0.7834448185407261 2.2837957691686306 -0.6954743625078812\n1.2603000000000004 1.6214551647082254 1.9050241077632006 0.851146795519 0.815497547837406 2.526479272471426 -0.7164310569450248\n1.3316000000000003 1.761521731637246 2.0255761676694073 0.869639838656 0.8465547271892578 2.7870978993066533 -0.735945563967839\n1.4029000000000003 1.9105471233376479 2.1564299920224075 0.885976883277 0.8766763412400622 3.0669771153600554 -0.7541171313152402\n1.4742000000000002 2.069289259707182 2.29825108296276 0.900375626948 0.9059171114465943 3.3675403426699417 -0.7710381767444224\n1.5455 2.238555478491406 2.45176072043825 0.913039947100 0.9343270943602537 3.690316198929656 -0.7867947580531558\n1.6168 2.4192066412775297 2.617739630521207 0.924158618784 0.9619521972420371 4.036946271798737 -0.8014670107563224\n1.6881 2.612161511702174 2.7970319560595276 0.933904779330 0.988834624349864 4.4091934677617015 -0.8151295556426464\n1.7593999999999999 2.8184014281399232 2.9905495498555377 0.942435957390 1.015013264791796 4.808950977995461 -0.8278518782843856\n1.8306999999999998 3.038975294637231 3.1992766122071163 0.949894511479 1.0405240308925436 5.238251906844347 -0.8396986824301145\n1.9019999999999997 3.275004915474796 3.4242746963968993 0.956408350919 1.065400154461996 5.699279611871695 -0.8507302190778969\n1.9732999999999996 3.5276907004891607 3.6666881075866957 0.962091837915 1.0896724470986352 6.194378808075856 -0.8610025929024647\n2.0445999999999995 3.798317770169901 3.927749722575059 0.967046792299 1.1133695296430166 6.72606749274496 -0.8705680475948425\n2.1158999999999994 4.088262491581992 4.208787260016382 0.971363539902 1.1365180350673414 7.297049751598374 -0.8794752315656109\n2.1871999999999994 4.398999478354018 4.511230032990883 0.975121961457 1.1591427884081418 7.910229511344901 -0.8877694453631351\n2.2584999999999993 4.732109090333079 4.8366162182679915 0.978392511785 1.1812669667902977 8.56872530860107 -0.8954928720650882\n2.329799999999999 5.089285471048482 5.186600679233477 0.981237189018 1.2029122421286145 9.27588615028196 -0.9026847918150046\n2.401099999999999 5.472345163861476 5.562963382266513 0.983710441328 1.2240989087095253 10.03530854612799 -0.9093817815949627\n2.472399999999999 5.883236350621457 5.967618449371045 0.985860004378 1.2448459975355155 10.850854799992502 -0.9156179012504116\n2.543699999999999 6.32404875981498 6.402623893101748 0.987727666876 1.2651713790469443 11.72667265291673 -0.9214248667132318\n2.614999999999999 6.797024294598893 6.870192083294876 0.989349964629 1.2850918556107276 12.66721637789377 -0.9268322113040177\n2.686299999999999 7.304568434770111 7.372700998836171 0.990758805480 1.3046232449753323 13.677269433606282 -0.9318674359339403\n2.7575999999999987 7.849262470660664 7.912706321690573 0.991982028847 1.323780455730648 14.761968792351237 -0.9365561489700914\n2.8288999999999986 8.433876631177704 8.49295443470206 0.993043904335 1.3425775556746173 15.926831065879762 -0.9409221964756446\n2.9001999999999986 9.06138417275564 9.116396389268425 0.993965574316 1.361027833872003 17.177780562024065 -0.9449877834872129\n2.9714999999999985 9.7349765008746 9.786202913928397 0.994765445444 1.3791438570910493 18.521179414802997 -0.9487735869462018\n3.0427999999999984 10.458079401050929 10.50578054019242 0.995459534019 1.3969375212183701 19.96385994124335 -0.952298860858508\n3.4774857142857125 16.173663303259936 16.20454827038437 0.998094055656 1.4990616643916852 31.378211573644307 -0.9691150328755651\n3.9742693877551 26.59621645011442 26.61500947701009 0.999293893661 1.604278503093407 52.21122592712451 -0.9812069731043305\n4.5420221574344 46.93489875404832 46.94555059910115 0.999773102138 1.7123594445263346 92.88044935314947 -0.9893481549471679\n5.190882465639314 89.81071528599318 89.81628237787248 0.999938016897 1.823077639643479 178.62699766386567 -0.9944329081206863\n5.932437103587787 188.53485365852688 188.53750566940826 0.999985933776 1.9362114257782563 376.07235932793515 -0.9973479891186341\n6.779928118386043 440.0021646322654 440.00330098884393 0.999997417391 2.051547098865618 879.0054656211094 -0.998863643421471\n7.7484892781554775 1159.033690481515 1159.0341218752792 0.999999627799 2.1688810315380302 2317.067812356794 -0.9995686062354736\n8.855416317891974 3506.133411146405 3506.1335537536397 0.999999959326 2.2880211840444282 7011.2669649000445 -0.9998573927654202\n10.120475791876542 12423.294894252575 12423.294934499545 0.999999996760 2.4087880749463544 24845.58982875212 -0.9999597530282066\n11.566258047858906 52739.019430212684 52739.01943969333 0.999999999820 2.5310152891716977 105477.03886990601 -0.9999905193535004\n13.218580626124464 275249.5571165807 275249.55711839726 0.999999999993 2.6545496040714465 550498.114234978 -0.9999981834666503\n15.106949286999386 1819008.4564398907 1819008.4564401654 1.000000000000 2.779250811596687 3638015.912880056 -0.9999997251249723\n17.26508489942787 1.5743493375579493E7 1.5743493375579527E7 1.000000000000 2.904991308439447 3.148698575115902E7 -0.9999999682408479\n19.731525599346135 1.854653108065648E8 1.854653108065648E8 1.000000000000 3.03165551753363 3.709306206131296E8 -0.9999999973040781\n22.550314970681296 3.107759203569418E9 3.107759203569418E9 1.000000000000 3.159139194924211 6.215518406138836E9 -0.9999999998391124\n25.77178853792148 7.78960714103081E10 7.78960714103081E10 1.000000000000 3.287348666578839 1.557921428196162E11 -0.9999999999935812\n29.453472614767406 3.093503657416297E12 3.093503657416297E12 1.000000000000 3.416200030831389 6.187007314831594E12 -0.9999999999998384\n33.66111155973418 2.0787631496582234E14 2.0787631496582234E14 1.000000000000 3.5456183541637003 4.157526299316437E14 -0.9999999999999976\n38.46984178255335 2.5480621117701056E16 2.5480621117701056E16 1.000000000000 3.6755368811172753 5.096124223540211E16 -1.0\n43.96553346577526 6.208098263742969E18 6.208098263742969E18 1.000000000000 3.8058962733186807 1.2416196527485938E19 -1.0\n50.24632396088601 3.3164330653068564E21 3.3164330653068564E21 1.000000000000 3.936643887853503 6.632866130613713E21 -1.0\n57.42437024101258 4.3456738308647983E24 4.3456738308647983E24 1.000000000000 4.067733101436792 8.691347661729597E24 -1.0\n65.62785170401438 1.587756350886005E28 1.587756350886005E28 1.000000000000 4.199122683881677 3.17551270177201E28 -1.0\n75.00325909030214 1.8727144088871487E32 1.8727144088871487E32 1.000000000000 4.330776222134025 3.7454288177742975E32 -1.0\n85.71801038891672 8.430026036578839E36 8.430026036578839E36 1.000000000000 4.462661594495909 1.6860052073157677E37 -1.0\n97.96344044447626 1.7536851225023127E42 1.7536851225023127E42 1.000000000000 4.594750493491189 3.5073702450046255E42 -1.0\n111.95821765083001 2.0980031398308915E48 2.0980031398308915E48 1.000000000000 4.727017995033604 4.196006279661783E48 -1.0\n127.95224874380573 1.8532140362138823E55 1.8532140362138823E55 1.000000000000 4.85944217105708 3.7064280724277646E55 -1.0\n146.23114142149225 1.6082286924344215E63 1.6082286924344215E63 1.000000000000 4.992003742489338 3.216457384868843E63 -1.0\n167.12130448170544 1.9003357965334415E72 1.9003357965334415E72 1.000000000000 5.124685769336563 3.800671593066883E72 -1.0\n190.9957765505205 4.439988313956151E82 4.439988313956151E82 1.000000000000 5.257473374653135 8.879976627912303E82 -1.0\n218.28088748630915 3.1416293427666463E94 3.1416293427666463E94 1.000000000000 5.390353499260643 6.2832586855332926E94 -1.0\n249.46387141292476 1.0958542422214068E108 1.0958542422214068E108 1.000000000000 5.523314684226857 2.1917084844428136E108 -1.0\n285.1015673290569 3.288572928130381E123 3.288572928130381E123 1.000000000000 5.6563468782971125 6.577145856260762E123 -1.0\n325.8303626617793 1.604347880541067E141 1.604347880541067E141 1.000000000000 5.7894412676718465 3.208695761082134E141 -1.0\n372.37755732774775 2.6332272235707373E161 2.6332272235707373E161 1.000000000000 5.922590125733435 5.266454447141475E161 -1.0\n425.5743512317117 3.3385845850790924E184 3.3385845850790924E184 1.000000000000 6.055786680534745 6.677169170158185E184 -1.0\n486.3706871219562 8.454259630571308E210 8.454259630571308E210 1.000000000000 6.189024998065261 1.6908519261142616E211 -1.0\n555.8522138536642 1.2662493478289034E241 1.2662493478289034E241 1.000000000000 6.322299879504483 2.5324986956578068E241 -1.0\n635.2596729756162 3.8791855495597454E275 3.8791855495597454E275 1.000000000000 6.455606770854261 7.758371099119491E275 -1.0\n726.0110548292757 Infinity Infinity 1.000000000000 6.588941683510447 Infinity -1.0\n829.7269198048865 Infinity Infinity 1.000000000000 6.7223011244893165 Infinity -1.0\n9.999999999500001E-11 39.14394658089878 -Infinity0.6931471805599453 1.0E-20\n",
+    },
+    PositiveCase {
+        name: "issue226_function_lists",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static <T> Predicate<T> all(List<Predicate<T>> ps) { return ps.stream().reduce(x -> true, Predicate::and);
+} static <T> T app(List<Function<T, T>> fs, T v) { for (var f : fs) v = f.apply(v);
+return v;
+} static <T, R> List<R> each(List<Function<T, R>> fs, T v) { return fs.stream().map(f -> f.apply(v)).toList();
+} static <T> int sizes(Map<String, List<T>> m) { return m.values().stream().mapToInt(List::size).sum();
+} static <T> void run(List<Consumer<T>> cs, T t) { cs.forEach(c -> c.accept(t));
+} static <T> T first(List<Supplier<T>> ss) { return ss.get(0).get();
+} void main() { List<Predicate<Integer>> l = List.of(x -> x > 1, x -> x < 5);
+IO.println(all(l).test(3) + " " + all(l).test(9));
+List<Function<Integer, Integer>> fs = List.of(x -> x + 1, x -> x * 2);
+IO.println(app(fs, 3) + 1);
+IO.println(sizes(Map.of("a", List.of(1, 2))));
+List<Function<Integer, String>> gs = List.of(x -> "a" + x);
+IO.println(each(gs, 1).get(0).length());
+List<Consumer<String>> cs = List.of(x -> IO.println(x.length()));
+run(cs, "abc");
+List<Supplier<String>> ss = List.of(() -> "q");
+IO.println(first(ss).length());
+}
+"###,
+        expected_output: "true false\n9\n2\n2\n3\n1\n",
+    },
+    PositiveCase {
+        name: "issue226_explicit_type_arguments",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var l = List.<Predicate<Integer>>of(x -> x > 1, x -> x < 5);
+IO.println(l.get(0).test(3));
+IO.println(l.stream().allMatch(p -> p.test(3)));
+var e = Collections.<String>emptyList();
+IO.println(e.size());
+var f = Arrays.<Function<Integer, Integer>>asList(x -> x + 1, x -> x * 3);
+IO.println(f.get(1).apply(4));
+IO.println(Stream.<Supplier<String>>of(() -> "a", () -> "b").map(Supplier::get).toList());
+List<Object> o = List.<Object>of(1, "a");
+IO.println(o);
+IO.println(Map.<String, Integer>of("a", 1).get("a") + 1);
+IO.println(new ArrayList<>(List.<Number>of(1, 2.5)));
+
+}
+"###,
+        expected_output: "true\ntrue\n0\n12\n[a, b]\n[1, a]\n2\n[1, 2.5]\n",
+    },
+    PositiveCase {
+        name: "issue226_then_comparing_identity",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var l = new ArrayList<>(List.of("bb", "a", "ab", "c"));
+l.sort(Comparator.comparing(String::length).thenComparing(Function.identity()));
+IO.println(l);
+l.sort(Comparator.comparing(String::length).reversed().thenComparing(Function.identity(), Comparator.reverseOrder()));
+IO.println(l);
+l.sort(Comparator.comparing(Function.identity()));
+IO.println(l);
+IO.println(l.stream().sorted(Comparator.comparingInt(String::length).thenComparing(Function.identity())).toList());
+
+}
+"###,
+        expected_output: "[a, c, ab, bb]\n[bb, ab, c, a]\n[a, ab, bb, c]\n[a, c, ab, bb]\n",
+    },
+    PositiveCase {
+        name: "issue228_generic_arguments",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class Vec<T> { T v;
+Vec(T v) { this.v = v;
+} static <T> String one(T a) { return "o" + a;
+} <T> String two(T a) { return "t" + a;
+} String go() { return one('c') + two('d') + this.<Long>two(5L);
+} <U> void put(U u, T t) { IO.println(u + "" + t);
+} } void main() { Vec<Integer> x = new Vec<>(1);
+IO.println(x.go() + x.two('z') + Vec.one('q'));
+x.put('c', 5);
+Vec<Double> d = new Vec<>(1.5);
+IO.println(d.go() + d.two(3));
+d.put(1, 2.0);
+short s = 3;
+Vec<Short> h = new Vec<>(s);
+IO.println(h.v);
+byte b = 1;
+Vec<Byte> bb = new Vec<>(b);
+IO.println(bb.v);
+char c = 'x';
+Vec<Character> cc = new Vec<>(c);
+cc.put(1, 'y');
+IO.println(new Vec<>('a').v + new Vec<>(2).v);
+}
+"###,
+        expected_output: "octdt5tzoq\nc5\noctdt5t3\n12.0\n3\n1\n1y\n99\n",
+    },
+    PositiveCase {
+        name: "issue228_widening_arguments",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+record R(double x, Double y, long z) { R(int a) { this(a, 1.0 * a, a);
+} } enum E { A(1), B('c');
+final double d;
+E(double d) { this.d = d;
+} } interface F<T> { void f(T t);
+} void main() { IO.println(new R(1, 2.0, 'c') + " " + new R(3) + E.A.d + E.B.d);
+F<Long> f = x -> IO.println(x + 1);
+f.f(5L);
+}
+"###,
+        expected_output: "R[x=1.0, y=2.0, z=99] R[x=3.0, y=3.0, z=3]1.099.0\n6\n",
+    },
+    PositiveCase {
+        name: "issue228_final_fields",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class P { final int x;
+final int y;
+int z = 3;
+P(int a) { this.x = a;
+this.y = this.x + x * z;
+Runnable r = () -> IO.println(x + y);
+r.run();
+} P(boolean b) { if (b) { x = 1;
+} else { x = 2;
+} y = x;
+} P() { this(true);
+IO.println(x);
+} P(String s) { int x = s.length();
+IO.println(x);
+this.x = x;
+y = x;
+} } static class Q { final List<Integer> l;
+Q() { l = new ArrayList<>();
+l.add(1);
+l.get(0);
+} } void main() { new P(2);
+new P(true);
+new P();
+new P("abc");
+IO.println(new Q().l);
+}
+"###,
+        expected_output: "10\n1\n3\n[1]\n",
+    },
+    PositiveCase {
+        name: "issue228_empty_statements",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+int f(int x) { if (x > 1) return 1;
+;
+for (;;) { if (x++ > 5) break;
+;
+} ;
+;
+{ return 2;
+} } void main() { ;
+IO.println(f(1) + f(2));
+;
+;
+{ } ;
+return;
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue228_inherited_nested_types",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+class Outer { static class In { int v = 1;
+} interface Cb { void go(In i);
+} static class Deep { static class Core { } } In mk() { return new In();
+} }
+class Sub extends Outer { In a = new In();
+Deep.Core c;
+} class Main { static class In { int v = 7;
+} public static void main(String[] args) { System.out.println(new Sub().a.v + new In().v);
+Outer o = new Outer() { In x = new In();
+In mk() { return x;
+} };
+System.out.println(o.mk().v);
+class L extends Outer { Deep d = new Deep();
+} System.out.println(new L().d != null);
+Outer.Cb cb = i -> System.out.println(i.v);
+cb.go(new Outer().mk());
+var z = new Outer().mk();
+System.out.println(z.v);
+} }
+"###,
+        expected_output: "8\n1\ntrue\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue228_nested_type_names",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+class Node<Item> { Item v;
+Node(Item v) { this.v = v;
+} } class Shop { static class Item { } record Rec(Kind k) { enum Kind { A } } interface Shape { record Sq(int a) implements Shape { } static Shape of() { return new Sq(1);
+} } } class Main { public static void main(String[] args) { System.out.println(new Node<>(1).v);
+System.out.println(new Shop.Rec(Shop.Rec.Kind.A));
+System.out.println(Shop.Shape.of());
+switch (Shop.Shape.of()) { case Shop.Shape.Sq(int a) -> System.out.println(a);
+default -> {} } } }
+"###,
+        expected_output: "1\nRec[k=A]\nSq[a=1]\n1\n",
+    },
+    PositiveCase {
+        name: "issue228_constructor_arguments",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() { IO.println(1e38f + " " + 1.0e-45f + " " + 0e500 + " " + 0.0e-999f + " " + 1.7976931348623157e308 + " " + 4.9e-324 + " " + 3.4028235e38f);
+System.out.println((Object) null);
+System.out.println((String) null);
+IO.println(null);
+String s = null;
+System.out.println(s);
+IO.println(new BigDecimal((String) "1") + "" + new StringBuilder(5).append('c') + new StringBuilder("ab") + new ArrayList<>(5) + new ArrayList<>(Set.of(1)) + new HashMap<>(4) + new HashMap<>(Map.of(1, 2)) + new String(new char[]{'a'}) + new String("b") + new String());
+var q = new Scanner("1 2");
+IO.println(q.nextInt() + q.next());
+CharSequence cs = "x";
+IO.println(new StringBuilder(cs).append(cs));
+IO.println(new StringJoiner(cs, "[", "]").add(cs).add("a").length());
+Integer cap = 3;
+IO.println(new ArrayList<Integer>(cap));
+byte[] bs = {1, 0};
+IO.println(new BigInteger(bs) + "" + new BigInteger("ff", 16) + new Random(5).nextInt(3) + new Random(cap).nextInt(3));
+}
+"###,
+        expected_output: "1.0E38 1.4E-45 0.0 0.0 1.7976931348623157E308 4.9E-324 3.4028235E38\nnull\nnull\nnull\nnull\n1cab[][1]{}{1=2}ab\n12\nxx\n5\n[]\n25625522\n",
+    },
+    PositiveCase {
+        name: "issue228_type_parameters",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+class A<T extends Comparable<T>> { } class B<K, V extends List<? super K>> { } class C<T extends Number & Comparable<T>> { <X, Y extends X> void m() { } } void main() { List<?> l = new ArrayList<>();
+Map<String, List<Integer>> m = new HashMap<>();
+IO.println(l + "" + m);
+var p = Pattern.compile("a");
+IO.println(p.matcher(new StringBuilder("a")).matches());
+LinkedList<Integer> k = new LinkedList<>();
+k.push(1);
+k.addFirst(2);
+k.offerLast(3);
+IO.println(k);
+Deque<Character> dc = new ArrayDeque<>();
+dc.push('c');
+dc.addLast((char) 100);
+IO.println(dc);
+Deque<Long> dl = new ArrayDeque<>();
+dl.push(5L);
+IO.println(dl);
+}
+"###,
+        expected_output: "[]{}\ntrue\n[2, 1, 3]\n[c, d]\n[5]\n",
+    },
+    PositiveCase {
+        name: "issue228_priority_queue",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+PriorityQueue<Integer> q = new PriorityQueue<>(5);
+q.add(3);
+q.offer(1);
+IO.println(q.poll());
+PriorityQueue<Double> d = new PriorityQueue<>(Comparator.reverseOrder());
+d.add(1.0);
+IO.println(d);
+PriorityQueue<Character> c = new PriorityQueue<>();
+c.add('a');
+IO.println(c.peek());
+var l = new ArrayList<>(3);
+l.add("a");
+l.add(1);
+IO.println(l);
+var p = new PriorityQueue<>(List.of(2, 1));
+p.add(0);
+IO.println(p.peek());
+PriorityQueue<int[]> r = new PriorityQueue<>((a, b) -> a[0] - b[0]);
+r.add(new int[]{1});
+IO.println(r.size());
+
+}
+"###,
+        expected_output: "1\n[1.0]\na\n[a, 1]\n0\n1\n",
+    },
+    PositiveCase {
+        name: "issue228_mixed_elements",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var a = List.of(1, 2.0);
+IO.println(a);
+List<? extends Number> b = List.of(1, 2.0, 3L);
+IO.println(b);
+List<Number> c = List.of(1, 2.5);
+IO.println(c);
+var d = Set.of(1.0);
+IO.println(d);
+IO.println(Arrays.asList(1, 2.0, 'c'));
+IO.println(Stream.of(1, 2.0, 3L).toList());
+IO.println(List.of('a', 1));
+var m = Map.of(1, 2, 3, 4.0);
+IO.println(m.get(3));
+IO.println(DoubleStream.of(1).sum() + DoubleStream.of(1, 'a', 3L, 2f).sum() + LongStream.of(1, 'b').sum() + IntStream.of('a', 2).sum());
+
+}
+"###,
+        expected_output: "[1, 2.0]\n[1, 2.0, 3]\n[1, 2.5]\n[1.0]\n[1, 2.0, c]\n[1, 2.0, 3]\n[a, 1]\n4.0\n302.0\n",
+    },
+    PositiveCase {
+        name: "issue228_number_elements",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+List<Number> l = new ArrayList<>();
+l.add(1);
+l.add('a' + 1);
+l.add(2L);
+l.add(2.5f);
+IO.println(l);
+List<Object> o = new ArrayList<>();
+o.add('c');
+o.add(1);
+IO.println(o);
+Map<String, Object> m = new TreeMap<>();
+m.put("a", 1);
+m.put("b", 'c');
+IO.println(m);
+List<Comparable<?>> cs = new ArrayList<>();
+cs.add(1);
+cs.add("a");
+IO.println(cs);
+List<? super Integer> s = new ArrayList<Number>();
+s.add(5);
+IO.println(s);
+
+}
+"###,
+        expected_output: "[1, 98, 2, 2.5]\n[c, 1]\n{a=1, b=c}\n[1, a]\n[5]\n",
+    },
+    PositiveCase {
+        name: "issue228_small_elements",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+List<Byte> b = new ArrayList<>();
+b.add((byte) 1);
+byte y = 2;
+b.add(y);
+IO.println(b);
+List<Short> h = new ArrayList<>();
+h.add((short) 3);
+IO.println(h);
+final int k = 5;
+List<Integer> l = new ArrayList<>();
+l.add(k);
+l.add((int) 'c');
+l.add('a' + 0);
+l.set(0, l.get(0) + 1);
+IO.println(l);
+Map<Character, Integer> f = new TreeMap<>();
+for (char c : "banana".toCharArray()) { f.put(c, f.getOrDefault(c, 0) + 1);
+f.merge(c, 1, Integer::sum);
+} IO.println(f);
+Map<Long, Double> q = new HashMap<>();
+q.put(1L, 1.0);
+q.put((long) 2, 2 * 1.0);
+IO.println(q);
+
+}
+"###,
+        expected_output: "[1, 2]\n[3]\n[6, 99, 97]\n{a=6, b=2, n=4}\n{1=1.0, 2=2.0}\n",
+    },
+    PositiveCase {
+        name: "issue228_boxed_overloads",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+<T> T pick(T a, T b) { return a;
+} <T extends Number> double sum(List<T> l, T x) { return l.get(0).doubleValue() + x.doubleValue();
+} int cnt(Object... o) { return o.length;
+} String ov(Integer a) { return "I";
+} String ov(long a) { return "J";
+} String ov(Object a) { return "O";
+} void nn(Number n) { IO.println(n);
+} void main() { IO.println(pick(1, 2.0));
+IO.println(pick('a', 1));
+IO.println(sum(List.of(1.5), 2.0) + sum(List.of(1, 2), 3));
+IO.println(cnt(1, 'a', 2.0));
+short s = 1;
+IO.println(ov('a') + ov(1) + ov(s) + ov(2.0));
+nn(1);
+nn(2.5);
+nn(3L);
+Comparable<Integer> c = 5;
+IO.println(c.compareTo(4));
+}
+"###,
+        expected_output: "1\na\n7.5\n3\nJJJO\n1\n2.5\n3\n1\n",
+    },
+    PositiveCase {
+        name: "issue228_double_elements",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+Queue<Double> q = new LinkedList<>();
+q.offer(1.0);
+q.add(2d);
+IO.println(q);
+Integer[] w = {1, 2};
+List<Integer> l = new ArrayList<>(Arrays.asList(w));
+l.addAll(0, List.of(9));
+l.add(0, 7);
+IO.println(l);
+IO.println(Collections.nCopies(3, 1.0));
+List<Double> d = new ArrayList<>(List.of(1.0, 2.0));
+d.replaceAll(v -> v * 2);
+d.add(-1.0);
+d.add(1.0 * 3);
+IO.println(d);
+List<Long> g = Arrays.asList(1L, 2L);
+IO.println(g);
+Set<Character> sc = new TreeSet<>(Set.of('a', 'b'));
+sc.add("xyz".charAt(1));
+IO.println(sc);
+Optional<Double> o = Optional.of(1.0);
+IO.println(o.orElse(2.0));
+Map<String, Double> pr = new TreeMap<>(Map.of("a", 1.0));
+pr.put("b", 2.0);
+pr.putIfAbsent("c", 3.0);
+IO.println(pr);
+
+}
+"###,
+        expected_output: "[1.0, 2.0]\n[7, 9, 1, 2]\n[1.0, 1.0, 1.0]\n[2.0, 4.0, -1.0, 3.0]\n[1, 2]\n[a, b, y]\n1.0\n{a=1.0, b=2.0, c=3.0}\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -43227,6 +44411,890 @@ class Main {
     }
 }
 "#,
+    },
+    NegativeCase {
+        name: "issue228_joiner_no_argument",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var j = new StringJoiner();
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_big_decimal_boolean",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var j = new BigDecimal(true);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_use_delimiter_number",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var s = new Scanner("a");
+s.useDelimiter(2.5);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_joiner_add_number",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var j = new StringJoiner("-").add(1);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_generic_class_char",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class St<T> { List<T> l = new ArrayList<>();
+void push(T t) { l.add(t);
+} } void main() { St<Integer> s = new St<>();
+s.push('c');
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_empty_type_arguments",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+List<> l = new ArrayList<Integer>();
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_unclosed_type_parameter",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class Node<E { E v;
+} void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue228_empty_after_return",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static int f(int x) { return x;
+;
+} void main() { f(1);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_float_too_large",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+float f = 1e45f;
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_double_too_large",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+double d = 1e400;
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_float_too_small",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+float f = 1e-50f;
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_read_blank_final",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class P { final int x;
+P(int a) { IO.println(x);
+x = a;
+} } void main() { new P(1);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_read_blank_final_in_expression",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class P { final int x;
+final int y;
+P(int a) { y = x + 1;
+x = a;
+} } void main() { new P(1);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_big_integer_null",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var b = new BigInteger(null);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_big_decimal_null",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var b = new BigDecimal(null);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_string_null",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var b = new String(null);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_println_null",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+System.out.println(null);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_nested_enum_name",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+class Order { enum Status { NEW } } class Main { public static void main(String[] a) { Status s = Status.NEW;
+} }
+"###,
+    },
+    NegativeCase {
+        name: "issue228_generic_class_long",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class St<T> { void push(T t) { } } void main() { St<Long> s = new St<>();
+s.push(1);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_empty_after_break",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+while (true) { break;
+;
+}
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_empty_after_continue",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+for (;;) { continue;
+;
+}
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_empty_after_throw",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static void f() { throw new RuntimeException();
+;
+} void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue228_scanner_no_argument",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var s = new Scanner();
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_builder_boolean",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var s = new StringBuilder(true);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_random_string",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var r = new Random("a");
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_array_list_string",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var l = new ArrayList<Integer>("a");
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_array_list_two_arguments",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var l = new ArrayList<Integer>(1, 2);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_hash_map_string",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var m = new HashMap<String, Integer>("a");
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_tokenizer_no_argument",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var t = new StringTokenizer();
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_joiner_char",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var j = new StringJoiner(',');
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_matcher_number",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var m = Pattern.compile("a").matcher(5);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_compile_number",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+Pattern p = Pattern.compile(5);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_next_int_string",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var s = new Scanner("a");
+s.nextInt("x");
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_empty_type_arguments_in_parameter",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static void f(List<> l) { } void main() { }
+"###,
+    },
+    NegativeCase {
+        name: "issue228_field_initializer",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class P { final int x;
+int y = x;
+P(int a) { x = a;
+} } void main() { new P(1);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_read_blank_this",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static class P { final int x;
+P(boolean b) { if (b) x = 1;
+IO.println(this.x);
+x = 2;
+} } void main() { new P(true);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_optional_two_arguments",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+var o = Optional.of(1, 2);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_linked_list_char",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+static <T> void f(T a, List<T> b) { } void main() { LinkedList<Integer> l = new LinkedList<>();
+l.push('c');
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_nested_field_type",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+class Order { static class In { } } class Main { In i;
+public static void main(String[] a) { } }
+"###,
+    },
+    NegativeCase {
+        name: "issue228_nested_new",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+class Order { static class In { } } class Main { public static void main(String[] a) { Object o = new In();
+} }
+"###,
+    },
+    NegativeCase {
+        name: "issue228_nested_record_new",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+interface Shape { record Sq(int a) implements Shape {} } class Main { public static void main(String[] a) { Shape s = new Sq(1);
+} }
+"###,
+    },
+    NegativeCase {
+        name: "issue228_list_add_char",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+List<Integer> l = new ArrayList<>();
+l.add('c');
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_list_add_long",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+List<Long> l = new ArrayList<>();
+l.add(1);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_map_put_int",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+Map<Integer, Double> l = new HashMap<>();
+l.put(1, 2);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_set_add_int",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+Set<Double> l = new HashSet<>();
+l.add(1);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_queue_offer_int",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+Queue<Character> l = new LinkedList<>();
+l.offer(65);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_list_of_double",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+List<Double> l = List.of(1, 2);
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_priority_queue_char",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+PriorityQueue<Integer> l = new PriorityQueue<>();
+l.add('c');
+
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue228_list_set_char",
+        source: r###"import java.math.*;
+import java.text.*;
+import java.time.*;
+import java.time.format.*;
+import java.time.temporal.*;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.*;
+
+void main() {
+List<Integer> l = new ArrayList<>(List.of(1));
+l.set(0, 'c');
+
+}
+"###,
     },
 ];
 

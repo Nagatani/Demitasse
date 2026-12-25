@@ -435,10 +435,10 @@ impl Analyzer {
             }
             (Type::Array(x, d), Type::Array(y, e)) => d == e && same(x, y),
             (Type::Builtin(BuiltinClass::PriorityQueue), Type::List(_)) => true,
-            (Type::Supplier(x), Type::Supplier(y)) | (Type::Comparator(x), Type::Comparator(y)) => same(x, y),
-            (Type::Function(x, r), Type::Function(y, s)) => same(x, y) && same(r, s),
-            (Type::BiFunction(x, y, r), Type::BiFunction(z, w, s)) => same(x, z) && same(y, w) && same(r, s),
-            _ => false,
+            (Type::Supplier(x), Type::Supplier(y)) | (Type::Comparator(x), Type::Comparator(y)) if same(x, y) => true,
+            (Type::Function(x, r), Type::Function(y, s)) if same(x, y) && same(r, s) => true,
+            (Type::BiFunction(x, y, r), Type::BiFunction(z, w, s)) if same(x, z) && same(y, w) && same(r, s) => true,
+            _ => functional::is_assignable(a, b),
         }
     }
 

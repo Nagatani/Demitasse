@@ -53,25 +53,9 @@ pub(crate) fn dispatch_text_time(
         }
 
         // ===== YearMonth =====
-        "YearMonth::of" => {
-            let y = args.first().and_then(|v| v.as_int()).unwrap_or(2025);
-            let m = match args.get(1) {
-                Some(Value::Native(NativeValue::Month(mo))) => *mo,
-                Some(v) => v.as_int().unwrap_or(1).clamp(1, 12) as u8,
-                None => 1,
-            };
-            Some(Ok(Value::Native(NativeValue::YearMonth { year: y, month: m })))
-        }
         "YearMonth::now" => {
             let (year, month, _) = current_ymd();
             Some(Ok(Value::Native(NativeValue::YearMonth { year, month })))
-        }
-        "YearMonth::parse" => {
-            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let parts: Vec<&str> = s.trim().split('-').collect();
-            let y = parts.first().and_then(|p| p.parse::<i32>().ok()).unwrap_or(2025);
-            let m = parts.get(1).and_then(|p| p.parse::<u8>().ok()).unwrap_or(1).clamp(1, 12);
-            Some(Ok(Value::Native(NativeValue::YearMonth { year: y, month: m })))
         }
         "YearMonth::getYear" => {
             if let Some(Value::Native(NativeValue::YearMonth { year, .. })) = args.first() {
@@ -90,13 +74,6 @@ pub(crate) fn dispatch_text_time(
                 return Some(Ok(Value::Int(days_in_month(*year, *month) as i32)));
             }
             Some(Ok(Value::Int(30)))
-        }
-        "YearMonth::atDay" => {
-            if let Some(Value::Native(NativeValue::YearMonth { year, month })) = args.first() {
-                let d = args.get(1).and_then(|v| v.as_int()).unwrap_or(1).clamp(1, days_in_month(*year, *month) as i32) as u8;
-                return Some(Ok(Value::Native(NativeValue::LocalDate { year: *year, month: *month, day: d })));
-            }
-            Some(Ok(Value::Null))
         }
         "YearMonth::atEndOfMonth" => {
             if let Some(Value::Native(NativeValue::YearMonth { year, month })) = args.first() {

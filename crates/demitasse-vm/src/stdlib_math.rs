@@ -488,6 +488,57 @@ pub(crate) fn dispatch_math(
             let (digits, negative) = extract_bi(args.first()?)?;
             Some(Ok(Value::Int(low_long(&digits, negative) as i32)))
         }
+        "BigInteger::intValueExact" | "BigInteger::longValueExact" => {
+            let (digits, negative) = extract_bi(args.first()?)?;
+            let is_int = name == "BigInteger::intValueExact";
+            match exact_long(&digits, negative, is_int) {
+                Some(value) => Some(Ok(value)),
+                None => {
+                    let message = format!("BigInteger out of {} range", if is_int { "int" } else { "long" });
+                    Some(Err(vm.raise_and_stop("ArithmeticException", Some(message.clone()), message, line)))
+                }
+            }
+        }
+        "BigDecimal::intValueExact" | "BigDecimal::longValueExact" => {
+            let (digits, scale, negative) = extract_bd(args.first()?)?;
+            let (whole, _) = bd_rescale(&digits, scale, negative, 0, "DOWN");
+            let is_whole = scale <= 0 || bd_rescale(&whole, 0, false, scale, "DOWN").0 == digits;
+            let found = is_whole.then(|| exact_long(&whole, negative, name == "BigDecimal::intValueExact"));
+            match found.flatten() {
+                Some(value) => Some(Ok(value)),
+                None => {
+                    let message = if is_whole { "Overflow" } else { "Rounding necessary" }.to_string();
+                    Some(Err(vm.raise_and_stop("ArithmeticException", Some(message.clone()), message, line)))
+                }
+            }
+        }
+        "BigDecimal::divideToIntegralValue" => {
+            let (a, b) = extract_two_bd(args)?;
+            if b.0 == "0" {
+                let message = if a.0 == "0" { "Division undefined" } else { "Division by zero" }.to_string();
+                return Some(Err(vm.raise_and_stop("ArithmeticException", Some(message.clone()), message, line)));
+            }
+            let preferred = a.1 - b.1;
+            let (num, den) = if preferred >= 0 {
+                (a.0.clone(), pad_right(&b.0, preferred as usize))
+            } else {
+                (pad_right(&a.0, preferred.unsigned_abs() as usize), b.0.clone())
+            };
+            let (mut digits, _) = uint_div_rem(&num, &den);
+            let mut scale = 0;
+            if digits == "0" {
+                return Some(Ok(big_decimal((digits, preferred, false))));
+            }
+            while scale > preferred && digits.ends_with('0') {
+                digits.pop();
+                scale -= 1;
+            }
+            if scale < preferred {
+                digits = pad_right(&digits, (preferred - scale) as usize);
+                scale = preferred;
+            }
+            Some(Ok(big_decimal((digits, scale, a.2 ^ b.2))))
+        }
         "BigInteger::longValue" => {
             let (digits, negative) = extract_bi(args.first()?)?;
             Some(Ok(Value::Long(low_long(&digits, negative))))
@@ -551,6 +602,10 @@ fn with_math_context(vm: &mut Vm, name: &str, args: &[Value], line: u32) -> Opti
             }
             dispatch_math(vm, name, rest, line)?
         }
+        "sqrt" => {
+            let value = extract_bd(rest.first()?)?;
+            return Some(square_root(vm, &value, precision, &mode, line));
+        }
         "round" => rest.first().cloned().map(Ok)?,
         _ => dispatch_math(vm, name, rest, line)?,
     };
@@ -558,6 +613,59 @@ fn with_math_context(vm: &mut Vm, name: &str, args: &[Value], line: u32) -> Opti
         Some(value) => big_decimal(round_to_precision(value, precision, &mode)),
         None => value,
     }))
+}
+
+/// `int`（か `long`）で表せる値
+fn exact_long(digits: &str, negative: bool, is_int: bool) -> Option<Value> {
+    let value: i128 = digits.parse().ok()?;
+    let value = i64::try_from(if negative { -value } else { value }).ok()?;
+    if is_int { i32::try_from(value).ok().map(Value::Int) } else { Some(Value::Long(value)) }
+}
+
+/// `BigDecimal.sqrt(MathContext)`
+fn square_root(vm: &mut Vm, value: &(String, i32, bool), precision: usize, mode: &str, line: u32) -> Result<Value, VmOutcome> {
+    let (digits, scale, negative) = value;
+    let fail = |vm: &mut Vm, message: &str| {
+        Err(vm.raise_and_stop("ArithmeticException", Some(message.to_string()), message.to_string(), line))
+    };
+    if *negative {
+        return fail(vm, "Attempted square root of negative BigDecimal");
+    }
+    let preferred = scale / 2;
+    if digits == "0" {
+        return Ok(big_decimal(("0".to_string(), preferred, false)));
+    }
+    // 小数点以下の桁数を偶数にそろえ、必要な桁数より多めに求める
+    let wanted = if precision == 0 { digits.len() / 2 + 1 } else { precision } + 2;
+    let mut shift = (2 * wanted).saturating_sub(digits.len());
+    if (*scale + shift as i32) % 2 != 0 {
+        shift += 1;
+    }
+    let scaled = pad_right(digits, shift);
+    let input = Value::Native(NativeValue::BigInteger { digits: scaled.clone(), negative: false });
+    let root = crate::stdlib_bigint::dispatch_bigint(vm, "BigInteger::sqrt", &[input], line);
+    let Some((mut root, _)) = root.transpose()?.as_ref().and_then(extract_bi) else { return Ok(Value::Null) };
+    let mut root_scale = (*scale + shift as i32) / 2;
+    let is_exact = uint_mul(&root, &root) == scaled;
+    if !is_exact {
+        if precision == 0 {
+            return fail(vm, "Computed square root not exact.");
+        }
+        root.push('1');
+        root_scale += 1;
+    }
+    let (mut root, mut root_scale, _) = round_to_precision((root, root_scale, false), precision, mode);
+    if is_exact {
+        while root_scale > preferred && root.len() > 1 && root.ends_with('0') {
+            root.pop();
+            root_scale -= 1;
+        }
+        while root_scale < preferred && (precision == 0 || root.len() < precision) {
+            root.push('0');
+            root_scale += 1;
+        }
+    }
+    Ok(big_decimal((root, root_scale, false)))
 }
 
 fn big_decimal((digits, scale, negative): (String, i32, bool)) -> Value {

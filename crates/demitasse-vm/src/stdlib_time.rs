@@ -207,6 +207,12 @@ pub(crate) fn dispatch_time(
         },
         "ChronoUnit::between" => {
             let [Value::Native(NativeValue::ChronoUnit(unit)), a, b] = args else { return None };
+            // 年月どうしは、1日の日付で比べる
+            let (first, second) = (crate::stdlib_more::first_day(a), crate::stdlib_more::first_day(b));
+            if first.is_some() && !matches!(unit.as_str(), "MONTHS" | "YEARS" | "DECADES" | "CENTURIES") {
+                return unsupported_unit(vm, unit, line);
+            }
+            let (a, b) = (first.as_ref().unwrap_or(a), second.as_ref().unwrap_or(b));
             match chrono_between(unit, a, b) {
                 Some(amount) => Some(Ok(Value::Long(amount))),
                 None => unsupported_unit(vm, unit, line),
@@ -553,20 +559,13 @@ pub(crate) fn dispatch_time(
                     nano: *nano,
                 })));
             }
-            let hour = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 23) as u8;
-            let minute = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
-            let second = args.get(3).and_then(|v| v.as_int()).unwrap_or(0).clamp(0, 59) as u8;
-            Some(Ok(Value::Native(NativeValue::LocalDateTime {
-                year,
-                month,
-                day,
-                hour,
-                minute,
-                second,
-                nano: 0,
-            })))
+            let time = match dispatch_time(vm, "LocalTime::of", &args[1..], line)? {
+                Ok(time) => time,
+                Err(outcome) => return Some(Err(outcome)),
+            };
+            Some(Ok(join_date_time((year, month, day), extract_time(&time))))
         }
-        "LocalDate::format" | "LocalTime::format" | "LocalDateTime::format" | "ZonedDateTime::format" => {
+        "YearMonth::format" | "LocalDate::format" | "LocalTime::format" | "LocalDateTime::format" | "ZonedDateTime::format" => {
             let [temporal, Value::Native(NativeValue::DateTimeFormatter(format))] = args else {
                 let message = "format に null は渡せません（NullPointerException）".to_string();
                 return Some(Err(vm.raise_and_stop("NullPointerException", Some("formatter".to_string()), message, line)));
@@ -1014,12 +1013,12 @@ pub(crate) fn dispatch_time(
     }
 }
 
-fn is_leap_year(y: i32) -> bool {
+pub(crate) fn is_leap_year(y: i32) -> bool {
     (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
 }
 
 /// 存在しない日付を作ろうとしたときの、JDK の例外メッセージ
-fn date_error(year: i32, month: i32, day: i32) -> String {
+pub(crate) fn date_error(year: i32, month: i32, day: i32) -> String {
     const NAMES: [&str; 12] = [
         "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER",
         "NOVEMBER", "DECEMBER",
@@ -1036,7 +1035,7 @@ fn date_error(year: i32, month: i32, day: i32) -> String {
     format!("Invalid date '{} {day}'", NAMES[month as usize - 1])
 }
 
-fn days_in_month(y: i32, m: u8) -> u8 {
+pub(crate) fn days_in_month(y: i32, m: u8) -> u8 {
     match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
@@ -1045,7 +1044,7 @@ fn days_in_month(y: i32, m: u8) -> u8 {
     }
 }
 
-fn day_of_year(y: i32, m: u8, d: u8) -> u16 {
+pub(crate) fn day_of_year(y: i32, m: u8, d: u8) -> u16 {
     let mut sum = 0u16;
     for mo in 1..m {
         sum += days_in_month(y, mo) as u16;
@@ -1070,7 +1069,7 @@ fn day_of_week_from_ymd(y: i32, m: u8, d: u8) -> u8 {
     ((days + 3).rem_euclid(7) + 1) as u8
 }
 
-fn add_months(y: i32, m: u8, d: u8, delta: i32) -> (i32, u8, u8) {
+pub(crate) fn add_months(y: i32, m: u8, d: u8, delta: i32) -> (i32, u8, u8) {
     let total = y * 12 + (m as i32 - 1) + delta;
     let ny = total.div_euclid(12);
     let nm = (total.rem_euclid(12) + 1) as u8;
@@ -1109,14 +1108,14 @@ fn shift_dt_seconds(dt: (i32, u8, u8, u8, u8, u8, u32), delta_secs: i64) -> Valu
     })
 }
 
-fn extract_date(v: &Value) -> Option<(i32, u8, u8)> {
+pub(crate) fn extract_date(v: &Value) -> Option<(i32, u8, u8)> {
     match v {
         Value::Native(NativeValue::LocalDate { year, month, day }) => Some((*year, *month, *day)),
         _ => None,
     }
 }
 
-fn extract_time(v: &Value) -> Option<(u8, u8, u8, u32)> {
+pub(crate) fn extract_time(v: &Value) -> Option<(u8, u8, u8, u32)> {
     match v {
         Value::Native(NativeValue::LocalTime { hour, minute, second, nano }) => {
             Some((*hour, *minute, *second, *nano))
@@ -1145,19 +1144,19 @@ fn dur_nanos(v: &Value) -> Option<i128> {
     extract_dur(v).map(|(s, n)| i128::from(s) * 1_000_000_000 + i128::from(n))
 }
 
-fn duration_of(nanos: i128) -> Value {
+pub(crate) fn duration_of(nanos: i128) -> Value {
     let (seconds, nanos) = (nanos.div_euclid(1_000_000_000) as i64, nanos.rem_euclid(1_000_000_000) as i32);
     Value::Native(NativeValue::Duration { seconds, nanos })
 }
 
-fn extract_dur(v: &Value) -> Option<(i64, i32)> {
+pub(crate) fn extract_dur(v: &Value) -> Option<(i64, i32)> {
     match v {
         Value::Native(NativeValue::Duration { seconds, nanos }) => Some((*seconds, *nanos)),
         _ => None,
     }
 }
 
-fn extract_period(v: &Value) -> Option<(i32, i32, i32)> {
+pub(crate) fn extract_period(v: &Value) -> Option<(i32, i32, i32)> {
     match v {
         Value::Native(NativeValue::Period { years, months, days }) => Some((*years, *months, *days)),
         _ => None,
@@ -1166,8 +1165,8 @@ fn extract_period(v: &Value) -> Option<(i32, i32, i32)> {
 
 const DAY_NANOS: i128 = 86_400_000_000_000;
 
-type Date = (i32, u8, u8);
-type Time = (u8, u8, u8, u32);
+pub(crate) type Date = (i32, u8, u8);
+pub(crate) type Time = (u8, u8, u8, u32);
 
 /// 1日より短い単位の長さ
 fn unit_nanos(unit: &str) -> Option<i128> {
@@ -1183,17 +1182,17 @@ fn unit_nanos(unit: &str) -> Option<i128> {
     })
 }
 
-fn time_nanos((hour, minute, second, nano): Time) -> i128 {
+pub(crate) fn time_nanos((hour, minute, second, nano): Time) -> i128 {
     (i128::from(hour) * 3600 + i128::from(minute) * 60 + i128::from(second)) * 1_000_000_000 + i128::from(nano)
 }
 
-fn time_of_nanos(nanos: i128) -> Time {
+pub(crate) fn time_of_nanos(nanos: i128) -> Time {
     let seconds = nanos / 1_000_000_000;
     ((seconds / 3600) as u8, (seconds / 60 % 60) as u8, (seconds % 60) as u8, (nanos % 1_000_000_000) as u32)
 }
 
 /// `LocalDate` か `LocalDateTime` を、日付と時刻に分ける
-fn split_date_time(value: &Value) -> Option<(Date, Option<Time>)> {
+pub(crate) fn split_date_time(value: &Value) -> Option<(Date, Option<Time>)> {
     if let Some(date) = extract_date(value) {
         return Some((date, None));
     }
@@ -1201,7 +1200,7 @@ fn split_date_time(value: &Value) -> Option<(Date, Option<Time>)> {
     Some(((y, m, d), Some((hour, minute, second, nano))))
 }
 
-fn join_date_time((year, month, day): Date, time: Option<Time>) -> Value {
+pub(crate) fn join_date_time((year, month, day): Date, time: Option<Time>) -> Value {
     Value::Native(match time {
         Some((hour, minute, second, nano)) => {
             NativeValue::LocalDateTime { year, month, day, hour, minute, second, nano }
@@ -1250,6 +1249,7 @@ fn temporal_to_epoch_sec_nano(v: &Value) -> Option<(i64, u32)> {
         Value::Native(NativeValue::LocalDate { year, month, day }) => {
             Some((days_from_civil(*year, *month, *day) * 86400, 0))
         }
+        Value::Native(NativeValue::YearMonth { year, month }) => Some((i64::from(*year) * 12 + i64::from(*month), 0)),
         _ => None,
     }
 }
@@ -1346,7 +1346,7 @@ fn chrono_between(unit: &str, a: &Value, b: &Value) -> Option<i64> {
 }
 
 /// 使えない単位を渡したときの例外
-fn unsupported_unit(vm: &mut Vm, unit: &str, line: u32) -> Option<Result<Value, VmOutcome>> {
+pub(crate) fn unsupported_unit(vm: &mut Vm, unit: &str, line: u32) -> Option<Result<Value, VmOutcome>> {
     let message = format!("Unsupported unit: {}", unit_display_name(unit));
     let outcome = vm.raise_exception("UnsupportedTemporalTypeException", message, line);
     Some(outcome.map_or(Ok(Value::Null), Err))
@@ -1564,7 +1564,7 @@ fn iso_format(pattern: String) -> DateFormat {
     DateFormat { pattern, styles: None, locale: String::new(), is_strict: true }
 }
 
-fn parse_local_date(s: &str, pat: Option<&DateFormat>) -> Result<(i32, u8, u8), String> {
+pub(crate) fn parse_local_date(s: &str, pat: Option<&DateFormat>) -> Result<(i32, u8, u8), String> {
     parse_temporal(s, pat.unwrap_or(&iso_format("uuuu-MM-dd".to_string())))
         .map(|p| p.date)
         .ok_or_else(|| format!("日付を解析できません: '{}'", s))
@@ -1591,7 +1591,9 @@ fn format_temporal(v: &Value, format: &DateFormat) -> Result<String, FormatFailu
         Value::Native(NativeValue::ZonedDateTime { zone, offset, .. }) => Some((zone.as_str(), *offset)),
         _ => None,
     };
-    let local = crate::stdlib_text_time::local_of(v);
+    let first_day = crate::stdlib_more::first_day(v);
+    let is_month_only = first_day.is_some();
+    let local = crate::stdlib_text_time::local_of(v).or(first_day);
     let v = local.as_ref().unwrap_or(v);
     let (date, time) = match extract_dt(v) {
         Some((year, month, day, hour, minute, second, nano)) => {
@@ -1618,7 +1620,10 @@ fn format_temporal(v: &Value, format: &DateFormat) -> Result<String, FormatFailu
         }
         let count = chars[i..].iter().take_while(|&&next| next == c).count();
         i += count;
-        let of_date = |field| date.ok_or(FormatFailure::Field(field));
+        let of_date = |field: &'static str| {
+            let missing = is_month_only && field.starts_with("Day");
+            date.filter(|_| !missing).ok_or(FormatFailure::Field(field))
+        };
         let of_time = |field| time.ok_or(FormatFailure::Field(field));
         let name = |value: NativeValue| {
             let width = match count {

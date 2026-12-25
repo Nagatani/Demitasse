@@ -185,6 +185,8 @@ pub struct ScannerState {
     pub delimiter: Option<String>,
     /// 対話中の `System.in` から読むか。足りなくなったら、入力を待つ
     pub live: bool,
+    /// 直前の `findInLine` で一致した部分（`match()` で返す）
+    pub last_match: Option<Rc<MatcherState>>,
 }
 
 #[derive(Debug, Clone)]

@@ -399,7 +399,25 @@ impl Analyzer {
             return arg;
         }
         let is_boxed = !self.primitive_params.contains(&(func_id, index));
+        // `int...` は両方に入っているので、要素が基本型かどうかも見る
+        if is_boxed && self.reference_params.contains(&(func_id, index)) && self.rejects_primitive(&arg, param, span, context) {
+            return arg;
+        }
         self.coerce_declared(arg, param, is_boxed, span, context)
+    }
+
+    /// `List<Integer>` に `char` を入れるなど、ラッパー型の中身と違う基本型の値ならエラーにする
+    pub(super) fn rejects_primitive(&mut self, value: &TypedExpr, target: Type, span: Span, context: &str) -> bool {
+        if !self.is_other_primitive(value, target) {
+            return false;
+        }
+        let given = self.format_type(value.ty);
+        let wrapper = ElemType::from_type(target).map_or_else(String::new, |e| e.boxed_display_name());
+        self.error(
+            format!("{context} には {wrapper} 型が必要ですが、{given} 型が渡されました（{given} から {wrapper} へは自動で変換されません）"),
+            span,
+        );
+        true
     }
 
     /// 比較や論理演算で、`int` や `boolean` として扱われる値の検査。

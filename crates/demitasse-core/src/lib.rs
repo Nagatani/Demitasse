@@ -85,7 +85,8 @@ fn uses_prelude(tokens: &[lexer::Token]) -> bool {
 }
 
 /// Java で書いた標準ライブラリ（宣言するクラス、ソース）。使うプログラムにだけ加える
-const JAVA_LIBRARIES: [(&[&str], &str); 6] = [
+const JAVA_LIBRARIES: [(&[&str], &str); 7] = [
+    (&["ChronoField"], include_str!("chrono_field.java")),
     (&["AtomicInteger", "AtomicLong", "AtomicBoolean"], include_str!("atomic.java")),
     (&["AutoCloseable", "Closeable"], include_str!("closeable.java")),
     (&["MathContext"], include_str!("math_context.java")),
@@ -190,6 +191,13 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
         }
         let mut names = parser::PrivateTypes::default();
         names.add_file(index, &tokens);
+        for (message, span) in nested_names.unqualified(&tokens) {
+            let diag = Diagnostic::type_err(message, span);
+            all_errors.push(match filename_opt.filter(|_| multi) {
+                Some(f) => diag.with_file(f),
+                None => diag,
+            });
+        }
         nested_names.rename(&mut tokens);
         match Parser::new(tokens).with_package_types(&package_types).with_called_mains(&called_mains).with_file_index(index).parse_program() {
             Ok(prog) => {

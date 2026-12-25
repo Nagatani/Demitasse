@@ -713,7 +713,7 @@ pub(crate) fn dispatch_lang_stream(
         }
         "String::chars" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let codes: Vec<Value> = s.chars().map(|c| Value::Int(c as i32)).collect();
+            let codes: Vec<Value> = s.encode_utf16().map(|c| Value::Int(i32::from(c))).collect();
             Some(Ok(Value::Stream(codes)))
         }
         "Stream::ofNullable" => {
