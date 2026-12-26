@@ -6612,7 +6612,8 @@ impl Analyzer {
                         }
                     }
                 }
-                let is_print = streams::method_of(BuiltinClass::PrintStream, name, args.len()).is_none()
+                let is_inherited = matches!((name, args.len()), ("getClass" | "hashCode" | "toString", 0) | ("equals", 1));
+                let is_print = streams::method_of(BuiltinClass::PrintStream, name, args.len()).is_none() && !is_inherited
                     || matches!(name, "print" | "println" | "printf" | "format");
                 if root == "System" && (field == "out" || field == "err") && is_print {
                     let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
@@ -7268,9 +7269,9 @@ impl Analyzer {
                     line,
                 };
             }
-            if let ("System", "setOut" | "setErr", [stream]) = (q.as_str(), name, args) {
+            if let ("System", "setIn" | "setOut" | "setErr", [stream]) = (q.as_str(), name, args) {
                 let typed = self.analyze_expr(stream);
-                let target = Type::Builtin(BuiltinClass::PrintStream);
+                let target = Type::Builtin(if name == "setIn" { BuiltinClass::InputStream } else { BuiltinClass::PrintStream });
                 let typed = self.coerce_for_assignment(typed, target, stream.span, &format!("System.{name} の引数"));
                 let kind = TypedExprKind::CallNative { name: format!("System::{name}"), args: vec![typed] };
                 return TypedExpr { kind, ty: Type::Void, line };
@@ -7681,18 +7682,6 @@ impl Analyzer {
                     self.error(format!("{ty} 型は基本型なので、メソッド '.{name}' を呼び出せません"), span);
                     return error_typed_expr(line);
                 }
-            }
-            if matches!(&target_expr.kind, ExprKind::FieldAccess { target, name } if name == "in"
-                && matches!(&target.kind, ExprKind::Ident(q) if q == "System"))
-                && matches!(name, "read" | "available")
-                && args.is_empty()
-            {
-                self.check_thrown_exception("IOException", span);
-                return TypedExpr {
-                    kind: TypedExprKind::CallNative { name: format!("System.in::{name}"), args: Vec::new() },
-                    ty: Type::Int,
-                    line,
-                };
             }
             if let ("printStackTrace", [output]) = (name, args) {
                 if let Some(printed) = self.analyze_stack_trace_output(target_expr, output, span) {
@@ -11492,7 +11481,8 @@ impl Analyzer {
                 if typed_args.first().is_some_and(|a| a.ty == Type::String) {
                     self.check_thrown_exception("UnsupportedEncodingException", span);
                 }
-                let kind = TypedExprKind::CallNative { name: "String::getBytes".to_string(), args: vec![receiver] };
+                let args = std::iter::once(receiver).chain(typed_args).collect();
+                let kind = TypedExprKind::CallNative { name: "String::getBytes".to_string(), args };
                 TypedExpr { kind, ty: Type::Array(ElemType::Int, 1), line }
             }
             "concat" if typed_args.len() != 1 => {

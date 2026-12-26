@@ -1,4 +1,5 @@
-use crate::value::{ByteInState, Fields, NativeValue, StringReaderState, Value};
+use crate::charset::{Decoder, NamedBy};
+use crate::value::{ByteInState, Fields, NativeValue, Source, StringReaderState, Value};
 use crate::vm::{Vm, VmOutcome};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,8 +13,12 @@ pub(crate) fn dispatch_io(
     match name {
         // ===== Charset / StandardCharsets =====
         "Charset::const" | "Charset::forName" => {
-            let cs = args.first().map(|v| vm.format_value(v)).unwrap_or_else(|| "UTF-8".to_string());
-            Some(Ok(Value::Native(NativeValue::Charset(cs))))
+            if matches!(args.first(), Some(Value::Null)) {
+                let message = "Null charset name".to_string();
+                return Some(vm.raise_exception("IllegalArgumentException", message, line).map_or(Ok(Value::Null), Err));
+            }
+            let charset = vm.charset_arg(args.first(), NamedBy::ForName, line);
+            Some(charset.map(|c| Value::Native(NativeValue::Charset(c.name().to_string()))))
         }
         "Charset::defaultCharset" => Some(Ok(Value::Native(NativeValue::Charset("UTF-8".to_string())))),
         "Charset::name" => {
@@ -23,20 +28,28 @@ pub(crate) fn dispatch_io(
             Some(Ok(Value::str("UTF-8".to_string())))
         }
 
-        "StringReader::new" | "InputStreamReader::new" => {
-            let live = matches!(args.first(), Some(Value::Native(NativeValue::StdIn))) && !vm.has_given_input();
-            let text = match vm.stream_text(args.first()) {
-                Some(text) => text,
-                None => match args.first() {
-                    Some(Value::Str(s)) => s.to_string(),
-                    _ => return Some(vm.reject_null(&Value::Null, "Reader のコンストラクタ", line).map(|()| Value::Null)),
-                },
+        "StringReader::new" => match args.first() {
+            Some(Value::Str(text)) => {
+                let mut state = StringReaderState::default();
+                state.chars = text.encode_utf16().collect();
+                Some(Ok(Value::Native(NativeValue::StringReader(Rc::new(RefCell::new(state))))))
+            }
+            _ => Some(vm.reject_null(&Value::Null, "Reader のコンストラクタ", line).map(|()| Value::Null)),
+        },
+        "InputStreamReader::new" => {
+            let Some(source) = args.first().and_then(source_of) else {
+                return Some(vm.reject_null(&Value::Null, "Reader のコンストラクタ", line).map(|()| Value::Null));
             };
-            let state = StringReaderState { chars: text.chars().collect(), pos: 0, live, mark: 0, closed: false };
+            let charset = match vm.charset_arg(args.get(1), NamedBy::Other, line) {
+                Ok(charset) => charset,
+                Err(o) => return Some(Err(o)),
+            };
+            let state = StringReaderState::reading(source, Decoder::new(charset));
             Some(Ok(Value::Native(NativeValue::StringReader(Rc::new(RefCell::new(state))))))
         }
         "BufferedReader::new" => match args.first() {
             Some(Value::Native(NativeValue::StringReader(rc) | NativeValue::BufferedReader(rc))) => {
+                rc.borrow_mut().buffers = true;
                 Some(Ok(Value::Native(NativeValue::BufferedReader(rc.clone()))))
             }
             _ => Some(vm.reject_null(&Value::Null, "BufferedReader のコンストラクタ", line).map(|()| Value::Null)),
@@ -69,15 +82,31 @@ pub(crate) fn dispatch_io(
     }
 }
 
+/// `Scanner` などに渡した入力元。`null` なら `None`
+pub(crate) fn source_of(value: &Value) -> Option<Source> {
+    match value {
+        Value::Native(NativeValue::StdIn) => Some(Source::StdIn),
+        Value::Native(NativeValue::ByteArrayInputStream(rc)) => Some(Source::Bytes(rc.clone())),
+        Value::Native(NativeValue::StringReader(rc) | NativeValue::BufferedReader(rc)) => Some(Source::Reader(rc.clone())),
+        _ => None,
+    }
+}
+
+impl StringReaderState {
+    pub(crate) fn reading(source: Source, decoder: Decoder) -> Self {
+        Self { source: Some(source), decoder, ..Self::default() }
+    }
+}
+
 /// 1行を取り出す。入力の終わりなら `None`
-fn next_line(st: &mut StringReaderState) -> Option<String> {
+pub(crate) fn next_line(st: &mut StringReaderState) -> Option<String> {
     if st.pos >= st.chars.len() {
         return None;
     }
     let rest = &st.chars[st.pos..];
-    let len = rest.iter().position(|c| matches!(c, '\n' | '\r')).unwrap_or(rest.len());
-    let line = rest[..len].iter().collect();
-    let is_crlf = rest.get(len) == Some(&'\r') && rest.get(len + 1) == Some(&'\n');
+    let len = rest.iter().position(|c| matches!(char::from_u32(u32::from(*c)), Some('\n' | '\r'))).unwrap_or(rest.len());
+    let line = String::from_utf16_lossy(&rest[..len]);
+    let is_crlf = rest[len..].starts_with(&[13, 10]);
     st.pos = (st.pos + len + if is_crlf { 2 } else { 1 }).min(st.chars.len());
     Some(line)
 }
@@ -118,7 +147,7 @@ fn read_text(
                 let count = len.min(left);
                 let mut items = array.borrow_mut();
                 for i in 0..count {
-                    items[off + i] = Value::Char(st.chars[st.pos + i] as u16);
+                    items[off + i] = Value::Char(st.chars[st.pos + i]);
                 }
                 st.pos += count;
                 Value::Int(if count == 0 && len > 0 { -1 } else { count as i32 })
@@ -130,24 +159,33 @@ fn read_text(
             _ if left == 0 => Value::Int(-1),
             _ => {
                 st.pos += 1;
-                Value::Int(st.chars[st.pos - 1] as i32)
+                Value::Int(i32::from(st.chars[st.pos - 1]))
             }
         },
         "readLine" => next_line(&mut st).map_or(Value::Null, Value::str),
         "lines" => Value::Stream(std::iter::from_fn(|| next_line(&mut st).map(Value::str)).collect()),
         "readAllLines" => Value::new_list(std::iter::from_fn(|| next_line(&mut st).map(Value::str)).collect()),
         "readAllAsString" => {
-            let text: String = st.chars[st.pos..].iter().collect();
+            let text = String::from_utf16_lossy(&st.chars[st.pos..]);
             st.pos = st.chars.len();
             Value::str(text)
         }
-        "ready" => Value::Bool(left > 0 || !st.live),
+        "ready" => Value::Bool(match &st.source {
+            None => true,
+            Some(Source::StdIn) => left > 0 || vm.waiting_bytes() > 0,
+            Some(Source::Bytes(input)) => left > 0 || input.borrow().pos < input.borrow().bytes.len(),
+            Some(Source::Reader(_)) => left > 0,
+        }),
         "mark" => {
-            st.mark = st.pos;
+            st.mark = Some(st.pos);
             Value::Null
         }
+        "reset" if st.mark.is_none() && st.source.is_some() => {
+            drop(st);
+            return Some(vm.raise_exception("IOException", "Stream not marked".to_string(), line).map_or(Ok(Value::Null), Err));
+        }
         "reset" => {
-            st.pos = st.mark;
+            st.pos = st.mark.unwrap_or(0);
             Value::Null
         }
         "markSupported" => Value::Bool(true),
@@ -158,6 +196,9 @@ fn read_text(
         }
         "close" => {
             st.closed = true;
+            let source = st.source.clone();
+            drop(st);
+            vm.close_source(source);
             Value::Null
         }
         _ => return None,
@@ -176,6 +217,9 @@ fn read_bytes(vm: &mut Vm, method: &str, args: &[Value], line: u32) -> Option<Re
         Some(Value::Native(NativeValue::StdIn)) => None,
         _ => return None,
     };
+    if source.is_none() && vm.stdin_closed && !matches!(method, "close" | "mark" | "markSupported") {
+        return Some(vm.raise_exception("IOException", "Stream closed".to_string(), line).map_or(Ok(Value::Null), Err));
+    }
     let left = match &source {
         Some(rc) => rc.borrow().bytes.len() - rc.borrow().pos,
         None => vm.waiting_bytes(),
@@ -188,7 +232,7 @@ fn read_bytes(vm: &mut Vm, method: &str, args: &[Value], line: u32) -> Option<Re
                 st.pos += count.min(left);
                 st.bytes[start..st.pos].to_vec()
             }
-            None => (0..count.min(left)).filter_map(|_| vm.read_stdin_byte()).collect(),
+            None => vm.take_stdin(count),
         }
     };
     Some(Ok(match method {
@@ -225,7 +269,10 @@ fn read_bytes(vm: &mut Vm, method: &str, args: &[Value], line: u32) -> Option<Re
             Value::Null
         }
         "markSupported" => Value::Bool(true),
-        "close" => Value::Null,
+        "close" => {
+            vm.stdin_closed |= source.is_none();
+            Value::Null
+        }
         _ => return None,
     }))
 }

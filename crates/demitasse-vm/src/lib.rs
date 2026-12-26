@@ -9,6 +9,7 @@ macro_rules! try_vm {
 }
 
 mod format_check;
+mod charset;
 pub mod clock;
 pub mod locale;
 mod nested;

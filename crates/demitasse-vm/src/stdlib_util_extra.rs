@@ -1,3 +1,4 @@
+use crate::charset::{Decoder, NamedBy};
 use crate::value::{
     BitSetState, DoubleStatsState, HexFormatState, IntStatsState, NativeValue, ScannerState, Value,
 };
@@ -62,7 +63,10 @@ pub(crate) fn dispatch_util_extra(
                         return Some(Ok(Value::str(code_points.collect::<String>())));
                     }
                     let bytes: Vec<u8> = slice.iter().map(|v| v.as_int().unwrap_or(0) as u8).collect();
-                    return Some(Ok(Value::str(String::from_utf8_lossy(&bytes).into_owned())));
+                    drop(arr);
+                    // 文字コードは、`new String(bytes, cs)` か `new String(bytes, off, len, cs)` の終わりにある
+                    let named = args.last().filter(|_| matches!(args.len(), 2 | 4));
+                    return Some(vm.charset_arg(named, NamedBy::Other, line).map(|charset| Value::str(charset.decode(&bytes))));
                 }
                 Some(Value::Str(s)) => return Some(Ok(Value::str((**s).clone()))),
                 Some(Value::StringBuilder(text)) => return Some(Ok(Value::str(text.borrow().clone()))),
@@ -71,8 +75,9 @@ pub(crate) fn dispatch_util_extra(
         }
         "String::getBytes" => {
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let bytes: Vec<Value> = s.as_bytes().iter().map(|&b| Value::Int(b as i8 as i32)).collect();
-            Some(Ok(Value::new_array(bytes)))
+            Some(vm.charset_arg(args.get(1), NamedBy::Other, line).map(|charset| {
+                Value::new_array(charset.encode(&s, true).into_iter().map(|b| Value::Int(i32::from(b as i8))).collect())
+            }))
         }
 
         // ===== Scanner =====
@@ -118,26 +123,20 @@ pub(crate) fn dispatch_util_extra(
             Some(Ok(Value::Int(std::iter::from_fn(|| rest.next_token()).count() as i32)))
         }
         "Scanner::new" => {
-            let (text, live) = match args.first() {
-                Some(Value::Native(NativeValue::StdIn | NativeValue::ByteArrayInputStream(_))) => {
-                    let live = matches!(args.first(), Some(Value::Native(NativeValue::StdIn))) && !vm.has_given_input();
-                    (vm.stream_text(args.first()).unwrap_or_default(), live)
-                }
-                Some(Value::Native(NativeValue::StringReader(rc) | NativeValue::BufferedReader(rc))) => {
-                    let mut st = rc.borrow_mut();
-                    let rest = st.chars[st.pos..].iter().collect();
-                    st.pos = st.chars.len();
-                    (rest, st.live)
-                }
-                source => (source.map(|v| vm.format_value(v)).unwrap_or_default(), false),
+            if matches!(args.first(), Some(Value::Null)) {
+                return Some(vm.reject_null(&Value::Null, "Scanner のコンストラクタ", line).map(|()| Value::Null));
+            }
+            let source = args.first().and_then(crate::stdlib_io::source_of);
+            let text = match (&source, args.first()) {
+                (None, Some(value)) => vm.format_value(value),
+                _ => String::new(),
             };
-            let st = ScannerState {
-                text,
-                pos: 0,
-                delimiter: None,
-                live,
-                last_match: None,
+            let charset = match vm.charset_arg(args.get(1), NamedBy::Scanner, line) {
+                Ok(charset) => charset,
+                Err(o) => return Some(Err(o)),
             };
+            let decoder = Decoder::new(charset);
+            let st = ScannerState { text, pos: 0, delimiter: None, source, decoder, closed: false, last_match: None };
             Some(Ok(Value::Native(NativeValue::Scanner(Rc::new(RefCell::new(st))))))
         }
         "Scanner::useDelimiter" => {
@@ -147,6 +146,13 @@ pub(crate) fn dispatch_util_extra(
                 return Some(Ok(args[0].clone()));
             }
             Some(Ok(Value::Null))
+        }
+        "Scanner::hasNext" | "Scanner::hasNextLine" | "Scanner::hasNextInt" | "Scanner::hasNextLong" | "Scanner::hasNextDouble"
+        | "Scanner::hasNextFloat" | "Scanner::hasNextBoolean" | "Scanner::next" | "Scanner::nextLine" | "Scanner::nextInt"
+        | "Scanner::nextLong" | "Scanner::nextDouble" | "Scanner::nextFloat" | "Scanner::nextBoolean" | "Scanner::findInLine"
+            if matches!(args.first(), Some(Value::Native(NativeValue::Scanner(rc))) if rc.borrow().closed) =>
+        {
+            Some(vm.raise_exception("IllegalStateException", "Scanner closed".to_string(), line).map_or(Ok(Value::Null), Err))
         }
         "Scanner::hasNext" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
@@ -161,7 +167,8 @@ pub(crate) fn dispatch_util_extra(
                 if let Some(tok) = next_token(&mut st) {
                     return Some(Ok(Value::str(tok)));
                 }
-                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
+                drop(st);
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, missing_input(vm, args, "トークン"), line) {
                     return Some(Err(o));
                 }
             }
@@ -178,7 +185,8 @@ pub(crate) fn dispatch_util_extra(
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
                 if st.pos >= st.text.len() {
-                    if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", Some("No line found".to_string()), "Scanner に次の行がありません".to_string(), line) {
+                    drop(st);
+                    if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", Some("No line found".to_string()), missing_input(vm, args, "行"), line) {
                         return Some(Err(o));
                     }
                     return Some(Ok(Value::str(String::new())));
@@ -223,7 +231,7 @@ pub(crate) fn dispatch_util_extra(
                     return Some(Ok(Value::Int(0)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, missing_input(vm, args, "トークン"), line) {
                     return Some(Err(o));
                 }
             }
@@ -253,7 +261,7 @@ pub(crate) fn dispatch_util_extra(
                     return Some(Ok(Value::Long(0)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, missing_input(vm, args, "トークン"), line) {
                     return Some(Err(o));
                 }
             }
@@ -283,7 +291,7 @@ pub(crate) fn dispatch_util_extra(
                     return Some(Ok(Value::Float(0.0)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, missing_input(vm, args, "トークン"), line) {
                     return Some(Err(o));
                 }
             }
@@ -313,7 +321,7 @@ pub(crate) fn dispatch_util_extra(
                     return Some(Ok(Value::Double(0.0)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, missing_input(vm, args, "トークン"), line) {
                     return Some(Err(o));
                 }
             }
@@ -347,13 +355,20 @@ pub(crate) fn dispatch_util_extra(
                     return Some(Ok(Value::Bool(false)));
                 }
                 drop(st);
-                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, "Scanner に次のトークンがありません".to_string(), line) {
+                if let Some(o) = vm.raise_exception_jdk("NoSuchElementException", None, missing_input(vm, args, "トークン"), line) {
                     return Some(Err(o));
                 }
             }
             Some(Ok(Value::Bool(false)))
         }
-        "Scanner::close" => Some(Ok(Value::Null)),
+        "Scanner::close" => {
+            if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
+                rc.borrow_mut().closed = true;
+                let source = rc.borrow().source.clone();
+                vm.close_source(source);
+            }
+            Some(Ok(Value::Null))
+        }
 
         // ===== Base64 =====
         "Base64::getEncoder" => Some(Ok(Value::Native(NativeValue::Base64Encoder { url_safe: false, padding: true }))),
@@ -860,56 +875,77 @@ pub(crate) fn dispatch_util_extra(
 
 /// 対話中の `Scanner` で、次の値の終わりがまだ入力されていないか
 pub(crate) fn scanner_needs_input(st: &ScannerState, method: &str) -> bool {
-    if !st.live {
+    if st.source.is_none() || st.closed {
         return false;
     }
     match method {
         "nextLine" | "hasNextLine" | "findInLine" => !st.text[st.pos..].contains('\n'),
         _ if method.starts_with("next") || method.starts_with("hasNext") => {
-            let mut ahead = st.clone();
-            next_token(&mut ahead).is_none() || ahead.pos >= ahead.text.len()
+            let (token, end) = token_at(st);
+            token.is_none() || end >= st.text.len()
         }
         _ => false,
     }
 }
 
+/// 入力が足りないときのメッセージ。別の `Scanner` のせいで読めないなら、それも伝える
+fn missing_input(vm: &Vm, args: &[Value], what: &str) -> String {
+    let text = format!("Scanner に次の{what}がありません");
+    let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() else { return text };
+    let st = rc.borrow();
+    if !matches!(st.source, Some(crate::value::Source::StdIn)) || !st.text.is_empty() {
+        return text;
+    }
+    if vm.stdin_closed {
+        return text + "。System.in は、前に使ったものの close() で閉じられています";
+    }
+    if vm.has_read_stdin() {
+        return text + "。残りの入力は、前に System.in を読んだものが先に読み込んでいます。Scanner は1つだけ作って、使い回してください";
+    }
+    text
+}
+
 fn peek_token(st: &ScannerState) -> Option<String> {
-    let mut clone = st.clone();
-    next_token(&mut clone)
+    token_at(st).0
 }
 
 fn next_token(st: &mut ScannerState) -> Option<String> {
-    if st.pos >= st.text.len() {
-        return None;
+    let (token, end) = token_at(st);
+    st.pos = end;
+    token
+}
+
+/// 次の値と、その終わりの位置
+fn token_at(st: &ScannerState) -> (Option<String>, usize) {
+    let mut pos = st.pos;
+    if pos >= st.text.len() {
+        return (None, pos);
     }
     if let Some(delim) = &st.delimiter {
         use crate::stdlib_regex::find_delimiter;
         // 先頭の区切りを1つだけ読み飛ばす。区切りが続いていれば、その間は空の文字列になる
-        if let Some((0, end)) = find_delimiter(delim, &st.text[st.pos..], 0) {
-            st.pos += end;
+        if let Some((0, end)) = find_delimiter(delim, &st.text[pos..], 0) {
+            pos += end;
         }
-        let rest = &st.text[st.pos..];
+        let rest = &st.text[pos..];
         if rest.is_empty() {
-            return None;
+            return (None, pos);
         }
         let next = find_delimiter(delim, rest, 0);
         let next = next.filter(|&(_, end)| end > 0).or_else(|| find_delimiter(delim, rest, 1).filter(|_| next.is_some()));
         let token = rest[..next.map_or(rest.len(), |(start, _)| start)].to_string();
-        st.pos += token.len();
-        return Some(token);
+        pos += token.len();
+        return (Some(token), pos);
     }
-    // Default whitespace delimiter
-    let rest = &st.text[st.pos..];
-    let trimmed_start = rest.len() - rest.trim_start().len();
-    st.pos += trimmed_start;
-    if st.pos >= st.text.len() {
-        return None;
+    // 既定では、空白で区切る
+    let rest = &st.text[pos..];
+    pos += rest.len() - rest.trim_start().len();
+    if pos >= st.text.len() {
+        return (None, pos);
     }
-    let rest = &st.text[st.pos..];
+    let rest = &st.text[pos..];
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let tok = rest[..end].to_string();
-    st.pos += end;
-    Some(tok)
+    (Some(rest[..end].to_string()), pos + end)
 }
 
 fn extract_bytes(v: Option<&Value>) -> Vec<u8> {

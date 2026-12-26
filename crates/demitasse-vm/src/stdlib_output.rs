@@ -2,6 +2,7 @@
 //!
 //! 出力先（`Sink`）をつなげて表す。JDK と同じところに文字をためるので、`flush()` を忘れると出力されない。
 
+use crate::charset::{Charset, NamedBy};
 use crate::value::{NativeValue, Value};
 use crate::vm::{Vm, VmOutcome};
 use demitasse_core::types::BuiltinClass;
@@ -33,6 +34,10 @@ pub struct Output {
     capacity: usize,
     auto_flush: bool,
     closed: Cell<bool>,
+    /// 文字をバイトにするときの文字コード
+    charset: Charset,
+    /// 文字を書いたことがあるか。`UTF-16` は、先頭にだけ印を付ける
+    started: Cell<bool>,
 }
 
 /// 元の `System.out` と `System.err`
@@ -42,6 +47,10 @@ pub(crate) fn standard_streams() -> [Rc<Output>; 2] {
 
 impl Output {
     fn new(class: BuiltinClass, sink: Sink, capacity: usize, auto_flush: bool) -> Rc<Self> {
+        Self::encoding(class, sink, capacity, auto_flush, Charset::Utf8)
+    }
+
+    fn encoding(class: BuiltinClass, sink: Sink, capacity: usize, auto_flush: bool, charset: Charset) -> Rc<Self> {
         Rc::new(Self {
             class,
             sink,
@@ -50,7 +59,18 @@ impl Output {
             capacity,
             auto_flush,
             closed: Cell::new(false),
+            charset,
+            started: Cell::new(false),
         })
+    }
+
+    /// UTF-8 の `text` を、この出力先の文字コードにする
+    fn encode(&self, text: Vec<u8>) -> Vec<u8> {
+        if self.charset == Charset::Utf8 || text.is_empty() {
+            return text;
+        }
+        let is_start = !self.started.replace(true);
+        self.charset.encode(&String::from_utf8_lossy(&text), is_start)
     }
 }
 
@@ -89,7 +109,8 @@ impl Vm {
 
     /// `System.setOut` で変えた出力先に書く
     pub(crate) fn print_to(&mut self, output: &Rc<Output>, text: &str, line: u32) -> Result<(), VmOutcome> {
-        self.write_output(output, text.as_bytes(), line)?;
+        let bytes = output.encode(text.as_bytes().to_vec());
+        self.write_output(output, &bytes, line)?;
         if output.auto_flush && text.contains('\n') {
             self.flush_output(output, line)?;
         }
@@ -129,7 +150,12 @@ impl Vm {
         }
         let counts_chars = o.class == BuiltinClass::BufferedWriter;
         for c in String::from_utf8_lossy(bytes).chars() {
-            let size = if counts_chars { c.len_utf16() } else { c.len_utf8() };
+            let size = match o.charset {
+                _ if counts_chars => c.len_utf16(),
+                Charset::Utf8 => c.len_utf8(),
+                Charset::Ascii | Charset::Latin1 => 1,
+                Charset::Utf16 | Charset::Utf16Be | Charset::Utf16Le => c.len_utf16() * 2,
+            };
             // 変換した文字が入りきらなければ、先に書き出す
             if !counts_chars && o.used.get() + size > o.capacity {
                 self.drain_output(o, line)?;
@@ -146,6 +172,7 @@ impl Vm {
     /// たまっている分を、次の出力先に渡す
     fn drain_output(&mut self, o: &Rc<Output>, line: u32) -> Result<(), VmOutcome> {
         let bytes = std::mem::take(&mut *o.buffer.borrow_mut());
+        let bytes = if o.class == BuiltinClass::OutputStreamWriter { o.encode(bytes) } else { bytes };
         o.used.set(0);
         if bytes.is_empty() { Ok(()) } else { self.write_sink(&o.sink, &bytes, line) }
     }
@@ -154,15 +181,31 @@ impl Vm {
         self.drain_output(o, line)?;
         match &o.sink {
             Sink::Output(next) => self.flush_output(next, line),
+            Sink::Stdout | Sink::Stderr => self.append_standard("", matches!(o.sink, Sink::Stderr), line).map_or(Ok(()), Err),
             _ => Ok(()),
         }
+    }
+
+    /// `PrintStream.write(int)`。標準出力に書いた1バイトは、改行か、次の `print` などまで表示されない
+    fn write_byte(&mut self, o: &Rc<Output>, byte: u8, line: u32) -> Result<(), VmOutcome> {
+        let slot = match &o.sink {
+            Sink::Stdout => 0,
+            Sink::Stderr => 1,
+            Sink::Output(next) if next.class == BuiltinClass::PrintStream => return self.write_byte(next, byte, line),
+            _ => return self.write_output(o, &[byte], line),
+        };
+        if self.pending_bytes[slot].len() >= BUFFER_SIZE {
+            self.flush_output(o, line)?;
+        }
+        self.pending_bytes[slot].push(byte);
+        if byte == b'\n' { self.flush_output(o, line) } else { Ok(()) }
     }
 
     fn close_output(&mut self, o: &Rc<Output>, line: u32) -> Result<(), VmOutcome> {
         if o.closed.get() {
             return Ok(());
         }
-        self.drain_output(o, line)?;
+        self.flush_output(o, line)?;
         o.closed.set(true);
         match &o.sink {
             Sink::Stdout | Sink::Stderr => self.closed_streams[usize::from(matches!(o.sink, Sink::Stderr))] = true,
@@ -177,17 +220,23 @@ impl Vm {
             return Err(self.raise_and_stop("NullPointerException", None, format!("null を {class} に渡しました（NullPointerException）"), line));
         };
         let auto_flush = matches!(args.get(1), Some(Value::Bool(true)));
+        let named = match class {
+            "OutputStreamWriter" => args.get(1),
+            "PrintStream" | "PrintWriter" => args.get(2),
+            _ => None,
+        };
+        let charset = self.charset_arg(named, NamedBy::Other, line)?;
         let wrap = |class, sink, capacity| Output::new(class, sink, capacity, auto_flush);
         let output = match class {
-            "PrintStream" => wrap(BuiltinClass::PrintStream, sink, 0),
+            "PrintStream" => Output::encoding(BuiltinClass::PrintStream, sink, 0, auto_flush, charset),
             // バイトの出力先なら、JDK の中で BufferedWriter と OutputStreamWriter を使う
             "PrintWriter" if is_byte_stream(&sink) => {
-                let encoder = wrap(BuiltinClass::OutputStreamWriter, sink, BUFFER_SIZE);
+                let encoder = Output::encoding(BuiltinClass::OutputStreamWriter, sink, BUFFER_SIZE, auto_flush, charset);
                 let buffered = wrap(BuiltinClass::BufferedWriter, Sink::Output(encoder), BUFFER_SIZE);
                 wrap(BuiltinClass::PrintWriter, Sink::Output(buffered), 0)
             }
             "PrintWriter" => wrap(BuiltinClass::PrintWriter, sink, 0),
-            "OutputStreamWriter" => wrap(BuiltinClass::OutputStreamWriter, sink, BUFFER_SIZE),
+            "OutputStreamWriter" => Output::encoding(BuiltinClass::OutputStreamWriter, sink, BUFFER_SIZE, auto_flush, charset),
             _ => {
                 let class = BuiltinClass::from_name(class).unwrap_or(BuiltinClass::BufferedWriter);
                 let capacity = match args.get(1) {
@@ -310,6 +359,14 @@ impl Vm {
                     }
                 }
             };
+            let bytes = match &output {
+                Some(o) if class == Some(BuiltinClass::PrintStream) && !method.starts_with("write") => o.encode(bytes),
+                Some(o) if class == Some(BuiltinClass::PrintStream) && matches!(args[1..], [Value::Int(_) | Value::Char(_)]) => {
+                    self.write_byte(o, bytes[0], line)?;
+                    return Ok(receiver.clone());
+                }
+                _ => bytes,
+            };
             self.write_sink(&sink, &bytes, line)?;
             if let Some(o) = output.as_ref().filter(|o| o.auto_flush) {
                 let flushes = match class {
@@ -329,9 +386,11 @@ impl Vm {
 pub(crate) fn dispatch_output(vm: &mut Vm, name: &str, args: &[Value], line: u32) -> Option<Result<Value, VmOutcome>> {
     let (class, method) = name.split_once("::")?;
     match (class, method) {
+        ("System", "out" | "err") if vm.null_streams[usize::from(method == "err")] => Some(Ok(Value::Null)),
         ("System", "out" | "err") => Some(Ok(vm.standard_stream(method == "err"))),
         ("System", "setOut" | "setErr") => {
             let slot = usize::from(method == "setErr");
+            vm.null_streams[slot] = matches!(args.first(), Some(Value::Null));
             vm.replaced_streams[slot] = match args.first() {
                 Some(Value::Native(NativeValue::Output(o))) if !Rc::ptr_eq(o, &vm.standard_streams[slot]) => Some(o.clone()),
                 // 元の `System.out` に戻した
@@ -357,7 +416,10 @@ pub(crate) fn dispatch_output(vm: &mut Vm, name: &str, args: &[Value], line: u32
                     Value::Null
                 }
                 "toByteArray" => Value::new_array(bytes.borrow().iter().map(|&b| Value::Int(i32::from(b as i8))).collect()),
-                "toString" => Value::str(String::from_utf8_lossy(&bytes.borrow()).into_owned()),
+                "toString" => match vm.charset_arg(args.get(1), NamedBy::Other, line) {
+                    Ok(charset) => Value::str(charset.decode(&bytes.borrow())),
+                    Err(o) => return Some(Err(o)),
+                },
                 _ => {
                     let bytes = bytes.borrow().clone();
                     let Some(sink) = sink_of(args.get(1)) else {

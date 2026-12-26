@@ -88,6 +88,8 @@ VM を「正常終了」「入力待ち」「エラー」のいずれかに到�
 
 標準入力全体（複数行・CRLF 可）を一括で渡して実行します。`IO.readln()`、`new Scanner(System.in)`、`new BufferedReader(new InputStreamReader(System.in))` すべてがこの入力を読み取り、終端で EOF（`null` / `hasNext* == false`）を返します。自動採点やバッチ実行に便利です。
 
+JDK と同じく、入力は 8192 バイトずつ先読みされます。`Scanner` や `BufferedReader` を2つ以上作ると、1つ目が残りの入力を読み込んでしまい、2つ目からは読めません（v0.4.7 までは、2つ目が先頭から読み直していました）。
+
 ### `session.free() : void` / `session[Symbol.dispose]() : void`
 
 Wasm 側のセッションメモリを解放します。解放後のインスタンスは再利用できません。
