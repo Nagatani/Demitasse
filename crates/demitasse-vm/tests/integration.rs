@@ -2438,6 +2438,7 @@ fn stdin_system_in_eof_and_crlf() {
     assert_eq!(vm2.take_output(), "5:hello:true\n");
 
     // 3. Scanner(System.in) and BufferedReader(new InputStreamReader(System.in))
+    // JDK と同じく、Scanner が先に読み込んだ分は、BufferedReader では読めない
     let prog3 = compile(
         r#"
         import java.util.Scanner;
@@ -2467,7 +2468,7 @@ fn stdin_system_in_eof_and_crlf() {
     let mut vm3 = Vm::new(prog3, VmConfig::default());
     vm3.set_stdin("10 20\r\n30\r\n".to_string());
     assert!(matches!(vm3.run(), VmOutcome::Finished { .. }));
-    assert_eq!(vm3.take_output(), "sum=60\nlines=2\n");
+    assert_eq!(vm3.take_output(), "sum=60\nlines=0\n");
 }
 
 #[test]
@@ -4854,4 +4855,60 @@ fn streams_wait_for_interactive_input() {
     );
     assert!(matches!(outcome, VmOutcome::Finished { .. }), "{outcome:?}");
     assert_eq!(output, "215\n");
+}
+
+/// 入力を一括で渡したとき、先に作った `Scanner` が読み込んだ分は、ほかからは読めない（#253）
+#[test]
+fn given_input_is_read_once() {
+    let run = |body: &str| {
+        let source = format!(
+            "import java.io.*; import java.util.*;
+             class Main {{
+                 static int read() {{ return new Scanner(System.in).nextInt(); }}
+                 public static void main(String[] args) throws IOException {{ {body} }}
+             }}"
+        );
+        let mut vm = Vm::new(compile(&source).expect("コンパイルできる"), VmConfig::default());
+        vm.set_stdin("1\n2\n3\n".to_string());
+        let outcome = vm.run();
+        (vm.take_output(), if let VmOutcome::RuntimeError(e) = outcome { e.message } else { String::new() })
+    };
+    for body in ["System.out.println(read() + read());", "int sum = 0; for (int i = 0; i < 3; i++) { sum += read(); }"] {
+        let (output, message) = run(body);
+        assert_eq!(output, "");
+        assert!(message.contains("使い回してください"), "{message}");
+    }
+    let (output, message) = run("Scanner s = new Scanner(System.in); System.out.println(s.nextInt()); s.close(); read();");
+    assert_eq!(output, "1\n");
+    assert!(message.contains("close()"), "{message}");
+
+    let same = |body: &str, expected: &str| assert_eq!(run(body), (expected.to_string(), String::new()), "{body}");
+    same("System.out.println(read()); System.out.println(IO.readln());", "1\nnull\n");
+    same("System.out.println(IO.readln()); System.out.println(new Scanner(System.in).hasNextInt());", "1\nfalse\n");
+    same("System.out.println(System.in.read()); System.out.println(read());", "49\n2\n");
+    same("Scanner s = new Scanner(System.in); System.out.println(s.nextInt() + s.nextInt() + s.nextInt());", "6\n");
+}
+
+/// 1行ずつ入力を渡すときは、`Scanner` を何度作っても、次の行を読む（#253）
+#[test]
+fn interactive_input_is_read_line_by_line() {
+    let (output, outcome) = run_interactively("System.out.println(ask() + ask() * 10);", &[Some("1"), Some("2")]);
+    assert!(matches!(outcome, VmOutcome::Finished { .. }), "{outcome:?}");
+    assert_eq!(output, "21\n");
+
+    let (output, outcome) =
+        run_interactively("Scanner s = new Scanner(System.in); System.out.println(s.nextInt()); s.close(); ask();", &[Some("1")]);
+    assert!(matches!(outcome, VmOutcome::RuntimeError(_)), "{outcome:?}");
+    assert_eq!(output, "1\n");
+}
+
+/// 対応していない文字コードは、存在しない名前とは違うメッセージにする（#254）
+#[test]
+fn unsupported_charsets_are_reported() {
+    for (name, expected) in [("Shift_JIS", "対応していません"), ("EUC-JP", "対応していません"), ("NOPE", "存在しません")] {
+        let source = format!("void main() throws Exception {{ \"あ\".getBytes(\"{name}\"); }}");
+        let mut vm = Vm::new(compile(&source).expect("コンパイルできる"), VmConfig::default());
+        let VmOutcome::RuntimeError(error) = vm.run() else { panic!("{name} が例外にならない") };
+        assert!(error.message.contains(expected), "{}", error.message);
+    }
 }

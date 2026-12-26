@@ -219,14 +219,26 @@ impl StringJoinerState {
     }
 }
 
+/// `Scanner` や `InputStreamReader` が読むところ
 #[derive(Debug, Clone)]
+pub enum Source {
+    StdIn,
+    Bytes(Rc<RefCell<ByteInState>>),
+    Reader(Rc<RefCell<StringReaderState>>),
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct StringReaderState {
-    pub chars: Vec<char>,
+    /// UTF-16 の文字
+    pub chars: Vec<u16>,
+    /// `BufferedReader` で包まれていて、まとめて先に読むか
+    pub buffers: bool,
     pub pos: usize,
-    /// 対話中の `System.in` から読むか。足りなくなったら、入力を待つ
-    pub live: bool,
+    /// 足りなくなったら読むところ。`StringReader` なら `None`
+    pub source: Option<Source>,
+    pub decoder: crate::charset::Decoder,
     /// `mark()` で覚えた位置
-    pub mark: usize,
+    pub mark: Option<usize>,
     pub closed: bool,
 }
 
@@ -242,8 +254,10 @@ pub struct ScannerState {
     pub text: String,
     pub pos: usize,
     pub delimiter: Option<String>,
-    /// 対話中の `System.in` から読むか。足りなくなったら、入力を待つ
-    pub live: bool,
+    /// 足りなくなったら読むところ
+    pub source: Option<Source>,
+    pub decoder: crate::charset::Decoder,
+    pub closed: bool,
     /// 直前の `findInLine` で一致した部分（`match()` で返す）
     pub last_match: Option<Rc<MatcherState>>,
 }

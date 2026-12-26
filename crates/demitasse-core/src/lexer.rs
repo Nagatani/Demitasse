@@ -627,6 +627,15 @@ impl<'a> Lexer<'a> {
 
     fn lex_unicode_escape(&mut self, start: usize, line: u32, col: u32) -> Option<char> {
         let code = self.lex_unicode_escape_u16(start, line, col)?;
+        // `\uD83D\uDE00` のように、2つで1文字を表す書き方
+        if matches!(code, 0xd800..=0xdbff) && self.src[self.pos..].starts_with("\\u") {
+            self.advance_char();
+            self.advance_char();
+            let low = self.lex_unicode_escape_u16(start, line, col)?;
+            if let Some(Ok(c)) = char::decode_utf16([code, low]).next() {
+                return Some(c);
+            }
+        }
         match char::from_u32(code as u32) {
             Some(c) => Some(c),
             None => {

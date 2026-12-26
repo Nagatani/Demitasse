@@ -31940,6 +31940,235 @@ IO.println("ok");
 "###,
         expected_output: "-2 -2 -3 4 2\ninteger overflow\ninteger overflow\ninteger overflow\ninteger overflow\nlong overflow\nlong overflow\ninteger overflow\n",
     },
+    PositiveCase {
+        name: "issue253_scanners_share_input",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void input(String s) { System.setIn(new ByteArrayInputStream(s.getBytes()));
+} int read() { Scanner s = new Scanner(System.in);
+return s.nextInt();
+} void main() { input("1\n2\n3\n");
+try { IO.println(read() + read());
+} catch (NoSuchElementException e) { IO.println(e);
+} input("1\n2\n3\n");
+Scanner a = new Scanner(System.in), b = new Scanner(System.in);
+IO.println(b.nextInt() + b.nextInt());
+IO.println(a.hasNext());
+input("1\n2\n");
+int first = new Scanner(System.in).nextInt();
+IO.println(first + " " + new Scanner(System.in).hasNextInt());
+}
+"###,
+        expected_output: "java.util.NoSuchElementException\n3\nfalse\n1 false\n",
+    },
+    PositiveCase {
+        name: "issue253_readers_share_input",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void input(String s) { System.setIn(new ByteArrayInputStream(s.getBytes()));
+} void main() throws IOException { input("1\n2\n3\n");
+BufferedReader a = new BufferedReader(new InputStreamReader(System.in)), b = new BufferedReader(new InputStreamReader(System.in));
+IO.println(a.readLine() + b.readLine());
+IO.println(a.readLine() + a.ready());
+input("4\n5\n");
+IO.println(System.in.read());
+IO.println(new Scanner(System.in).nextInt());
+IO.println(System.in.available());
+}
+"###,
+        expected_output: "1null\n2true\n52\n5\n0\n",
+    },
+    PositiveCase {
+        name: "issue253_closed_input",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() throws IOException { Scanner s = new Scanner(System.in);
+s.close();
+try { s.nextInt();
+} catch (IllegalStateException e) { IO.println(e.getMessage());
+} try { System.in.read();
+} catch (IOException e) { IO.println(e.getMessage());
+} IO.println(new Scanner(System.in).hasNext());
+try { new BufferedReader(new InputStreamReader(System.in)).readLine();
+} catch (IOException e) { IO.println(e.getMessage());
+} try { IO.readln();
+} catch (IOError e) { IO.println(e);
+} }
+"###,
+        expected_output: "Scanner closed\nStream closed\nfalse\nStream closed\njava.io.IOError: java.io.IOException: Stream closed\n",
+    },
+    PositiveCase {
+        name: "issue253_scanner_reads_ahead",
+        source: r###"import java.io.*;
+import java.util.*;
+import java.nio.charset.*;
+
+void main() throws IOException { var in=new ByteArrayInputStream("1 2 3".getBytes());
+Scanner a=new Scanner(in), b=new Scanner(in);
+IO.println(b.nextInt());
+IO.println(a.hasNext());
+IO.println(in.available());
+}
+"###,
+        expected_output: "1\nfalse\n0\n",
+    },
+    PositiveCase {
+        name: "issue253_set_in",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() throws IOException { try (Scanner s = new Scanner(new ByteArrayInputStream("a b".getBytes()))) { IO.println(s.next());
+} System.setIn(new ByteArrayInputStream("x\ny\n".getBytes()));
+IO.println(System.in.read());
+System.setIn(System.in);
+IO.println(IO.readln().isEmpty());
+IO.println(IO.readln());
+}
+"###,
+        expected_output: "a\n120\ntrue\ny\n",
+    },
+    PositiveCase {
+        name: "issue254_charsets",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() throws Exception { String s="aé日😀b";
+for (String c : List.of("utf8","latin1","ISO-8859-1","ascii","US-ASCII","UTF-16","UTF-16BE","utf-16le")) { byte[] b=s.getBytes(c);
+IO.println(Charset.forName(c)+Arrays.toString(b)+new String(b,c));
+} IO.println(StandardCharsets.ISO_8859_1.equals(Charset.forName("latin1")));
+IO.println("あ".getBytes().length + "é".getBytes(StandardCharsets.ISO_8859_1).length);
+IO.println("".getBytes("UTF-16").length);
+}
+"###,
+        expected_output: "UTF-8[97, -61, -87, -26, -105, -91, -16, -97, -104, -128, 98]aé日😀b\nISO-8859-1[97, -23, 63, 63, 98]aé??b\nISO-8859-1[97, -23, 63, 63, 98]aé??b\nUS-ASCII[97, 63, 63, 63, 98]a???b\nUS-ASCII[97, 63, 63, 63, 98]a???b\nUTF-16[-2, -1, 0, 97, 0, -23, 101, -27, -40, 61, -34, 0, 0, 98]aé日😀b\nUTF-16BE[0, 97, 0, -23, 101, -27, -40, 61, -34, 0, 0, 98]aé日😀b\nUTF-16LE[97, 0, -23, 0, -27, 101, 61, -40, 0, -34, 98, 0]aé日😀b\ntrue\n4\n0\n",
+    },
+    PositiveCase {
+        name: "issue254_output_charsets",
+        source: r###"import java.io.*;
+import java.util.*;
+import java.nio.charset.*;
+
+void main() throws Exception { var b=new ByteArrayOutputStream();
+var w=new OutputStreamWriter(b, StandardCharsets.UTF_16);
+w.write("a");
+w.flush();
+w.write("あ");
+w.close();
+IO.println(Arrays.toString(b.toByteArray())+b.toString("UTF-16")+b.toString(StandardCharsets.UTF_16BE).length());
+b.reset();
+var p=new PrintStream(b,true,"ISO-8859-1");
+p.print("é日");
+p.println("x");
+p.write(200);
+IO.println(Arrays.toString(b.toByteArray()));
+b.reset();
+var q=new PrintWriter(b,true,StandardCharsets.UTF_16LE);
+q.println("é");
+IO.println(Arrays.toString(b.toByteArray()));
+try { new PrintStream(b,true,"NOPE");
+} catch (UnsupportedEncodingException e) { IO.println(e);
+} }
+"###,
+        expected_output: "[-2, -1, 0, 97, 48, 66]aあ3\n[-23, 63, 120, 10, -56]\n[-23, 0, 10, 0]\njava.io.UnsupportedEncodingException: NOPE\n",
+    },
+    PositiveCase {
+        name: "issue254_decoding",
+        source: r###"import java.io.*;
+import java.util.*;
+import java.nio.charset.*;
+
+void main() throws Exception { byte[] l={(byte)0xe9,10,(byte)0xe8};
+var r=new BufferedReader(new InputStreamReader(new ByteArrayInputStream(l), StandardCharsets.ISO_8859_1));
+IO.println(r.readLine()+r.readLine());
+IO.println(new Scanner(new ByteArrayInputStream(l), "ISO-8859-1").next());
+byte[] u={-1,-2,65,0,-1};
+IO.println(new String(u, StandardCharsets.UTF_16));
+IO.println(new String(new byte[]{-61,65,-30,-126}, StandardCharsets.UTF_8));
+IO.println(new String(new byte[]{65,-61}, "US-ASCII"));
+IO.println(new String(new byte[]{65,66,67,68}, 1, 2, "UTF-16"));
+IO.println(new String(new byte[]{65,66,67,68}, 1, 2, StandardCharsets.UTF_8));
+}
+"###,
+        expected_output: "éè\né\nA�\n�A�\nA�\n䉃\nBC\n",
+    },
+    PositiveCase {
+        name: "issue254_charset_aliases",
+        source: r###"import java.io.*;
+import java.util.*;
+import java.nio.charset.*;
+
+void main() throws Exception { String s="aé日\uD83D\uDE00b";
+for (String c : List.of("utf8","UTF-8","latin1","ISO-8859-1","ascii","US-ASCII","UTF-16","UTF-16BE","utf-16le","iso8859_1")) { byte[] b=s.getBytes(c);
+IO.println(c+" "+Charset.forName(c)+" "+Charset.forName(c).name()+Arrays.toString(b)+new String(b,c));
+} IO.println(StandardCharsets.UTF_16+" "+StandardCharsets.ISO_8859_1.equals(Charset.forName("latin1")));
+}
+"###,
+        expected_output: "utf8 UTF-8 UTF-8[97, -61, -87, -26, -105, -91, -16, -97, -104, -128, 98]aé日😀b\nUTF-8 UTF-8 UTF-8[97, -61, -87, -26, -105, -91, -16, -97, -104, -128, 98]aé日😀b\nlatin1 ISO-8859-1 ISO-8859-1[97, -23, 63, 63, 98]aé??b\nISO-8859-1 ISO-8859-1 ISO-8859-1[97, -23, 63, 63, 98]aé??b\nascii US-ASCII US-ASCII[97, 63, 63, 63, 98]a???b\nUS-ASCII US-ASCII US-ASCII[97, 63, 63, 63, 98]a???b\nUTF-16 UTF-16 UTF-16[-2, -1, 0, 97, 0, -23, 101, -27, -40, 61, -34, 0, 0, 98]aé日😀b\nUTF-16BE UTF-16BE UTF-16BE[0, 97, 0, -23, 101, -27, -40, 61, -34, 0, 0, 98]aé日😀b\nutf-16le UTF-16LE UTF-16LE[97, 0, -23, 0, -27, 101, 61, -40, 0, -34, 98, 0]aé日😀b\niso8859_1 ISO-8859-1 ISO-8859-1[97, -23, 63, 63, 98]aé??b\nUTF-16 true\n",
+    },
+    PositiveCase {
+        name: "issue254_charset_errors",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() { for (String name : new String[]{"NOPE", "", "a b"}) { try { IO.println(Charset.forName(name));
+} catch (IllegalArgumentException e) { IO.println(e);
+} try { IO.println("a".getBytes(name).length);
+} catch (UnsupportedEncodingException e) { IO.println(e);
+} try { new Scanner("a".repeat(2));
+new InputStreamReader(System.in, name);
+} catch (IOException e) { IO.println(e);
+} try { new Scanner(System.in, name);
+} catch (IllegalArgumentException e) { IO.println(e);
+} } }
+"###,
+        expected_output: "java.nio.charset.UnsupportedCharsetException: NOPE\njava.io.UnsupportedEncodingException: NOPE\njava.io.UnsupportedEncodingException: NOPE\njava.lang.IllegalArgumentException: java.nio.charset.UnsupportedCharsetException: NOPE\njava.nio.charset.IllegalCharsetNameException: \njava.io.UnsupportedEncodingException: \njava.io.UnsupportedEncodingException: \njava.lang.IllegalArgumentException: java.nio.charset.IllegalCharsetNameException: \njava.nio.charset.IllegalCharsetNameException: a b\njava.io.UnsupportedEncodingException: a b\njava.io.UnsupportedEncodingException: a b\njava.lang.IllegalArgumentException: java.nio.charset.IllegalCharsetNameException: a b\n",
+    },
+    PositiveCase {
+        name: "issue254_charset_exceptions",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() { try { Charset c = Charset.forName("x");
+} catch (UnsupportedCharsetException e) { IO.println(e.getMessage());
+} try { throw new IOError(new IOException("z"));
+} catch (IOError e) { IO.println(e);
+} }
+"###,
+        expected_output: "x\njava.io.IOError: java.io.IOException: z\n",
+    },
+    PositiveCase {
+        name: "issue254_system_out",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() { System.out.write(66);
+System.out.print("a");
+System.out.write(10);
+System.out.println(System.out.getClass());
+PrintStream old = System.out;
+System.setOut(null);
+boolean isNull = System.out == null;
+String thrown = "";
+try { System.out.println("x");
+} catch (NullPointerException e) { thrown = e.getClass().getName();
+} System.setOut(old);
+System.out.println(isNull + thrown);
+System.out.write(67);
+}
+"###,
+        expected_output: "Ba\nclass java.io.PrintStream\ntruejava.lang.NullPointerException\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -47961,6 +48190,57 @@ import java.util.*;
 import java.util.stream.*;
 
 void main() {  }
+"###,
+    },
+    NegativeCase {
+        name: "issue254_set_in_string",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() { Scanner s = new Scanner(System.in, StandardCharsets.UTF_8);
+System.setIn("a");
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue254_get_bytes_int",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() { byte[] b = "a".getBytes(5);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue254_set_in_output",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() { System.setIn(System.out);
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue254_encoding_exception_not_thrown",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() { try { IO.println(1);
+} catch (UnsupportedEncodingException e) { } }
+"###,
+    },
+    NegativeCase {
+        name: "issue254_system_in_read_exception",
+        source: r###"import java.io.*;
+import java.nio.charset.*;
+import java.util.*;
+
+void main() { int n = System.in.read();
+}
 "###,
     },
 ];

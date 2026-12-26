@@ -53,7 +53,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `java.math` | `BigDecimal`, `BigInteger`（ビット演算・`sqrt`・`modPow`・`modInverse`・`isProbablePrime`・基数指定の `toString` も可）, `RoundingMode`, `MathContext` |
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し。`LocalDateTime.plus(Duration)` のように日時にも足せる）, `withHour`・`truncatedTo`・`datesUntil` など, `DateTimeFormatter`, `ResolverStyle`, `TextStyle`, `DayOfWeek` / `Month`（`getDisplayName` は日本語と英語だけ）, `ChronoUnit`, `ChronoField`（`date.get(ChronoField.YEAR)` など）, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`（主な地域と、`+09:00` のような時差だけ）, `ZoneOffset`, `ZonedDateTime`（`of`・`now`・`format`・`getOffset`・`withZoneSameInstant`・`plusDays`・`isBefore`・`toInstant` など。`parse` と `withHour` などはできません） |
 | `java.text` | `DecimalFormat`, `NumberFormat`（通貨は日本・米国・英国など、円・ドル・ポンドの地域だけ。小数の桁数・桁区切り・丸め方の設定に対応。`parse` は非対応） |
-| `java.io` / `java.nio.charset` | 標準入出力とメモリーの読み書き。入力は `BufferedReader`, `InputStreamReader`（文字コードの指定も可）, `StringReader`, `ByteArrayInputStream`、出力は `PrintWriter`, `BufferedWriter`, `OutputStreamWriter`, `StringWriter`, `PrintStream`, `BufferedOutputStream`, `ByteArrayOutputStream`。親の `Reader`・`Writer`・`InputStream`・`OutputStream` 型の変数にも入れられ、`System.setOut` も使える。`flush` や `close` を忘れると表示されない点も JDK と同じ, `StandardCharsets`, `Charset` |
+| `java.io` / `java.nio.charset` | 標準入出力とメモリーの読み書き。入力は `BufferedReader`, `InputStreamReader`（文字コードの指定も可）, `StringReader`, `ByteArrayInputStream`、出力は `PrintWriter`, `BufferedWriter`, `OutputStreamWriter`, `StringWriter`, `PrintStream`, `BufferedOutputStream`, `ByteArrayOutputStream`。親の `Reader`・`Writer`・`InputStream`・`OutputStream` 型の変数にも入れられ、`System.setOut`・`System.setIn` も使える。`flush` や `close` を忘れると表示されない点も JDK と同じ, `StandardCharsets`, `Charset` |
 
 ---
 
@@ -69,6 +69,8 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - **一部の Stream API**: `gather` / `Gatherers`, `mapMulti`
 - **スタックトレースの取得**: `getStackTrace`
 - **抽象コレクションの継承**: `AbstractList` など
+- **`Writer`・`OutputStream` などを継承したクラスの自作**
+- **日本語の古い文字コード**: `Shift_JIS`, `MS932`, `EUC-JP`, `ISO-2022-JP` など。指定すると `UnsupportedEncodingException` などの例外になります（使えるのは `UTF-8`, `US-ASCII`, `ISO-8859-1`, `UTF-16`, `UTF-16BE`, `UTF-16LE`）
 - **`Object`・`CharSequence` 型の変数に入れた `StringBuilder` の扱い**: `instanceof StringBuilder`、`(StringBuilder) obj`、`CharSequence cs = new StringBuilder()`
 - **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `Runtime`, `Character.getName` など。`Runnable` などの標準の関数型インターフェースの変数に対する `getClass` と、`instanceof Runnable` のような検査
 
