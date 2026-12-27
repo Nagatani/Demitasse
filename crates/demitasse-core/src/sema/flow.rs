@@ -108,31 +108,145 @@ pub(super) fn pattern_vars(cond: &Expr, value: bool) -> Vec<String> {
     }
 }
 
-/// 条件 `cond` を計算すると、結果が true でも false でも必ず代入される変数を、`inits` で初期化済みにする。
+/// 必ず代入済みになる変数。そこに来ることがなければ `None`
+type Names = Option<HashSet<String>>;
+
+fn join(a: Names, b: Names) -> Names {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.intersection(&b).cloned().collect()),
+        (a, b) => a.or(b),
+    }
+}
+
+/// 条件の中で代入している変数と、結果が true と false のときに、必ず代入済みになる変数（JLS 16.1）。
 /// `(x = queue.poll()) != null` の `x` は、`if` や `while` のあとでも使える
-pub(super) fn note_assigned(inits: &mut [HashMap<String, bool>], cond: &Expr) {
-    match &cond.kind {
+pub(super) struct CondAssigns {
+    seen: HashSet<String>,
+    when_true: Names,
+    when_false: Names,
+}
+
+impl CondAssigns {
+    pub(super) fn of(cond: &Expr) -> Self {
+        let mut seen = HashSet::new();
+        let (when_true, when_false) = outcomes(cond, Some(HashSet::new()), &mut seen);
+        Self { seen, when_true, when_false }
+    }
+
+    /// `if (true)` のように、結果がいつも true になる条件か
+    pub(super) fn is_always_true(&self) -> bool {
+        self.when_false.is_none()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
+}
+
+/// `before` から `e` を計算して、true になったときと、false になったとき
+fn outcomes(e: &Expr, before: Names, seen: &mut HashSet<String>) -> (Names, Names) {
+    match &e.kind {
+        ExprKind::BoolLit(true) => (before, None),
+        ExprKind::BoolLit(false) => (None, before),
+        ExprKind::Unary { op: UnaryOp::Not, operand } => {
+            let (yes, no) = outcomes(operand, before, seen);
+            (no, yes)
+        }
+        ExprKind::Binary { op: BinaryOp::And, left, right } => {
+            let (yes, no) = outcomes(left, before, seen);
+            let (both, right_no) = outcomes(right, yes, seen);
+            (both, join(no, right_no))
+        }
+        ExprKind::Binary { op: BinaryOp::Or, left, right } => {
+            let (yes, no) = outcomes(left, before, seen);
+            let (right_yes, neither) = outcomes(right, no, seen);
+            (join(yes, right_yes), neither)
+        }
+        ExprKind::Ternary { cond, then_expr, else_expr } => {
+            let (yes, no) = outcomes(cond, before, seen);
+            let (a_yes, a_no) = outcomes(then_expr, yes, seen);
+            let (b_yes, b_no) = outcomes(else_expr, no, seen);
+            (join(a_yes, b_yes), join(a_no, b_no))
+        }
+        _ => {
+            let after = assigned(e, before, seen);
+            (after.clone(), after)
+        }
+    }
+}
+
+/// `before` から `e` を計算したあと
+fn assigned(e: &Expr, before: Names, seen: &mut HashSet<String>) -> Names {
+    let mut all = |exprs: &[&Expr]| exprs.iter().fold(before.clone(), |s, e| assigned(e, s, seen));
+    match &e.kind {
+        ExprKind::BoolLit(_) => before,
+        ExprKind::Unary { op: UnaryOp::Not, .. }
+        | ExprKind::Binary { op: BinaryOp::And | BinaryOp::Or, .. }
+        | ExprKind::Ternary { .. } => {
+            let (yes, no) = outcomes(e, before, seen);
+            join(yes, no)
+        }
         ExprKind::Assign { name, value, .. } => {
-            note_assigned(inits, value);
-            if let Some(is_assigned) = inits.iter_mut().rev().find_map(|s| s.get_mut(name)) {
-                *is_assigned = true;
+            let mut after = all(&[value]);
+            seen.insert(name.clone());
+            if let Some(names) = &mut after {
+                names.insert(name.clone());
             }
+            after
         }
-        // 右側は、計算されないことがある
-        ExprKind::Binary { op: BinaryOp::And | BinaryOp::Or, left, .. } => note_assigned(inits, left),
-        ExprKind::Binary { left, right, .. } => {
-            note_assigned(inits, left);
-            note_assigned(inits, right);
-        }
-        ExprKind::Unary { operand: e, .. } | ExprKind::Cast { expr: e, .. } | ExprKind::InstanceOf { expr: e, .. } => {
-            note_assigned(inits, e);
-        }
-        ExprKind::Ternary { cond, .. } => note_assigned(inits, cond),
+        ExprKind::Binary { left, right, .. } => all(&[left, right]),
+        ExprKind::Unary { operand: e, .. }
+        | ExprKind::Cast { expr: e, .. }
+        | ExprKind::InstanceOf { expr: e, .. }
+        | ExprKind::FieldAccess { target: e, .. }
+        | ExprKind::UpdatePlace { target: e, .. } => all(&[e]),
+        ExprKind::Index { target, index } => all(&[target, index]),
+        ExprKind::FieldAssign { target, value, .. } => all(&[target, value]),
+        ExprKind::IndexAssign { target, index, value, .. } => all(&[target, index, value]),
         ExprKind::MethodCall { target, args, .. } => {
-            target.iter().for_each(|t| note_assigned(inits, t));
-            args.iter().for_each(|a| note_assigned(inits, a));
+            let exprs: Vec<&Expr> = target.iter().map(|t| &**t).chain(args).collect();
+            all(&exprs)
         }
-        _ => {}
+        ExprKind::NewObject { args, .. } => all(&args.iter().collect::<Vec<_>>()),
+        _ => before,
+    }
+}
+
+impl Analyzer {
+    /// 条件の結果が `outcome` のときに進むところで、使える変数を決める。
+    /// `before` と `after` は、条件を調べる前と後の状態
+    pub(super) fn enter_outcome(
+        &mut self,
+        assigns: &CondAssigns,
+        outcome: bool,
+        before: &[HashMap<String, bool>],
+        after: &[HashMap<String, bool>],
+    ) {
+        self.restore_initialized(after);
+        let names = if outcome { &assigns.when_true } else { &assigns.when_false };
+        for name in &assigns.seen {
+            let found = self.scopes.iter_mut().enumerate().rev().find_map(|(i, s)| Some((i, s.get_mut(name)?)));
+            let Some((i, var)) = found else { continue };
+            let was_assigned = before.get(i).and_then(|s| s.get(name)).copied().unwrap_or(false);
+            var.initialized = was_assigned || names.as_ref().is_none_or(|n| n.contains(name));
+        }
+    }
+
+    /// ループのあとで使える変数を決める。今の状態は、条件が false になって終わったとき
+    pub(super) fn leave_loop(
+        &mut self,
+        before: &[HashMap<String, bool>],
+        mut breaks: Vec<Vec<HashMap<String, bool>>>,
+        is_endless: bool,
+    ) {
+        if breaks.is_empty() {
+            return;
+        }
+        if !is_endless {
+            breaks.push(self.snapshot_initialized());
+        }
+        self.restore_initialized(before);
+        self.apply_intersection_initialized(&breaks);
     }
 }
 

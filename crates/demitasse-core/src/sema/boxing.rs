@@ -97,11 +97,10 @@ pub(super) fn is_value_type(ty: Type) -> bool {
 
 /// 呼ぶたびに違う要素を取り出すメソッドの呼び出しか（`stack.pop() == stack.pop()` は、違う要素の比較になる）
 fn takes_out(expr: &TypedExpr) -> bool {
+    let is_taking = |method: &str| ["pop", "poll", "remove", "next", "previous", "dequeue"].iter().any(|p| method.starts_with(p));
     match &expr.kind {
-        TypedExprKind::CallNative { name, .. } => {
-            let method = name.rsplit("::").next().unwrap_or(name);
-            ["pop", "poll", "remove", "next", "previous"].iter().any(|p| method.starts_with(p))
-        }
+        TypedExprKind::CallNative { name, .. } => is_taking(name.rsplit("::").next().unwrap_or(name)),
+        TypedExprKind::CallVirtual { method_name, .. } => is_taking(method_name),
         TypedExprKind::CallBuiltin { builtin, .. } => matches!(builtin, BuiltinId::ListRemove | BuiltinId::MapRemove),
         _ => false,
     }
@@ -120,7 +119,206 @@ fn are_unique_elements(a: &TypedExpr, b: &TypedExpr) -> bool {
     source(a).is_some_and(|s| Some(s) == source(b))
 }
 
+/// ラッパー型のオブジェクトを、どこから持ってきたか
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// 変数（`boxed_int_group` の番号）
+    Var(u32),
+    /// フィールド・配列やコレクションの要素・メソッドの戻り値
+    Place,
+    /// `Integer.valueOf(…)`
+    New,
+}
+
+/// `Integer` や `Object`、型パラメータの値のように、ラッパー型のオブジェクトが入る型か
+fn may_hold_wrapper(ty: Type) -> bool {
+    is_value_type(ty) || matches!(ty, Type::Any | Type::Object)
+}
+
+/// フィールドの持ち主や、メソッドを呼ぶ相手
+fn owner_of(expr: &TypedExpr) -> Option<&TypedExpr> {
+    match &expr.kind {
+        TypedExprKind::GetField { target, .. } => Some(target),
+        TypedExprKind::CallVirtual { receiver, .. } => Some(receiver),
+        TypedExprKind::CallUser { args, .. } => args.first(),
+        _ => None,
+    }
+}
+
+/// `x.v == x.v` や `x.getV() == x.v` のように、同じオブジェクトを2回読んでいるかもしれないか
+fn may_read_same_place(a: &TypedExpr, b: &TypedExpr) -> bool {
+    let shown = |e: &TypedExpr| format!("{:?}", e.kind);
+    if takes_out(a) {
+        return false;
+    }
+    let (left, right) = (shown(a), shown(b));
+    let is_field = |e: &TypedExpr| matches!(e.kind, TypedExprKind::GetField { .. });
+    match (owner_of(a), owner_of(b)) {
+        _ if left.contains("NewObject") => false,
+        _ if left == right => true,
+        (Some(x), Some(y)) => is_field(a) != is_field(b) && shown(x) == shown(y),
+        _ => are_unique_elements(a, b),
+    }
+}
+
+/// 渡した値を、しまっておくかもしれないメソッドか
+fn may_store_args(method: &str) -> bool {
+    let reads = ["print", "format", "equals", "compare", "contains", "indexOf", "lastIndexOf", "get", "valueOf", "toString", "hash"];
+    !reads.iter().any(|p| method.starts_with(p))
+}
+
 impl Analyzer {
+    /// 変数の型が `Object`・`Number`・`Comparable` か、型パラメータか（ラッパー型のオブジェクトも入る）
+    pub(super) fn is_open_type(&self, ty: &TypeRef) -> bool {
+        let base = match &ty.base {
+            TypeAnn::Parameterized(base, _) => base,
+            base => base,
+        };
+        ty.dims == 0
+            && match base {
+                TypeAnn::Object => true,
+                TypeAnn::Named(n) if self.lookup_type_param(n).is_some() => true,
+                TypeAnn::Named(n) => matches!(n.as_str(), "Number" | "Comparable") && !self.class_name_to_id.contains_key(n),
+                _ => false,
+            }
+    }
+
+    fn wrapper_origin(&self, expr: &TypedExpr, source: &Expr) -> Option<Origin> {
+        if let TypedExprKind::LocalGet(_) = expr.kind {
+            return self.boxed_int_group_of(expr).flatten().map(Origin::Var);
+        }
+        if let Some(None) = self.boxed_int_group_of(expr) {
+            return Some(Origin::New);
+        }
+        let is_place = match &expr.kind {
+            TypedExprKind::GetField { .. } | TypedExprKind::GlobalGet(_) | TypedExprKind::CallUser { .. } | TypedExprKind::CallVirtual { .. } => {
+                !is_value_type(expr.ty) || self.is_boxed_value(expr)
+            }
+            TypedExprKind::ArrayGet { target, .. } if is_value_type(expr.ty) => self.array_kind(target) == Some(ArrayKind::Boxed),
+            TypedExprKind::ArrayGet { .. } => self.written_type(source).is_some_and(|t| self.is_open_type(&t)),
+            TypedExprKind::CallBuiltin { builtin, .. } if !is_value_type(expr.ty) => {
+                matches!(builtin, BuiltinId::ListGet | BuiltinId::ListRemove | BuiltinId::MapGet | BuiltinId::OptGet)
+            }
+            _ => is_element_result(expr) || Self::is_boxed_int_element(expr),
+        };
+        is_place.then_some(Origin::Place)
+    }
+
+    /// 変数の値が、ほかの場所にも入っているかもしれないか
+    fn is_shared(&self, group: u32) -> bool {
+        self.boxed_shared.contains(&group)
+            || self.boxed_aliases.get(&group).into_iter().flatten().any(|g| self.boxed_shared.contains(g))
+    }
+
+    /// `list.add(a)` や `new Box(a)` のように、変数の値をほかの場所にも入れる式なら、覚えておく
+    pub(super) fn note_shared_args(&mut self, expr: &Expr) {
+        let args: &[Expr] = match &expr.kind {
+            ExprKind::MethodCall { name, args, .. } if may_store_args(name) => args,
+            ExprKind::NewObject { args, .. } | ExprKind::SuperCtorCall { args } | ExprKind::ThisCtorCall { args } => args,
+            ExprKind::ArrayLiteral { elements, .. } => elements,
+            ExprKind::FieldAssign { value, .. } | ExprKind::IndexAssign { value, .. } | ExprKind::Assign { value, .. } => {
+                std::slice::from_ref(value)
+            }
+            _ => return,
+        };
+        // 変数どうしの代入は、`note_boxed_alias` で調べる
+        let is_local = |a: &Self, e: &Expr| matches!(&e.kind, ExprKind::Assign { name, .. } if a.lookup_var(name).is_some());
+        if is_local(self, expr) {
+            return;
+        }
+        for arg in args {
+            let ExprKind::Ident(name) = &arg.kind else { continue };
+            if let Some(group) = self.lookup_var(name).and_then(|v| v.boxed_int_group) {
+                self.boxed_shared.insert(group);
+            }
+        }
+    }
+
+    /// 拡張 for 文の変数には、いつも要素が入っている
+    pub(super) fn note_loop_item(&mut self, name: &str, ty: &TypeRef) {
+        if ty.dims > 0 || !(ty.base.is_boxed_primitive() || self.is_open_type(ty)) {
+            return;
+        }
+        let group = self.alloc_boxed_group();
+        self.boxed_shared.insert(group);
+        self.boxed_items.insert(group);
+        if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
+            v.boxed_int_group = Some(group);
+        }
+    }
+
+    /// ラッパー型のオブジェクトどうしの `==`。別々に作ったものと考えられるなら、`-128`〜`127` の整数だけを同じとみなす。
+    /// 同じオブジェクトかもしれないなら、値で比べる。当てはまらなければ `None`
+    pub(super) fn wrapper_identity(
+        &mut self,
+        op: BinaryOp,
+        left: (&TypedExpr, &Expr),
+        right: (&TypedExpr, &Expr),
+        span: Span,
+    ) -> Option<TypedExpr> {
+        if !may_hold_wrapper(left.0.ty) || !may_hold_wrapper(right.0.ty) {
+            return None;
+        }
+        for (choice, other, is_left) in [(left, right, true), (right, left, false)] {
+            if let Some(call) = self.choice_identity(op, choice, other, is_left, span) {
+                return Some(call);
+            }
+        }
+        let (a, b) = (self.wrapper_origin(left.0, left.1)?, self.wrapper_origin(right.0, right.1)?);
+        if is_value_type(left.0.ty) && is_value_type(right.0.ty) && left.0.ty != right.0.ty {
+            return None;
+        }
+        let may_be_same = match (a, b) {
+            (Origin::New, _) | (_, Origin::New) => false,
+            (Origin::Var(x), Origin::Var(y)) => {
+                let is_item = |g| self.boxed_items.contains(&g);
+                self.may_be_same_object(Some(x), Some(y))
+                    || (is_item(x) && self.is_shared(y))
+                    || (is_item(y) && self.is_shared(x))
+            }
+            (Origin::Var(x), Origin::Place) | (Origin::Place, Origin::Var(x)) => self.is_shared(x),
+            (Origin::Place, Origin::Place) => may_read_same_place(left.0, right.0),
+        };
+        let line = span.line;
+        let (tl, tr) = (left.0.clone(), right.0.clone());
+        if may_be_same {
+            let is_same_type = tl.ty == tr.ty;
+            let kind = TypedExprKind::Binary { op, left: Box::new(tl), right: Box::new(tr) };
+            return is_same_type.then_some(TypedExpr { kind, ty: Type::Boolean, line });
+        }
+        let call = TypedExprKind::CallNative { name: "Integer::refEq".to_string(), args: vec![tl, tr] };
+        let call = TypedExpr { kind: call, ty: Type::Boolean, line };
+        Some(match op {
+            BinaryOp::Ne => TypedExpr { kind: TypedExprKind::Unary { op: UnaryOp::Not, operand: Box::new(call) }, ty: Type::Boolean, line },
+            _ => call,
+        })
+    }
+
+    /// `(c ? a : b) == x` を `c ? a == x : b == x` として調べる
+    fn choice_identity(
+        &mut self,
+        op: BinaryOp,
+        (choice, source): (&TypedExpr, &Expr),
+        other: (&TypedExpr, &Expr),
+        is_left: bool,
+        span: Span,
+    ) -> Option<TypedExpr> {
+        let TypedExprKind::Ternary { cond, then_expr, else_expr } = &choice.kind else { return None };
+        let ExprKind::Ternary { then_expr: then_source, else_expr: else_source, .. } = &source.kind else { return None };
+        if !matches!(other.0.kind, TypedExprKind::LocalGet(_)) || !self.is_wrapper_value(choice, source) {
+            return None;
+        }
+        self.wrapper_origin(other.0, other.1)?;
+        let mut compare = |value: &TypedExpr, value_source: &Expr| {
+            let (l, r) = if is_left { ((value, value_source), other) } else { (other, (value, value_source)) };
+            let found = self.wrapper_identity(op, l, r, span);
+            Box::new(found.unwrap_or_else(|| self.combine_binary(op, l.0.clone(), r.0.clone(), span)))
+        };
+        let (then_expr, else_expr) = (compare(then_expr, then_source), compare(else_expr, else_source));
+        let kind = TypedExprKind::Ternary { cond: cond.clone(), then_expr, else_expr };
+        Some(TypedExpr { kind, ty: Type::Boolean, line: span.line })
+    }
+
     /// `==` の両辺が、コレクションか `Integer[]` などから取り出した、別々のオブジェクトか
     pub(super) fn are_distinct_elements(&self, a: &TypedExpr, b: &TypedExpr) -> bool {
         let is_element = |e: &TypedExpr| {
@@ -152,6 +350,10 @@ impl Analyzer {
             TypedExprKind::Ternary { then_expr, else_expr, .. } => {
                 self.note_boxed_alias(group, then_expr);
                 self.note_boxed_alias(group, else_expr);
+            }
+            TypedExprKind::CheckCast { expr, .. } => self.note_boxed_alias(group, expr),
+            _ if matches!(value.ty, Type::Any | Type::Object) || self.is_boxed_value(value) => {
+                self.boxed_shared.insert(group);
             }
             _ => {}
         }
@@ -300,21 +502,69 @@ impl Analyzer {
         }
     }
 
+    /// `Integer`・`Short`・`Byte` のどれか。`List<Short>` の要素なども `Type::Int` になるので、
+    /// `Integer` と言い切れるのは変数と `Integer.valueOf` だけ
+    fn wrapper_kind(&self, value: &TypedExpr, source: &Expr) -> Option<&'static str> {
+        let is_integer = match &source.kind {
+            ExprKind::Ident(name) => self.lookup_var(name).is_some_and(|v| v.int_width == 32),
+            _ => matches!(&value.kind, TypedExprKind::CallNative { name, .. } if name == "Integer::valueOf"),
+        };
+        self.narrow_wrapper(value, source).or(is_integer.then_some("Integer"))
+    }
+
+    /// `Comparable<Integer>` と `Long`、`Number` と `String` のように、同じオブジェクトになることがない型を比べていないか
+    pub(super) fn check_open_types(&mut self, left: (&TypedExpr, &Expr), right: (&TypedExpr, &Expr), span: Span) -> bool {
+        let (open, (value, source)) = if left.0.ty == Type::Object { (left, right) } else { (right, left) };
+        // `Number` になることがない型
+        let is_other = matches!(value.ty, Type::String | Type::Char | Type::Boolean);
+        if open.0.ty != Type::Object || !(value.ty == Type::String || self.is_wrapper_value(value, source)) {
+            return true;
+        }
+        let Some(written) = self.written_type(open.1).filter(|t| self.is_open_type(t)) else { return true };
+        let (base, args) = match &written.base {
+            TypeAnn::Parameterized(base, args) => (&**base, args),
+            base => (base, &written.type_args),
+        };
+        let shown = match (base, &args[..]) {
+            (TypeAnn::Named(n), _) if n == "Number" && is_other => "Number".to_string(),
+            (TypeAnn::Named(n), [arg]) if n == "Comparable" => {
+                let compared = match arg {
+                    TypeAnn::String => "String",
+                    TypeAnn::BoxedInt => "Integer",
+                    TypeAnn::BoxedLong => "Long",
+                    TypeAnn::BoxedShort => "Short",
+                    TypeAnn::BoxedByte => "Byte",
+                    TypeAnn::BoxedDouble => "Double",
+                    TypeAnn::BoxedFloat => "Float",
+                    TypeAnn::BoxedChar => "Character",
+                    TypeAnn::BoxedBoolean => "Boolean",
+                    _ => return true,
+                };
+                let is_same = match (value.ty, self.wrapper_kind(value, source)) {
+                    (Type::Int, None) => matches!(compared, "Integer" | "Short" | "Byte"),
+                    (Type::Int, Some(kind)) => kind == compared,
+                    (ty, _) => ElemType::from_type(ty).is_some_and(|e| e.boxed_display_name() == compared),
+                };
+                if is_same {
+                    return true;
+                }
+                format!("Comparable<{compared}>")
+            }
+            _ => return true,
+        };
+        let kind = self.wrapper_kind(value, source).map(str::to_string);
+        let given = kind.or_else(|| Some(ElemType::from_type(value.ty)?.boxed_display_name())).unwrap_or_default();
+        self.error(format!("{shown} 型と {given} 型は比較できません"), span);
+        false
+    }
+
     /// `Long` と `Integer` のように、違うラッパー型の値を `==` で比べていないか。
     /// 片方が `int` などの基本型なら、もう片方も基本型にして比べるので、誤りではない
     pub(super) fn check_wrapper_kinds(&mut self, left: (&TypedExpr, &Expr), right: (&TypedExpr, &Expr), span: Span) {
         if !self.is_wrapper_value(left.0, left.1) || !self.is_wrapper_value(right.0, right.1) {
             return;
         }
-        // `List<Short>` の要素なども `Type::Int` になるので、`Integer` と言い切れるのは変数と `Integer.valueOf` だけ
-        let kind = |(value, source): (&TypedExpr, &Expr)| {
-            let is_integer = match &source.kind {
-                ExprKind::Ident(name) => self.lookup_var(name).is_some_and(|v| v.int_width == 32),
-                _ => matches!(&value.kind, TypedExprKind::CallNative { name, .. } if name == "Integer::valueOf"),
-            };
-            self.narrow_wrapper(value, source).or(is_integer.then_some("Integer"))
-        };
-        let (a, b) = (kind(left), kind(right));
+        let (a, b) = (self.wrapper_kind(left.0, left.1), self.wrapper_kind(right.0, right.1));
         let is_same = match (a, b) {
             _ if left.0.ty != right.0.ty => false,
             (Some(a), Some(b)) => a == b,

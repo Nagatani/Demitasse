@@ -33416,6 +33416,1569 @@ class Main {
 "###,
         expected_output: "a\ntrue\n44 300\n1\n-3\n-56\n344\nNPE\n",
     },
+    PositiveCase {
+        name: "issue272_a00",
+        source: r###"// int x; if (f || (x = 3) == 0) return; System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (f || (x = 3) == 0) return;
+        System.out.println(x);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_a01",
+        source: r###"// int x; if (f || (x = 3) == 0) System.out.println("a"); else System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (f || (x = 3) == 0) System.out.println("a");
+        else System.out.println(x);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_a02",
+        source: r###"// for (int i = 1; i < 4; i++) { int x; if (i == 1 || (x = i) < 0) continue; System.out.println(x); }
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        for (int i = 1; i < 4; i++) { int x;
+        if (i == 1 || (x = i) < 0) continue;
+        System.out.println(x);
+        }
+    }
+}
+"###,
+        expected_output: "2\n3\n",
+    },
+    PositiveCase {
+        name: "issue272_a03",
+        source: r###"// int x; if (!(t && (x = 3) > 0)) return; System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (!(t && (x = 3) > 0)) return;
+        System.out.println(x);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_a04",
+        source: r###"// Queue<Integer> q = new ArrayDeque<>(List.of(1, 2)); Integer x; while (true) { if (q.isEmpty() || (x = q.poll()) == null) break; System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Queue<Integer> q = new ArrayDeque<>(List.of(1, 2));
+        Integer x;
+        while (true) { if (q.isEmpty() || (x = q.poll()) == null) break;
+        System.out.println(x);
+        }
+    }
+}
+"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue272_a05",
+        source: r###"// int x; if (f || (x = 3) == 0 || f) return; System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (f || (x = 3) == 0 || f) return;
+        System.out.println(x);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_a06",
+        source: r###"// int x; while (f || (x = 3) == 0) { } System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        while (f || (x = 3) == 0) { } System.out.println(x);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_a07",
+        source: r###"// int x; for (; f || (x = 3) == 0; ) { } System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        for (; f || (x = 3) == 0; ) { } System.out.println(x);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_a16",
+        source: r###"// int x, y; if ((x = 1) < 0 || (y = 2) < 0) return; System.out.println(x + y);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x, y;
+        if ((x = 1) < 0 || (y = 2) < 0) return;
+        System.out.println(x + y);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_e10",
+        source: r###"// int[] a = {1, 2}; int x; if (a[x = 1] > 0) System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int[] a = {1, 2};
+        int x;
+        if (a[x = 1] > 0) System.out.println(x);
+    }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue272_e12",
+        source: r###"// int x; if (t) { if (f || (x = 2) < 0) return; System.out.println(x); }
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (t) { if (f || (x = 2) < 0) return;
+        System.out.println(x);
+        }
+    }
+}
+"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue272_e16",
+        source: r###"// int x; if (true) x = 1; System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (true) x = 1;
+        System.out.println(x);
+    }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue272_e17",
+        source: r###"// int x; if (t ? (x = 1) > 0 : (x = 2) > 0) System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (t ? (x = 1) > 0 : (x = 2) > 0) System.out.println(x);
+    }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue272_e19",
+        source: r###"// int x; if (!(f || !(t && (x = 3) > 0))) System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (!(f || !(t && (x = 3) > 0))) System.out.println(x);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_e20",
+        source: r###"// int x; for (int i = 0; i < 3 && (x = i) < 9; i++) System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        for (int i = 0; i < 3 && (x = i) < 9; i++) System.out.println(x);
+    }
+}
+"###,
+        expected_output: "0\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue272_e22",
+        source: r###"// Object o = "s"; String q; if (!(o instanceof String s) || (q = s) == null) return; System.out.println(q + s);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Object o = "s";
+        String q;
+        if (!(o instanceof String s) || (q = s) == null) return;
+        System.out.println(q + s);
+    }
+}
+"###,
+        expected_output: "ss\n",
+    },
+    PositiveCase {
+        name: "issue272_e23",
+        source: r###"// int x; if (f || (x = 3) == 0) x = 5; System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (f || (x = 3) == 0) x = 5;
+        System.out.println(x);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue272_e25",
+        source: r###"// Scanner sc = new Scanner("3\nq"); String l; while (sc.hasNext() && !(l = sc.next()).equals("q")) System.out.println(l);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Scanner sc = new Scanner("3\nq");
+        String l;
+        while (sc.hasNext() && !(l = sc.next()).equals("q")) System.out.println(l);
+    }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue273_b00",
+        source: r###"// System.out.println(new Box(1000).v == new Box(1000).v);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(new Box(1000).v == new Box(1000).v);
+    }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue273_b01",
+        source: r###"// System.out.println(new Box(1000).getV() == new Box(1000).getV());
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(new Box(1000).getV() == new Box(1000).getV());
+    }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue273_b02",
+        source: r###"// System.out.println(new Node<>(1000).v == new Node<>(1000).v);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(new Node<>(1000).v == new Node<>(1000).v);
+    }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue273_b03",
+        source: r###"// System.out.println(new R(1000).n() == new R(1000).n());
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(new R(1000).n() == new R(1000).n());
+    }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue273_b04",
+        source: r###"// System.out.println(same(1000, 1000));
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(same(1000, 1000));
+    }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue273_b07",
+        source: r###"// System.out.println(find(new Integer[]{1000, 2000}, 2000));
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(find(new Integer[]{1000, 2000}, 2000));
+    }
+}
+"###,
+        expected_output: "-1\n",
+    },
+    PositiveCase {
+        name: "issue273_c00",
+        source: r###"// Integer a = 1000, b = 1000; System.out.println((t ? a : b) == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer a = 1000, b = 1000;
+        System.out.println((t ? a : b) == b);
+    }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue273_c06",
+        source: r###"// Integer a = 1000; Box x = new Box(a); System.out.println(x.v == a);System.out.println(x.getV() == a);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer a = 1000;
+        Box x = new Box(a);
+        System.out.println(x.v == a);
+        System.out.println(x.getV() == a);
+    }
+}
+"###,
+        expected_output: "true\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_c08",
+        source: r###"// List<Integer> l = List.of(1000, 2000); Integer a = l.get(1); System.out.println(a == l.get(1)); for (Integer e : l) System.out.println(e == a);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        List<Integer> l = List.of(1000, 2000);
+        Integer a = l.get(1);
+        System.out.println(a == l.get(1));
+        for (Integer e : l) System.out.println(e == a);
+    }
+}
+"###,
+        expected_output: "true\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_c10",
+        source: r###"// Node<Integer> h = new Node<>(1000); Integer k = 1000; System.out.println(h.v == k);System.out.println(h.get() == k);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Node<Integer> h = new Node<>(1000);
+        Integer k = 1000;
+        System.out.println(h.v == k);
+        System.out.println(h.get() == k);
+    }
+}
+"###,
+        expected_output: "false\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_c12",
+        source: r###"// Integer a = 1000; Object o = a; System.out.println(o == a); Object p = 1000; System.out.println(p == a);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer a = 1000;
+        Object o = a;
+        System.out.println(o == a);
+        Object p = 1000;
+        System.out.println(p == a);
+    }
+}
+"###,
+        expected_output: "true\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d00",
+        source: r###"// String a = new String("x"), b = "x"; System.out.println(same(a, b));System.out.println(same(b, "x"));System.out.println(ne(b, "x"));System.out.println
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        String a = new String("x"), b = "x";
+        System.out.println(same(a, b));
+        System.out.println(same(b, "x"));
+        System.out.println(ne(b, "x"));
+        System.out.println(same(Color.RED, Color.RED));
+        System.out.println(same(Color.RED, Color.BLUE));
+    }
+}
+"###,
+        expected_output: "false\ntrue\nfalse\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d01",
+        source: r###"// System.out.println(same(null, null));System.out.println(same(1000, null));System.out.println(same(new int[0], new int[0])); int[] z = {1}; System.out.
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(same(null, null));
+        System.out.println(same(1000, null));
+        System.out.println(same(new int[0], new int[0]));
+        int[] z = {1};
+        System.out.println(same(z, z));
+        System.out.println(same(1000.5, 1000.5));
+        System.out.println(same('a', 'a'));
+        System.out.println(same(true, true));
+        System.out.println(same(5L, 5L));
+        System.out.println(same(5, 5L));
+    }
+}
+"###,
+        expected_output: "true\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d02",
+        source: r###"// Box b = new Box(1000); Integer k = 1000; System.out.println(b.has(k));System.out.println(b.has(1000));System.out.println(b.v == 1000);System.out.print
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Box b = new Box(1000);
+        Integer k = 1000;
+        System.out.println(b.has(k));
+        System.out.println(b.has(1000));
+        System.out.println(b.v == 1000);
+        System.out.println(b.size() == new Box(1).size());
+        System.out.println(b.v == b.size());
+        System.out.println(b.getV() == b.getV());
+    }
+}
+"###,
+        expected_output: "false\nfalse\ntrue\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d03",
+        source: r###"// Node<Integer> h = new Node<>(1000); System.out.println(h.has(1000));System.out.println(h.has(5));System.out.println(h.own());System.out.println(h.rec(
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Node<Integer> h = new Node<>(1000);
+        System.out.println(h.has(1000));
+        System.out.println(h.has(5));
+        System.out.println(h.own());
+        System.out.println(h.rec(1000));
+        Node<String> s = new Node<>("a");
+        System.out.println(s.has("a"));
+        System.out.println(s.has("b"));
+        System.out.println(s.own());
+    }
+}
+"###,
+        expected_output: "false\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d04",
+        source: r###"// Stk<Integer> s = new Stk<>(new Integer[]{1000, 5}); System.out.println(s.idx(1000));System.out.println(s.idx(5)); s.push(1000); s.push(5); System.out.
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Stk<Integer> s = new Stk<>(new Integer[]{1000, 5});
+        System.out.println(s.idx(1000));
+        System.out.println(s.idx(5));
+        s.push(1000);
+        s.push(5);
+        System.out.println(s.idxO(1000));
+        System.out.println(s.idxO(5));
+        System.out.println(s.peekT(0) == s.peekT(1));
+        s.push(1000);
+        s.push(1000);
+        System.out.println(s.pop() == s.pop());
+    }
+}
+"###,
+        expected_output: "-1\n1\n-1\n1\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d05",
+        source: r###"// System.out.println(cnt(List.of(1000, 5), 1000));System.out.println(cnt(List.of(1000, 5), 5));System.out.println(max(new Integer[]{1000, 3000, 2000}));
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(cnt(List.of(1000, 5), 1000));
+        System.out.println(cnt(List.of(1000, 5), 5));
+        System.out.println(max(new Integer[]{1000, 3000, 2000}));
+        System.out.println(cnt(List.of("a", "b"), "a"));
+    }
+}
+"###,
+        expected_output: "0\n1\n1\n3000\n1\n",
+    },
+    PositiveCase {
+        name: "issue273_d06",
+        source: r###"// Integer[] a = {1000, 2000, 1000}; Integer m = a[0]; for (Integer x : a) if (x > m) m = x; for (int i = 0; i < 3; i++) if (a[i] == m) System.out.printl
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer[] a = {1000, 2000, 1000};
+        Integer m = a[0];
+        for (Integer x : a) if (x > m) m = x;
+        for (int i = 0; i < 3; i++) if (a[i] == m) System.out.println(i);
+        for (Integer x : a) if (x == m) System.out.println(x);
+    }
+}
+"###,
+        expected_output: "1\n2000\n",
+    },
+    PositiveCase {
+        name: "issue273_d07",
+        source: r###"// Integer k = 1000; for (Integer x : List.of(1000, 5)) System.out.println(x == k); for (int x : List.of(1000, 5)) System.out.println(x == k); for (Integ
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer k = 1000;
+        for (Integer x : List.of(1000, 5)) System.out.println(x == k);
+        for (int x : List.of(1000, 5)) System.out.println(x == k);
+        for (Integer x : List.of(1000)) System.out.println(x == 1000);
+    }
+}
+"###,
+        expected_output: "false\nfalse\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d08",
+        source: r###"// Integer k = 1000; List<Integer> l = new ArrayList<>(); l.add(k); System.out.println(l.get(0) == k); Integer[] a = {k}; System.out.println(a[0] == k); 
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer k = 1000;
+        List<Integer> l = new ArrayList<>();
+        l.add(k);
+        System.out.println(l.get(0) == k);
+        Integer[] a = {k};
+        System.out.println(a[0] == k);
+        Integer q = 1000;
+        System.out.println(l.get(0) == q);
+        System.out.println(a[0] == q);
+        System.out.println(l.get(0) == 1000);
+    }
+}
+"###,
+        expected_output: "true\ntrue\nfalse\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d09",
+        source: r###"// Integer prev = null; for (Integer x : List.of(1000, 1000, 5, 5)) { if (x == prev) System.out.println("dup" + x); prev = x; }
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer prev = null;
+        for (Integer x : List.of(1000, 1000, 5, 5)) { if (x == prev) System.out.println("dup" + x);
+        prev = x;
+        }
+    }
+}
+"###,
+        expected_output: "dup5\n",
+    },
+    PositiveCase {
+        name: "issue273_d10",
+        source: r###"// Object a = 1000, b = 1000; System.out.println(a == b); Object c = a; System.out.println(a == c);System.out.println(a != c); Object s = "x"; System.out
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Object a = 1000, b = 1000;
+        System.out.println(a == b);
+        Object c = a;
+        System.out.println(a == c);
+        System.out.println(a != c);
+        Object s = "x";
+        System.out.println(s == "x");
+        String u = "x";
+        System.out.println(s == u);
+        Object n = null;
+        System.out.println(n == null);
+        System.out.println(a == null);
+        System.out.println(n == a);
+    }
+}
+"###,
+        expected_output: "false\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d11",
+        source: r###"// Object a = 5; Integer b = 5; System.out.println(a == b); Number x = 1000; Integer y = 1000; System.out.println(x == y); Object z = y; System.out.print
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Object a = 5;
+        Integer b = 5;
+        System.out.println(a == b);
+        Number x = 1000;
+        Integer y = 1000;
+        System.out.println(x == y);
+        Object z = y;
+        System.out.println(z == y);
+        Integer w = (Integer) z;
+        System.out.println(w == y);
+        System.out.println(w == z);
+    }
+}
+"###,
+        expected_output: "true\nfalse\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d12",
+        source: r###"// R r = new R(1000, 1000), q = new R(1000, 1000); System.out.println(r.n() == q.n());System.out.println(r.p() == q.p());System.out.println(r.n() == q.p(
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        R r = new R(1000, 1000), q = new R(1000, 1000);
+        System.out.println(r.n() == q.n());
+        System.out.println(r.p() == q.p());
+        System.out.println(r.n() == q.p());
+        System.out.println(r.n() == r.n());
+        System.out.println(r.equals(q));
+        P2<Integer, Integer> p = new P2<>(1000, 1000);
+        System.out.println(p.a() == p.b());
+        System.out.println(p.a() == p.a());
+    }
+}
+"###,
+        expected_output: "false\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d13",
+        source: r###"// System.out.println(si == new Main().fi);System.out.println(si == si);System.out.println(new Main().pi == si); Integer k = si; System.out.println(k == 
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        System.out.println(si == new Main().fi);
+        System.out.println(si == si);
+        System.out.println(new Main().pi == si);
+        Integer k = si;
+        System.out.println(k == si);
+        Integer z = 1000;
+        System.out.println(z == si);
+        si = z;
+        System.out.println(z == si);
+    }
+}
+"###,
+        expected_output: "false\ntrue\ntrue\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d14",
+        source: r###"// Integer a = 1000, b = 1000, c = a; System.out.println((t ? a : b) == a);System.out.println((f ? a : b) == a);System.out.println(a == (t ? c : b));Syst
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer a = 1000, b = 1000, c = a;
+        System.out.println((t ? a : b) == a);
+        System.out.println((f ? a : b) == a);
+        System.out.println(a == (t ? c : b));
+        System.out.println((t ? a : b) != b);
+        System.out.println((t ? a : null) == a);
+        System.out.println((t ? 1000 : a) == a);
+    }
+}
+"###,
+        expected_output: "true\nfalse\ntrue\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d16",
+        source: r###"// Map<String,Integer> m = new HashMap<>(Map.of("a", 1000, "b", 1000)); Integer v = m.get("a"); System.out.println(v == m.get("a"));System.out.println(m.
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Map<String,Integer> m = new HashMap<>(Map.of("a", 1000, "b", 1000));
+        Integer v = m.get("a");
+        System.out.println(v == m.get("a"));
+        System.out.println(m.get("a") == m.get("b"));
+        System.out.println(m.get("a") == m.get("a"));
+        Integer z = 1000;
+        System.out.println(z == m.get("a"));
+        for (var e : m.entrySet()) System.out.println(e.getValue() == z);
+    }
+}
+"###,
+        expected_output: "true\nfalse\ntrue\nfalse\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d17",
+        source: r###"// Integer k = 1000; int n = 1000; System.out.println(k == n);System.out.println(new Box(k).v == n);System.out.println(id(1000) == n);System.out.println(
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer k = 1000;
+        int n = 1000;
+        System.out.println(k == n);
+        System.out.println(new Box(k).v == n);
+        System.out.println(id(1000) == n);
+        System.out.println(id(k) == k);
+        var w = k;
+        System.out.println(w == k);
+        final Integer z = 1000;
+        Runnable r = () -> System.out.println(z == k);
+        r.run();
+    }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\ntrue\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d18",
+        source: r###"// Double d = 1.5; Node<Double> n = new Node<>(1.5); System.out.println(n.v == d);System.out.println(n.v == 1.5);System.out.println(n.has(d)); Character 
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Double d = 1.5;
+        Node<Double> n = new Node<>(1.5);
+        System.out.println(n.v == d);
+        System.out.println(n.v == 1.5);
+        System.out.println(n.has(d));
+        Character c = 'a';
+        Node<Character> m = new Node<>('a');
+        System.out.println(m.v == c);
+        Boolean b = true;
+        Node<Boolean> q = new Node<>(true);
+        System.out.println(q.v == b);
+        System.out.println(q.v == true);
+    }
+}
+"###,
+        expected_output: "false\ntrue\nfalse\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue273_d19",
+        source: r###"// Object o = new Box(1); Box b = (Box) o; System.out.println(o == b);System.out.println(b == o); Object[] x = {b, 1000}; System.out.println(x[0] == b);S
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Object o = new Box(1);
+        Box b = (Box) o;
+        System.out.println(o == b);
+        System.out.println(b == o);
+        Object[] x = {b, 1000};
+        System.out.println(x[0] == b);
+        System.out.println(x[0] == o);
+        Integer k = 1000;
+        System.out.println(x[1] == k);
+        List<Object> l = new ArrayList<>(List.of(b, 1000));
+        System.out.println(l.get(0) == b);
+        System.out.println(l.get(1) == k);
+    }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d21",
+        source: r###"// Box a = new Box(1000); a.v = 2000; Integer k = 2000; a.v = k; System.out.println(a.v == k);System.out.println(a.v == null); a.v = null; System.out.pri
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Box a = new Box(1000);
+        a.v = 2000;
+        Integer k = 2000;
+        a.v = k;
+        System.out.println(a.v == k);
+        System.out.println(a.v == null);
+        a.v = null;
+        System.out.println(a.v == null);
+        System.out.println(a.getV() == null);
+        System.out.println(a.v == k);
+    }
+}
+"###,
+        expected_output: "true\nfalse\ntrue\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue273_d22",
+        source: r###"// Integer a = 1000; Integer b = a; b++; System.out.println(a == b); b--; System.out.println(a.equals(b)); Long x = 1000L, y = 1000L; System.out.println(
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer a = 1000;
+        Integer b = a;
+        b++;
+        System.out.println(a == b);
+        b--;
+        System.out.println(a.equals(b));
+        Long x = 1000L, y = 1000L;
+        System.out.println(x == y);
+        System.out.println(same(x, x + 0));
+    }
+}
+"###,
+        expected_output: "false\ntrue\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue274_c18",
+        source: r###"// Short a = (short) 1; Object b = a; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Short a = (short) 1;
+        Object b = a;
+        System.out.println(a == b);
+    }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue274_c21",
+        source: r###"// Integer a = 1; Comparable<Integer> b = a; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer a = 1;
+        Comparable<Integer> b = a;
+        System.out.println(a == b);
+    }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue274_c24",
+        source: r###"// Number a = 1; Comparable<Integer> b = 1; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Number a = 1;
+        Comparable<Integer> b = 1;
+        System.out.println(a == b);
+    }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue274_c26",
+        source: r###"// String a = "a"; Comparable<String> b = a; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        String a = "a";
+        Comparable<String> b = a;
+        System.out.println(a == b);
+    }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue274_c32",
+        source: r###"// Character c = 'a'; System.out.println(c.charValue());
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Character c = 'a';
+        System.out.println(c.charValue());
+    }
+}
+"###,
+        expected_output: "a\n",
+    },
+    PositiveCase {
+        name: "issue274_d20",
+        source: r###"// Comparable<Integer> a = 1000; Integer b = 1000; System.out.println(a == b); Comparable<Integer> c = b; System.out.println(c == b); Comparable<String> 
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Comparable<Integer> a = 1000;
+        Integer b = 1000;
+        System.out.println(a == b);
+        Comparable<Integer> c = b;
+        System.out.println(c == b);
+        Comparable<String> s = "a";
+        System.out.println(s == "a");
+    }
+}
+"###,
+        expected_output: "false\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue274_e03",
+        source: r###"// Comparable<Short> a = (short) 1; Short b = 1; System.out.println(a == b);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Comparable<Short> a = (short) 1;
+        Short b = 1;
+        System.out.println(a == b);
+    }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue274_e04",
+        source: r###"// Comparable<Integer> a = 1; Object b = "x"; System.out.println(a == b);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Comparable<Integer> a = 1;
+        Object b = "x";
+        System.out.println(a == b);
+    }
+}
+"###,
+        expected_output: "false\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -50729,6 +52292,555 @@ class Main {
         OptionalInt oi = OptionalInt.of(1);
         Optional<Integer> op = Optional.of(1);
         System.out.println(((Boolean) true).charValue());
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_a17",
+        source: r###"// int x; if (f || (x = 3) == 0) { System.out.println(x); }
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (f || (x = 3) == 0) { System.out.println(x);
+        }
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_a18",
+        source: r###"// int x; if (f || (x = 3) == 0) { } System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (f || (x = 3) == 0) { } System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_a19",
+        source: r###"// int x; if (t && (x = 3) > 0) return; System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (t && (x = 3) > 0) return;
+        System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_a20",
+        source: r###"// int x; if (t && (x = 3) > 0) { } else System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (t && (x = 3) > 0) { } else System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_a21",
+        source: r###"// int x; if (!(f || (x = 3) == 0)) return; System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (!(f || (x = 3) == 0)) return;
+        System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_a22",
+        source: r###"// int x; while (t && (x = 3) > 0) { break; } System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        while (t && (x = 3) > 0) { break;
+        } System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_a23",
+        source: r###"// int x; while (f || (x = 3) == 0) { break; } System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        while (f || (x = 3) == 0) { break;
+        } System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_a24",
+        source: r###"// final int x; if (f || (x = 3) == 0) return; x = 4; System.out.println(x);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        final int x;
+        if (f || (x = 3) == 0) return;
+        x = 4;
+        System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_e06",
+        source: r###"// int x; do { } while (t && (x = 3) > 9); System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        do { } while (t && (x = 3) > 9);
+        System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_e07",
+        source: r###"// int x; int y = f || (x = 3) == 0 ? x : 0; 
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        int y = f || (x = 3) == 0 ? x : 0;
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_e13",
+        source: r###"// int x; while (f || (x = 3) == 0) { if (t) break; x = 1; } System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        while (f || (x = 3) == 0) { if (t) break;
+        x = 1;
+        } System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_e18",
+        source: r###"// int x; if (f || (t && (x = 3) > 0)) System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        if (f || (t && (x = 3) > 0)) System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue272_e21",
+        source: r###"// int x; for (int i = 0; i < 3 && (x = i) < 9; i++) { } System.out.println(x);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        int x;
+        for (int i = 0; i < 3 && (x = i) < 9; i++) { } System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c19",
+        source: r###"// Long a = 1L; Comparable<Integer> b = 1; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Long a = 1L;
+        Comparable<Integer> b = 1;
+        System.out.println(a == b);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c20",
+        source: r###"// Double a = 1.0; Comparable<Integer> b = 1; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Double a = 1.0;
+        Comparable<Integer> b = 1;
+        System.out.println(a == b);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c22",
+        source: r###"// Character a = 'a'; Comparable<Integer> b = 1; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Character a = 'a';
+        Comparable<Integer> b = 1;
+        System.out.println(a == b);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c23",
+        source: r###"// Number a = 1; String b = "a"; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Number a = 1;
+        String b = "a";
+        System.out.println(a == b);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c25",
+        source: r###"// Integer a = 1; Comparable<String> b = "a"; System.out.println(a == b);
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Integer a = 1;
+        Comparable<String> b = "a";
+        System.out.println(a == b);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c27",
+        source: r###"// Character c = 'a'; System.out.println(c.intValue());
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Character c = 'a';
+        System.out.println(c.intValue());
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c28",
+        source: r###"// Character c = 'a'; System.out.println(c.longValue());
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Character c = 'a';
+        System.out.println(c.longValue());
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c29",
+        source: r###"// Character c = 'a'; System.out.println(c.doubleValue());
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Character c = 'a';
+        System.out.println(c.doubleValue());
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_c30",
+        source: r###"// Character c = 'a'; System.out.println(c.floatValue());
+import java.util.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } }
+record R(Integer n) {}
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> int find(T[] a, T k) { for (int i = 0; i < a.length; i++) if (a[i] == k) return i; return -1; }
+ static Integer mk(int n) { return n; }
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Character c = 'a';
+        System.out.println(c.floatValue());
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_e00",
+        source: r###"// Comparable<Integer> a = 1; String b = "a"; System.out.println(a == b);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Comparable<Integer> a = 1;
+        String b = "a";
+        System.out.println(a == b);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_e02",
+        source: r###"// Comparable<Short> a = (short) 1; Integer b = 1; System.out.println(a == b);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Comparable<Short> a = (short) 1;
+        Integer b = 1;
+        System.out.println(a == b);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue274_e05",
+        source: r###"// Number a = 1; Boolean b = true; System.out.println(a == b);
+import java.util.*;
+import java.util.function.*;
+class Box { Integer v; static Integer s; Box(Integer v) { this.v = v; } Integer getV() { return v; } boolean has(Integer k) { return this.v == k; } int size() { return 1000; } }
+class Node<T> { T v; Node<T> next; Node(T v) { this.v = v; } T get() { return v; } boolean has(T k) { for (Node<T> n = this; n != null; n = n.next) if (n.v == k) return true; return false; } boolean own() { T a = v; return a == v && get() == v; } boolean rec(T k) { return v == k || next != null && next.rec(k); } }
+class Stk<T> { private Object[] d = new Object[9]; private T[] t; int n; Stk(T[] t) { this.t = t; } void push(T x) { d[n++] = x; } @SuppressWarnings("unchecked") T pop() { return (T) d[--n]; } T peekT(int i) { return t[i]; } int idx(T k) { for (int i = 0; i < t.length; i++) if (t[i] == k) return i; return -1; } int idxO(Object k) { for (int i = 0; i < n; i++) if (d[i] == k) return i; return -1; } }
+record R(Integer n, int p) {}
+record P2<A, B>(A a, B b) {}
+enum Color { RED, BLUE }
+class Main {
+ static <T> boolean same(T a, T b) { return a == b; }
+ static <T> boolean ne(T a, T b) { return a != b; }
+ static <T> T id(T t) { return t; }
+ static <T> int cnt(List<T> l, T k) { int c = 0; for (T x : l) if (x == k) c++; return c; }
+ static <T extends Comparable<T>> T max(T[] a) { T m = a[0]; for (T x : a) if (x.compareTo(m) > 0) m = x; int c = 0; for (T x : a) if (x == m) c++; System.out.println(c); return m; }
+ static Integer si = 1000; Integer fi = 1000; int pi = 1000;
+    public static void main(String[] args) {
+        boolean f = args.length > 5, t = !f;
+        Number a = 1;
+        Boolean b = true;
+        System.out.println(a == b);
     }
 }
 "###,
