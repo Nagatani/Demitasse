@@ -58,6 +58,7 @@ pub struct Parser {
     /// 直前に読んだ型は、`List<? extends Number>` や `List<?>` のように、要素を追加できない
     type_is_read_only: bool,
     read_only_vars: Vec<Span>,
+    typed_calls: Vec<Span>,
     declared_types: Vec<(Span, String)>,
     /// 最後に読んだ型の、書かれているとおりの名前
     last_type_name: String,
@@ -105,6 +106,12 @@ impl Parser {
         let result = parse(self);
         self.jumps = outer;
         result
+    }
+
+    /// `static { … }` や `{ … }` の中身
+    fn parse_initializer(&mut self) -> Option<Vec<Stmt>> {
+        let jumps = JumpContext { no_return: Some("初期化ブロック"), in_switch_expr: false };
+        self.with_jumps(jumps, Self::parse_block_stmts)
     }
 
     /// `if` や繰り返しの本体。宣言だけを書くことはできない
@@ -182,6 +189,7 @@ impl Parser {
             type_has_wildcard: false,
             type_is_read_only: false,
             read_only_vars: Vec::new(),
+            typed_calls: Vec::new(),
             declared_types: Vec::new(),
             last_type_name: String::new(),
             has_raw_comparable: false,
@@ -417,6 +425,7 @@ impl Parser {
                 globals,
                 local_classes: self.local_classes,
                 read_only_vars: self.read_only_vars,
+                typed_calls: self.typed_calls,
                 declared_types: self.declared_types,
                 functional_types: self.functional_types,
                 has_raw_comparable: self.has_raw_comparable,
@@ -1386,7 +1395,7 @@ impl Parser {
             if self.parse_member_type(&mods, &enum_name) {
                 // `anon_classes` に追加済み
             } else if is_static && self.peek_kind() == &TokenKind::LBrace {
-                static_inits.extend(self.parse_block_stmts());
+                static_inits.extend(self.parse_initializer());
             } else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &enum_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
@@ -1985,7 +1994,7 @@ impl Parser {
 
             // Static initializer block `static { ... }` or instance initializer block `{ ... }`
             if self.peek_kind() == &TokenKind::LBrace {
-                if let Some(stmts) = self.parse_block_stmts() {
+                if let Some(stmts) = self.parse_initializer() {
                     if is_static {
                         class_static_inits.push(stmts);
                     } else {
@@ -4305,6 +4314,9 @@ impl Parser {
                         let args = self.parse_arg_list()?;
                         let end_span = self.prev_span();
                         let span = expr.span.merge(end_span);
+                        if explicit_type.is_some() {
+                            self.typed_calls.push(span);
+                        }
                         let empty_type = match (&expr.kind, explicit_type) {
                             (ExprKind::Ident(owner), Some(type_args)) => {
                                 explicit_result_type(owner, &member).map(|t| TypeAnn::Parameterized(Box::new(t), type_args))
@@ -4521,6 +4533,9 @@ impl Parser {
     fn parse_new_expr(&mut self, start: Span) -> Option<Expr> {
         let base = self.parse_type_ann()?;
         self.check_new_type_args(start);
+        if matches!(base, TypeAnn::List | TypeAnn::Set | TypeAnn::Map) && !self.is_generic_array_creation() {
+            self.check_new_interface(start);
+        }
         let is_legacy = matches!(
             self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind),
             Some(TokenKind::Ident(s)) if s == "Hashtable"
@@ -4723,11 +4738,20 @@ impl Parser {
                 | TypeAnn::Supplier
         ) {
             let is_diamond = self.peek_kind() == &TokenKind::Lt && self.peek_kind_at(1) == &TokenKind::Gt;
+            let name_end = self.pos;
             if self.peek_kind() == &TokenKind::Lt {
                 self.skip_type_args();
             }
             if self.peek_kind() == &TokenKind::LParen {
                 let _ = self.parse_arg_list()?;
+                if self.peek_kind() != &TokenKind::LBrace {
+                    let end = std::mem::replace(&mut self.pos, name_end);
+                    let is_reported = self.check_new_interface(start);
+                    self.pos = end;
+                    if is_reported {
+                        return Some(Expr { kind: ExprKind::NullLit, span: start });
+                    }
+                }
             }
             if self.peek_kind() == &TokenKind::LBrace {
                 let (fields, mut methods) = self.parse_anon_body()?;
@@ -4816,6 +4840,27 @@ impl Parser {
         self.parse_new_array(base, start)
     }
 
+    /// `new List<>()` のように、直前に読んだ型がインターフェースならエラーにする
+    fn check_new_interface(&mut self, start: Span) -> bool {
+        let Some(TokenKind::Ident(name)) = self.tokens.get(self.pos.saturating_sub(1)).map(|t| &t.kind) else {
+            return false;
+        };
+        let example = match name.as_str() {
+            "List" | "Collection" => "new ArrayList<>()",
+            "Set" => "new HashSet<>()",
+            "SortedSet" | "NavigableSet" => "new TreeSet<>()",
+            "Map" => "new HashMap<>()",
+            "SortedMap" | "NavigableMap" => "new TreeMap<>()",
+            "Queue" | "Deque" => "new ArrayDeque<>()",
+            "Runnable" | "Comparator" | "Predicate" | "Function" | "BiFunction" | "UnaryOperator" | "BinaryOperator" | "Consumer"
+            | "Supplier" => "ラムダ式",
+            _ => return false,
+        };
+        let message = format!("'{name}' はインターフェースなので、new で作れません（{example} などを使ってください）");
+        self.error(message, start);
+        true
+    }
+
     /// `new ArrayList[3]` / `new ArrayList<?>[3]`
     /// `new List<String>[2]` と `new ArrayList<?>()` は書けない
     fn check_new_type_args(&mut self, start: Span) {
@@ -4896,6 +4941,9 @@ impl Parser {
             return Some(lit);
         }
 
+        if sizes.is_empty() && matches!(self.peek_kind(), TokenKind::Lt | TokenKind::LParen) && self.check_new_interface(start) {
+            return None;
+        }
         if sizes.is_empty() {
             self.error("配列のサイズ指定（例: new int[5]）が必要です", start);
             return None;
@@ -5035,7 +5083,7 @@ impl Parser {
         self.advance(); // '{'
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             if self.peek_kind() == &TokenKind::LBrace {
-                body.push(stmt(StmtKind::Block(self.parse_block_stmts()?)));
+                body.push(stmt(StmtKind::Block(self.parse_initializer()?)));
                 continue;
             }
             let member = self.current_span();

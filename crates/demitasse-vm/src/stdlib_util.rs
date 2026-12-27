@@ -360,7 +360,7 @@ pub(crate) fn dispatch_util(
                     .unwrap_or_else(|| "null".to_string());
                 Some(Ok(Value::str(def)))
             } else {
-                Some(Ok(Value::str(vm.format_value(a))))
+                Some(vm.format_element_with_tostring(a, line).map(Value::str))
             }
         }
         "Map::removeEldestWhen" => {
@@ -369,7 +369,10 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::Null))
         }
-        "Object::defaultToString" => Some(Ok(Value::str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
+        "Object::defaultToString" => {
+            let value = args.first().unwrap_or(&Value::Null);
+            Some(vm.default_string(value, line).map(|text| Value::str(text.unwrap_or_else(|| vm.format_value(value)))))
+        }
         "Object::defaultHashCode" => {
             Some(Ok(Value::Int(crate::hash_table::java_hash_code(args.first().unwrap_or(&Value::Null)))))
         }

@@ -175,6 +175,12 @@ impl Vm {
 
     /// `toString()` の結果。中の要素に自作の `toString()` があれば、それを使う
     pub(crate) fn format_element_with_tostring(&mut self, value: &Value, line: u32) -> Result<String, VmOutcome> {
+        if let Value::Closure(f) = value {
+            // 関数型インターフェースを実装したオブジェクト
+            if let crate::value::ClosureValue::Method { receiver, .. } = &**f {
+                return self.format_element_with_tostring(receiver, line);
+            }
+        }
         if !matches!(value, Value::Object { .. }) && !has_items(&self.program, value) {
             return Ok(self.format_leaf(value));
         }
@@ -182,6 +188,9 @@ impl Vm {
         let text = render(&program, value, &mut |value| {
             if let Some(text) = self.user_string(value, line)? {
                 return Ok(Some(text));
+            }
+            if let Value::Closure(_) = value {
+                return self.format_element_with_tostring(value, line).map(Some);
             }
             Ok((!has_items(&program, value)).then(|| self.format_leaf(value)))
         });

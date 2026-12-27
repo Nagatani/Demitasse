@@ -93,6 +93,9 @@ impl Analyzer {
         match method {
             "printf" | "format" => self.mark_small_args(&mut args, 1),
             "print" | "println" => {
+                if let [only] = raw_args {
+                    self.check_overload_target(only, method, span);
+                }
                 if let Some(value) = args.pop_if(|_| !raw_args.is_empty()) {
                     if value.ty == Type::Void {
                         self.error(format!("{}.{method} の引数に void 型の式は渡せません", bc.display_name()), raw_args[0].span);
