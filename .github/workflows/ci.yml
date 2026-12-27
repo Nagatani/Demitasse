@@ -10,15 +10,13 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test-and-wasm:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
 
       - name: Install JDK 25 (for differential tests)
         uses: actions/setup-java@v4
@@ -34,6 +32,25 @@ jobs:
           RUSTFLAGS: "-D warnings"
           DEMITASSE_REQUIRE_JDK: "1"
         run: cargo test
+
+  wasm-and-site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install JDK 25 (to compare with Wasm)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
 
       - name: Install wasm-pack
         uses: jetli/wasm-pack-action@v0.4.0
