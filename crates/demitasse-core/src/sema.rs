@@ -23,7 +23,7 @@ mod signatures;
 mod streams;
 use boxing::{is_value_type, ArrayKind};
 use checks::int_width;
-use flow::{note_assigned, pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
+use flow::{pattern_vars, CondAssigns, stmt_completes, stmts_complete, SwitchCoverage};
 use checks::OwnMethod;
 use checks::is_statement_expr;
 use generics::{type_params_in_scope, GenericDecl, SuperArgs};
@@ -675,6 +675,10 @@ pub struct Analyzer {
     next_boxed_group: u32,
     /// ラッパー型の変数の番号（`boxed_int_group`）ごとの、代入した変数の番号。同じオブジェクトを指すかもしれない
     boxed_aliases: HashMap<u32, HashSet<u32>>,
+    /// フィールドやコレクションの要素と、同じオブジェクトを指すかもしれない変数の番号
+    boxed_shared: HashSet<u32>,
+    /// 拡張 for 文の変数の番号
+    boxed_items: HashSet<u32>,
     /// `IntUnaryOperator` などと宣言したフィールドとメソッドの戻り値
     operators: HashSet<closures::OperatorPlace>,
     /// 定数式で初期化した final 変数の、文字列表現
@@ -806,6 +810,8 @@ impl Analyzer {
             switch_depth: 0,
             next_boxed_group: 1,
             boxed_aliases: HashMap::new(),
+            boxed_shared: HashSet::new(),
+            boxed_items: HashSet::new(),
             operators: HashSet::new(),
             constants: Vec::new(),
             static_constants: HashMap::new(),
@@ -2608,6 +2614,7 @@ impl Analyzer {
 
                 // `boolean b = o instanceof P p;` の p は、次の文からは使えない
                 if let Some(init) = init {
+                    self.note_shared_args(init);
                     self.hide_vars(&pattern_vars(init, true));
                     self.hide_vars(&pattern_vars(init, false));
                 }
@@ -2671,6 +2678,11 @@ impl Analyzer {
                             lv.is_boxed = true;
                         }
                     }
+                } else if let (true, Some(init)) = (self.is_open_type(ty), &typed_init) {
+                    let var = self.lookup_var(name).and_then(|v| v.boxed_int_group);
+                    if let Some(group) = var {
+                        self.note_boxed_alias(group, init);
+                    }
                 } else if ty.base.is_boxed_primitive() || is_wrapper_var {
                     if let Some(scope) = self.scopes.last_mut() {
                         if let Some(lv) = scope.get_mut(name) {
@@ -2700,26 +2712,27 @@ impl Analyzer {
                 then_branch,
                 else_branch,
             } => {
-                let mut pre_init = self.snapshot_initialized();
+                let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "if 文の条件");
-                note_assigned(&mut pre_init, cond);
+                let assigns = CondAssigns::of(cond);
+                let after_cond = self.snapshot_initialized();
+                self.enter_outcome(&assigns, true, &pre_init, &after_cond);
                 // `if (!(o instanceof P p)) return;` の p は、then 節では使えず、else 節と後続の文で使える
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
                 let tt = Box::new(self.analyze_stmt(then_branch));
                 let then_init = self.snapshot_initialized();
-                self.restore_initialized(&pre_init);
+                self.enter_outcome(&assigns, false, &pre_init, &after_cond);
                 let when_true = self.hide_vars(&pattern_vars(cond, true));
                 self.show_vars(when_false.clone());
                 let te = else_branch.as_ref().map(|b| Box::new(self.analyze_stmt(b)));
                 self.show_vars(when_true);
                 self.pop_scope();
-                if let Some(ref else_stmt) = te {
-                    let else_init = self.snapshot_initialized();
-                    let then_exits = !stmt_completes(&tt);
-                    let else_exits = !stmt_completes(else_stmt);
-                    self.merge_initialized(&pre_init, &then_init, &else_init, then_exits, else_exits);
-                } else if !stmt_completes(&tt) {
+                let else_init = self.snapshot_initialized();
+                let then_exits = !stmt_completes(&tt);
+                let else_exits = te.as_ref().map_or(assigns.is_always_true(), |e| !stmt_completes(e));
+                self.merge_initialized(&pre_init, &then_init, &else_init, then_exits, else_exits);
+                if te.is_none() && then_exits {
                     self.show_vars(when_false);
                 }
                 TypedStmtKind::If {
@@ -2729,10 +2742,12 @@ impl Analyzer {
                 }
             }
             StmtKind::While { cond, body } => {
-                let mut pre_init = self.snapshot_initialized();
+                let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "while 文の条件");
-                note_assigned(&mut pre_init, cond);
+                let assigns = CondAssigns::of(cond);
+                let after_cond = self.snapshot_initialized();
+                self.enter_outcome(&assigns, true, &pre_init, &after_cond);
                 let is_const_true = matches!(tc.kind, TypedExprKind::BoolLit(true));
                 if matches!(tc.kind, TypedExprKind::BoolLit(false)) {
                     self.error("while の条件が常に false なので、中の文は実行されません（unreachable statement）", cond.span);
@@ -2745,13 +2760,11 @@ impl Analyzer {
                 let breaks = self.loop_break_inits.pop().unwrap_or_default();
                 self.loop_depth -= 1;
                 self.pop_scope();
-                self.restore_initialized(&pre_init);
-                if is_const_true && !breaks.is_empty() {
-                    self.apply_intersection_initialized(&breaks);
-                }
+                self.enter_outcome(&assigns, false, &pre_init, &after_cond);
                 if breaks.is_empty() {
                     self.show_vars(when_false);
                 }
+                self.leave_loop(&pre_init, breaks, is_const_true);
                 TypedStmtKind::While { cond: tc, body: tb }
             }
             StmtKind::DoWhile { body, cond } => {
@@ -2761,8 +2774,11 @@ impl Analyzer {
                 let tb = Box::new(self.analyze_stmt(body));
                 let breaks = self.loop_break_inits.pop().unwrap_or_default();
                 self.loop_depth -= 1;
+                let before_cond = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "do-while 文の条件");
+                let after_cond = self.snapshot_initialized();
+                self.enter_outcome(&CondAssigns::of(cond), false, &before_cond, &after_cond);
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
                 self.pop_scope();
                 if breaks.is_empty() {
@@ -2787,9 +2803,13 @@ impl Analyzer {
             } => {
                 self.push_scope();
                 let ti: Vec<TypedStmt> = init.iter().map(|s| self.analyze_stmt(s)).collect();
-                let mut pre_init = self.snapshot_initialized();
+                let pre_init = self.snapshot_initialized();
                 let tc = cond.as_ref().map(|c| self.analyze_condition(c, "for 文の条件"));
-                cond.iter().for_each(|c| note_assigned(&mut pre_init, c));
+                let assigns = cond.as_ref().map(CondAssigns::of);
+                let after_cond = self.snapshot_initialized();
+                if let Some(assigns) = &assigns {
+                    self.enter_outcome(assigns, true, &pre_init, &after_cond);
+                }
                 let is_const_true = tc
                     .as_ref()
                     .map_or(true, |c| matches!(c.kind, TypedExprKind::BoolLit(true)));
@@ -2810,12 +2830,14 @@ impl Analyzer {
                 let tb = Box::new(self.analyze_stmt(body));
                 let breaks = self.loop_break_inits.pop().unwrap_or_default();
                 self.loop_depth -= 1;
-                self.restore_initialized(&pre_init);
-                if is_const_true && !breaks.is_empty() {
-                    self.apply_intersection_initialized(&breaks);
+                self.restore_initialized(&after_cond);
+                if let Some(assigns) = &assigns {
+                    self.enter_outcome(assigns, false, &pre_init, &after_cond);
                 }
+                let has_break = !breaks.is_empty();
+                self.leave_loop(&pre_init, breaks, is_const_true);
                 self.pop_scope();
-                if breaks.is_empty() {
+                if !has_break {
                     self.show_vars(when_false);
                 }
                 TypedStmtKind::For {
@@ -2917,6 +2939,7 @@ impl Analyzer {
                 if let Some(lv) = self.scopes.last_mut().and_then(|s| s.get_mut(name)).filter(|_| is_boxed_item) {
                     lv.is_boxed = true;
                 }
+                self.note_loop_item(name, ty);
                 self.loop_depth += 1;
                 let tb = Box::new(self.analyze_stmt(body));
                 self.loop_depth -= 1;
@@ -3405,6 +3428,7 @@ impl Analyzer {
         if !matches!(expr.kind, ExprKind::ArrayLiteral { .. }) {
             self.literal_kind = None;
         }
+        self.note_shared_args(expr);
         // 深く入れ子になりやすい式は、スタックを多く使う analyze_expr_inner を通さない
         let te = match &expr.kind {
             ExprKind::MethodCall { name, args, .. } if name == LOCK_CHECK => self.analyze_lock(&args[0]),
@@ -4352,12 +4376,22 @@ impl Analyzer {
                 else_expr,
             } => {
                 self.push_scope();
+                let assigns = CondAssigns::of(cond);
+                let pre_init = if assigns.is_empty() { Vec::new() } else { self.snapshot_initialized() };
                 let tc = self.analyze_condition(cond, "三項演算子 '? :' の条件");
+                let after_cond = if assigns.is_empty() { Vec::new() } else { self.snapshot_initialized() };
+                self.enter_outcome(&assigns, true, &pre_init, &after_cond);
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
                 let tt = self.analyze_expr_with_expected(then_expr, expected);
+                let then_init = if assigns.is_empty() { Vec::new() } else { self.snapshot_initialized() };
                 let when_true = self.hide_vars(&pattern_vars(cond, true));
                 self.show_vars(when_false);
+                self.enter_outcome(&assigns, false, &pre_init, &after_cond);
                 let te = self.analyze_expr_with_expected(else_expr, expected);
+                if !assigns.is_empty() {
+                    let else_init = self.snapshot_initialized();
+                    self.merge_initialized(&pre_init, &then_init, &else_init, false, false);
+                }
                 self.show_vars(when_true);
                 self.pop_scope();
                 // `Integer` と `int` のどちらかになる式の型は `int` なので、`Integer` の方の `null` は例外になる
@@ -6220,6 +6254,14 @@ impl Analyzer {
             self.forget_patterns(op, right);
             if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                 self.check_wrapper_kinds((&acc, left), (&tr, right), span);
+                if !self.check_open_types((&acc, left), (&tr, right), span) {
+                    acc = error_typed_expr(span.line);
+                    continue;
+                }
+                if let Some(call) = self.wrapper_identity(op, (&acc, left), (&tr, right), span) {
+                    acc = call;
+                    continue;
+                }
                 if let Some(call) = self.object_comparison(op, (&acc, left), (&tr, right), span.line) {
                     acc = call;
                     continue;
@@ -8010,7 +8052,7 @@ impl Analyzer {
                 let kind = if name == "byteValue" { TypedExprKind::IntToByte(value) } else { TypedExprKind::IntToShort(value) };
                 return TypedExpr { kind, ty: Type::Int, line };
             }
-            let is_number = tt.ty.is_numeric() || matches!(tt.ty, Type::Any | Type::Object);
+            let is_number = (tt.ty.is_numeric() && tt.ty != Type::Char) || matches!(tt.ty, Type::Any | Type::Object);
             if let Some((native, ret_ty)) = to_number.filter(|_| is_number) {
                 let tt = if tt.ty.is_numeric() {
                     self.unbox(tt)

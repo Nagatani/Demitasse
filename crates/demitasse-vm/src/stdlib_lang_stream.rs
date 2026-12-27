@@ -913,6 +913,9 @@ pub(crate) fn dispatch_lang_stream(
                 (Some(Value::Char(a)), Some(Value::Char(b))) => a == b && *a <= 127,
                 (Some(Value::Bool(a)), Some(Value::Bool(b))) => a == b,
                 // `Double` と `Float` は、値が同じでも別のオブジェクトになる
+                (Some(Value::Double(_) | Value::Float(_)), _) => false,
+                // 型パラメータの値などは、ラッパー型とは限らない
+                (Some(a), Some(b)) => vm.values_ref_equal(a, b),
                 _ => false,
             };
             Some(Ok(Value::Bool(res)))

@@ -1023,13 +1023,17 @@ impl Analyzer {
 
     /// `int` などの基本型として宣言した変数に印を付ける
     pub(super) fn mark_primitive(&mut self, name: &str, ty: &TypeRef) {
+        let is_open = self.is_open_type(ty);
+        let is_open_array = ty.dims > 0 && self.is_open_type(&TypeRef { dims: 0, ..ty.clone() });
+        let group = is_open.then(|| self.alloc_boxed_group());
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
             v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
-            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_number_type(ty) {
+            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_open || is_open_array {
                 v.written = Some(self.written_types.len() as u32);
                 self.written_types.push(ty.clone());
             }
+            v.boxed_int_group = v.boxed_int_group.or(group);
             v.array_kind = ArrayKind::of(ty);
             v.is_boxed |= ty.dims <= 1 && ty.base.is_boxed_primitive();
         }
