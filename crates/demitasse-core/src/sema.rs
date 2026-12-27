@@ -23,7 +23,7 @@ mod signatures;
 mod streams;
 use boxing::{is_value_type, ArrayKind};
 use checks::int_width;
-use flow::{pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
+use flow::{note_assigned, pattern_vars, stmt_completes, stmts_complete, SwitchCoverage};
 use checks::OwnMethod;
 use checks::is_statement_expr;
 use generics::{type_params_in_scope, GenericDecl, SuperArgs};
@@ -673,6 +673,10 @@ pub struct Analyzer {
     loop_depth: u32,
     switch_depth: u32,
     next_boxed_group: u32,
+    /// ラッパー型の変数の番号（`boxed_int_group`）ごとの、代入した変数の番号。同じオブジェクトを指すかもしれない
+    boxed_aliases: HashMap<u32, HashSet<u32>>,
+    /// `IntUnaryOperator` などと宣言したフィールドとメソッドの戻り値
+    operators: HashSet<closures::OperatorPlace>,
     /// 定数式で初期化した final 変数の、文字列表現
     constants: Vec<String>,
     static_constants: HashMap<u16, String>,
@@ -801,6 +805,8 @@ impl Analyzer {
             loop_depth: 0,
             switch_depth: 0,
             next_boxed_group: 1,
+            boxed_aliases: HashMap::new(),
+            operators: HashSet::new(),
             constants: Vec::new(),
             static_constants: HashMap::new(),
             func_widths: HashMap::new(),
@@ -1327,6 +1333,9 @@ impl Analyzer {
                     }
                     if let Some(kind) = ArrayKind::of(&f.ty) {
                         self.field_arrays.insert((i as u16, f.name.clone()), kind);
+                    }
+                    if closures::is_primitive_operator(&f.ty) {
+                        self.operators.insert(closures::OperatorPlace::Field(i as u16, f.name.clone()));
                     }
                     if let ("__backing", Some(init)) = (f.name.as_str(), &f.init) {
                         self.backing_inits.insert(i as u16, init.kind.clone());
@@ -1960,6 +1969,9 @@ impl Analyzer {
         if let Some(kind) = ArrayKind::of(ty) {
             self.func_arrays.insert(func_id, kind);
         }
+        if closures::is_primitive_operator(ty) {
+            self.operators.insert(closures::OperatorPlace::Method(func_id));
+        }
         if let Some(widths) = self.func_widths.get_mut(&func_id) {
             widths.0 = int_width(ty);
         }
@@ -1967,6 +1979,9 @@ impl Analyzer {
 
     /// 値の分からない `static final int` は、定数かもしれないので幅を記録しない
     fn note_global_width(&mut self, slot: u16, ty: &TypeRef, is_final: bool) {
+        if closures::is_primitive_operator(ty) {
+            self.operators.insert(closures::OperatorPlace::Static(slot));
+        }
         let width = int_width(ty);
         self.global_widths.insert(slot, if is_final && width == 32 { 0 } else { width });
     }
@@ -2315,7 +2330,7 @@ impl Analyzer {
 
         for (p, &ty) in method.params.iter().zip(minfo.params.iter()) {
             self.declare_param(p, ty);
-            if p.ty.base == TypeAnn::BoxedInt && p.ty.dims == 0 {
+            if p.ty.base.is_boxed_primitive() && p.ty.dims == 0 {
                 let g = self.alloc_boxed_group();
                 if let Some(scope) = self.scopes.last_mut() {
                     if let Some(lv) = scope.get_mut(&p.name) {
@@ -2394,7 +2409,7 @@ impl Analyzer {
         } else {
             for (p, &ty) in method.params.iter().zip(sig.params.iter()) {
                 self.declare_param(p, ty);
-                if p.ty.base == TypeAnn::BoxedInt && p.ty.dims == 0 {
+                if p.ty.base.is_boxed_primitive() && p.ty.dims == 0 {
                     let g = self.alloc_boxed_group();
                     if let Some(scope) = self.scopes.last_mut() {
                         if let Some(lv) = scope.get_mut(&p.name) {
@@ -2645,11 +2660,11 @@ impl Analyzer {
                 }
                 let is_wrapper_var = ty.base == TypeAnn::Var
                     && typed_init.as_ref().zip(init.as_ref()).is_some_and(|(e, source)| self.is_wrapper_object(e, source));
-                if ty.base == TypeAnn::BoxedInt && ty.dims == 0 {
-                    let group = match typed_init.as_ref().and_then(|e| self.boxed_int_group_of(e)) {
-                        Some(Some(g)) => g,
-                        _ => self.alloc_boxed_group(),
-                    };
+                if ty.base.is_boxed_primitive() && ty.dims == 0 {
+                    let group = self.alloc_boxed_group();
+                    if let Some(init) = &typed_init {
+                        self.note_boxed_alias(group, init);
+                    }
                     if let Some(scope) = self.scopes.last_mut() {
                         if let Some(lv) = scope.get_mut(name) {
                             lv.boxed_int_group = Some(group);
@@ -2685,9 +2700,10 @@ impl Analyzer {
                 then_branch,
                 else_branch,
             } => {
-                let pre_init = self.snapshot_initialized();
+                let mut pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "if 文の条件");
+                note_assigned(&mut pre_init, cond);
                 // `if (!(o instanceof P p)) return;` の p は、then 節では使えず、else 節と後続の文で使える
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
                 let tt = Box::new(self.analyze_stmt(then_branch));
@@ -2713,9 +2729,10 @@ impl Analyzer {
                 }
             }
             StmtKind::While { cond, body } => {
-                let pre_init = self.snapshot_initialized();
+                let mut pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "while 文の条件");
+                note_assigned(&mut pre_init, cond);
                 let is_const_true = matches!(tc.kind, TypedExprKind::BoolLit(true));
                 if matches!(tc.kind, TypedExprKind::BoolLit(false)) {
                     self.error("while の条件が常に false なので、中の文は実行されません（unreachable statement）", cond.span);
@@ -2770,8 +2787,9 @@ impl Analyzer {
             } => {
                 self.push_scope();
                 let ti: Vec<TypedStmt> = init.iter().map(|s| self.analyze_stmt(s)).collect();
-                let pre_init = self.snapshot_initialized();
+                let mut pre_init = self.snapshot_initialized();
                 let tc = cond.as_ref().map(|c| self.analyze_condition(c, "for 文の条件"));
+                cond.iter().for_each(|c| note_assigned(&mut pre_init, c));
                 let is_const_true = tc
                     .as_ref()
                     .map_or(true, |c| matches!(c.kind, TypedExprKind::BoolLit(true)));
@@ -4285,6 +4303,9 @@ impl Analyzer {
                 }
                 if let Some(v) = self.lookup_var_mut(name) {
                     v.initialized = true;
+                }
+                if let Some(group) = var.boxed_int_group {
+                    self.note_boxed_alias(group, &tv);
                 }
                 let coerced = if var.is_boxed && tv.ty == Type::Null {
                     tv
@@ -6366,15 +6387,12 @@ impl Analyzer {
                 let mut boxed_l = self.boxed_int_group_of(&tl);
                 let mut boxed_r = self.boxed_int_group_of(&tr);
                 // `l.get(0) == l.get(1)` のように両方がコレクションの要素なら、Integer の参照を比べる
-                if Self::is_boxed_int_element(&tl)
-                    && Self::is_boxed_int_element(&tr)
-                    && format!("{:?}", tl.kind) != format!("{:?}", tr.kind)
-                {
+                if self.are_distinct_elements(&tl, &tr) {
                     boxed_l = Some(None);
                     boxed_r = Some(None);
                 }
-                if let (Some(gl), Some(gr)) = (boxed_l, boxed_r) {
-                    if gl.is_some() && gl == gr {
+                if let (Some(gl), Some(gr), true) = (boxed_l, boxed_r, tl.ty == tr.ty) {
+                    if self.may_be_same_object(gl, gr) {
                         TypedExpr {
                             kind: TypedExprKind::Binary {
                                 op,
@@ -12989,7 +13007,7 @@ impl Analyzer {
                 }
                 None
             }
-            TypedExprKind::CallNative { name, .. } if name == "Integer::valueOf" => Some(None),
+            TypedExprKind::CallNative { name, .. } if name.ends_with("::valueOf") && boxing::is_value_type(expr.ty) => Some(None),
             _ => None,
         }
     }

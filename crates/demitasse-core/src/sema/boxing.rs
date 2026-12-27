@@ -95,7 +95,75 @@ pub(super) fn is_value_type(ty: Type) -> bool {
     ty.is_numeric() || ty == Type::Boolean
 }
 
+/// 呼ぶたびに違う要素を取り出すメソッドの呼び出しか（`stack.pop() == stack.pop()` は、違う要素の比較になる）
+fn takes_out(expr: &TypedExpr) -> bool {
+    match &expr.kind {
+        TypedExprKind::CallNative { name, .. } => {
+            let method = name.rsplit("::").next().unwrap_or(name);
+            ["pop", "poll", "remove", "next", "previous"].iter().any(|p| method.starts_with(p))
+        }
+        TypedExprKind::CallBuiltin { builtin, .. } => matches!(builtin, BuiltinId::ListRemove | BuiltinId::MapRemove),
+        _ => false,
+    }
+}
+
+/// `set.first() == set.last()` のように、同じ値が2つ入らないところの要素か。値が同じなら、同じオブジェクトになる
+fn are_unique_elements(a: &TypedExpr, b: &TypedExpr) -> bool {
+    let source = |e: &TypedExpr| match &e.kind {
+        TypedExprKind::CallNative { name, args } => {
+            let owner = args.first()?;
+            let is_unique = matches!(owner.ty, Type::Set(_)) || (matches!(owner.ty, Type::Map(..)) && name.ends_with("Key"));
+            is_unique.then(|| format!("{:?}", owner.kind))
+        }
+        _ => None,
+    };
+    source(a).is_some_and(|s| Some(s) == source(b))
+}
+
 impl Analyzer {
+    /// `==` の両辺が、コレクションか `Integer[]` などから取り出した、別々のオブジェクトか
+    pub(super) fn are_distinct_elements(&self, a: &TypedExpr, b: &TypedExpr) -> bool {
+        let is_element = |e: &TypedExpr| {
+            Self::is_boxed_int_element(e)
+                || is_element_result(e)
+                || matches!(&e.kind, TypedExprKind::ArrayGet { target, .. }
+                    if is_value_type(e.ty) && self.array_kind(target) == Some(ArrayKind::Boxed))
+        };
+        is_element(a)
+            && is_element(b)
+            && (takes_out(a) || format!("{:?}", a.kind) != format!("{:?}", b.kind))
+            && !are_unique_elements(a, b)
+    }
+
+    /// ラッパー型の変数 `group` に `value` を入れたので、`value` の変数と同じオブジェクトを指すかもしれない
+    pub(super) fn note_boxed_alias(&mut self, group: u32, value: &TypedExpr) {
+        match &value.kind {
+            TypedExprKind::LocalGet(slot) => {
+                let source = match self.boxed_int_group_of(value) {
+                    Some(Some(g)) => g,
+                    // 拡張 for 文の変数などには番号がないので、変数の場所で見分ける
+                    _ => u32::MAX - u32::from(*slot),
+                };
+                let mut found = self.boxed_aliases.get(&source).cloned().unwrap_or_default();
+                found.insert(source);
+                self.boxed_aliases.entry(group).or_default().extend(found);
+            }
+            TypedExprKind::Assign { value, .. } => self.note_boxed_alias(group, value),
+            TypedExprKind::Ternary { then_expr, else_expr, .. } => {
+                self.note_boxed_alias(group, then_expr);
+                self.note_boxed_alias(group, else_expr);
+            }
+            _ => {}
+        }
+    }
+
+    /// ラッパー型の変数2つが、同じオブジェクトを指すかもしれないか
+    pub(super) fn may_be_same_object(&self, a: Option<u32>, b: Option<u32>) -> bool {
+        let (Some(a), Some(b)) = (a, b) else { return false };
+        let sources = |g: u32| self.boxed_aliases.get(&g).into_iter().flatten().copied().chain([g]);
+        sources(a).any(|x| sources(b).any(|y| x == y))
+    }
+
     /// `String.format(Locale.US, "%tA", date)` を `String.format(Locale.$format(Locale.US, "%tA"), date)` に直す。
     /// 最初の引数が `Locale` でなければ `None`
     pub(super) fn localized_format_args(&mut self, name: &str, args: &[Expr]) -> Option<Vec<Expr>> {
@@ -152,6 +220,16 @@ impl Analyzer {
             TypedExprKind::GlobalGet(slot) => self.boxed_globals.contains(slot),
             TypedExprKind::ArrayGet { target, .. } => self.array_kind(target) == Some(ArrayKind::Boxed),
             TypedExprKind::CallClosure { .. } => true,
+            // `(x = queue.poll()) != null` の型は、代入先と同じ
+            TypedExprKind::Assign { slot, op: AssignOp::Assign, .. } => {
+                self.is_boxed_var_expr(&TypedExpr { kind: TypedExprKind::LocalGet(*slot), ty: expr.ty, line: expr.line })
+            }
+            TypedExprKind::GlobalSet { slot, .. } => self.boxed_globals.contains(slot),
+            TypedExprKind::ArraySet { target, .. } => self.array_kind(target) == Some(ArrayKind::Boxed),
+            TypedExprKind::SetField { target, field_idx, .. } => {
+                let Type::Class(cid) = target.ty else { return false };
+                self.classes[cid as usize].fields.iter().any(|f| f.idx == *field_idx && f.is_boxed)
+            }
             TypedExprKind::Ternary { then_expr, else_expr, .. } => {
                 [then_expr, else_expr].iter().any(|e| e.ty == Type::Null || self.is_boxed_value(e))
             }

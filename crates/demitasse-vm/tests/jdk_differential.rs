@@ -32549,6 +32549,672 @@ IO.println(l.a() + l.b());
 "###,
         expected_output: "a\nnull\nnull\n1x\n",
     },
+    PositiveCase {
+        name: "issue262_assign_null_local",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Map<String,Integer> m = new HashMap<>(Map.of("a",1));
+        Integer x;
+        if ((x = m.get("a")) != null) System.out.println(x);
+        Integer y=1;
+        System.out.println((x = y) == null);
+    }
+}
+"###,
+        expected_output: "1\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue262_assign_null_static",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Queue<Integer> q = new LinkedList<>(List.of(1, 2));
+        while ((f = q.poll()) != null) System.out.println(f);
+    }
+}
+"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue262_assign_null_field",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Main o = new Main();
+        Queue<Integer> q = new LinkedList<>(List.of(1, 2));
+        while ((o.g = q.poll()) != null) System.out.println(o.g);
+    }
+}
+"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue262_assign_null_array",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Integer[] a = new Integer[1];
+        Queue<Integer> q = new LinkedList<>(List.of(1, 2));
+        while ((a[0] = q.poll()) != null) System.out.println(a[0]);
+    }
+}
+"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue262_assign_null_types",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Queue<Long> q = new LinkedList<>(List.of(1L));
+        Long x;
+        while ((x = q.poll()) != null) System.out.println(x);
+        Queue<Boolean> r = new LinkedList<>(List.of(true));
+        Boolean y;
+        while ((y = r.poll()) != null) System.out.println(y);
+    }
+}
+"###,
+        expected_output: "1\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue262_assign_null_methods",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Queue<Integer> q=new LinkedList<>(List.of(3,4));
+        System.out.println(find(q));
+        System.out.println(find(q));
+        System.out.println(find(q));
+        Integer x;
+        int s=0;
+        while((x=q.poll())!=null&&x>0) s+=x;
+        q.add(7);
+        if((x=q.poll())>5) System.out.println(x);
+        int y=(x=9);
+        System.out.println(y);
+        int z;
+        System.out.println((z=5)==5);
+        Integer w;
+        System.out.println((w=z)==5);
+        System.out.println((w=1000)+1);
+    }
+}
+"###,
+        expected_output: "3\n4\n-1\n7\n9\ntrue\ntrue\n1001\n",
+    },
+    PositiveCase {
+        name: "issue262_assign_unboxing",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Queue<Integer> q=new LinkedList<>();
+        Integer x;
+        try { if((x=q.poll())>5) System.out.println(x);
+        } catch(NullPointerException e){ System.out.println("npe");
+        } try { int k=(x=q.poll());
+        System.out.println(k);
+        } catch(NullPointerException e){ System.out.println("npe");
+        } try { int k=(f=q.poll());
+        System.out.println(k);
+        } catch(NullPointerException e){ System.out.println("npe");
+        } System.out.println((x=q.poll()));
+        System.out.println("v"+(x=null));
+    }
+}
+"###,
+        expected_output: "npe\nnpe\nnpe\nnull\nvnull\n",
+    },
+    PositiveCase {
+        name: "issue262_assign_null_places",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Map<String,Integer> m=new HashMap<>();
+        Integer c;
+        for(String s:"a b a".split(" ")){ if((c=m.get(s))==null) m.put(s,1);
+        else m.put(s,c+1);
+        } System.out.println(m);
+        Integer[] a=new Integer[2];
+        System.out.println((a[0]=3)==3);
+        System.out.println((a[1]=null)==null);
+        System.out.println((f=5)!=null);
+        Main o=new Main();
+        System.out.println((o.g=null)==null);
+    }
+}
+"###,
+        expected_output: "{a=2, b=1}\ntrue\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue262_assigned_in_condition",
+        source: r###"import java.util.*;
+class Main {
+  static int n() { return 3; }
+    public static void main(String[] args) {
+        Queue<Integer> q=new LinkedList<>(List.of(1000,2));
+        Integer r;
+        if((r=q.poll())==null) System.out.println("n");
+        else System.out.println(r);
+        System.out.println(r);
+        int k;
+        if((k=n())>2&&k<5) System.out.println(k);
+        System.out.println(k);
+        Integer z;
+        while((z=q.poll())!=null) System.out.println(z);
+        System.out.println(z);
+        int m;
+        for(;(m=n())<2;){} System.out.println(m);
+        int h;
+        if(!((h=n())>2)) return;
+        System.out.println(h);
+        int j;
+        if(Math.max(j=n(),1)>0) j++;
+        System.out.println(j);
+    }
+}
+"###,
+        expected_output: "1000\n1000\n3\n3\n2\nnull\n3\n3\n4\n",
+    },
+    PositiveCase {
+        name: "issue263_taken_elements",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Deque<Integer> d = new ArrayDeque<>(List.of(1000,1000));
+        System.out.println(d.peekFirst()==d.peekLast());
+        System.out.println(d.pollFirst()==d.pollLast());
+        Stack<Integer> s = new Stack<>();
+        s.push(1000);
+        s.push(1000);
+        System.out.println(s.pop()==s.pop());
+        PriorityQueue<Integer> p = new PriorityQueue<>(List.of(1000,1000));
+        System.out.println(p.poll()==p.poll());
+        List<Integer> l = new ArrayList<>(List.of(1000,1000));
+        System.out.println(l.get(0)==l.get(1));
+        System.out.println(l.remove(0)==l.remove(0));
+        Map<String,Integer> m = new HashMap<>(Map.of("a",1000,"b",1000));
+        System.out.println(m.get("a")==m.get("b"));
+        System.out.println(m.remove("a")==m.remove("b"));
+        System.out.println(Long.valueOf(1000)==Long.valueOf(1000));
+        System.out.println(Integer.valueOf(1000)==Integer.valueOf(1000));
+    }
+}
+"###,
+        expected_output: "false\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue263_compare_with_int",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Deque<Integer> d = new ArrayDeque<>(List.of(5,5));
+        System.out.println(d.peekFirst()==d.peekLast());
+        System.out.println(d.peek()==5);
+        int n=1000;
+        d.push(1000);
+        System.out.println(d.peek()==n);
+        System.out.println(d.pop()==1000);
+    }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue263_wrapper_variables",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Deque<Double> d = new ArrayDeque<>(List.of(1.5,1.5));
+        System.out.println(d.pollFirst()==d.pollLast());
+        List<Double> l=List.of(1.5,1.5);
+        System.out.println(l.get(0)==l.get(1));
+        Double a=1.5,b=1.5;
+        System.out.println(a==b);
+        Long x=1000L,y=1000L;
+        System.out.println(x==y);
+    }
+}
+"###,
+        expected_output: "false\nfalse\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue263_aliases",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Long a=1000L;
+        Long b;
+        b=a;
+        System.out.println(a==b);
+        Long c=a;
+        System.out.println(c==a);
+        c=1000L;
+        System.out.println(a!=null);
+        Double d=1.5,e=d;
+        System.out.println(d==e);
+        Double g=null;
+        System.out.println(g==null);
+        g=d;
+        System.out.println(g==d);
+    }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue263_min_max",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        List<Double> l=List.of(3.5,1.5,2.5);
+        Double max=null,min=null;
+        for(Double x:l){ if(max==null||x>max)max=x;
+        if(min==null||x<min)min=x;
+        } System.out.println(max+" "+min+" "+(max==min));
+        List<Double> o=List.of(7.5);
+        max=null;
+        min=null;
+        for(Double x:o){ if(max==null||x>max)max=x;
+        if(min==null||x<min)min=x;
+        } System.out.println(max==min);
+    }
+}
+"###,
+        expected_output: "3.5 1.5 false\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue263_ternary_swap",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Integer a=1000,b=2000;
+        Integer m=a>b?a:b;
+        System.out.println(m==b);
+        System.out.println(m==a);
+        m=a;
+        System.out.println(m==a);
+        Integer t=a;
+        a=b;
+        b=t;
+        System.out.println(b==t);
+        System.out.println(a==b);
+    }
+}
+"###,
+        expected_output: "true\nfalse\ntrue\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue263_small_values",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Long a=100L,b=100L;
+        System.out.println(a==b);
+        Character c='a',d='a';
+        System.out.println(c==d);
+        Character h='あ',i='あ';
+        System.out.println(h==i);
+        Boolean p=true,q=true;
+        System.out.println(p==q);
+        System.out.println(p!=q);
+        Short s=1000,t=1000;
+        System.out.println(s==t);
+        Byte u=5,v=5;
+        System.out.println(u==v);
+        Float x=1f,y=1f;
+        System.out.println(x==y);
+        System.out.println(x!=y);
+    }
+}
+"###,
+        expected_output: "true\ntrue\nfalse\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue263_mixed_with_primitive",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Long a=1000L;
+        long b=1000;
+        System.out.println(a==b);
+        System.out.println(b==a);
+        Double d=1.5;
+        System.out.println(d==1.5);
+        System.out.println(a==1000);
+        Character c='x';
+        System.out.println(c=='x');
+        List<Double> l=List.of(1.5);
+        System.out.println(l.get(0)==1.5);
+        double[] z={1.5};
+        System.out.println(l.get(0)==z[0]);
+        Integer[] w={1000};
+        int[] v={1000};
+        System.out.println(w[0]==v[0]);
+        System.out.println(w[0]==1000);
+    }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue263_primitive_elements",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        int[] p={1000,1000};
+        System.out.println(p[0]==p[1]);
+        int[][] q={{1000},{1000}};
+        System.out.println(q[0][0]==q[1][0]);
+        List<Integer> l=new ArrayList<>(List.of(1000,1000));
+        System.out.println(l.size()==l.size());
+        System.out.println(l.indexOf(1000)==l.lastIndexOf(1000)-1);
+        Integer[][] r={{1000,1000}};
+        System.out.println(r[0][0]==r[0][1]);
+        System.out.println(r[0].length==2);
+        char[] c={'あ','あ'};
+        System.out.println(c[0]==c[1]);
+        boolean[] b={true,true};
+        System.out.println(b[0]==b[1]);
+    }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue263_unique_elements",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        TreeSet<Integer> t=new TreeSet<>(List.of(1000,2000));
+        System.out.println(t.floor(1000)==t.ceiling(1000));
+        System.out.println(t.floor(1500)==t.lower(1500));
+        System.out.println(t.floor(5)==t.lower(5));
+        TreeMap<Integer,Integer> m=new TreeMap<>(Map.of(1000,3000,2000,3000));
+        System.out.println(m.firstKey()==m.floorKey(1500));
+        System.out.println(m.get(1000)==m.get(2000));
+        System.out.println(m.firstEntry().getValue()==m.lastEntry().getValue());
+    }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\ntrue\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue263_optional",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        OptionalInt a=IntStream.of(1000).max(), b=IntStream.of(1000).min();
+        System.out.println(a.getAsInt()==b.getAsInt());
+        System.out.println(a.orElse(0)==b.orElse(0));
+        Optional<Integer> c=Optional.of(1000),d=Optional.of(1000);
+        System.out.println(c.get()==d.get());
+        OptionalDouble e=DoubleStream.of(1.5).max();
+        System.out.println(e.getAsDouble()==e.getAsDouble());
+        Random r=new Random(1);
+        Scanner sc=new Scanner("1000 1000");
+        System.out.println(sc.nextInt()==sc.nextInt());
+    }
+}
+"###,
+        expected_output: "true\ntrue\nfalse\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue263_palindrome",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Deque<Character> d=new ArrayDeque<>();
+        for(char c:"level".toCharArray()) d.add(c);
+        boolean ok=true;
+        while(d.size()>1){ if(d.pollFirst()!=d.pollLast()) ok=false;
+        } System.out.println(ok);
+        Deque<Integer> e=new ArrayDeque<>(List.of(1,2,1));
+        while(e.size()>1) System.out.println(e.removeFirst()==e.removeLast());
+        Deque<Integer> n=new ArrayDeque<>();
+        System.out.println(n.poll()==n.poll());
+        System.out.println(n.peek()!=n.peekLast());
+    }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue263_lambda_variables",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Integer a=1000;
+        var b=a;
+        System.out.println(a==b);
+        Long prev=null;
+        int n=0;
+        for(Long x:List.of(1000L,1000L,5L,5L)){ Long cur=x;
+        if(prev==cur) n++;
+        prev=cur;
+        } System.out.println(n);
+        Runnable r=()->{ Long p=1000L,q=p;
+        System.out.println(p==q);
+        };
+        r.run();
+        Long k=1000L,m=1000L;
+        Runnable u=()->System.out.println(k==m);
+        u.run();
+        Long h=k;
+        Runnable v=()->System.out.println(k==h);
+        v.run();
+    }
+}
+"###,
+        expected_output: "true\n1\ntrue\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue263_map_values",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        List<Integer> l=new ArrayList<>(List.of(1000,1000));
+        ListIterator<Integer> i=l.listIterator();
+        System.out.println(i.next()==i.next());
+        Integer x=l.get(0);
+        System.out.println(x==l.get(0));
+        System.out.println(l.set(0,5)==l.set(1,5));
+        LinkedList<Long> k=new LinkedList<>(List.of(1000L,1000L));
+        System.out.println(k.removeFirst()==k.removeLast());
+        Map<String,Double> m=new HashMap<>(Map.of("a",1.5,"b",1.5));
+        System.out.println(m.get("a")==m.get("b"));
+        System.out.println(m.get("a")==m.get("a"));
+        System.out.println(m.get("z")==m.get("y"));
+    }
+}
+"###,
+        expected_output: "false\ntrue\nfalse\nfalse\nfalse\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue264_operator_places",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        System.out.println(so.compose(x->x*3).applyAsInt(5));
+        System.out.println(new Main().fo.compose(x->x*3).applyAsLong(5));
+        System.out.println(add(1).compose(x->x*2).applyAsInt(4));
+        System.out.println(new Main().half().compose(x->x+1).applyAsDouble(4));
+        IntUnaryOperator[] a={x->x+1,x->x*2};
+        System.out.println(a[0].compose(a[1]).applyAsInt(5));
+        System.out.println(a[0].compose(x->x*7).applyAsInt(5));
+        System.out.println(a[0].compose(Math::abs).applyAsInt(-5));
+    }
+}
+"###,
+        expected_output: "17\n18\n9\n2.5\n11\n36\n6\n",
+    },
+    PositiveCase {
+        name: "issue264_operator_types",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        DoubleUnaryOperator d=x->x/2;
+        System.out.println(d.compose(x->3).applyAsDouble(1));
+        System.out.println(d.andThen(x->3).applyAsDouble(1));
+        IntUnaryOperator i=x->x+1;
+        IntUnaryOperator j=x->x*2;
+        IntUnaryOperator k=i.compose(j).compose(x->{ int y=x+1; return y; });
+        System.out.println(k.applyAsInt(5));
+        Supplier<Integer> s=()->i.compose(x->x-1).applyAsInt(3);
+        System.out.println(s.get());
+        LongUnaryOperator l=x->x;
+        System.out.println(l.compose(x->1).applyAsLong(5));
+        System.out.println(IntStream.range(0,3).map(i.compose(x->x*10)).sum());
+    }
+}
+"###,
+        expected_output: "1.5\n3.0\n13\n3\n1\n33\n",
+    },
+    PositiveCase {
+        name: "issue264_function_compose",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        UnaryOperator<Integer> u = x -> x + 1;
+        System.out.println(u.compose((Integer x) -> x - 1).apply(5));
+        Function<Integer,Integer> f = x->x+1, g=x->x*2;
+        System.out.println(f.compose(g).apply(5));
+    }
+}
+"###,
+        expected_output: "5\n11\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -48920,6 +49586,209 @@ class A { } class B { String n;
 A a;
 } void main() { List<B> l = new ArrayList<>();
 l.sort(Comparator.comparing((B b) -> b.n).thenComparing(b -> b.a));
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue262_int_assign_null",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        int x;
+        System.out.println((x = 1) == null);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue262_int_assign_poll_null",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Queue<Integer> q = new LinkedList<>(List.of(1, 2));
+        int x;
+        if ((x = q.poll()) != null) System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue262_long_assign_null",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        long x;
+        System.out.println((x=1L)!=null);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue262_int_array_assign_null",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        int[] a=new int[1];
+        System.out.println((a[0]=1)!=null);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue262_and_right_not_assigned",
+        source: r###"import java.util.*;
+class Main {
+  static int n() { return 3; }
+    public static void main(String[] args) {
+        Queue<Integer> q=new LinkedList<>(List.of(1000,2));
+        int k;
+        if(q.isEmpty()&&(k=n())>2) return;
+        System.out.println(k);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue262_or_right_not_assigned",
+        source: r###"import java.util.*;
+class Main {
+  static int n() { return 3; }
+    public static void main(String[] args) {
+        Queue<Integer> q=new LinkedList<>(List.of(1000,2));
+        int k;
+        while(q.isEmpty()||(k=n())>2) break;
+        System.out.println(k);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue262_ternary_not_assigned",
+        source: r###"import java.util.*;
+class Main {
+  static int n() { return 3; }
+    public static void main(String[] args) {
+        Queue<Integer> q=new LinkedList<>(List.of(1000,2));
+        int k;
+        if(q.isEmpty()?(k=1)>0:false) return;
+        System.out.println(k);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue262_final_assigned_in_loop",
+        source: r###"import java.util.*;
+class Main {
+  static int n() { return 3; }
+    public static void main(String[] args) {
+        Queue<Integer> q=new LinkedList<>(List.of(1000,2));
+        final int k;
+        while((k=n())>5){} System.out.println(k);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue264_function_compose_implicit",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer f; Integer g;
+    public static void main(String[] args) {
+        Function<Integer,Integer> f = x->x+1;
+        System.out.println(f.compose(x -> x - 1).apply(5));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue264_compose_string",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        IntUnaryOperator i=x->x+1;
+        System.out.println(i.compose(x->"a").applyAsInt(1));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue264_compose_double",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        IntUnaryOperator i=x->x+1;
+        System.out.println(i.compose(x->x*1.5).applyAsInt(1));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue264_function_chain",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        Function<Integer,Integer> f=x->x+1;
+        System.out.println(f.andThen(x->x).compose(x->x+1).apply(1));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue264_compose_int",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Integer f; Integer g; static IntUnaryOperator so = x -> x + 2; LongUnaryOperator fo = x -> x + 3;
+  static IntUnaryOperator add(int n) { return x -> x + n; }
+  DoubleUnaryOperator half() { return x -> x / 2; }
+  static boolean same(Long a, Long b) { return a == b; }
+  static Integer find(Queue<Integer> q) { Integer r; if ((r = q.poll()) == null) return -1; return r; }
+    public static void main(String[] args) {
+        IntUnaryOperator i=x->x+1;
+        System.out.println(i.compose(3).applyAsInt(1));
+    }
 }
 "###,
     },

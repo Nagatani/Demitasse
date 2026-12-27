@@ -88,6 +88,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | --- | --- |
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
+| 同じ `Integer`・`Long`・`Double` などを2回入れて、取り出したものどうしを `==` で比べたとき | `list.add(a); list.add(a); list.get(0) == list.get(1)` は、JDK では同じオブジェクトなので `true` ですが、`false` になります（`-128`〜`127` の整数は JDK と同じ `true`）。別々に作った値を比べたときは、JDK と同じ `false` です。値を比べるには `equals` を使ってください |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
 | `Short`・`Byte` の `getClass()` と `%x`・`%o` | リストの要素や `Object` 型の変数に入れた値では、`Integer` として扱います（`String.format("%x", b)` のように、`byte`・`short` の変数を直接渡したときは JDK と同じです） |

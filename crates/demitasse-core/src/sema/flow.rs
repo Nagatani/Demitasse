@@ -108,6 +108,34 @@ pub(super) fn pattern_vars(cond: &Expr, value: bool) -> Vec<String> {
     }
 }
 
+/// 条件 `cond` を計算すると、結果が true でも false でも必ず代入される変数を、`inits` で初期化済みにする。
+/// `(x = queue.poll()) != null` の `x` は、`if` や `while` のあとでも使える
+pub(super) fn note_assigned(inits: &mut [HashMap<String, bool>], cond: &Expr) {
+    match &cond.kind {
+        ExprKind::Assign { name, value, .. } => {
+            note_assigned(inits, value);
+            if let Some(is_assigned) = inits.iter_mut().rev().find_map(|s| s.get_mut(name)) {
+                *is_assigned = true;
+            }
+        }
+        // 右側は、計算されないことがある
+        ExprKind::Binary { op: BinaryOp::And | BinaryOp::Or, left, .. } => note_assigned(inits, left),
+        ExprKind::Binary { left, right, .. } => {
+            note_assigned(inits, left);
+            note_assigned(inits, right);
+        }
+        ExprKind::Unary { operand: e, .. } | ExprKind::Cast { expr: e, .. } | ExprKind::InstanceOf { expr: e, .. } => {
+            note_assigned(inits, e);
+        }
+        ExprKind::Ternary { cond, .. } => note_assigned(inits, cond),
+        ExprKind::MethodCall { target, args, .. } => {
+            target.iter().for_each(|t| note_assigned(inits, t));
+            args.iter().for_each(|a| note_assigned(inits, a));
+        }
+        _ => {}
+    }
+}
+
 fn collect_pattern_names(pattern: &Pattern, out: &mut Vec<String>) {
     match pattern {
         Pattern::Binding { var_name, .. } => out.push(var_name.clone()),
