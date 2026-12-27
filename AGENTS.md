@@ -10,6 +10,7 @@
 
 ### 2. JDK 25 実機との差分テスト（Differential Testing）
 - [crates/demitasse-vm/tests/jdk_differential.rs](crates/demitasse-vm/tests/jdk_differential.rs) は、同一の Java ソースコードを **本物の JDK 25（`javac` / `java`）と Demitasse の両方** で実行し、コンパイル可否と標準出力の一致を検証します。
+- JVM の起動を減らすため、JDK 側は1つの JVM でまとめて動かします（[JdkBatch.java](crates/demitasse-vm/tests/jdk/JdkBatch.java)）。標準入出力や既定のロケールなど、JVM 全体の状態を使うケースと、結果が合わなかったケースは、個別の JVM で調べます。ケースを追加するときに、違いを意識する必要はありません。
 - PR マージ前・リリース前には必ず次を実行し、全テスト通過・警告ゼロを確認してください：
   ```bash
   RUSTFLAGS="-D warnings" DEMITASSE_REQUIRE_JDK=1 cargo test

@@ -60,12 +60,76 @@ impl Drop for TempJdkDir {
     }
 }
 
+/// Demitasse の既定のロケールとタイムゾーンに合わせる。
+/// スタックの既定の大きさは環境によって違うので、深い再帰のケースのために大きくする。
+/// 並行して動く JVM が性能情報のファイルを取り合うと、標準出力に警告が混ざるので、使わせない
+const JAVA_OPTIONS: [&str; 5] = [
+    "-XX:-UsePerfData",
+    "-Xss16m",
+    "-Duser.language=ja",
+    "-Duser.country=JP",
+    "-Duser.timezone=Asia/Tokyo",
+];
+
+/// JVM 全体の状態（標準入出力や既定のロケール）を使うケースは、ほかのケースに影響するので、まとめて動かさない。
+/// ここに書き忘れても、結果が合わないケースは個別の JVM で調べ直すので、遅くなるだけで済む
+const OWN_JVM_WORDS: [&str; 7] = [
+    "setDefault",
+    "System.exit",
+    "System.setOut",
+    "System.setErr",
+    "System.setIn",
+    "System.in",
+    "IO.read",
+];
+
+/// JDK 25 でコンパイル・実行した結果
+#[derive(Clone, PartialEq, Debug)]
+enum JdkResult {
+    CompileError,
+    Output(String),
+}
+
+/// 1つの JVM で、まとめてコンパイル・実行する（tests/jdk/JdkBatch.java）。
+/// 結果が分からなかったものは None（個別の JVM で調べる）
+fn jdk_batch(sources: &[&str], workers: usize) -> Vec<Option<JdkResult>> {
+    let tmp = TempJdkDir::new("batch");
+    for (i, source) in sources.iter().enumerate() {
+        if !OWN_JVM_WORDS.iter().any(|word| source.contains(word)) {
+            fs::write(tmp.0.join(format!("{i}.java")), source).expect("ソースの書き込みに失敗しました");
+        }
+    }
+    let output = Command::new("java")
+        .args(JAVA_OPTIONS)
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/jdk/JdkBatch.java"))
+        .arg(&tmp.0)
+        .arg(workers.to_string())
+        .current_dir(&tmp.0)
+        .output()
+        .expect("java の起動に失敗しました");
+    // 途中で終わると、残りを個別の JVM で調べることになって遅いので、気付けるように失敗させる
+    assert!(
+        output.status.success(),
+        "JdkBatch が失敗しました: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (0..sources.len())
+        .map(|i| {
+            if tmp.0.join(format!("{i}.err")).exists() {
+                return Some(JdkResult::CompileError);
+            }
+            let bytes = fs::read(tmp.0.join(format!("{i}.out"))).ok()?;
+            Some(JdkResult::Output(String::from_utf8_lossy(&bytes).to_string()))
+        })
+        .collect()
+}
+
+/// 1つのケースのために JVM を起動して、コンパイル・実行する
 fn jdk_compile_and_run(source: &str) -> Result<String, String> {
     let tmp = TempJdkDir::new("run");
     let java_path = tmp.0.join("Main.java");
     fs::write(&java_path, source).expect("Main.java の書き込みに失敗しました");
 
-    // 並行して動く JVM が性能情報のファイルを取り合うと、標準出力に警告が混ざるので、使わせない
     let comp = Command::new("javac")
         .arg("-J-XX:-UsePerfData")
         .arg("-encoding")
@@ -80,11 +144,7 @@ fn jdk_compile_and_run(source: &str) -> Result<String, String> {
     }
 
     let run = Command::new("java")
-        .arg("-XX:-UsePerfData")
-        // 既定の大きさは環境によって違うので、深い再帰のケースのために大きくする
-        .arg("-Xss16m")
-        // Demitasse の既定のロケールとタイムゾーンに合わせる
-        .args(["-Duser.language=ja", "-Duser.country=JP", "-Duser.timezone=Asia/Tokyo"])
+        .args(JAVA_OPTIONS)
         .arg("-cp")
         .arg(&tmp.0)
         .arg("Main")
@@ -55460,17 +55520,28 @@ class Main {
     },
 ];
 
-/// ケースごとに JVM を起動するので、いくつかを並行して調べる
-fn check_all<T: Sync>(cases: &[T], check: impl Fn(&T) + Sync) {
+/// 2つのテストが同時に動くので、CPU を半分ずつ使う
+fn workers() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1))
+}
+
+/// いくつかのケースを並行して調べる。check には、ケースと、まとめて動かした JDK 25 の結果を渡す
+fn check_all<T: Sync>(
+    cases: &[T],
+    source: impl Fn(&T) -> &str,
+    check: impl Fn(&T, Option<&JdkResult>) + Sync,
+) {
+    let sources: Vec<&str> = cases.iter().map(source).collect();
+    let jdk = if require_jdk_or_check() { jdk_batch(&sources, workers()) } else { vec![None; cases.len()] };
     let next = AtomicUsize::new(0);
-    // 2つのテストが同時に動くので、CPU を半分ずつ使う
-    let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
     std::thread::scope(|scope| {
-        for _ in 0..workers {
+        for _ in 0..workers() {
             // デバッグビルドはスタックを多く使うので、深い再帰のケースのために大きくする
             let worker = std::thread::Builder::new().stack_size(256 << 20).spawn_scoped(scope, || {
-                while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    check(case);
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(case) = cases.get(i) else { break };
+                    check(case, jdk[i].as_ref());
                 }
             });
             worker.expect("テスト用のスレッドを作れませんでした");
@@ -55494,7 +55565,8 @@ fn different_lines(demitasse: &str, jdk: &str) -> String {
 #[test]
 fn jdk_diff_positive_programs() {
     let use_jdk = require_jdk_or_check();
-    check_all(POSITIVE_CASES, |case| {
+    let own_jvm = AtomicUsize::new(0);
+    check_all(POSITIVE_CASES, |case| case.source, |case, batch| {
         let esp_out = demitasse_compile_and_run(case.source).unwrap_or_else(|e| {
             panic!("[POSITIVE FAIL: {}] Demitasse failed:\n{}", case.name, e);
         });
@@ -55504,7 +55576,9 @@ fn jdk_diff_positive_programs() {
             case.name
         );
 
-        if use_jdk {
+        // まとめて動かした結果が合わなければ、個別の JVM で確かめて、その結果で合否を決める
+        if use_jdk && !matches!(batch, Some(JdkResult::Output(out)) if *out == esp_out) {
+            own_jvm.fetch_add(1, Ordering::Relaxed);
             let jdk_out = jdk_compile_and_run(case.source).unwrap_or_else(|e| {
                 panic!("[POSITIVE JDK FAIL: {}] JDK 25 failed:\n{}", case.name, e);
             });
@@ -55516,12 +55590,14 @@ fn jdk_diff_positive_programs() {
             );
         }
     });
+    println!("個別の JVM で調べた正常系: {}件", own_jvm.into_inner());
 }
 
 #[test]
 fn jdk_diff_negative_compile_errors() {
     let use_jdk = require_jdk_or_check();
-    check_all(NEGATIVE_CASES, |case| {
+    let own_jvm = AtomicUsize::new(0);
+    check_all(NEGATIVE_CASES, |case| case.source, |case, batch| {
         let esp_res = compile(case.source);
         assert!(
             esp_res.is_err(),
@@ -55529,7 +55605,8 @@ fn jdk_diff_negative_compile_errors() {
             case.name
         );
 
-        if use_jdk {
+        if use_jdk && batch != Some(&JdkResult::CompileError) {
+            own_jvm.fetch_add(1, Ordering::Relaxed);
             let jdk_res = jdk_compile_and_run(case.source);
             assert!(
                 jdk_res.is_err(),
@@ -55539,4 +55616,5 @@ fn jdk_diff_negative_compile_errors() {
             );
         }
     });
+    println!("個別の JVM で調べた異常系: {}件", own_jvm.into_inner());
 }
