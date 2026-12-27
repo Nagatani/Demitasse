@@ -69,6 +69,8 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - **一部の Stream API**: `gather` / `Gatherers`, `mapMulti`
 - **スタックトレースの取得**: `getStackTrace`
 - **抽象コレクションの継承**: `AbstractList` など
+- **一部の初期化ブロック**: 匿名クラス（`new Object() { { … } }`）と、`record` の中の `static { … }`。`new ArrayList<>() {{ add(1); }}` は使えます
+- **`main` からの `main(args)` の呼び出し**: クラス名を付けて、`Main.main(args)` と書けば使えます
 - **`Writer`・`OutputStream` などを継承したクラスの自作**
 - **日本語の古い文字コード**: `Shift_JIS`, `MS932`, `EUC-JP`, `ISO-2022-JP` など。指定すると `UnsupportedEncodingException` などの例外になります（使えるのは `UTF-8`, `US-ASCII`, `ISO-8859-1`, `UTF-16`, `UTF-16BE`, `UTF-16LE`）
 - **`Object`・`CharSequence` 型の変数に入れた `StringBuilder` の扱い**: `instanceof StringBuilder`、`(StringBuilder) obj`、`CharSequence cs = new StringBuilder()`
@@ -92,6 +94,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `Integer` などを入れた変数やフィールドに、`if` やループの中で代入し直したあとの `==` | 同じオブジェクトかもしれないときは、値で比べます。`if (t == null) t = new T(v); v == t.v` や、`x = a` のあとのループの中の `a = 1000` では、JDK で `false` になるときも `true` になることがあります。`x = a; a = 1000; x == a` のように順に実行されるときは、JDK と同じ `false` です |
 | ラムダ式の引数や、`Supplier` などの戻り値の `Integer` を `==` で比べたとき | 値で比べます。`BiPredicate<Integer, Integer> p = (x, y) -> x == y; p.test(1000, 1000)` は、JDK では `false` ですが `true` になります |
 | `Short`・`Byte` と、`Integer` を入れた `Object`・`Number` を `==` で比べたとき | 値で比べます。`Short a = 1; Object b = 1; a == b` は、JDK では `false` ですが `true` になります |
+| `enum` の初期化 | 初めて使うときではなく、プログラムの最初に行います。`enum` のコンストラクタや `static { … }` の中で表示すると、JDK より早く表示されます |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
 | `Short`・`Byte` の `getClass()` と `%x`・`%o` | リストの要素や `Object` 型の変数に入れた値では、`Integer` として扱います（`String.format("%x", b)` のように、`byte`・`short` の変数を直接渡したときは JDK と同じです） |
@@ -129,6 +132,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - 同じ型パラメータに、合わない型の値を渡すこと（`<T> void f(T a, List<T> b)` に、`String` と `List<Integer>` の変数を渡すなど）
 - `java`・`javax` で始まらない、存在しないパッケージの `import`（`import jave.util.List;`）。一緒に渡すほかのファイルのパッケージと、区別できないためです
 - `StringBuilder` 型の変数への `StringBuffer` の代入
+- 必ず例外を投げて終わる初期化ブロック（`{ throw new IllegalStateException(); }`）
 - 引数の型が決まらない `println` の呼び出しのうち、`switch` 式の中や、`"abc".transform(s -> s + "d")` の結果を直接渡したもの。`println(list.stream().collect(Collectors.toCollection(TreeSet::new)))` や、`println(apply(3, x -> x + 1))`（`<T, R> R apply(T t, Function<T, R> f)`）は、JDK と同じくエラーになります
 
 ### 入力待ち

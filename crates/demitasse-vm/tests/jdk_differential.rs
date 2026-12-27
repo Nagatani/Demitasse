@@ -36693,6 +36693,372 @@ IO.println(this.n);
 "###,
         expected_output: "3 truetrue\ntrue\ntrue\ntrue\n4\n",
     },
+    PositiveCase {
+        name: "issue291_instance_order",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    int x = 1;
+    { x = 5; }
+    int y = x + 1;
+    { x++; int k = y; y = k * 2; }
+    int z = x + y;
+    List<Integer> list = new ArrayList<>();
+    { list.add(1); list.add(2); }
+    int total = list.size();
+    { early = 9; }
+    int early;
+    int last = early;
+    int[] squares = new int[3];
+    { for (int i = 0; i < 3; i++) squares[i] = i * i; }
+    String names = "n" + squares[2];
+}
+
+class P {
+    int a = p("P.a");
+    { p("P.b"); }
+    P() { p("P()"); }
+    static int p(String s) { System.out.println(s); return 1; }
+}
+
+class Q extends P {
+    { p("Q.b"); }
+    int c = p("Q.c");
+    static { p("Q.s"); }
+    static int s = p("Q.t");
+    static { p("Q.u"); }
+    Q() { this(1); p("Q()"); }
+    Q(int n) { p("Q(int)"); }
+    { p("Q.d"); }
+}
+
+class B {
+    final int x;
+    { x = 1; }
+    final int y;
+    B() { y = x + 1; }
+    B(int q) { this(); }
+    int z = x * 10;
+    public String toString() { return x + " " + y + " " + z; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        A a = new A();
+        System.out.println(a.x + " " + a.y + " " + a.z + " " + a.total + " " + a.last + " " + a.squares[2] + " " + a.names);
+        new Q(); new Q(2); System.out.println(new B(3));
+    }
+}
+"###,
+        expected_output: "6 12 18 2 9 4 n4\nQ.s\nQ.t\nQ.u\nP.a\nP.b\nP()\nQ.b\nQ.c\nQ.d\nQ(int)\nQ()\nP.a\nP.b\nP()\nQ.b\nQ.c\nQ.d\nQ(int)\n1 2 10\n",
+    },
+    PositiveCase {
+        name: "issue291_static_order",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Table {
+    static final Map<String, Integer> VALUES = new HashMap<>();
+    static final int LIMIT = 3;
+    static { VALUES.put("a", 7); System.out.println("limit " + LIMIT); }
+    static int size = VALUES.size();
+    static final int BASE;
+    static { if (size > 0) BASE = 10; else BASE = 20; }
+    static final int NEXT = BASE + LIMIT;
+}
+
+enum Color {
+    RED(1), GREEN(2);
+    static final Map<Integer, Color> BY_CODE = new HashMap<>();
+    static { for (Color c : values()) BY_CODE.put(c.code, c); }
+    static int count = BY_CODE.size();
+    final int code;
+    Color(int code) { this.code = code; }
+}
+
+class Main {
+    static int x;
+    static { x = 5; System.out.println("static 1"); }
+    static int y = x + 1;
+    static { x = 9; System.out.println("static 2"); }
+    static int z = x;
+    static List<String> names;
+    static { names = new ArrayList<>(); names.add("a"); }
+    static int size = names.size();
+    static String first = names.get(0) + size;
+
+    public static void main(String[] args) {
+        System.out.println(x + " " + y + " " + z + " " + size + " " + first);
+        System.out.println(Table.size + " " + Table.VALUES.get("a") + " " + Table.NEXT + " " + Color.count + " " + Color.BY_CODE.get(2));
+    }
+}
+"###,
+        expected_output: "static 1\nstatic 2\n9 6 9 1 a1\nlimit 3\n1 7 13 2 GREEN\n",
+    },
+    PositiveCase {
+        name: "issue290_blank_final",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    final int x;
+    { x = 5; }
+    int y = x + 1;
+}
+
+class C {
+    final int x, y;
+    { if (Math.random() > 2) x = 1; else x = 2; }
+    final int s = this.x + 2;
+    { this.y = s * 2; }
+    int[] both = {x, y};
+    int t = both[0] + both[1];
+}
+
+class D {
+    final int x;
+    Runnable r;
+    D() { x = 5; r = () -> System.out.println(x + this.x); }
+}
+
+class E {
+    static final int MAX;
+    static { MAX = 4; }
+    static Supplier<Integer> limit = () -> MAX;
+    static Supplier<Integer> later = () -> next();
+    static int next() { return E.LAST; }
+    static final int LAST;
+    static { LAST = 8; }
+    int n = limit.get() + later.get();
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A().y + " " + new C().t); new D().r.run(); System.out.println(new E().n);
+    }
+}
+"###,
+        expected_output: "6 10\n10\n12\n",
+    },
+    PositiveCase {
+        name: "issue291_this_and_qualified",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    { System.out.println(this.y); }
+    int y = 3;
+    static int early = A.later;
+    static int later = 2;
+}
+
+class C {
+    Runnable r;
+    { int y = 7; System.out.println(y); r = () -> show(); }
+    int y = 3;
+    void show() { System.out.println(y); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A(); System.out.println(A.early); new C().r.run();
+    }
+}
+"###,
+        expected_output: "0\n0\n7\n3\n",
+    },
+    PositiveCase {
+        name: "issue290_overloads_with_wrappers",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class C {
+    C(int x) { System.out.println("C int"); }
+    C(Object o) { System.out.println("C obj"); }
+}
+
+class D extends C {
+    D() { super(Optional.of(1).get()); }
+}
+
+class Main {
+    static void f(int x) { System.out.println("int"); }
+    static void f(Object o) { System.out.println("obj"); }
+    static void g(long x) { System.out.println("long"); }
+    static void g(Object o) { System.out.println("obj"); }
+    static void h(double x) { System.out.println("double"); }
+    static void h(Integer o) { System.out.println("Integer"); }
+    static void s(char x) { System.out.println("char"); }
+    static void s(Object o) { System.out.println("obj"); }
+    static void b(boolean x) { System.out.println("boolean"); }
+    static void b(Object o) { System.out.println("obj"); }
+    static void n(int x) { System.out.println("n int"); }
+    static void n(String x) { System.out.println("n String"); }
+    public static void main(String[] args) {
+        f(Optional.of(1).get());
+        f(Optional.of(1).orElse(0));
+        f(Optional.of(1).orElseThrow());
+        f(Stream.of(1).reduce(0, Integer::sum));
+        f(Stream.of(1).reduce(0, (a, b) -> a + b));
+        f(Stream.of(1).findFirst().get());
+        f(Collections.max(List.of(1)));
+        f(Stream.of(1).collect(Collectors.summingInt(x -> x)));
+        g(Stream.of(1).collect(Collectors.counting()));
+        g(Optional.of(1).orElse(0));
+        h(Optional.of(1).orElse(0));
+        s(Optional.of('a').orElse('b'));
+        b(Optional.of(true).get());
+        f(new ArrayDeque<>(List.of(1)).pop());
+        f(new TreeSet<>(List.of(1)).first());
+        f(new TreeMap<>(Map.of(1, 2)).firstKey());
+        f(Objects.requireNonNull(1));
+        Supplier<Integer> three = () -> 3;
+        f(three.get());
+        f(true ? Optional.of(1).get() : Optional.of(2).get());
+        n(Optional.of(1).get());
+        new C(Optional.of(1).get());
+        new D();
+        Integer q = 5;
+        f(q++);
+        f(q);
+    }
+}
+"###,
+        expected_output: "obj\nobj\nobj\nobj\nobj\nobj\nobj\nobj\nobj\nobj\nInteger\nobj\nobj\nobj\nobj\nobj\nobj\nobj\nobj\nn int\nC obj\nC obj\nobj\nobj\n",
+    },
+    PositiveCase {
+        name: "issue290_overloads_with_primitives",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+interface Op {
+    int apply(int a, int b);
+}
+
+class Counter {
+    int get() { return 1; }
+    int max() { return 2; }
+}
+
+class Main {
+    static void f(int x) { System.out.println("int"); }
+    static void f(Object o) { System.out.println("obj"); }
+    static void g(long x) { System.out.println("long"); }
+    static void g(Object o) { System.out.println("obj"); }
+    static void h(double x) { System.out.println("double"); }
+    static void h(Integer o) { System.out.println("Integer"); }
+    static void s(char x) { System.out.println("char"); }
+    static void s(Object o) { System.out.println("obj"); }
+    static void b(boolean x) { System.out.println("boolean"); }
+    static void b(Object o) { System.out.println("obj"); }
+    static void n(int x) { System.out.println("n int"); }
+    static void n(String x) { System.out.println("n String"); }
+    public static void main(String[] args) {
+        Op add = (x, y) -> x + y;
+        f(add.apply(1, 2));
+        f(new Counter().get());
+        f(new Counter().max());
+        f(List.of(1).size());
+        f(List.of(1).indexOf(1));
+        b(new ArrayList<>(List.of(1)).remove(Integer.valueOf(1)));
+        b(new HashSet<>(List.of(true)).remove(true));
+        b(new HashMap<>(Map.of(1, 2)).remove(1, 2));
+        b(Optional.of(1).isPresent());
+        b(((Predicate<Integer>) x -> true).test(1));
+        f(IntStream.of(1).max().orElse(0));
+        f(IntStream.of(1).reduce(0, Integer::sum));
+        f(Math.max(Optional.of(1).get(), 2));
+        g(Stream.of(1).count());
+        f(true ? Optional.of(1).get() : 2);
+        f(Optional.of(1).get() + 1);
+        f(Optional.of("a").get().length());
+        f((int) Optional.of(1).get());
+        int v = Optional.of(1).get();
+        f(v);
+        s("abc".charAt(1));
+        IntSupplier four = () -> 4;
+        f(four.getAsInt());
+    }
+}
+"###,
+        expected_output: "int\nint\nint\nint\nint\nboolean\nboolean\nboolean\nboolean\nboolean\nint\nint\nint\nlong\nint\nint\nint\nint\nint\nchar\nint\n",
+    },
+    PositiveCase {
+        name: "issue292_same_static_names",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Counter {
+    static int count = 7;
+    static int next() { return 7; }
+    static int fact(int n) { return -1; }
+    static class Part { static void show() { System.out.println(count + next()); } }
+}
+
+enum Color {
+    RED, GREEN;
+    static int count = 4;
+    static Color of() { return GREEN; }
+}
+
+class Child extends Counter {
+    static void print() { System.out.println(count + next()); }
+}
+
+class Main {
+    static int count = 1;
+    static int next() { return 1; }
+    static int fact(int n) { return n <= 1 ? 1 : n * fact(n - 1); }
+    static Color of() { return Color.RED; }
+
+    static class Inner {
+        int start = count;
+        static void show() { System.out.println(count + next()); }
+        void twice() { new Object() { void go() { System.out.println(start + count + next()); } }.go(); }
+    }
+
+    public static void main(String[] args) {
+        System.out.println(count + next() + " " + Counter.count + Counter.next());
+        count = 3; count++; count += 2; System.out.println(count + " " + Counter.count);
+        Runnable r = () -> System.out.println(count + next()); r.run();
+        new Runnable() { public void run() { System.out.println(count + next()); } }.run();
+        Inner.show();
+        new Inner().twice();
+        Counter.Part.show();
+        System.out.println(fact(4) + " " + Counter.fact(4));
+        Child.print(); System.out.println(Color.of() + " " + of() + " " + Color.count);
+    }
+}
+"###,
+        expected_output: "2 77\n6 7\n7\n7\n7\n13\n14\n24 -1\n14\nGREEN RED 4\n",
+    },
+    PositiveCase {
+        name: "issue292_inherited_statics",
+        source: r###"interface Limits {
+    int MAX = 5;
+}
+
+class Base {
+    static int count = 7;
+    static int next() { return 8; }
+}
+
+class Main extends Base implements Limits {
+    public static void main(String[] args) {
+        System.out.println(count + next() + MAX);
+    }
+}
+"###,
+        expected_output: "20\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -55515,6 +55881,315 @@ class Main {
         var x = 'a'.hashCode();
         System.out.println(x);
     }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_unassigned_0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    static final int x; static int y = x + 1; static { x = 5; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_unassigned_1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    final int x; Supplier<Integer> p = () -> x; { x = 5; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_unassigned_2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    final int x; int y = x + 1; { x = 5; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_unassigned_3",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    final int x; Supplier<Integer> p = () -> this.x; { x = 5; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_unassigned_4",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    static final int x; static { System.out.println(x); x = 5; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_unassigned_5",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    static final int x; static Supplier<Integer> p = () -> x; static { x = 5; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_unassigned_6",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    final int x; Runnable r; A() { r = () -> System.out.println(x); x = 5; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_unassigned_7",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    final int x; { if (Math.random() > 2) x = 5; } int y = 1;
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_forward_0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    { System.out.println(y); } int y = 3;
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_forward_1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    static { System.out.println(y); } static int y = 3;
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_forward_2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    { y = 4; y += 1; } int y = 3;
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_forward_3",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    { y++; } int y = 3;
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue291_forward_4",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    Runnable r; { r = () -> System.out.println(y); } int y = 3;
+}
+
+class Main {
+    public static void main(String[] args) {
+        new A();
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue292_other_class_0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class T {
+    static int count = 7;
+    static int next() { return 7; }
+    static int size(String s) { return s.length(); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(count);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue292_other_class_1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class T {
+    static int count = 7;
+    static int next() { return 7; }
+    static int size(String s) { return s.length(); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        count = 3;
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue292_other_class_2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class T {
+    static int count = 7;
+    static int next() { return 7; }
+    static int size(String s) { return s.length(); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(next());
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue292_other_class_3",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class T {
+    static int count = 7;
+    static int next() { return 7; }
+    static int size(String s) { return s.length(); }
+}
+
+class Main {
+    static int size(int n) { return n; }
+    public static void main(String[] args) {
+        System.out.println(size("a"));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue292_top_level",
+        source: r###"class T {
+    static int count = 7;
+}
+
+void main() {
+    System.out.println(count);
 }
 "###,
     },

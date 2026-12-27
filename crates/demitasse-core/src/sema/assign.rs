@@ -79,9 +79,9 @@ impl Flow {
         self.block(&m.body, Some(BTreeSet::new()));
     }
 
-    fn initializers(&mut self, blocks: &[Vec<Stmt>]) -> State {
+    fn initializers(&mut self, blocks: &[InitBlock]) -> State {
         self.locals.clear();
-        blocks.iter().fold(Some(BTreeSet::new()), |s, b| self.block(b, s))
+        blocks.iter().fold(Some(BTreeSet::new()), |s, b| self.block(&b.body, s))
     }
 
     fn declare(&mut self, name: &str, is_blank: bool, s: &mut State) {

@@ -74,7 +74,7 @@ pub struct Parser {
     anon_classes: Vec<ClassDecl>,
     /// `<T extends A & B>` の上限として使う、`A` と `B` を継承した型
     intersections: Vec<ClassDecl>,
-    static_inits: Vec<Vec<Stmt>>,
+    static_inits: Vec<InitBlock>,
     user_defined_types: std::collections::HashSet<String>,
     /// 一緒にコンパイルするほかのファイルで宣言されたクラス
     package_types: std::collections::HashSet<String>,
@@ -109,9 +109,10 @@ impl Parser {
     }
 
     /// `static { … }` や `{ … }` の中身
-    fn parse_initializer(&mut self) -> Option<Vec<Stmt>> {
+    fn parse_initializer(&mut self, fields_before: usize) -> Option<InitBlock> {
         let jumps = JumpContext { no_return: Some("初期化ブロック"), in_switch_expr: false };
-        self.with_jumps(jumps, Self::parse_block_stmts)
+        let body = self.with_jumps(jumps, Self::parse_block_stmts)?;
+        Some(InitBlock { body, fields_before })
     }
 
     /// `if` や繰り返しの本体。宣言だけを書くことはできない
@@ -1395,7 +1396,7 @@ impl Parser {
             if self.parse_member_type(&mods, &enum_name) {
                 // `anon_classes` に追加済み
             } else if is_static && self.peek_kind() == &TokenKind::LBrace {
-                static_inits.extend(self.parse_initializer());
+                static_inits.extend(self.parse_initializer(fields.len()));
             } else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &enum_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
@@ -1994,12 +1995,11 @@ impl Parser {
 
             // Static initializer block `static { ... }` or instance initializer block `{ ... }`
             if self.peek_kind() == &TokenKind::LBrace {
-                if let Some(stmts) = self.parse_initializer() {
-                    if is_static {
-                        class_static_inits.push(stmts);
-                    } else {
-                        instance_inits.push(stmts);
-                    }
+                let block = self.parse_initializer(fields.len());
+                if is_static {
+                    class_static_inits.extend(block);
+                } else {
+                    instance_inits.extend(block);
                 }
             }
             // Nested class / interface / record / enum
@@ -5083,7 +5083,7 @@ impl Parser {
         self.advance(); // '{'
         while !self.is_eof() && self.peek_kind() != &TokenKind::RBrace {
             if self.peek_kind() == &TokenKind::LBrace {
-                body.push(stmt(StmtKind::Block(self.parse_initializer()?)));
+                body.push(stmt(StmtKind::Block(self.parse_initializer(0)?.body)));
                 continue;
             }
             let member = self.current_span();
