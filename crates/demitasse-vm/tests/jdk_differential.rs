@@ -36344,6 +36344,295 @@ class Main {
 "###,
         expected_output: "true\ntrue\n",
     },
+    PositiveCase {
+        name: "issue282_new_collections",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = new ArrayList<>(); l.add("a"); System.out.println(l);
+        Map<String, Integer> m = new HashMap<>(); m.put("k", 1); System.out.println(m);
+        Queue<Integer> q = new LinkedList<>(List.of(1));
+        Deque<Integer> d = new ArrayDeque<>();
+        d.push(2);
+        System.out.println(q + "" + d);
+        List<Integer>[] g = new List[2];
+        g[0] = new ArrayList<>();
+        Map<String, Integer>[] ms = new Map[1];
+        Set<?>[] ss = new Set<?>[1];
+        System.out.println(g[0] + " " + ms.length + ss.length);
+        Runnable r = new Runnable() { public void run() { System.out.println("run"); } }; r.run();
+        Comparator<Integer> cmp = new Comparator<Integer>() { public int compare(Integer a, Integer b) { return b - a;
+        } };
+        System.out.println(cmp.compare(1, 2));
+    }
+}
+"###,
+        expected_output: "[a]\n{k=1}\n[1][2]\n[] 11\nrun\n1\n",
+    },
+    PositiveCase {
+        name: "issue282_own_queue",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Queue<T> {
+    private final ArrayList<T> items = new ArrayList<>();
+    void add(T item) { items.add(item); }
+    int size() { return items.size(); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Queue<Integer> q = new Queue<>(); q.add(1); System.out.println(q.size());
+    }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue283_collect_in_println",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.toCollection(() -> new TreeSet<>())));
+        System.out.println("" + l.stream().collect(Collectors.toCollection(TreeSet::new)));
+        System.out.println((Object) l.stream().collect(Collectors.toCollection(TreeSet::new)));
+        System.out.println(l.stream().collect(Collectors.toCollection(TreeSet::new)).first());
+        System.out.println(l.stream().collect(Collectors.groupingBy(String::length, Collectors.toCollection(TreeSet::new))));
+        System.out.println(l.stream().collect(Collectors.groupingBy(String::length, TreeMap::new, Collectors.counting())).get(1));
+        System.out.println(l.stream().collect(Collectors.groupingBy(String::length, () -> new TreeMap<>(), Collectors.counting())));
+        System.out.println(l.stream().collect(Collectors.toMap(s -> s, s -> 1, (a, b) -> a, () -> new TreeMap<>())));
+        System.out.println(l.stream().collect(Collectors.groupingBy(String::length, Collectors.collectingAndThen(Collectors.toList(), x -> x.size()))));
+        System.out.println(l.stream().collect(Collectors.collectingAndThen(Collectors.joining(), String::length)));
+        System.out.println(l.stream().collect(Collectors.collectingAndThen(Collectors.toList(), (List<String> x) -> x.size())));
+        System.out.println(l.stream().collect(Collectors.teeing(Collectors.counting(), Collectors.counting(), Long::sum)));
+        System.out.println(l.stream().collect(Collectors.reducing(0, s -> s.length(), (a, b) -> a + b)));
+        System.out.println(l.stream().collect(() -> new ArrayList<String>(), (a, b) -> a.add(b), (a, b) -> a.addAll(b)));
+        System.out.println(l.stream().reduce(0, (a, s) -> a + s.length(), Integer::sum));
+        System.out.println(l.stream().map(StringBuilder::new).toList());
+        TreeSet<String> set = l.stream().collect(Collectors.toCollection(TreeSet::new));
+        System.out.println(set);
+        System.out.printf("%s%n", l.stream().collect(Collectors.toCollection(TreeSet::new)));
+    }
+}
+"###,
+        expected_output: "[a, b, cc]\n[a, b, cc]\n[a, b, cc]\na\n{1=[a, b], 2=[cc]}\n2\n{1=2, 2=1}\n{a=1, b=1, cc=1}\n{1=2, 2=1}\n4\n3\n6\n4\n[b, a, cc]\n4\n[b, a, cc]\n[a, b, cc]\n[a, b, cc]\n",
+    },
+    PositiveCase {
+        name: "issue283_generic_call_in_println",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Box<T> {
+    T value;
+    Box(T value) { this.value = value; }
+    <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(value)); }
+}
+
+class Main {
+    static <T, R> R apply(T t, Function<T, R> f) { return f.apply(t); }
+    static <T> T same(T t, UnaryOperator<T> f) { return f.apply(t); }
+    static <T> T make(Supplier<T> s) { return s.get(); }
+    static <T, R> List<R> map(List<T> l, Function<T, R> f) { List<R> r = new ArrayList<>();
+    for (T t : l) r.add(f.apply(t));
+    return r;
+    }
+    static <T, R> R fold(List<T> l, R z, BiFunction<R, T, R> f) { for (T t : l) z = f.apply(z, t);
+    return z;
+    }
+    static <T extends Number> T number(Function<Integer, T> f) { return f.apply(1); }
+    static int inc(int x) { return x + 1; }
+    static <T> T id(T t) { return t; }
+    public static void main(String[] args) {
+        System.out.println(apply(3, (Integer x) -> x + 1));
+        System.out.println(apply(3, Main::inc));
+        System.out.println(apply("abc", String::length));
+        System.out.println(apply(3, x -> x + 1) + "");
+        System.out.println(Main.<Integer, Integer>apply(3, x -> x + 1));
+        System.out.println(same(3, x -> x + 1));
+        System.out.println(make(() -> 5));
+        System.out.println(map(List.of(1, 2), x -> x * 2));
+        System.out.println(fold(List.of(1, 2), 0, (a, b) -> a + b));
+        System.out.println(number(x -> x));
+        System.out.println(id("a"));
+        System.out.println(new Box<>(3).map(x -> x + 1).value);
+        int n = apply(3, x -> x + 1); System.out.println(n);
+    }
+}
+"###,
+        expected_output: "4\n4\n3\n4\n4\n4\n5\n[2, 4]\n3\n1\na\n4\n4\n",
+    },
+    PositiveCase {
+        name: "issue283_io_println",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    static <T, R> R apply(T t, Function<T, R> f) { return f.apply(t); }
+    static <T> T same(T t, UnaryOperator<T> f) { return f.apply(t); }
+    static <T> T make(Supplier<T> s) { return s.get(); }
+    static <T, R> List<R> map(List<T> l, Function<T, R> f) { List<R> r = new ArrayList<>();
+    for (T t : l) r.add(f.apply(t));
+    return r;
+    }
+    static <T, R> R fold(List<T> l, R z, BiFunction<R, T, R> f) { for (T t : l) z = f.apply(z, t);
+    return z;
+    }
+    static <T extends Number> T number(Function<Integer, T> f) { return f.apply(1); }
+    static int inc(int x) { return x + 1; }
+    static <T> T id(T t) { return t; }
+    public static void main(String[] args) {
+        IO.println(List.of("b", "a").stream().collect(Collectors.toCollection(TreeSet::new)));
+        IO.println(apply(3, x -> x + 1));
+    }
+}
+"###,
+        expected_output: "[a, b]\n4\n",
+    },
+    PositiveCase {
+        name: "issue284_default_to_string",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class P { int x;
+P(int x) { this.x = x;
+} @Override public int hashCode() { return x;
+} String sup() { return super.toString();
+} }
+class Q extends P { Q(int x) { super(x); } }
+class N { public int hashCode() { return -1; } }
+enum E1 { A { int f() { return 1; } }; int f() { return 0; } }
+record R(int a) { public int hashCode() { return 3; } }
+class EX extends RuntimeException { public int hashCode() { return 1; } }
+
+class Main {
+    static int cnt;
+    static class C { public int hashCode() { cnt++; return 9; } }
+    public static void main(String[] args) {
+        P p = new P(255);
+        System.out.println(p);
+        System.out.print(p + "|" + p.toString() + "|" + p.sup());
+        System.out.println(new Q(16) + " " + new N() + " " + new R(1) + " " + E1.A);
+        System.out.println(List.of(p, p) + " " + Map.of("k", p) + Optional.of(p) + Objects.toString(p) + String.valueOf(p) + Arrays.toString(new P[]{p, null}));
+        System.out.println(String.format("%s|%10s|%S", p, p, p) + new StringBuilder().append(p).append('x') + String.join(",", "" + p));
+        System.out.println(new EX());
+        Object o = p;
+        System.out.println(o + "" + o.toString());
+        System.out.println(new C() + "" + cnt);
+        System.out.printf("%s%n", p);
+        IO.println(p);
+    }
+}
+"###,
+        expected_output: "P@ff\nP@ff|P@ff|P@ffQ@10 N@ffffffff R[a=1] A\n[P@ff, P@ff] {k=P@ff}Optional[P@ff]P@ffP@ff[P@ff, null]\nP@ff|      P@ff|P@FFP@ffxP@ff\nEX\nP@ffP@ff\nMain$C@91\nP@ff\nP@ff\n",
+    },
+    PositiveCase {
+        name: "issue284_equals_and_hash_code",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Point {
+    final int x, y;
+    Point(int x, int y) { this.x = x; this.y = y; }
+    @Override public boolean equals(Object o) { return o instanceof Point p && p.x == x && p.y == y; }
+    @Override public int hashCode() { return Objects.hash(x, y); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Point a = new Point(1, 2), b = new Point(1, 2);
+        System.out.println(a.equals(b) + " " + a + " " + b + " " + new HashSet<>(List.of(a)));
+    }
+}
+"###,
+        expected_output: "true Point@3e2 Point@3e2 [Point@3e2]\n",
+    },
+    PositiveCase {
+        name: "issue285_functional_to_string",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    static class Cmp implements Comparator<Integer> { public int compare(Integer a, Integer b) { return b - a;
+    } public String toString() { return "desc";
+    } }
+    public static void main(String[] args) {
+        Runnable r = new Runnable() { public void run() { System.out.println("run");
+        } @Override public String toString() { return "R!";
+        } };
+        r.run();
+        System.out.println(r);
+        System.out.println("" + r + r.toString() + List.of(r) + String.valueOf(r) + String.format("%s", r));
+        Object ro = r;
+        System.out.println(ro);
+        Comparator<Integer> c = new Cmp();
+        System.out.println(c + " " + new Cmp());
+        List<Integer> l = new ArrayList<>(List.of(1, 3, 2));
+        l.sort(c);
+        System.out.println(l);
+        Map<String, Supplier<Integer>> m = new HashMap<>();
+        m.put("a", new Supplier<>() { public Integer get() { return 1; } public String toString() { return "S1"; } });
+        System.out.println(m + "" + m.get("a").get());
+    }
+}
+"###,
+        expected_output: "run\nR!\nR!R![R!]R!R!\nR!\ndesc desc\n[3, 2, 1]\n{a=S1}1\n",
+    },
+    PositiveCase {
+        name: "issue285_ctor_calls",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class B {
+    int v;
+    { v = 3; Runnable r = () -> { return; }; r.run(); }
+    B() { this(5); v++; }
+    B(int k) { v += k; }
+}
+
+class D extends B {
+    static int n;
+    static { class L { void m() { return; } } new L().m(); n = 1; }
+    D() { int k = 2; super(k); if (k > 1) return; v = 0; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new B().v + new D().v);
+    }
+}
+"###,
+        expected_output: "14\n",
+    },
+    PositiveCase {
+        name: "issue285_top_level_this",
+        source: r###"static int n = 3;
+void show(Object o) { IO.println(o == this); }
+void main() { IO.println(this.n + " " + (this != null) + (this == this));
+show(this);
+Runnable r = () -> show(this);
+r.run();
+String s = "" + this;
+IO.println(s.contains("@"));
+n = 4;
+IO.println(this.n);
+}
+"###,
+        expected_output: "3 truetrue\ntrue\ntrue\ntrue\n4\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -54526,6 +54815,646 @@ class Main {
  public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
   int x; for (int i = f || (x = 1) > 0 ? 0 : 1; i < 1; i++) System.out.println(x);
  }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> x = new List<>();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> x = new List<String>();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List x = new List();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_3",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        Map<String, Integer> x = new Map<>();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_4",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        Set<Integer> x = new Set<>();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_5",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        Queue<Integer> x = new Queue<>();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_6",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        Deque<Integer> x = new Deque<>();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_7",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        Collection<Integer> x = new Collection<>();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_8",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        Runnable x = new Runnable();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_9",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        Comparator<String> x = new Comparator<>();
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue282_new_interface_10",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> x = new List<>(List.of("a"));
+        System.out.println("x");
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.toCollection(TreeSet::new)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.print(l.stream().collect(Collectors.toCollection(TreeSet::new)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.err.println(l.stream().collect(Collectors.toCollection(TreeSet::new)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_3",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        new StringBuilder().append(l.stream().collect(Collectors.toCollection(TreeSet::new)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_4",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        boolean f = true;
+        System.out.println(f ? l.stream().collect(Collectors.toCollection(TreeSet::new)) : null);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_5",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.toCollection(ArrayList::new)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_6",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.groupingBy(String::length, TreeMap::new, Collectors.counting())));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_7",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.toMap(s -> s, s -> 1, (a, b) -> a, LinkedHashMap::new)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_8",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.collectingAndThen(Collectors.toList(), x -> x.size())));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_9",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.collectingAndThen(Collectors.toList(), List::size)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_10",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.mapping(String::length, Collectors.toCollection(TreeSet::new))));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_11",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(Collectors.teeing(Collectors.counting(), Collectors.counting(), (a, b) -> a + b)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_collect_12",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        List<String> l = List.of("b", "a", "cc");
+        System.out.println(l.stream().collect(StringBuilder::new, StringBuilder::append, StringBuilder::append));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_generic_0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Box<T> {
+    T value;
+    Box(T value) { this.value = value; }
+    <R> R get(Function<T, R> f) { return f.apply(value); }
+}
+
+class Main {
+    static <T, R> R apply(T t, Function<T, R> f) { return f.apply(t); }
+    static <T> T same(T t, UnaryOperator<T> f) { return f.apply(t); }
+    static <T> T make(Supplier<T> s) { return s.get(); }
+    static <T, R> List<R> map(List<T> l, Function<T, R> f) { List<R> r = new ArrayList<>();
+    for (T t : l) r.add(f.apply(t));
+    return r;
+    }
+    static <T, R> R fold(List<T> l, R z, BiFunction<R, T, R> f) { for (T t : l) z = f.apply(z, t);
+    return z;
+    }
+    static <T extends Number> T number(Function<Integer, T> f) { return f.apply(1); }
+    static int inc(int x) { return x + 1; }
+    static <T> T id(T t) { return t; }
+    public static void main(String[] args) {
+        System.out.println(apply(3, x -> x + 1));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_generic_1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Box<T> {
+    T value;
+    Box(T value) { this.value = value; }
+    <R> R get(Function<T, R> f) { return f.apply(value); }
+}
+
+class Main {
+    static <T, R> R apply(T t, Function<T, R> f) { return f.apply(t); }
+    static <T> T same(T t, UnaryOperator<T> f) { return f.apply(t); }
+    static <T> T make(Supplier<T> s) { return s.get(); }
+    static <T, R> List<R> map(List<T> l, Function<T, R> f) { List<R> r = new ArrayList<>();
+    for (T t : l) r.add(f.apply(t));
+    return r;
+    }
+    static <T, R> R fold(List<T> l, R z, BiFunction<R, T, R> f) { for (T t : l) z = f.apply(z, t);
+    return z;
+    }
+    static <T extends Number> T number(Function<Integer, T> f) { return f.apply(1); }
+    static int inc(int x) { return x + 1; }
+    static <T> T id(T t) { return t; }
+    public static void main(String[] args) {
+        System.out.println(id(apply(3, x -> x + 1)));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_generic_2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Box<T> {
+    T value;
+    Box(T value) { this.value = value; }
+    <R> R get(Function<T, R> f) { return f.apply(value); }
+}
+
+class Main {
+    static <T, R> R apply(T t, Function<T, R> f) { return f.apply(t); }
+    static <T> T same(T t, UnaryOperator<T> f) { return f.apply(t); }
+    static <T> T make(Supplier<T> s) { return s.get(); }
+    static <T, R> List<R> map(List<T> l, Function<T, R> f) { List<R> r = new ArrayList<>();
+    for (T t : l) r.add(f.apply(t));
+    return r;
+    }
+    static <T, R> R fold(List<T> l, R z, BiFunction<R, T, R> f) { for (T t : l) z = f.apply(z, t);
+    return z;
+    }
+    static <T extends Number> T number(Function<Integer, T> f) { return f.apply(1); }
+    static int inc(int x) { return x + 1; }
+    static <T> T id(T t) { return t; }
+    public static void main(String[] args) {
+        new StringBuilder().append(apply("a", x -> x + "b"));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue283_generic_3",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Box<T> {
+    T value;
+    Box(T value) { this.value = value; }
+    <R> R get(Function<T, R> f) { return f.apply(value); }
+}
+
+class Main {
+    static <T, R> R apply(T t, Function<T, R> f) { return f.apply(t); }
+    static <T> T same(T t, UnaryOperator<T> f) { return f.apply(t); }
+    static <T> T make(Supplier<T> s) { return s.get(); }
+    static <T, R> List<R> map(List<T> l, Function<T, R> f) { List<R> r = new ArrayList<>();
+    for (T t : l) r.add(f.apply(t));
+    return r;
+    }
+    static <T, R> R fold(List<T> l, R z, BiFunction<R, T, R> f) { for (T t : l) z = f.apply(z, t);
+    return z;
+    }
+    static <T extends Number> T number(Function<Integer, T> f) { return f.apply(1); }
+    static int inc(int x) { return x + 1; }
+    static <T> T id(T t) { return t; }
+    public static void main(String[] args) {
+        System.out.println(new Box<>(3).get(x -> x + 1));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_ctor_0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    int x;
+    A() { this(1); this(2); }
+    A(int x) { this.x = x; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A().x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_ctor_1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    int x;
+    A() { super(); this(1); }
+    A(int x) { this.x = x; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A().x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_ctor_2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    int x;
+    A() { if (true) this(1); }
+    A(int x) { this.x = x; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A().x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_ctor_3",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    int x;
+    A() { } void g() { this(1); }
+    A(int x) { this.x = x; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A().x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_ctor_4",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    int x;
+    A() { } void g() { super(); }
+    A(int x) { this.x = x; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A().x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_ctor_5",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    int x;
+    A() { } { return; }
+    A(int x) { this.x = x; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A().x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_ctor_6",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    int x;
+    A() { } static { if (true) return; }
+    A(int x) { this.x = x; }
+}
+
+class Main {
+    public static void main(String[] args) {
+        System.out.println(new A().x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_literal_0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        var x = true.toString();
+        System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_literal_1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        var x = 1.5.intValue();
+        System.out.println(x);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue285_literal_2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Main {
+    public static void main(String[] args) {
+        var x = 'a'.hashCode();
+        System.out.println(x);
+    }
 }
 "###,
     },

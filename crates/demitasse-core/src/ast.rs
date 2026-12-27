@@ -13,6 +13,8 @@ pub struct Program {
     pub local_classes: Vec<String>,
     /// `List<? extends Number>` のように、要素を追加できない型で宣言した変数の位置
     pub read_only_vars: Vec<Span>,
+    /// `Main.<Integer>f(...)` のように、型引数を書いた呼び出しの位置
+    pub typed_calls: Vec<Span>,
     /// `ArrayList` などで宣言した変数の場所と、その型の名前
     pub declared_types: Vec<(Span, String)>,
     /// `@FunctionalInterface` を付けたインターフェースの名前

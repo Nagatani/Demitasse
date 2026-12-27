@@ -129,6 +129,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - 同じ型パラメータに、合わない型の値を渡すこと（`<T> void f(T a, List<T> b)` に、`String` と `List<Integer>` の変数を渡すなど）
 - `java`・`javax` で始まらない、存在しないパッケージの `import`（`import jave.util.List;`）。一緒に渡すほかのファイルのパッケージと、区別できないためです
 - `StringBuilder` 型の変数への `StringBuffer` の代入
+- 引数の型が決まらない `println` の呼び出しのうち、`switch` 式の中や、`"abc".transform(s -> s + "d")` の結果を直接渡したもの。`println(list.stream().collect(Collectors.toCollection(TreeSet::new)))` や、`println(apply(3, x -> x + 1))`（`<T, R> R apply(T t, Function<T, R> f)`）は、JDK と同じくエラーになります
 
 ### 入力待ち
 

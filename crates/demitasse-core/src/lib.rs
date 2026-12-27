@@ -163,6 +163,7 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
         is_compact_source: false,
         local_classes: Vec::new(),
         read_only_vars: Vec::new(),
+        typed_calls: Vec::new(),
         declared_types: Vec::new(),
         functional_types: Vec::new(),
         has_raw_comparable: false,
@@ -260,6 +261,7 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
                 merged.is_compact_source |= prog.is_compact_source;
                 merged.local_classes.extend(prog.local_classes);
                 merged.read_only_vars.extend(prog.read_only_vars);
+                merged.typed_calls.extend(prog.typed_calls);
                 merged.declared_types.extend(prog.declared_types);
                 merged.functional_types.extend(prog.functional_types);
                 merged.has_raw_comparable |= prog.has_raw_comparable;

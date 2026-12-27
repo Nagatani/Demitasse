@@ -1,5 +1,5 @@
 /// ソースコード上の位置情報
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Span {
     /// 開始バイトオフセット
     pub start: usize,

@@ -19,6 +19,7 @@ mod declared;
 mod collections;
 mod generics;
 mod library;
+mod overloads;
 mod signatures;
 mod streams;
 use boxing::{is_value_type, ArrayKind};
@@ -665,6 +666,11 @@ pub struct Analyzer {
     /// コンストラクタから、その中の `this(...)` が呼ぶコンストラクタへの対応
     ctor_calls: HashMap<u16, (u16, Span)>,
     current_ctor: u16,
+    /// 今のコンストラクタの本体に直接書いた、最初の `this(...)` か `super(...)`
+    ctor_call_span: Option<Span>,
+    /// 型パラメータを持つ自作のメソッドの呼び出しと、その宣言
+    generic_calls: HashMap<Span, Rc<GenericSig>>,
+    typed_calls: HashSet<Span>,
     /// `this(...)`・`super(...)` を呼び終わっていないコンストラクタのクラス
     prologue_of: Option<u16>,
     /// null の引数で、どのオーバーロードを呼ぶか決まらなかった
@@ -811,6 +817,9 @@ impl Analyzer {
             custom_accessors: HashSet::new(),
             ctor_calls: HashMap::new(),
             current_ctor: 0,
+            ctor_call_span: None,
+            generic_calls: HashMap::new(),
+            typed_calls: HashSet::new(),
             prologue_of: None,
             is_ambiguous: std::cell::Cell::new(false),
             labels: Vec::new(),
@@ -881,6 +890,7 @@ impl Analyzer {
         self.local_classes = program.local_classes.iter().cloned().collect();
         self.declared_types =
             program.declared_types.iter().map(|(s, name)| ((s.start, s.line, s.column), name.clone())).collect();
+        self.typed_calls = program.typed_calls.iter().copied().collect();
         self.read_only_vars = program.read_only_vars.iter().map(|s| (s.start, s.line, s.column)).collect();
         reset_tables();
         // 0. Register class names first so types can reference any class in any order
@@ -2126,7 +2136,11 @@ impl Analyzer {
             matches!(&s.kind, StmtKind::ExprStmt(e)
                 if matches!(e.kind, ExprKind::ThisCtorCall { .. } | ExprKind::SuperCtorCall { .. }))
         };
-        let calls_ctor = ctor_opt.is_some_and(|c| c.body.iter().any(is_ctor_call));
+        self.ctor_call_span = ctor_opt.and_then(|c| c.body.iter().find(|s| is_ctor_call(s))).map(|s| match &s.kind {
+            StmtKind::ExprStmt(e) => e.span,
+            _ => s.span,
+        });
+        let calls_ctor = self.ctor_call_span.is_some();
         let parent = self.classes[cid as usize].parent.filter(|_| !calls_ctor);
         let implicit_super = parent.and_then(|pid| {
             let span = ctor_opt.map_or(cls.span, |c| c.span);
@@ -3604,6 +3618,11 @@ impl Analyzer {
                         line,
                     }
                 }
+                None if self.is_compact_this(expr) => TypedExpr {
+                    kind: TypedExprKind::CallNative { name: "Object::compactThis".to_string(), args: Vec::new() },
+                    ty: Type::Object,
+                    line,
+                },
                 None => {
                     self.error("this はインスタンスメソッドまたはコンストラクタ内でのみ使用できます", expr.span);
                     TypedExpr {
@@ -5104,6 +5123,7 @@ impl Analyzer {
                 error_typed_expr(line)
             }
             ExprKind::SuperCtorCall { args } => {
+                self.check_ctor_call_place("super", expr.span);
                 let cid = match self.current_class {
                     Some(c) => c,
                     None => {
@@ -5165,6 +5185,7 @@ impl Analyzer {
                 }
             }
             ExprKind::ThisCtorCall { args } => {
+                self.check_ctor_call_place("this", expr.span);
                 let cid = match self.current_class {
                     Some(c) => c,
                     None => {
@@ -7822,6 +7843,18 @@ impl Analyzer {
             if self.report_missing_static(target_expr, name, true, span) {
                 return error_typed_expr(line);
             }
+            let literal = match target_expr.kind {
+                ExprKind::BoolLit(_) => Some("boolean"),
+                ExprKind::IntLit(_) => Some("int"),
+                ExprKind::LongLit(_) => Some("long"),
+                ExprKind::DoubleLit(_) => Some("double"),
+                ExprKind::CharLit(_) => Some("char"),
+                _ => None,
+            };
+            if let Some(ty) = literal {
+                self.error(format!("{ty} 型は基本型なので、メソッド '.{name}' を呼び出せません"), span);
+                return error_typed_expr(line);
+            }
             if let ExprKind::Ident(var) = &target_expr.kind {
                 if let Some(v) = self.lookup_var(var).filter(|v| v.is_primitive) {
                     let ty = self.format_type(v.ty);
@@ -8015,7 +8048,7 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+            if (matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _)) || is_functional_interface(tt.ty))
                 && name == "toString"
                 && args.is_empty()
             {
@@ -8539,7 +8572,7 @@ impl Analyzer {
                     line,
                 };
             }
-            if matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _))
+            if (matches!(tt.ty, Type::List(_) | Type::Set(_) | Type::Map(_, _)) || is_functional_interface(tt.ty))
                 && name == "toString"
                 && args.is_empty()
             {
@@ -8559,6 +8592,10 @@ impl Analyzer {
                 return self.analyze_map_method(tt, k, v, name, typed_args, args, span);
             }
             if tt.ty == Type::StringBuilder {
+                match (name, args) {
+                    ("append", [value]) | ("insert", [_, value]) => self.check_overload_target(value, name, span),
+                    _ => {}
+                }
                 return self.analyze_sb_method(tt, name, typed_args, span);
             }
             if let Some(res) = self.try_analyze_functional_call(&tt, name, &typed_args, args, span) {
@@ -11741,6 +11778,9 @@ impl Analyzer {
         if is_null && prefix != "IO" && matches!(name, "print" | "println") {
             self.error(format!("null を渡しているため、どの {name} を呼ぶのか決められません（(Object) null のように型を書いてください）"), span);
         }
+        if let ([only], true) = (raw_args, prefix != "IO") {
+            self.check_overload_target(only, name, span);
+        }
         match name {
             "println" => match typed_args.len() {
                 0 => TypedExpr {
@@ -12480,6 +12520,13 @@ impl Analyzer {
             },
             ty: ret_ty,
             line,
+        }
+    }
+
+    /// `this(...)` と `super(...)` は、コンストラクタの本体に直接、1回だけ書ける
+    fn check_ctor_call_place(&mut self, word: &str, span: Span) {
+        if self.current_class.is_some() && self.ctor_call_span != Some(span) {
+            self.error(format!("{word}(...) は、コンストラクタの本体に直接、1回だけ書けます"), span);
         }
     }
 
@@ -16183,6 +16230,12 @@ fn code_point_text(expr: TypedExpr) -> TypedExpr {
 }
 
 /// `String.format("%s %s", 配列)` のように、可変長引数へ配列をそのまま渡しているか
+
+/// `Runnable` や `Comparator` のような、標準の関数型インターフェースの型か
+fn is_functional_interface(ty: Type) -> bool {
+    use Type::*;
+    matches!(ty, Predicate(_) | Function(..) | BiFunction(..) | Consumer(_) | BiConsumer(..) | Supplier(_) | Comparator(_) | Runnable)
+}
 
 fn to_string_if_needed(expr: TypedExpr) -> TypedExpr {
     if expr.ty == Type::String {

@@ -170,6 +170,8 @@ pub struct Vm {
     pub(crate) locale: String,
     intern_pool: HashMap<String, Rc<String>>,
     interned_constants: Vec<Value>,
+    /// トップレベルのメソッドの `this`
+    compact_this: Option<Value>,
     list_mutability: HashMap<usize, ListMutability>,
     list_mod_count: HashMap<usize, u64>,
     /// ビューになっているリスト
@@ -307,6 +309,7 @@ impl Vm {
             rng_state: seed,
             intern_pool,
             interned_constants,
+            compact_this: None,
             list_mutability: HashMap::new(),
             list_mod_count: HashMap::new(),
             list_views: HashMap::new(),
@@ -4992,6 +4995,10 @@ impl Vm {
             }
             return Ok(Value::Null);
         }
+        if name == "Object::compactThis" {
+            let this = self.compact_this.get_or_insert_with(|| Value::Object { class_id: u16::MAX, fields: Rc::default() });
+            return Ok(this.clone());
+        }
         if name == "Object::new" {
             return Ok(Value::Object {
                 class_id: u16::MAX,
@@ -7186,7 +7193,12 @@ impl Vm {
         let mut out = Vec::with_capacity(args.len());
         for arg in args {
             out.push(match arg {
-                Value::Object { .. } | Value::List(_) | Value::Set(_) | Value::Map(_) | Value::Optional(_) => {
+                Value::Object { .. }
+                | Value::List(_)
+                | Value::Set(_)
+                | Value::Map(_)
+                | Value::Optional(_)
+                | Value::Closure(_) => {
                     Value::str(self.format_element_with_tostring(arg, line)?)
                 }
                 other => other.clone(),
@@ -7205,7 +7217,17 @@ impl Vm {
         if self.is_user_exception(*class_id) {
             return self.throwable_to_string(value, line).map(Some);
         }
-        Ok(None)
+        self.default_string(value, line)
+    }
+
+    /// `hashCode()` を上書きしたクラスの、`Object.toString()` の結果。上書きしていなければ `None`
+    pub(crate) fn default_string(&mut self, value: &Value, line: u32) -> Result<Option<String>, VmOutcome> {
+        let Value::Object { class_id, .. } = value else { return Ok(None) };
+        let class = self.program.classes.get(usize::from(*class_id)).filter(|c| !c.is_record);
+        let Some(name) = class.map(|c| c.jvm_name.clone()) else { return Ok(None) };
+        let Some(func_id) = self.find_vtable_method(*class_id, "hashCode()") else { return Ok(None) };
+        let hash = self.call_method_sync(func_id, vec![value.clone()], line)?;
+        Ok(Some(format!("{name}@{:x}", hash.as_int().unwrap_or(0))))
     }
 
     pub(crate) fn call_method_sync(&mut self, func_id: u16, args: Vec<Value>, line: u32) -> Result<Value, VmOutcome> {
@@ -7246,6 +7268,9 @@ impl Vm {
                 }
             }
             Value::Object { class_id, fields } => {
+                if matches!(&self.compact_this, Some(Value::Object { fields: this, .. }) if Rc::ptr_eq(this, fields)) {
+                    return format!("Main@{:x}", crate::value::identity_hash(fields));
+                }
                 if *class_id == u16::MAX {
                     return format!("java.lang.Object@{:x}", crate::value::identity_hash(fields));
                 }

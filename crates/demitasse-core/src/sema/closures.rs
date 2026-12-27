@@ -45,6 +45,10 @@ impl GenericSig {
         &self.type_params
     }
 
+    pub(super) fn ret(&self) -> &TypeRef {
+        &self.ret
+    }
+
     pub(super) fn params(&self) -> &[TypeRef] {
         &self.params
     }
@@ -887,6 +891,9 @@ impl Analyzer {
         span: Span,
     ) -> Type {
         let Some(g) = generic else { return declared };
+        if g.has_type_params() {
+            self.generic_calls.insert(span, g.clone());
+        }
         let mut bindings = Bindings::new();
         for (r, &t) in g.params.iter().zip(arg_types) {
             self.infer_from_ref(g, r, t, &mut bindings);
