@@ -909,6 +909,10 @@ pub(crate) fn dispatch_lang_stream(
             let res = match (args.first(), args.get(1)) {
                 (Some(Value::Null), Some(Value::Null)) => true,
                 (Some(Value::Int(a)), Some(Value::Int(b))) => a == b && (-128..=127).contains(a),
+                (Some(Value::Long(a)), Some(Value::Long(b))) => a == b && (-128..=127).contains(a),
+                (Some(Value::Char(a)), Some(Value::Char(b))) => a == b && *a <= 127,
+                (Some(Value::Bool(a)), Some(Value::Bool(b))) => a == b,
+                // `Double` と `Float` は、値が同じでも別のオブジェクトになる
                 _ => false,
             };
             Some(Ok(Value::Bool(res)))

@@ -186,6 +186,19 @@ fn needs_target_type(e: &Expr) -> bool {
     )
 }
 
+/// `IntUnaryOperator` などの値を持つ、フィールド（クラスと名前）・static フィールド・メソッド
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum OperatorPlace {
+    Static(u16),
+    Field(u16, String),
+    Method(u16),
+}
+
+/// `IntUnaryOperator` など、`compose` に渡すラムダ式の引数の型が決まっている型か（配列も含む）
+pub(super) fn is_primitive_operator(ty: &TypeRef) -> bool {
+    matches!(&ty.base, TypeAnn::Named(n) if matches!(n.as_str(), "IntUnaryOperator" | "LongUnaryOperator" | "DoubleUnaryOperator"))
+}
+
 impl Analyzer {
     fn swap_env(&mut self, env: &mut BodyEnv) {
         use std::mem::swap;
@@ -982,6 +995,36 @@ impl Analyzer {
 }
 
 impl Analyzer {
+    /// `IntUnaryOperator` などと宣言した変数・フィールド・メソッドの値か。`Type` では `Function<Integer, Integer>` と同じになる
+    fn is_operator_value(&self, value: &TypedExpr) -> bool {
+        match &value.kind {
+            TypedExprKind::LocalGet(slot) => {
+                let var = self.scopes.iter().rev().flat_map(|s| s.values()).find(|v| v.slot == *slot);
+                let written = var.and_then(|v| self.written_types.get(v.written? as usize));
+                written.is_some_and(is_primitive_operator)
+            }
+            TypedExprKind::GlobalGet(slot) => self.operators.contains(&OperatorPlace::Static(*slot)),
+            TypedExprKind::GetField { target, field_idx } => {
+                let Type::Class(cid) = target.ty else { return false };
+                let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx);
+                field.is_some_and(|f| self.operators.contains(&OperatorPlace::Field(f.owner, f.name.clone())))
+            }
+            TypedExprKind::CallUser { func_id, .. } => self.operators.contains(&OperatorPlace::Method(*func_id)),
+            TypedExprKind::CallVirtual { receiver, method_name, .. } => {
+                let Type::Class(cid) = receiver.ty else { return false };
+                let mut methods = self.classes[cid as usize].methods.values().flatten();
+                let method = methods.find(|m| &m.key == method_name);
+                method.is_some_and(|m| self.operators.contains(&OperatorPlace::Method(m.func_id)))
+            }
+            TypedExprKind::ArrayGet { target, .. } => self.is_operator_value(target),
+            // `f.andThen(g).compose(h)`
+            TypedExprKind::CallBuiltin { builtin: BuiltinId::FuncAndThen | BuiltinId::FuncCompose, args } => {
+                args.first().is_some_and(|f| self.is_operator_value(f))
+            }
+            _ => false,
+        }
+    }
+
     /// `andThen` / `negate` / `reversed` / `thenComparing` など、関数を組み合わせるメソッド
     pub(super) fn analyze_functional_combinator(
         &mut self,
@@ -997,6 +1040,14 @@ impl Analyzer {
         };
         let recv = receiver.clone();
         match (receiver.ty, name, args) {
+            // `Function` と違い、`IntUnaryOperator` などに渡すラムダ式は、引数と戻り値の型が決まっている
+            (ty @ Type::Function(..), "andThen" | "compose", [f]) if self.is_operator_value(receiver) => {
+                self.next_lambda_takes_primitive = is_lambda_like(f);
+                let other = self.analyze_expr_with_expected(f, Some(ty));
+                let other = self.coerce_for_assignment(other, ty, f.span, &format!("{name} の引数"));
+                let id = if name == "compose" { BuiltinId::FuncCompose } else { BuiltinId::FuncAndThen };
+                builtin(id, vec![recv, other], ty)
+            }
             (Type::Function(a, r), "andThen", [f]) => {
                 let after = self.analyze_expr_with_expected(f, Some(Type::Function(r, any)));
                 let Type::Function(_, last) = after.ty else { return self.not_functional(after, f.span) };

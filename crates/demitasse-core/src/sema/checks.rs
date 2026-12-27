@@ -1021,7 +1021,7 @@ impl Analyzer {
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
             v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
-            if self.active_type_params.iter().any(|f| !f.is_empty()) {
+            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) {
                 v.written = Some(self.written_types.len() as u32);
                 self.written_types.push(ty.clone());
             }
