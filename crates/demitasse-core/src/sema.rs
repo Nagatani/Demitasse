@@ -6218,6 +6218,13 @@ impl Analyzer {
             self.forget_patterns(op, left);
             let tr = self.analyze_expr(right);
             self.forget_patterns(op, right);
+            if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+                self.check_wrapper_kinds((&acc, left), (&tr, right), span);
+                if let Some(call) = self.object_comparison(op, (&acc, left), (&tr, right), span.line) {
+                    acc = call;
+                    continue;
+                }
+            }
             acc = self.combine_binary(op, acc, tr, span);
         }
         acc
@@ -7990,6 +7997,19 @@ impl Analyzer {
                 "intValue" => Some(("Number::intValue", Type::Int)),
                 _ => None,
             };
+            if let ("charValue", Type::Char) | ("booleanValue", Type::Boolean) = (name, tt.ty) {
+                if args.is_empty() && self.is_wrapper_value(&tt, target_expr) {
+                    return TypedExpr { ty: tt.ty, line, kind: TypedExprKind::UnboxCheck(Box::new(tt)) };
+                }
+            }
+            let is_wrapped_number = tt.ty == Type::Object || (tt.ty != Type::Char && tt.ty.is_numeric() && self.is_wrapper_value(&tt, target_expr));
+            if matches!(name, "byteValue" | "shortValue") && args.is_empty() && is_wrapped_number {
+                let checked = TypedExpr { ty: tt.ty, line, kind: TypedExprKind::UnboxCheck(Box::new(tt)) };
+                let call = TypedExprKind::CallNative { name: "Number::intValue".to_string(), args: vec![checked] };
+                let value = Box::new(TypedExpr { kind: call, ty: Type::Int, line });
+                let kind = if name == "byteValue" { TypedExprKind::IntToByte(value) } else { TypedExprKind::IntToShort(value) };
+                return TypedExpr { kind, ty: Type::Int, line };
+            }
             let is_number = tt.ty.is_numeric() || matches!(tt.ty, Type::Any | Type::Object);
             if let Some((native, ret_ty)) = to_number.filter(|_| is_number) {
                 let tt = if tt.ty.is_numeric() {
