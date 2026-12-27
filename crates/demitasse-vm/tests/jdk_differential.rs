@@ -34979,6 +34979,1371 @@ class Main {
 "###,
         expected_output: "false\n",
     },
+    PositiveCase {
+        name: "issue277_a02",
+        source: r###"// int a = 1, b = 2;  | IO.println(1);
+int a = 1, b = 2;
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a03",
+        source: r###"// int a; int b;  | IO.println(1);
+int a; int b;
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a05",
+        source: r###"// int a = 1, b;  | IO.println(1);
+int a = 1, b;
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a06",
+        source: r###"// int a = 1, b, c;  | IO.println(1);
+int a = 1, b, c;
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a22",
+        source: r###"// class K { int a, b; }  | IO.println(1);
+class K { int a, b; }
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a23",
+        source: r###"// record R(int a, int b) { static int c, d; }  | IO.println(1);
+record R(int a, int b) { static int c, d; }
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a24",
+        source: r###"// interface I { int A = 1, B = 2; }  | IO.println(1);
+interface I { int A = 1, B = 2; }
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a25",
+        source: r###"// enum E { X; int a, b; }  | IO.println(1);
+enum E { X; int a, b; }
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a30",
+        source: r###"// String s;  | IO.println(1);
+String s;
+void main() { IO.println(1); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue277_a41",
+        source: r###"//   | int a, b; a = b = 1; IO.println(a);
+
+void main() { int a, b; a = b = 1; IO.println(a); }
+
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_c01",
+        source: r###"// int x; boolean b = (x = 3) > 0 || f; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = (x = 3) > 0 || f; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue278_c02",
+        source: r###"// int x; int z = f ? (x = 1) : (x = 2); System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; int z = f ? (x = 1) : (x = 2); System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_c03",
+        source: r###"// int x; boolean b = f || (x = 3) > 0; x = 4; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f || (x = 3) > 0; x = 4; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue278_c04",
+        source: r###"// int x; boolean b = f && (x = 3) > 0 && x < 5; System.out.println(b);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f && (x = 3) > 0 && x < 5; System.out.println(b);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue278_c05",
+        source: r###"// int x; boolean b = !f || (x = 3) > 0 || x < 5; System.out.println(b);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = !f || (x = 3) > 0 || x < 5; System.out.println(b);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue278_c06",
+        source: r###"// int x; boolean b = f || (x = 3) > 0 && x < 5; System.out.println(b);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f || (x = 3) > 0 && x < 5; System.out.println(b);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue278_c07",
+        source: r###"// int x; boolean b = f && ((x = 3) > 0 || x < 5) && x > 1; System.out.println(b);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f && ((x = 3) > 0 || x < 5) && x > 1; System.out.println(b);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue278_c10",
+        source: r###"// int x; boolean b = f & (x = 3) > 0; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f & (x = 3) > 0; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue278_c12",
+        source: r###"// int x; x = f ? 1 : 2; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; x = f ? 1 : 2; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_c13",
+        source: r###"// int x; x = 1; boolean b = f || (x = 3) > 0; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; x = 1; boolean b = f || (x = 3) > 0; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_c15",
+        source: r###"// int x; boolean b = f && (x = 3) > 0 ? x > 1 : false; System.out.println(b);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f && (x = 3) > 0 ? x > 1 : false; System.out.println(b);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue278_c17",
+        source: r###"// int x; if (f) { boolean b = f || (x = 3) > 0; x = 1; } else x = 2; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; if (f) { boolean b = f || (x = 3) > 0; x = 1; } else x = 2; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_c19",
+        source: r###"// int x; int z = switch (y) { case 0 -> x = 2; default -> x = 3; }; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; int z = switch (y) { case 0 -> x = 2; default -> x = 3; }; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue278_c20",
+        source: r###"// int x; int z = (f ? 1 : 2) + (x = 3); System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; int z = (f ? 1 : 2) + (x = 3); System.out.println(x);
+ }
+}
+"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue278_h00",
+        source: r###"// int x; x = 1; int z = f ? 1 : (x = 2); System.out.println(x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; x = 1; int z = f ? 1 : (x = 2); System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_h01",
+        source: r###"// int x; int z = f ? 0 : 1 + (x = 2); System.out.println(z); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; int z = f ? 0 : 1 + (x = 2); System.out.println(z);
+ }
+}
+"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue278_h02",
+        source: r###"// int x; boolean b = f && (x = 1) > 0 == true; System.out.println(b); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f && (x = 1) > 0 == true; System.out.println(b);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue278_h03",
+        source: r###"// int x; boolean b = (f || (x = 1) > 0) == ((x = 2) > 0); System.out.println(x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = (f || (x = 1) > 0) == ((x = 2) > 0); System.out.println(x);
+ }
+}
+"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue278_h04",
+        source: r###"// int x; boolean b = !(f && (x = 1) > 0) || x > 0; System.out.println(b); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = !(f && (x = 1) > 0) || x > 0; System.out.println(b);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue278_h05",
+        source: r###"// int x; boolean b = f ? (x = 1) > 0 && x < 3 : (x = 2) > 0; System.out.println(x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f ? (x = 1) > 0 && x < 3 : (x = 2) > 0; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_h06",
+        source: r###"// int x; boolean b = f || (x = 1) > 0; { x = 2; } System.out.println(x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f || (x = 1) > 0; { x = 2; } System.out.println(x);
+ }
+}
+"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue278_h11",
+        source: r###"// int x; if ((f && (x = 1) > 0) && x == 1) System.out.println(x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; if ((f && (x = 1) > 0) && x == 1) System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_h12",
+        source: r###"// int x; boolean b = true || (x = 1) > 0; System.out.println(b); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = true || (x = 1) > 0; System.out.println(b);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue278_h13",
+        source: r###"// int x; boolean b = false || (x = 1) > 0; System.out.println(x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = false || (x = 1) > 0; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_h14",
+        source: r###"// int x; boolean b = true && (x = 1) > 0; System.out.println(x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = true && (x = 1) > 0; System.out.println(x);
+ }
+}
+"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue278_h15",
+        source: r###"// int x; while (f && (x = 1) > 0) { boolean b = t || (x = 5) > 0; System.out.println(x); break; } 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; while (f && (x = 1) > 0) { boolean b = t || (x = 5) > 0; System.out.println(x); break; }
+ }
+}
+"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue279_d00",
+        source: r###"// Integer a = 1000; Integer x = a; a = 1000; System.out.println(x == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = a; a = 1000; System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue279_d01",
+        source: r###"// Integer a = 1000; Integer x = a; a++; a--; System.out.println(x == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = a; a++; a--; System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue279_d02",
+        source: r###"// T b = new T(5); b.v = 1000; Integer x = b.v; b.v = 1000; System.out.println(x == b.v);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(5); b.v = 1000; Integer x = b.v; b.v = 1000; System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue279_d03",
+        source: r###"// T.s = 1000; Integer x = T.s; T.s = 1000; System.out.println(x == T.s);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T.s = 1000; Integer x = T.s; T.s = 1000; System.out.println(x == T.s);
+ }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue279_d05",
+        source: r###"// T r = null; for (int v : new int[]{500, 300, 300, 700, 500}) r = ins(r, v); System.out.println(size(r));
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T r = null; for (int v : new int[]{500, 300, 300, 700, 500}) r = ins(r, v); System.out.println(size(r));
+ }
+}
+"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue279_d06",
+        source: r###"// System.out.println(g(null, 300));
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  System.out.println(g(null, 300));
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_d07",
+        source: r###"// Integer a = 1000; Integer x = a; System.out.println(x == a); if (y > 5) a = 1000; System.out.println(x == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = a; System.out.println(x == a); if (y > 5) a = 1000; System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "true\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_d09",
+        source: r###"// Integer a = 1000; Integer x = null; for (int i = 0; i < 2; i++) { a = 1000 + i; if (i == 0) x = a; } System.out.println(x == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = null; for (int i = 0; i < 2; i++) { a = 1000 + i; if (i == 0) x = a; } System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue279_d10",
+        source: r###"// Integer a = 1000, x; if (f) x = a; else { x = a; a = 1000; } System.out.println(x == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000, x; if (f) x = a; else { x = a; a = 1000; } System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_d12",
+        source: r###"// Integer a = 1000; List<Integer> l = new ArrayList<>(); l.add(a); a = 1000; System.out.println(l.get(0) == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; List<Integer> l = new ArrayList<>(); l.add(a); a = 1000; System.out.println(l.get(0) == a);
+ }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue279_d14",
+        source: r###"// Integer a = 1000; Integer x = a; Runnable r = () -> System.out.println(x); r.run(); a = 1000; System.out.println(x == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = a; Runnable r = () -> System.out.println(x); r.run(); a = 1000; System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "1000\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue279_d15",
+        source: r###"// Integer a = 1000; Integer x = a; a = x; System.out.println(x == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = a; a = x; System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_d16",
+        source: r###"// Integer a = 1000; T b = new T(a); if (y == 1) a = 1000; System.out.println(b.v == a);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; T b = new T(a); if (y == 1) a = 1000; System.out.println(b.v == a);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_d17",
+        source: r###"// T b = new T(1000); Integer x = b.v; if (y == 1) b.v = 1000; System.out.println(x == b.v);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = b.v; if (y == 1) b.v = 1000; System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_d18",
+        source: r###"// Integer a = 1000, b = 2000; Integer t1 = a; a = b; b = t1; System.out.println(a == t1);System.out.println(b == t1);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000, b = 2000; Integer t1 = a; a = b; b = t1; System.out.println(a == t1);System.out.println(b == t1);
+ }
+}
+"###,
+        expected_output: "false\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g00",
+        source: r###"// Integer a = 1000, x = null; if (f) { x = a; } System.out.println(x == a); if (t) { a = 1000; } System.out.println(x == a);  static void put(T b, Integer k) { b.v = k; }  
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000, x = null; if (f) { x = a; } System.out.println(x == a); if (t) { a = 1000; } System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "true\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g01",
+        source: r###"// Integer a = 1000; Integer x = a, z = a; a = 1000; System.out.println(x == z);System.out.println(x == a);System.out.println(z == a); a = x; System.out.println(x == a);Syst
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = a, z = a; a = 1000; System.out.println(x == z);System.out.println(x == a);System.out.println(z == a); a = x; System.out.println(x == a);System.out.println(z == a);
+ }
+}
+"###,
+        expected_output: "true\nfalse\nfalse\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g02",
+        source: r###"// Integer a = 1000; List<Integer> l = new ArrayList<>(); Integer x = a; l.add(a); System.out.println(l.get(0) == x);System.out.println(l.get(0) == a); a = 1000; System.out.
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; List<Integer> l = new ArrayList<>(); Integer x = a; l.add(a); System.out.println(l.get(0) == x);System.out.println(l.get(0) == a); a = 1000; System.out.println(l.get(0) == x);System.out.println(l.get(0) == a);
+ }
+}
+"###,
+        expected_output: "true\ntrue\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue279_g03",
+        source: r###"// Integer x = null; for (Integer e : List.of(1000, 2000)) { if (e > 1500) { x = e; break; } } T b = new T(x); System.out.println(b.v == x);  static void put(T b, Integer k)
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer x = null; for (Integer e : List.of(1000, 2000)) { if (e > 1500) { x = e; break; } } T b = new T(x); System.out.println(b.v == x);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_g04",
+        source: r###"// T b = new T(1000); Integer x = null; for (int i = 0; i < 3; i++) { if (i == 1) { x = b.v; break; } } System.out.println(x == b.v);  static void put(T b, Integer k) { b.v 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = null; for (int i = 0; i < 3; i++) { if (i == 1) { x = b.v; break; } } System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_g05",
+        source: r###"// T b = new T(1000); Integer x = null; while (true) { x = b.v; if (f) break; x = 5; } System.out.println(x == b.v);  static void put(T b, Integer k) { b.v = k; }  static bo
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = null; while (true) { x = b.v; if (f) break; x = 5; } System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_g06",
+        source: r###"// T b = new T(1000); Integer x = 5; try { if (f) { x = b.v; throw new RuntimeException(); } } catch (RuntimeException e) { System.out.println(x == b.v); } System.out.printl
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = 5; try { if (f) { x = b.v; throw new RuntimeException(); } } catch (RuntimeException e) { System.out.println(x == b.v); } System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g07",
+        source: r###"// T b = new T(1000); Integer x = 5; switch (y) { case 0 -> x = b.v; default -> x = 6; } System.out.println(x == b.v);  static void put(T b, Integer k) { b.v = k; }  static 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = 5; switch (y) { case 0 -> x = b.v; default -> x = 6; } System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_g08",
+        source: r###"// Integer a = 1000; Integer x = a; switch (y) { case 1: a = 1000; break; case 0: System.out.println(x == a); } System.out.println(x == a);  static void put(T b, Integer k) 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = a; switch (y) { case 1: a = 1000; break; case 0: System.out.println(x == a); } System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "true\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g09",
+        source: r###"// T b = new T(1000); Integer x = b.v; b.v = 1000; System.out.println(x == b.v); b.v = x; System.out.println(x == b.v); b.v = 1000; T c = b; c.v = x; System.out.println(x ==
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = b.v; b.v = 1000; System.out.println(x == b.v); b.v = x; System.out.println(x == b.v); b.v = 1000; T c = b; c.v = x; System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "false\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g10",
+        source: r###"// T b = new T(1000); Integer x = b.v; b.v = 1000; put(b, x); System.out.println(x == b.v); b.v = 1000; b.v = 1000; x = b.v; System.out.println(x == b.v); b.v++; b.v--; Syst
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = b.v; b.v = 1000; put(b, x); System.out.println(x == b.v); b.v = 1000; b.v = 1000; x = b.v; System.out.println(x == b.v); b.v++; b.v--; System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue279_g11",
+        source: r###"// T b = new T(1000); Integer x = b.v; if (y == 1) b.v = 1000; else y = 3; System.out.println(x == b.v); if (y == 3) { b.v = 1000; System.out.println(x == b.v); }  static vo
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = b.v; if (y == 1) b.v = 1000; else y = 3; System.out.println(x == b.v); if (y == 3) { b.v = 1000; System.out.println(x == b.v); }
+ }
+}
+"###,
+        expected_output: "true\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue279_g12",
+        source: r###"// Integer m = null; Integer[] a = {1000, 3000, 2000}; for (Integer e : a) { if (m == null || e > m) m = e; } int k = 0; for (Integer e : a) { if (e == m) k++; } System.out.
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer m = null; Integer[] a = {1000, 3000, 2000}; for (Integer e : a) { if (m == null || e > m) m = e; } int k = 0; for (Integer e : a) { if (e == m) k++; } System.out.println(k);System.out.println(a[1] == m);
+ }
+}
+"###,
+        expected_output: "1\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g13",
+        source: r###"// Integer a = 1000; Integer x = a; { a = 1000; System.out.println(x == a); } System.out.println(x == a);  static void put(T b, Integer k) { b.v = k; }  static boolean own(T
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000; Integer x = a; { a = 1000; System.out.println(x == a); } System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "false\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue279_g30",
+        source: r###"// T b = new T(1000); Integer x = null; for (int i = 0; i < 2; i++) { x = b.v; if (i == 0) continue; x = 5; } System.out.println(x == b.v);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = null; for (int i = 0; i < 2; i++) { x = b.v; if (i == 0) continue; x = 5; } System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue279_g31",
+        source: r###"// T b = new T(1000); Integer x = null; o: for (;;) { for (;;) { x = b.v; if (f) break o; x = 5; } } System.out.println(x == b.v);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = null; o: for (;;) { for (;;) { x = b.v; if (f) break o; x = 5; } } System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_g32",
+        source: r###"// T b = new T(1000); Integer x = 1; do { if (y == 0) { x = b.v; break; } x = 7; } while (true); System.out.println(x == b.v); x = 1000; System.out.println(x == b.v);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = 1; do { if (y == 0) { x = b.v; break; } x = 7; } while (true); System.out.println(x == b.v); x = 1000; System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue279_g33",
+        source: r###"// T b = new T(1000); Integer x = 1; k: { x = b.v; if (f) break k; x = 7; } System.out.println(x == b.v);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000); Integer x = 1; k: { x = b.v; if (f) break k; x = 7; } System.out.println(x == b.v);
+ }
+}
+"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue279_g34",
+        source: r###"// Integer c = 1000, a = c; a += 1; a -= 1; System.out.println(c == a); int[] z = {1}; for (int v : z) { if (v == 1) { a = c; } } System.out.println(a == c);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer c = 1000, a = c; a += 1; a -= 1; System.out.println(c == a); int[] z = {1}; for (int v : z) { if (v == 1) { a = c; } } System.out.println(a == c);
+ }
+}
+"###,
+        expected_output: "false\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g16",
+        source: r###"// System.out.println(own(new T(300), 300));System.out.println(own(null, 300)); T r = new T(500); for (int v : new int[]{300, 300, 500, 700, 700}) put2(r, v); System.out.pri
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  System.out.println(own(new T(300), 300));System.out.println(own(null, 300)); T r = new T(500); for (int v : new int[]{300, 300, 500, 700, 700}) put2(r, v); System.out.println(size(r));
+ }
+}
+"###,
+        expected_output: "false\ntrue\n6\n",
+    },
+    PositiveCase {
+        name: "issue279_g17",
+        source: r###"// Integer a = 1000, b = 2000; for (int i = 0; i < 2; i++) { Integer q = a; a = b; b = q; } System.out.println(a == b); Integer c = a; a += 1; a -= 1; System.out.println(c =
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = 1000, b = 2000; for (int i = 0; i < 2; i++) { Integer q = a; a = b; b = q; } System.out.println(a == b); Integer c = a; a += 1; a -= 1; System.out.println(c == a);System.out.println(c.equals(a));
+ }
+}
+"###,
+        expected_output: "false\nfalse\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g18",
+        source: r###"// T b = new T(1000), c = b; Integer x = b.v; c.v = 1000; System.out.println(x == c.v);  static void put(T b, Integer k) { b.v = k; }  static boolean own(T t, Integer v) { i
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  T b = new T(1000), c = b; Integer x = b.v; c.v = 1000; System.out.println(x == c.v);
+ }
+}
+"###,
+        expected_output: "false\n",
+    },
+    PositiveCase {
+        name: "issue279_g19",
+        source: r###"// Integer a = null; a = 1000; Integer x = a; System.out.println(a == null); a = null; System.out.println(a == null);System.out.println(x == null);System.out.println(x == a)
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Integer a = null; a = 1000; Integer x = a; System.out.println(a == null); a = null; System.out.println(a == null);System.out.println(x == null);System.out.println(x == a);
+ }
+}
+"###,
+        expected_output: "false\ntrue\nfalse\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue279_g20",
+        source: r###"// Long a = 1000L; Long x = a; a = 1000L; System.out.println(x == a); Object o = x; System.out.println(o == x); o = 1000L; System.out.println(o == x); o = "a"; System.out.pr
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  Long a = 1000L; Long x = a; a = 1000L; System.out.println(x == a); Object o = x; System.out.println(o == x); o = 1000L; System.out.println(o == x); o = "a"; System.out.println(o == "a"); o = x; System.out.println(o == x);
+ }
+}
+"###,
+        expected_output: "false\ntrue\nfalse\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue279_g21",
+        source: r###"// do { Integer a = 1000; Integer x = a; if (f) { a = 1000; } System.out.println(x.equals(a)); } while (y > 0); Integer k = 7; Integer j = k; k = 7; System.out.println(j == 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ static void put(T b, Integer k) { b.v = k; }
+ static boolean own(T t, Integer v) { if (t == null) { return new T(v) != null; } else if (v == t.v) { return true; } return false; }
+ static void put2(T t, Integer v) { if (v == t.v) return; if (v < t.v) { if (t.l == null) t.l = new T(v); else put2(t.l, v); } else { if (t.r == null) t.r = new T(v); else put2(t.r, v); } }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  do { Integer a = 1000; Integer x = a; if (f) { a = 1000; } System.out.println(x.equals(a)); } while (y > 0); Integer k = 7; Integer j = k; k = 7; System.out.println(j == k);
+ }
+}
+"###,
+        expected_output: "true\ntrue\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -52842,6 +54207,325 @@ class Main {
         Boolean b = true;
         System.out.println(a == b);
     }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a00",
+        source: r###"// int a, b;  | IO.println(1);
+int a, b;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a01",
+        source: r###"// static Integer a, b;  | IO.println(1);
+static Integer a, b;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a04",
+        source: r###"// int a, b = 2;  | IO.println(1);
+int a, b = 2;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a07",
+        source: r###"// private int a, b;  | IO.println(1);
+private int a, b;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a11",
+        source: r###"// int[] a, b;  | IO.println(1);
+int[] a, b;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a12",
+        source: r###"// int a[], b;  | IO.println(1);
+int a[], b;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a14",
+        source: r###"// java.util.List<Integer> a, b;  | IO.println(1);
+java.util.List<Integer> a, b;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a16",
+        source: r###"// int a, b, c;  | IO.println(1);
+int a, b, c;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a20",
+        source: r###"// int a = 1; int b, c;  | IO.println(1);
+int a = 1; int b, c;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a21",
+        source: r###"// class K { } K a, b;  | IO.println(1);
+class K { } K a, b;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a28",
+        source: r###"// int a[] = {1}, b;  | IO.println(1);
+int a[] = {1}, b;
+void main() { IO.println(1); }
+
+"###,
+    },
+    NegativeCase {
+        name: "issue277_a40",
+        source: r###"//  int a, b; | IO.println(1);
+
+void main() { IO.println(1); }
+int a, b;
+"###,
+    },
+    NegativeCase {
+        name: "issue278_b00",
+        source: r###"// int x; System.out.println(f || (x = 3) > 0);System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; System.out.println(f || (x = 3) > 0);System.out.println(x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_b01",
+        source: r###"// int x; boolean b; b = f || (x = 3) > 0; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b; b = f || (x = 3) > 0; System.out.println(x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_b02",
+        source: r###"// int x; boolean b = f && (x = 3) > 0; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f && (x = 3) > 0; System.out.println(x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_b03",
+        source: r###"// int x; y += f ? 0 : (x = 2); System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; y += f ? 0 : (x = 2); System.out.println(x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_c00",
+        source: r###"// int x; h(1, f || (x = 3) > 0); System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; h(1, f || (x = 3) > 0); System.out.println(x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_c08",
+        source: r###"// int x; boolean b = (f || (x = 3) > 0) && x > 1; System.out.println(b);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = (f || (x = 3) > 0) && x > 1; System.out.println(b);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_c09",
+        source: r###"// int x; boolean b = (f && (x = 3) > 0) || x > 1; System.out.println(b);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = (f && (x = 3) > 0) || x > 1; System.out.println(b);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_c11",
+        source: r###"// int x; int[] a = new int[2]; a[f ? 0 : (x = 1)] = 1; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; int[] a = new int[2]; a[f ? 0 : (x = 1)] = 1; System.out.println(x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_c14",
+        source: r###"// int x; boolean b = f || (x = 3) > 0 ? true : false; System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; boolean b = f || (x = 3) > 0 ? true : false; System.out.println(x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_c16",
+        source: r###"// int x; Runnable r = () -> { int q; boolean b = t2() || (q = 1) > 0; System.out.println(q); }; r.run(); } static boolean t2() { return true; } static void zz() {
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; Runnable r = () -> { int q; boolean b = t2() || (q = 1) > 0; System.out.println(q); }; r.run(); } static boolean t2() { return true; } static void zz() {
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_c21",
+        source: r###"// int x; String s = "a" + (f || (x = 1) > 0); System.out.println(x);
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; String s = "a" + (f || (x = 1) > 0); System.out.println(x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_h07",
+        source: r###"// int x; String s = f ? "a" : (x = 1) + "b"; System.out.println(s + x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; String s = f ? "a" : (x = 1) + "b"; System.out.println(s + x);
+ }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue278_h09",
+        source: r###"// int x; for (int i = f || (x = 1) > 0 ? 0 : 1; i < 1; i++) System.out.println(x); 
+import java.util.*;
+class T { Integer v; static Integer s; T l, r; T(Integer v) { this.v = v; } }
+class Main {
+ static boolean f(T t, Integer v) { if (t == null) t = new T(v); return v == t.v; }
+ static T ins(T t, Integer v) { if (t == null) return new T(v); if (v == t.v) return t; if (v < t.v) t.l = ins(t.l, v); else t.r = ins(t.r, v); return t; }
+ static int size(T t) { return t == null ? 0 : 1 + size(t.l) + size(t.r); }
+ static boolean g(T t, Integer v) { T u = new T(v); return v == u.v; }
+ static int h(int a, boolean b) { return a; }
+
+ public static void main(String[] args) { boolean f = args.length == 0, t = !f; int y = 0;
+  int x; for (int i = f || (x = 1) > 0 ? 0 : 1; i < 1; i++) System.out.println(x);
+ }
 }
 "###,
     },

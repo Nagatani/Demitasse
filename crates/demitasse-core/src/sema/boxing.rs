@@ -130,6 +130,25 @@ enum Origin {
     New,
 }
 
+/// ラッパー型の変数の番号。`(スコープ, 名前, 番号)`
+pub(super) type BoxedGroups = Vec<(usize, String, u32)>;
+
+/// 変数 `b` の `b.v` か、static フィールド
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BoxedPlace {
+    Field { owner: u16, field_idx: u16 },
+    Global(u16),
+}
+
+impl BoxedPlace {
+    fn field(target: &TypedExpr, field_idx: u16) -> Option<Self> {
+        match target.kind {
+            TypedExprKind::LocalGet(owner) => Some(Self::Field { owner, field_idx }),
+            _ => None,
+        }
+    }
+}
+
 /// `Integer` や `Object`、型パラメータの値のように、ラッパー型のオブジェクトが入る型か
 fn may_hold_wrapper(ty: Type) -> bool {
     is_value_type(ty) || matches!(ty, Type::Any | Type::Object)
@@ -229,9 +248,140 @@ impl Analyzer {
         for arg in args {
             let ExprKind::Ident(name) = &arg.kind else { continue };
             if let Some(group) = self.lookup_var(name).and_then(|v| v.boxed_int_group) {
-                self.boxed_shared.insert(group);
+                self.share(group);
             }
         }
+    }
+
+    /// `group` の変数と、同じオブジェクトを指すかもしれない変数の値が、ほかの場所にも入った
+    fn share(&mut self, group: u32) {
+        if !self.capture_stack.is_empty() {
+            // ラムダ式の外の変数の番号は変えられない
+            self.boxed_shared.insert(group);
+            return;
+        }
+        let related = |a: &Self, g: u32| a.may_be_same_object(Some(g), Some(group));
+        for (i, name, old) in self.boxed_groups() {
+            if related(self, old) && !self.is_shared(old) {
+                let new = self.merged_group(old, old);
+                self.boxed_shared.insert(new);
+                self.set_boxed_group(i, &name, new);
+            }
+        }
+    }
+
+    /// ラッパー型の変数の、今の番号。`(スコープ, 名前, 番号)`
+    pub(super) fn boxed_groups(&self) -> BoxedGroups {
+        let vars = self.scopes.iter().enumerate().flat_map(|(i, s)| s.iter().map(move |(n, v)| (i, n, v)));
+        vars.filter_map(|(i, n, v)| Some((i, n.clone(), v.boxed_int_group?))).collect()
+    }
+
+    fn set_boxed_group(&mut self, scope: usize, name: &str, group: u32) {
+        if let Some(v) = self.scopes.get_mut(scope).and_then(|s| s.get_mut(name)) {
+            v.boxed_int_group = Some(group);
+        }
+    }
+
+    pub(super) fn restore_boxed_groups(&mut self, groups: &BoxedGroups) {
+        for (i, name, group) in groups {
+            self.set_boxed_group(*i, name, *group);
+        }
+    }
+
+    /// 2つの通り道が合わさったところ。変数の値は、今のものか `other` のもの
+    pub(super) fn join_boxed_groups(&mut self, other: &BoxedGroups) {
+        for (i, name, old) in other {
+            let now = self.scopes.get(*i).and_then(|s| s.get(name)).and_then(|v| v.boxed_int_group);
+            if let Some(now) = now.filter(|g| g != old) {
+                let new = self.merged_group(now, *old);
+                self.set_boxed_group(*i, name, new);
+            }
+        }
+    }
+
+    /// `a` か `b` のオブジェクトを指す変数の、新しい番号
+    fn merged_group(&mut self, a: u32, b: u32) -> u32 {
+        let new = self.alloc_boxed_group();
+        let mut sources = HashSet::from([a, b]);
+        for g in [a, b] {
+            sources.extend(self.boxed_aliases.get(&g).into_iter().flatten());
+            if self.is_shared(g) {
+                self.boxed_shared.insert(new);
+            }
+            if self.boxed_items.contains(&g) {
+                self.boxed_items.insert(new);
+            }
+        }
+        self.boxed_aliases.insert(new, sources);
+        new
+    }
+
+    /// 文として書いた `a = 1000;` の代入先に、新しい番号を付ける。前の値を入れた変数とは、別のオブジェクトになる
+    pub(super) fn replace_boxed_group(&mut self, name: &str, value: Option<&TypedExpr>) {
+        let new = self.alloc_boxed_group();
+        if let Some(value) = value {
+            self.note_boxed_alias(new, value);
+        }
+        if let Some(v) = self.lookup_var_mut(name) {
+            v.boxed_int_group = Some(new);
+        }
+    }
+
+    /// `b.v = 1000;` のように、文として代入したところを調べる
+    pub(super) fn note_replaced(&mut self, stmt: &Expr, done: &TypedExpr) {
+        if self.replace_disabled > 0 {
+            return;
+        }
+        // `a = …` は、代入のところで番号を変えている
+        if let ExprKind::Update { name, .. } | ExprKind::Assign { name, .. } = &stmt.kind {
+            let is_plain = matches!(stmt.kind, ExprKind::Assign { op: AssignOp::Assign, .. });
+            if !is_plain && self.lookup_var(name).is_some_and(|v| v.boxed_int_group.is_some()) {
+                self.replace_boxed_group(name, None);
+            }
+        }
+        let is_new = |a: &Self, e: &TypedExpr| {
+            is_value_type(e.ty) && (!a.is_boxed_value(e) || matches!(a.boxed_int_group_of(e), Some(None)))
+        };
+        let place = match &done.kind {
+            TypedExprKind::SetField { target, field_idx, value } if is_new(self, value) => BoxedPlace::field(target, *field_idx),
+            TypedExprKind::GlobalSet { slot, value } if is_new(self, value) => Some(BoxedPlace::Global(*slot)),
+            TypedExprKind::CompoundAssign { place: TypedPlace::Field { target, field_idx }, .. } => BoxedPlace::field(target, *field_idx),
+            TypedExprKind::CompoundAssign { place: TypedPlace::Global(slot), .. } => Some(BoxedPlace::Global(*slot)),
+            _ => None,
+        };
+        if let Some(place) = place {
+            let stamp = self.next_boxed_group;
+            self.new_places.push((place, stamp));
+        }
+    }
+
+    /// 代入やメソッドの呼び出しのあとは、`new_places` のところに、前からあったオブジェクトが入っているかもしれない
+    pub(super) fn forget_new_places(&mut self, done: &TypedExpr) {
+        let may_write = matches!(
+            done.kind,
+            TypedExprKind::Assign { .. }
+                | TypedExprKind::Update { .. }
+                | TypedExprKind::CompoundAssign { .. }
+                | TypedExprKind::SetField { .. }
+                | TypedExprKind::GlobalSet { .. }
+                | TypedExprKind::CallUser { .. }
+                | TypedExprKind::CallVirtual { .. }
+                | TypedExprKind::CallClosure { .. }
+                | TypedExprKind::NewObject { .. }
+        );
+        if may_write {
+            self.new_places.clear();
+        }
+    }
+
+    /// `place` の値は、変数 `group` に値を入れたあとで作ったものか
+    fn is_newer_place(&self, place: &TypedExpr, group: u32) -> bool {
+        let place = match &place.kind {
+            TypedExprKind::GetField { target, field_idx } => BoxedPlace::field(target, *field_idx),
+            TypedExprKind::GlobalGet(slot) => Some(BoxedPlace::Global(*slot)),
+            _ => None,
+        };
+        place.is_some_and(|p| self.new_places.iter().any(|(q, stamp)| *q == p && group < *stamp))
     }
 
     /// 拡張 for 文の変数には、いつも要素が入っている
@@ -276,7 +426,8 @@ impl Analyzer {
                     || (is_item(x) && self.is_shared(y))
                     || (is_item(y) && self.is_shared(x))
             }
-            (Origin::Var(x), Origin::Place) | (Origin::Place, Origin::Var(x)) => self.is_shared(x),
+            (Origin::Var(x), Origin::Place) => self.is_shared(x) && !self.is_newer_place(right.0, x),
+            (Origin::Place, Origin::Var(x)) => self.is_shared(x) && !self.is_newer_place(left.0, x),
             (Origin::Place, Origin::Place) => may_read_same_place(left.0, right.0),
         };
         let line = span.line;

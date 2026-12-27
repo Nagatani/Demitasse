@@ -348,6 +348,7 @@ impl Parser {
                         } else {
                             // Top-level field in Compact Source File
                             let span = decl_start.merge(name_span);
+                            self.check_first_global(name_span);
                             self.parse_field_rest(ty, name, span, is_static, is_final, &mut globals);
                         }
                     } else {
@@ -959,6 +960,17 @@ impl Parser {
             };
             self.error(message, self.current_span());
         }
+    }
+
+    /// トップレベルの変数の宣言を、JDK 25 の javac で読めるか。
+    /// javac は、最初の名前のすぐ後ろが `,` か `[` だと、変数の宣言とみなさない（`int a = 1, b;` は読める）
+    fn check_first_global(&mut self, name_span: Span) {
+        let message = match self.peek_kind() {
+            TokenKind::Comma => "クラスの外では、初期値のない変数をまとめて宣言できません（変数を1つずつ宣言するか、初期値を付けてください）",
+            TokenKind::LBracket => "クラスの外では、変数名の後ろに [] を書けません（int[] a のように、型の後ろに書いてください）",
+            _ => return,
+        };
+        self.error(message, name_span);
     }
 
     /// コンパクトコンストラクタの本体（今の位置から）で、フィールドに代入していないか
