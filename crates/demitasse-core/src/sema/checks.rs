@@ -18,6 +18,11 @@ pub(super) fn int_width(ty: &TypeRef) -> u8 {
     }
 }
 
+/// `Number` と書いた型か（`Type` では `Object` と同じになる）
+pub(super) fn is_number_type(ty: &TypeRef) -> bool {
+    ty.dims == 0 && matches!(&ty.base, TypeAnn::Named(n) if n == "Number")
+}
+
 fn narrowing_message(from: Type, from_width: u8, to: &str) -> String {
     let from = match (from, from_width) {
         (Type::Char, _) => "char",
@@ -1021,7 +1026,7 @@ impl Analyzer {
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
             v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
-            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) {
+            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_number_type(ty) {
                 v.written = Some(self.written_types.len() as u32);
                 self.written_types.push(ty.clone());
             }

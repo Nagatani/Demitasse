@@ -51,7 +51,7 @@ fn substitute(ty: &TypeAnn, params: &[(String, Option<String>)], args: &[TypeAnn
 
 impl Analyzer {
     /// 変数やフィールドの、宣言に書かれた型
-    fn written_type(&self, expr: &Expr) -> Option<TypeRef> {
+    pub(super) fn written_type(&self, expr: &Expr) -> Option<TypeRef> {
         match &expr.kind {
             ExprKind::Ident(name) => match self.lookup_var(name) {
                 Some(_) => {

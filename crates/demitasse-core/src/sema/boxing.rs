@@ -300,6 +300,62 @@ impl Analyzer {
         }
     }
 
+    /// `Long` と `Integer` のように、違うラッパー型の値を `==` で比べていないか。
+    /// 片方が `int` などの基本型なら、もう片方も基本型にして比べるので、誤りではない
+    pub(super) fn check_wrapper_kinds(&mut self, left: (&TypedExpr, &Expr), right: (&TypedExpr, &Expr), span: Span) {
+        if !self.is_wrapper_value(left.0, left.1) || !self.is_wrapper_value(right.0, right.1) {
+            return;
+        }
+        // `List<Short>` の要素なども `Type::Int` になるので、`Integer` と言い切れるのは変数と `Integer.valueOf` だけ
+        let kind = |(value, source): (&TypedExpr, &Expr)| {
+            let is_integer = match &source.kind {
+                ExprKind::Ident(name) => self.lookup_var(name).is_some_and(|v| v.int_width == 32),
+                _ => matches!(&value.kind, TypedExprKind::CallNative { name, .. } if name == "Integer::valueOf"),
+            };
+            self.narrow_wrapper(value, source).or(is_integer.then_some("Integer"))
+        };
+        let (a, b) = (kind(left), kind(right));
+        let is_same = match (a, b) {
+            _ if left.0.ty != right.0.ty => false,
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        };
+        if !is_same {
+            let shown = |kind: Option<&str>, ty: Type| match kind {
+                Some(name) => name.to_string(),
+                None => ElemType::from_type(ty).map_or_else(String::new, |e| e.boxed_display_name()),
+            };
+            let (a, b) = (shown(a, left.0.ty), shown(b, right.0.ty));
+            self.error(format!("{a} 型と {b} 型は == や != で比較できません（値を比べるには、longValue() などで基本型にしてください）"), span);
+        }
+    }
+
+    /// `Object o` や `Number n` と、`Integer` などのラッパー型の値の `==`。当てはまらなければ `None`。
+    /// 同じオブジェクトかもしれないので、値で比べる。`o == 1` のように基本型と比べるのは、JDK でもエラーになる
+    pub(super) fn object_comparison(
+        &self,
+        op: BinaryOp,
+        left: (&TypedExpr, &Expr),
+        right: (&TypedExpr, &Expr),
+        line: u32,
+    ) -> Option<TypedExpr> {
+        let (object, (value, source)) = if left.0.ty == Type::Object { (left, right) } else { (right, left) };
+        if object.0.ty != Type::Object || !self.is_wrapper_value(value, source) {
+            return None;
+        }
+        let is_number = || self.written_type(object.1).is_some_and(|t| checks::is_number_type(&t));
+        if matches!(value.ty, Type::Char | Type::Boolean) && is_number() {
+            return None;
+        }
+        let args = vec![left.0.clone(), right.0.clone()];
+        let call = TypedExprKind::CallNative { name: "Objects::equals".to_string(), args };
+        let call = TypedExpr { kind: call, ty: Type::Boolean, line };
+        Some(match op {
+            BinaryOp::Ne => TypedExpr { kind: TypedExprKind::Unary { op: UnaryOp::Not, operand: Box::new(call) }, ty: Type::Boolean, line },
+            _ => call,
+        })
+    }
+
     /// `int` として使う値。`null` なら `NullPointerException` にする
     pub(super) fn unbox(&self, expr: TypedExpr) -> TypedExpr {
         if !self.is_boxed_value(&expr) {

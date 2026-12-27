@@ -33215,6 +33215,207 @@ class Main {
 "###,
         expected_output: "5\n11\n",
     },
+    PositiveCase {
+        name: "issue267_wrapper_and_primitive",
+        source: r###"// v3
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(l == pi && i == p && d == pi && c == 97 && s == 1);
+        System.out.println(l.equals(i) + " " + (l.intValue() == i) + " " + (l == i.longValue()) + " " + (l == i + 0));
+        System.out.println(li.get(0) == p);
+        System.out.println(oi.getAsInt() == l);
+        System.out.println((true ? i : l) == l);
+        System.out.println(li.get(0) == ll.get(0) + 0L);
+    }
+}
+"###,
+        expected_output: "true\nfalse true true true\ntrue\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue268_object_and_wrapper",
+        source: r###"// v1
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        Object a = i;
+        System.out.println(a == i);
+        System.out.println(a != i);
+        System.out.println(i == a);
+        System.out.println(a == l);
+        System.out.println(n == i);
+        System.out.println(n == d);
+        a = null;
+        Integer z = null;
+        System.out.println(a == i);
+        System.out.println(a == z);
+        Object t = true;
+        Boolean bt = true;
+        System.out.println(t == bt);
+        Object oc = c;
+        System.out.println(oc == c);
+        System.out.println(i.byteValue() + d.shortValue() + n.byteValue());
+        System.out.println(c.charValue() + "" + bt.booleanValue());
+        System.out.println(Integer.valueOf(300).byteValue() + " " + Double.valueOf(70000.5).shortValue());
+        char k = c.charValue();
+        System.out.println((char) (k + 1));
+    }
+}
+"###,
+        expected_output: "true\nfalse\ntrue\nfalse\ntrue\nfalse\nfalse\ntrue\ntrue\ntrue\n3\natrue\n44 4464\nb\n",
+    },
+    PositiveCase {
+        name: "issue268_object_elements",
+        source: r###"// v2
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        Object[] a = {1, "a", 2.5, true, null};
+        int k = 0;
+        for (Object x : a) { if (x == i) k++;
+        if (x == "a") k += 10;
+        if (x != (Integer) 1) k++;
+        } System.out.println(k);
+        List<Object> lo = new ArrayList<>(List.of(1, 2L, "s"));
+        System.out.println(lo.get(0) == i);
+        System.out.println(lo.get(1) == l);
+    }
+}
+"###,
+        expected_output: "15\ntrue\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue269_wrapper_values",
+        source: r###"// v4
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(c.charValue());
+        System.out.println(((Boolean) true).booleanValue());
+        i = 300;
+        System.out.println(i.byteValue() + " " + i.shortValue());
+        Long big = 4294967297L;
+        System.out.println(big.shortValue());
+        Double real = -3.7;
+        System.out.println(real.byteValue());
+        Number num = 200;
+        System.out.println(num.byteValue());
+        byte small = i.byteValue();
+        short mid = i.shortValue();
+        System.out.println(small + mid);
+        Character none = null;
+        try { none.charValue();
+        } catch (NullPointerException ex) { System.out.println("NPE");
+        }
+    }
+}
+"###,
+        expected_output: "a\ntrue\n44 300\n1\n-3\n-56\n344\nNPE\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -49788,6 +49989,746 @@ class Main {
     public static void main(String[] args) {
         IntUnaryOperator i=x->x+1;
         System.out.println(i.compose(3).applyAsInt(1));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_long_integer",
+        source: r###"// l == i
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(l == i);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_integer_long_ne",
+        source: r###"// i != l
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(i != l);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_character_integer",
+        source: r###"// c == i
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(c == i);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_short_integer",
+        source: r###"// s == i
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(s == i);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_byte_short",
+        source: r###"// y == s
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(y == s);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_float_double",
+        source: r###"// f == d
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(f == d);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_list_elements",
+        source: r###"// li.get(0) == ll.get(0)
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(li.get(0) == ll.get(0));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_array_elements",
+        source: r###"// ai[0] == al[0]
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(ai[0] == al[0]);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_field",
+        source: r###"// q.fi == l
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(q.fi == l);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_method",
+        source: r###"// mi() == l
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(mi() == l);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_value_of",
+        source: r###"// Integer.valueOf(1) == Long.valueOf(1)
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(Integer.valueOf(1) == Long.valueOf(1));
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_supplier",
+        source: r###"// su.get() == l
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(su.get() == l);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_generic_class",
+        source: r###"// b.get() == l
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(b.get() == l);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue267_cast",
+        source: r###"// (Integer) o == l
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println((Integer) o == l);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue268_object_int",
+        source: r###"// o != 1
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(o != 1);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue268_object_char",
+        source: r###"// o == 'a'
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(o == 'a');
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue268_number_character",
+        source: r###"// n == c
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(n == c);
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue269_char_value_of_char",
+        source: r###"// pc.charValue()
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(pc.charValue());
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue269_byte_value_of_character",
+        source: r###"// c.byteValue()
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(c.byteValue());
+    }
+}
+"###,
+    },
+    NegativeCase {
+        name: "issue269_char_value_of_boolean",
+        source: r###"// ((Boolean) true).charValue()
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Main {
+  static Long fl = 1L; Integer fi = 1; static Integer mi() { return 1; } static long pl() { return 1; } static <T> T id(T t) { return t; }
+  static class Box<T> { T v; Box(T v) { this.v = v; } T get() { return v; } }
+    public static void main(String[] args) {
+        Long l = 1L;
+        Integer i = 1;
+        Double d = 1.0;
+        Character c = 'a';
+        Short s = 1;
+        Byte y = 1;
+        Float f = 1f;
+        Object o = 1;
+        Number n = 1;
+        int pi = 1;
+        long p = 1;
+        char pc = 'a';
+        List<Integer> li = new ArrayList<>(List.of(1, 1));
+        List<Long> ll = new ArrayList<>(List.of(1L));
+        Map<String, Double> m = new HashMap<>(Map.of("a", 1.0));
+        Integer[] ai = {1};
+        Long[] al = {1L};
+        Supplier<Integer> su = () -> 1;
+        Box<Integer> b = new Box<>(1);
+        Main q = new Main();
+        OptionalInt oi = OptionalInt.of(1);
+        Optional<Integer> op = Optional.of(1);
+        System.out.println(((Boolean) true).charValue());
     }
 }
 "###,
