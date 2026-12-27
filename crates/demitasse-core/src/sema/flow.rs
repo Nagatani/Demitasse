@@ -801,15 +801,62 @@ impl Analyzer {
         }
     }
 
-    /// static ブロックを解析する
-    pub(super) fn analyze_static_blocks(&mut self, cid: u16, blocks: &[Vec<Stmt>], body: &mut Vec<TypedStmt>) {
+    /// 初期化ブロックを解析する
+    pub(super) fn analyze_init_block(&mut self, cid: u16, fields: &[FieldDecl], block: &InitBlock, is_static: bool) -> Vec<TypedStmt> {
+        self.later_fields = declared::LaterFields::from(cid, fields, block.fields_before, is_static);
+        self.push_scope();
+        let body = self.analyze_stmts(&block.body);
+        self.pop_scope();
+        self.later_fields = Default::default();
+        body
+    }
+
+    /// クラスの static フィールドと static ブロックを、書いた順に解析する。
+    /// `inits` は、先に初期化する定数を除いた、初期値のあるフィールド
+    pub(super) fn analyze_static_inits(&mut self, cid: u16, cls: &ClassDecl, inits: &[StaticInit]) -> Vec<TypedStmt> {
+        self.current_class = Some(cid);
+        self.current_nest_host = Some(self.classes[cid as usize].nest_host.clone());
         self.static_init_class = Some(cid);
-        for block in blocks {
-            self.push_scope();
-            body.extend(self.analyze_stmts(block));
-            self.pop_scope();
+        self.in_static_method = true;
+        let mut body = Vec::new();
+        for step in cls.initializers(true) {
+            match step {
+                Initializer::Field(i, f) => {
+                    if let Some(init) = inits.iter().find(|s| s.name == f.name) {
+                        self.later_fields = declared::LaterFields::from(cid, &cls.fields, i, true);
+                        body.push(self.analyze_static_field(init));
+                    }
+                }
+                Initializer::Block(block) => body.extend(self.analyze_init_block(cid, &cls.fields, block, true)),
+            }
         }
+        self.in_static_method = false;
         self.static_init_class = None;
+        self.current_class = None;
+        self.current_nest_host = None;
+        body
+    }
+
+    /// static フィールドの初期値を代入する文。`later_fields` は、使った後で空にする
+    pub(super) fn analyze_static_field(&mut self, field: &StaticInit) -> TypedStmt {
+        let StaticInit { slot, ty, ref init, span, ref name, .. } = *field;
+        let value = if let Some(expr) = init {
+            self.literal_kind = self.global_arrays.get(&slot).copied();
+            let te = self.analyze_expr_with_expected(expr, Some(ty));
+            self.later_fields = Default::default();
+            if !ty.is_array() {
+                let width = self.global_widths.get(&slot).copied().unwrap_or(0);
+                self.check_narrowing(&te, width, expr.span);
+            }
+            self.coerce_declared(te, ty, self.boxed_globals.contains(&slot), expr.span, &format!("変数 '{name}'"))
+        } else if self.boxed_globals.contains(&slot) {
+            // `static Integer count;` の初期値は、0 ではなく null
+            TypedExpr { kind: TypedExprKind::NullLit, ty, line: span.line }
+        } else {
+            default_typed_expr(ty, span.line)
+        };
+        let kind = TypedExprKind::GlobalSet { slot, value: Box::new(value) };
+        TypedStmt { kind: TypedStmtKind::ExprStmt(TypedExpr { kind, ty, line: span.line }), line: span.line }
     }
 
     pub(super) fn hide_vars(&mut self, names: &[String]) -> Vec<(String, LocalVar)> {

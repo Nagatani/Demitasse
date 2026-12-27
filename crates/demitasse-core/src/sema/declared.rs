@@ -29,10 +29,16 @@ pub(super) struct LaterFields {
 }
 
 impl LaterFields {
-    /// フィールド `current` の初期化子から、名前だけでは読めないフィールド。自分自身も含む
-    pub(super) fn new(class: Option<u16>, fields: &[FieldDecl], current: &str, is_static: bool) -> Self {
+    /// `fields` の `from` 番目以降にあるフィールド。その前に書いた初期化子や初期化ブロックからは、名前だけでは読めない
+    pub(super) fn from(class: u16, fields: &[FieldDecl], from: usize, is_static: bool) -> Self {
+        let rest = fields.iter().skip(from).filter(|f| f.is_static == is_static && !f.is_hidden());
+        Self { class: Some(class), names: rest.map(|f| f.name.clone()).collect() }
+    }
+
+    /// トップレベルのフィールド `current` の初期化子から、名前だけでは読めないフィールド。自分自身も含む
+    pub(super) fn of_global(fields: &[FieldDecl], current: &str, is_static: bool) -> Self {
         let rest = fields.iter().skip_while(|f| f.name != current).filter(|f| f.is_static == is_static);
-        Self { class, names: rest.map(|f| f.name.clone()).collect() }
+        Self { class: None, names: rest.map(|f| f.name.clone()).collect() }
     }
 }
 

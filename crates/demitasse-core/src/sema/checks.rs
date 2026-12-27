@@ -581,15 +581,29 @@ impl Analyzer {
         }
     }
 
-    /// コンストラクタの中で、まだ値を代入していない final フィールドを読んでいないか
+    /// コンストラクタや初期化子の中で、まだ値を代入していない final フィールドを読んでいないか
     pub(super) fn check_blank_read(&mut self, name: &str, span: Span) {
-        if self.ctor_of.is_none() || self.current_class != self.ctor_of {
-            return;
-        }
-        let key = format!("{BLANK_FIELD}{name}");
-        if self.scopes.iter().rev().find_map(|s| s.get(&key)).is_some_and(|v| !v.initialized) {
+        if self.is_blank_instance(name) || self.is_blank_static(name) {
             self.error(format!("final フィールド '{name}' は、まだ値が代入されていない可能性があります"), span);
         }
+    }
+
+    fn is_blank_instance(&self, name: &str) -> bool {
+        if self.ctor_of.is_none() || self.current_class != self.ctor_of {
+            return false;
+        }
+        let key = format!("{BLANK_FIELD}{name}");
+        // ラムダ式の中からも、式を書いた場所で代入済みのフィールドだけを読める
+        let outer = self.capture_stack.iter().rev().take_while(|f| !f.is_class).map(|f| &f.scopes);
+        let mut scopes = std::iter::once(&self.scopes).chain(outer).flat_map(|s| s.iter().rev());
+        scopes.find_map(|s| s.get(&key)).is_some_and(|v| !v.initialized)
+    }
+
+    fn is_blank_static(&self, name: &str) -> bool {
+        let Some(cid) = self.static_init_class.filter(|_| self.current_class == self.static_init_class) else { return false };
+        !self.capture_stack.iter().any(|f| f.is_class)
+            && (self.classes[cid as usize].static_fields.get(name))
+                .is_some_and(|g| matches!(self.blank_statics.get(&g.slot), Some((_, false))))
     }
 
     /// `this(...)` から始まるコンストラクタでは、final フィールドはすべて代入済みになる

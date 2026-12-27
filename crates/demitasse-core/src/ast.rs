@@ -3,7 +3,7 @@ use crate::span::Span;
 #[derive(Debug, Clone)]
 pub struct Program {
     pub globals: Vec<FieldDecl>,
-    pub static_inits: Vec<Vec<Stmt>>,
+    pub static_inits: Vec<InitBlock>,
     pub methods: Vec<MethodDecl>,
     pub classes: Vec<ClassDecl>,
     pub public_top_level_types: Vec<(String, Span)>,
@@ -48,13 +48,47 @@ pub struct ClassDecl {
     pub fields: Vec<FieldDecl>,
     pub constructors: Vec<ConstructorDecl>,
     pub methods: Vec<MethodDecl>,
-    pub static_inits: Vec<Vec<Stmt>>,
-    pub instance_inits: Vec<Vec<Stmt>>,
+    pub static_inits: Vec<InitBlock>,
+    pub instance_inits: Vec<InitBlock>,
     pub private_fields: Vec<String>,
     pub enclosing_class: Option<String>,
     /// 匿名クラスを囲むクラスとメソッドの型パラメータ
     pub outer_type_params: Vec<(String, Option<String>)>,
     pub span: Span,
+}
+
+/// `static { … }` か `{ … }`
+#[derive(Debug, Clone)]
+pub struct InitBlock {
+    pub body: Vec<Stmt>,
+    /// このブロックより前に宣言したフィールドの数
+    pub fields_before: usize,
+}
+
+/// クラスやオブジェクトを初期化するときに、順に実行するもの
+pub enum Initializer<'a> {
+    /// `fields` での番号と、その宣言
+    Field(usize, &'a FieldDecl),
+    Block(&'a InitBlock),
+}
+
+impl ClassDecl {
+    /// フィールドと初期化ブロックを、書いた順に並べる（JLS 12.4.2、12.5）
+    pub fn initializers(&self, is_static: bool) -> Vec<Initializer<'_>> {
+        let blocks = if is_static { &self.static_inits } else { &self.instance_inits };
+        let own = || self.fields.iter().enumerate().filter(move |(_, f)| f.is_static == is_static);
+        // `__backing` のように、書かれていないフィールドは、ほかのどれよりも先に用意する
+        let mut order: Vec<_> = own().filter(|(_, f)| f.is_hidden()).map(|(i, f)| Initializer::Field(i, f)).collect();
+        let mut rest = blocks.iter().peekable();
+        for (i, f) in own().filter(|(_, f)| !f.is_hidden()) {
+            while let Some(block) = rest.next_if(|b| b.fields_before <= i) {
+                order.push(Initializer::Block(block));
+            }
+            order.push(Initializer::Field(i, f));
+        }
+        order.extend(rest.map(Initializer::Block));
+        order
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +99,13 @@ pub struct FieldDecl {
     pub name: String,
     pub init: Option<Expr>,
     pub span: Span,
+}
+
+impl FieldDecl {
+    /// 元のコードに書かれていないフィールドか
+    pub fn is_hidden(&self) -> bool {
+        self.name.starts_with("__")
+    }
 }
 
 #[derive(Debug, Clone)]

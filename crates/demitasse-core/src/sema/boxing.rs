@@ -653,6 +653,45 @@ impl Analyzer {
         }
     }
 
+    /// `optional.get()` や `Collections.max(list)` のように、`Integer` などを返す標準ライブラリの呼び出しか。
+    /// `int` を返す `list.size()` などと区別して、オーバーロードを選ぶときに使う
+    pub(super) fn is_wrapper_result(&self, expr: &TypedExpr, source: &Expr) -> bool {
+        if !is_value_type(expr.ty) {
+            return false;
+        }
+        // どちらかが `int` なら、全体も `int` になる
+        if let (
+            TypedExprKind::Ternary { then_expr, else_expr, .. },
+            ExprKind::Ternary { then_expr: then_source, else_expr: else_source, .. },
+        ) = (&expr.kind, &source.kind)
+        {
+            return self.is_wrapper_result(then_expr, then_source) && self.is_wrapper_result(else_expr, else_source);
+        }
+        // `Integer` の変数の `q++`
+        if let TypedExprKind::Update { slot, .. } = expr.kind {
+            return self.is_boxed_var_expr(&TypedExpr { kind: TypedExprKind::LocalGet(slot), ty: expr.ty, line: expr.line });
+        }
+        let ExprKind::MethodCall { name, args, .. } = &source.kind else { return false };
+        let typed = match &expr.kind {
+            // `counting()` は、数えた結果を `long` に変換する式になる
+            TypedExprKind::ConvertNum { .. } => return name == "collect",
+            TypedExprKind::CallClosure { .. } => return matches!(name.as_str(), "get" | "call" | "apply"),
+            TypedExprKind::CallBuiltin { args, .. } | TypedExprKind::CallNative { args, .. } => args,
+            _ => return false,
+        };
+        let holds = |ty: Type| match ty {
+            Type::List(e) | Type::Collection(e) | Type::Set(e) | Type::Optional(e) => e.to_type() == expr.ty,
+            _ => holds_elements(ty) && expr.ty != Type::Boolean,
+        };
+        match name.as_str() {
+            "requireNonNull" | "requireNonNullElse" | "collect" => true,
+            "reduce" => args.len() > 1 && !typed.first().is_some_and(is_primitive_stream),
+            // `set.remove(x)` は `boolean` を返す
+            "remove" if typed.first().is_some_and(|a| matches!(a.ty, Type::Set(_))) => false,
+            _ => returns_element(name) && typed.first().is_some_and(|a| holds(a.ty)),
+        }
+    }
+
     /// `Integer`・`Short`・`Byte` のどれか。`List<Short>` の要素なども `Type::Int` になるので、
     /// `Integer` と言い切れるのは変数と `Integer.valueOf` だけ
     fn wrapper_kind(&self, value: &TypedExpr, source: &Expr) -> Option<&'static str> {

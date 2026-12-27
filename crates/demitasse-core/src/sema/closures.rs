@@ -251,7 +251,7 @@ impl Analyzer {
                 spans.insert(0, span);
             }
             let types: Vec<Type> = typed.iter().map(|a| a.ty).collect();
-            let Some(ctor) = self.resolve_ctor_overload(&ctors, &types, &self.boxed_args(&typed)) else {
+            let Some(ctor) = self.resolve_ctor_overload(&ctors, &types, &self.boxed_args(&typed, args)) else {
                 self.error(format!("引数に一致するコンストラクタ '{}' が見つかりません", base_name), span);
                 return error_typed_expr(line);
             };
@@ -638,12 +638,14 @@ impl Analyzer {
         }
     }
 
+    /// 解析している匿名クラスを囲むクラス（内側から順に）
+    pub(super) fn anon_outer_classes(&self) -> impl Iterator<Item = u16> + '_ {
+        self.anon_stack.iter().rev().filter_map(|f| f.outer.current_class)
+    }
+
     /// 修飾なしで呼べる static メソッドを持つ、外側のクラス
     pub(super) fn enclosing_static_owner(&self, name: &str) -> Option<u16> {
-        let has = |cid: &u16| self.classes[*cid as usize].static_methods.contains_key(name);
-        let anon_outer = self.anon_stack.iter().rev().filter_map(|f| f.outer.current_class);
-        let host = self.current_nest_host.as_ref().and_then(|h| self.class_name_to_id.get(h)).copied();
-        self.current_class.into_iter().chain(anon_outer).chain(host).find(has)
+        self.lexical_classes().into_iter().find(|&c| self.find_static_methods(c, name).is_some())
     }
 
     /// 標準の関数型インターフェースを実装したクラスなら、その型と実装メソッドのキー

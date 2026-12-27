@@ -555,6 +555,23 @@ struct LocalVar {
     is_read_only: bool,
 }
 
+/// static フィールドか、トップレベルのフィールドの初期値
+#[derive(Clone)]
+struct StaticInit {
+    slot: u16,
+    ty: Type,
+    init: Option<Expr>,
+    span: Span,
+    name: String,
+    is_static: bool,
+}
+
+impl StaticInit {
+    fn new(slot: u16, ty: Type, f: &FieldDecl) -> Self {
+        Self { slot, ty, init: f.init.clone(), span: f.span, name: f.name.clone(), is_static: f.is_static }
+    }
+}
+
 struct CaptureFrame {
     /// 匿名クラスを置き換えたラムダ式の外側
     is_class: bool,
@@ -641,6 +658,8 @@ pub struct Analyzer {
     is_boxing_ambiguous: std::cell::Cell<bool>,
     current_class: Option<u16>,
     current_nest_host: Option<String>,
+    /// `current_class` を使わずに解析している、`main` などの static メソッドが書かれているクラスの名前
+    method_owner: Option<String>,
     loop_break_inits: Vec<Vec<Vec<HashMap<String, bool>>>>,
     scopes: Vec<HashMap<String, LocalVar>>,
     next_slot: u16,
@@ -799,6 +818,7 @@ impl Analyzer {
             is_boxing_ambiguous: std::cell::Cell::new(false),
             current_class: None,
             current_nest_host: None,
+            method_owner: None,
             loop_break_inits: Vec::new(),
             scopes: Vec::new(),
             next_slot: 0,
@@ -1205,12 +1225,11 @@ impl Analyzer {
         }
 
         // Register top-level global variables (Compact Source Files)
-        let mut global_init_list: Vec<(u16, Type, Option<Expr>, Span, String, bool)> = Vec::new();
+        let mut global_init_list: Vec<StaticInit> = Vec::new();
         let mut global_owner_class: Vec<Option<u16>> = Vec::new();
         let mut constant_inits = Vec::new();
         let mut constant_owners: HashMap<u16, u16> = HashMap::new();
-        let mut class_static_inits: Vec<Vec<(u16, Type, Option<Expr>, Span, String)>> =
-            vec![Vec::new(); program.classes.len()];
+        let mut class_static_inits: Vec<Vec<StaticInit>> = vec![Vec::new(); program.classes.len()];
         for (n, g) in program.globals.iter().enumerate() {
             if program.globals[..n].iter().any(|o| o.name == g.name) {
                 self.error(format!("フィールド '{}' が重複して宣言されています", g.name), g.span);
@@ -1241,7 +1260,7 @@ impl Analyzer {
                     narrow_bits: narrow_bits_of(&g.ty),
                 },
             );
-            global_init_list.push((slot, gty, g.init.clone(), g.span, g.name.clone(), g.is_static));
+            global_init_list.push(StaticInit::new(slot, gty, g));
         }
 
         // 2. Build class fields (inheriting parent fields first), constructors, and method vtables
@@ -1342,14 +1361,12 @@ impl Analyzer {
                         // 定数を読むだけでは、クラスの static 初期化は動かない（JLS 12.4.1）
                         constant_names.push(f.name.clone());
                         global_owner_class.push(None);
-                        constant_inits.push((slot, fty, f.init.clone(), f.span, f.name.clone(), true));
+                        constant_inits.push(StaticInit::new(slot, fty, f));
                         constant_owners.insert(slot, i as u16);
-                    } else if cls.is_enum {
-                        global_owner_class.push(None);
-                        global_init_list.push((slot, fty, f.init.clone(), f.span, f.name.clone(), true));
                     } else {
-                        global_owner_class.push(Some(i as u16));
-                        class_static_inits[i].push((slot, fty, f.init.clone(), f.span, f.name.clone()));
+                        global_owner_class.push(Some(i as u16).filter(|_| !cls.is_enum));
+                        // 初期化子のないフィールドは、初めから 0 や null になっている
+                        class_static_inits[i].extend(f.init.is_some().then(|| StaticInit::new(slot, fty, f)));
                     }
                 } else {
                     if let Some(declared) = self.declared_name(f.span) {
@@ -1709,11 +1726,14 @@ impl Analyzer {
                     .map(|&cid| self.classes[cid as usize].nest_host.clone())
                     .unwrap_or(enc)
             });
+            self.method_owner = method.enclosing_class.clone();
             self.push_type_params(&method.type_params);
             let tf = self.analyze_method(method, sig);
             self.pop_type_params();
             typed_functions.push(tf);
         }
+
+        self.method_owner = None;
 
         // 4. Analyze class constructors and instance/static methods
         for (i, cls) in program.classes.iter().enumerate() {
@@ -1760,15 +1780,11 @@ impl Analyzer {
         self.check_ctor_cycles();
 
         // 5. Build <clinit> function if any global/static fields or static initializer blocks exist
-        // クラスを書かない形式でも、static フィールドを先に初期化する
-        global_init_list.sort_by_key(|&(.., is_static)| !is_static);
-        global_init_list.splice(0..0, constant_inits);
-        let enum_owners: HashMap<u16, u16> = (0u16..)
-            .zip(&program.classes)
-            .filter(|(_, c)| c.is_enum)
-            .flat_map(|(i, _)| self.classes[i as usize].static_fields.values().map(move |g| (g.slot, i)))
-            .collect();
-        let init_function = if !global_init_list.is_empty() || !program.static_inits.is_empty() {
+        // 定数、クラスを書かない形式の static フィールド、enum、static でないフィールドの順
+        let (static_globals, instance_globals): (Vec<_>, Vec<_>) = global_init_list.into_iter().partition(|g| g.is_static);
+        let enums: Vec<u16> = (0u16..).zip(&program.classes).filter(|(_, c)| c.is_enum).map(|(i, _)| i).collect();
+        let has_globals = [&constant_inits, &static_globals, &instance_globals].iter().any(|l| !l.is_empty());
+        let init_function = if has_globals || !enums.is_empty() || !program.static_inits.is_empty() {
             let init_id = typed_functions.len() as u16;
             self.next_func_id = init_id + 1;
             self.scopes.clear();
@@ -1777,51 +1793,36 @@ impl Analyzer {
             self.current_return_type = Type::Void;
             self.push_scope();
             let mut init_body = Vec::new();
-            for (slot, gty, init_opt, span, name, is_static) in global_init_list {
-                self.in_static_method = is_static || enum_owners.contains_key(&slot);
-                self.current_class = constant_owners.get(&slot).or_else(|| enum_owners.get(&slot)).copied();
-                self.current_nest_host = self.current_class.map(|c| self.classes[c as usize].nest_host.clone());
-                let val_expr = if let Some(expr) = init_opt {
-                    self.literal_kind = self.global_arrays.get(&slot).copied();
-                    self.later_fields = match self.current_class {
-                        Some(c) => declared::LaterFields::new(Some(c), &program.classes[c as usize].fields, &name, true),
-                        None => declared::LaterFields::new(None, &program.globals, &name, is_static),
-                    };
-                    let te = self.analyze_expr_with_expected(&expr, Some(gty));
-                    self.later_fields = Default::default();
-                    if !gty.is_array() {
-                        let width = self.global_widths.get(&slot).copied().unwrap_or(0);
-                        self.check_narrowing(&te, width, expr.span);
-                    }
-                    self.coerce_declared(te, gty, self.boxed_globals.contains(&slot), expr.span, &format!("変数 '{}'", name))
-                } else if self.boxed_globals.contains(&slot) {
-                    // `static Integer count;` の初期値は、0 ではなく null
-                    TypedExpr { kind: TypedExprKind::NullLit, ty: gty, line: span.line }
-                } else {
-                    default_typed_expr(gty, span.line)
-                };
-                init_body.push(TypedStmt {
-                    kind: TypedStmtKind::ExprStmt(TypedExpr {
-                        kind: TypedExprKind::GlobalSet {
-                            slot,
-                            value: Box::new(val_expr),
-                        },
-                        ty: gty,
-                        line: span.line,
-                    }),
-                    line: span.line,
-                });
+            self.in_static_method = true;
+            for constant in &constant_inits {
+                let cid = constant_owners[&constant.slot];
+                let fields = &program.classes[cid as usize].fields;
+                self.current_class = Some(cid);
+                self.current_nest_host = Some(self.classes[cid as usize].nest_host.clone());
+                let index = fields.iter().position(|f| f.name == constant.name).unwrap_or(fields.len());
+                self.later_fields = declared::LaterFields::from(cid, fields, index, true);
+                init_body.push(self.analyze_static_field(constant));
+            }
+            self.current_class = None;
+            self.current_nest_host = None;
+            for g in &static_globals {
+                self.later_fields = declared::LaterFields::of_global(&program.globals, &g.name, true);
+                init_body.push(self.analyze_static_field(g));
+            }
+            for &i in &enums {
+                let inits = std::mem::take(&mut class_static_inits[i as usize]);
+                init_body.extend(self.analyze_static_inits(i, &program.classes[i as usize], &inits));
+            }
+            self.in_static_method = false;
+            for g in &instance_globals {
+                self.later_fields = declared::LaterFields::of_global(&program.globals, &g.name, false);
+                init_body.push(self.analyze_static_field(g));
             }
             self.in_static_method = true;
             for block in &program.static_inits {
                 self.push_scope();
-                init_body.extend(self.analyze_stmts(block));
+                init_body.extend(self.analyze_stmts(&block.body));
                 self.pop_scope();
-            }
-            for (i, cls) in program.classes.iter().enumerate().filter(|(_, c)| c.is_enum) {
-                self.current_class = Some(i as u16);
-                self.current_nest_host = Some(self.classes[i].nest_host.clone());
-                self.analyze_static_blocks(i as u16, &cls.static_inits, &mut init_body);
             }
             self.current_class = None;
             self.current_nest_host = None;
@@ -1845,9 +1846,7 @@ impl Analyzer {
         // 5b. Build lazy per-class <clinit> functions (JLS 12.4.1)
         let mut class_clinit_ids: Vec<Option<u16>> = vec![None; program.classes.len()];
         for (i, cls) in program.classes.iter().enumerate() {
-            let mut static_fields = std::mem::take(&mut class_static_inits[i]);
-            // 初期化子のないフィールドは、初めから 0 や null になっている
-            static_fields.retain(|(_, _, init, ..)| init.is_some());
+            let static_fields = std::mem::take(&mut class_static_inits[i]);
             if cls.is_enum || (static_fields.is_empty() && cls.static_inits.is_empty()) {
                 continue;
             }
@@ -1857,45 +1856,9 @@ impl Analyzer {
             self.next_slot = 0;
             self.max_slot = 0;
             self.current_return_type = Type::Void;
-            self.current_class = Some(i as u16);
-            self.current_nest_host = Some(self.classes[i].nest_host.clone());
             self.push_scope();
-            self.in_static_method = true;
-            let mut body = Vec::new();
-            for (slot, gty, init_opt, span, name) in static_fields {
-                let val_expr = if let Some(expr) = init_opt {
-                    self.literal_kind = self.global_arrays.get(&slot).copied();
-                    self.later_fields = declared::LaterFields::new(Some(i as u16), &cls.fields, &name, true);
-                    let te = self.analyze_expr_with_expected(&expr, Some(gty));
-                    self.later_fields = Default::default();
-                    if !gty.is_array() {
-                        let width = self.global_widths.get(&slot).copied().unwrap_or(0);
-                        self.check_narrowing(&te, width, expr.span);
-                    }
-                    self.coerce_declared(te, gty, self.boxed_globals.contains(&slot), expr.span, &format!("変数 '{}'", name))
-                } else if self.boxed_globals.contains(&slot) {
-                    // `static Integer count;` の初期値は、0 ではなく null
-                    TypedExpr { kind: TypedExprKind::NullLit, ty: gty, line: span.line }
-                } else {
-                    default_typed_expr(gty, span.line)
-                };
-                body.push(TypedStmt {
-                    kind: TypedStmtKind::ExprStmt(TypedExpr {
-                        kind: TypedExprKind::GlobalSet {
-                            slot,
-                            value: Box::new(val_expr),
-                        },
-                        ty: gty,
-                        line: span.line,
-                    }),
-                    line: span.line,
-                });
-            }
-            self.in_static_method = false;
-            self.analyze_static_blocks(i as u16, &cls.static_inits, &mut body);
+            let body = self.analyze_static_inits(i as u16, cls, &static_fields);
             self.pop_scope();
-            self.current_class = None;
-            self.current_nest_host = None;
             typed_functions.push(TypedFunction {
                 name: format!("<clinit:{}>", cls.name),
                 param_count: 0,
@@ -2070,28 +2033,36 @@ impl Analyzer {
         };
 
         // Field initializers for this class's own instance fields
-        let instance_fields: Vec<&FieldDecl> = cls.fields.iter().filter(|f| !f.is_static).collect();
+        let instance_count = cls.fields.iter().filter(|f| !f.is_static).count();
         // ローカルクラスでは、宣言したフィールドのあとに、捕捉した変数のフィールドが並んでいる
         let declared_count = self.anon_classes.get(&cid).map(|a| a.field_count());
         let field_count = declared_count.unwrap_or(self.classes[cid as usize].fields.len());
-        let own_field_offset = field_count - instance_fields.len();
+        let own_field_offset = field_count - instance_count;
         let mut field_init_stmts = Vec::new();
         // `super(16, 0.75f, true)` で作った Map を、フィールドの初期化で上書きしない
         let sets_backing = ctor_opt.and_then(|c| c.body.first()).is_some_and(|s| {
             matches!(&s.kind, StmtKind::ExprStmt(Expr { kind: ExprKind::SuperCtorCall { args }, .. }) if !args.is_empty())
         });
-        for (idx_in_cls, f) in instance_fields.iter().enumerate() {
+        for step in cls.initializers(false) {
+            let (index, f) = match step {
+                Initializer::Field(index, f) => (index, f),
+                Initializer::Block(block) => {
+                    field_init_stmts.extend(self.analyze_init_block(cid, &cls.fields, block, false));
+                    continue;
+                }
+            };
             if f.name == "__backing" && sets_backing {
                 continue;
             }
             if let Some(ref init_expr) = f.init {
-                let field_idx = (own_field_offset + idx_in_cls) as u16;
+                let statics_before = cls.fields[..index].iter().filter(|f| f.is_static).count();
+                let field_idx = (own_field_offset + index - statics_before) as u16;
                 let fty = self.classes[cid as usize].fields[field_idx as usize].ty;
                 let queue_elem = self.queue_fields.get(&(cid, f.name.clone())).map(|e| e.to_type());
                 let saved = std::mem::replace(&mut self.comparator_lambda_param, queue_elem);
                 self.literal_kind = ArrayKind::of(&f.ty);
                 self.next_lambda_takes_primitive = closures::is_lambda_like(init_expr) && boxing::takes_primitive(&f.ty);
-                self.later_fields = declared::LaterFields::new(Some(cid), &cls.fields, &f.name, false);
+                self.later_fields = declared::LaterFields::from(cid, &cls.fields, index, false);
                 let te = self.analyze_expr_with_expected(init_expr, Some(fty));
                 self.later_fields = Default::default();
                 self.check_declared_lambda(&f.ty, &te);
@@ -2118,13 +2089,6 @@ impl Analyzer {
                     line: f.span.line,
                 });
             }
-        }
-        for block in &cls.instance_inits {
-            self.push_scope();
-            for s in block {
-                field_init_stmts.push(self.analyze_stmt(s));
-            }
-            self.pop_scope();
         }
 
         if let Some(scope) = self.scopes.last_mut() {
@@ -3498,6 +3462,15 @@ impl Analyzer {
             self.literal_kind = None;
         }
         self.note_shared_args(expr);
+        // `x += 1` や `x++` も、値を読む
+        let updated = match &expr.kind {
+            ExprKind::Update { name, .. } => Some(name),
+            ExprKind::Assign { name, op, .. } if *op != AssignOp::Assign => Some(name),
+            _ => None,
+        };
+        if let Some(name) = updated.filter(|n| self.lookup_var(n).is_none()) {
+            self.check_later_field(name, expr.span);
+        }
         // 深く入れ子になりやすい式は、スタックを多く使う analyze_expr_inner を通さない
         let te = match &expr.kind {
             ExprKind::MethodCall { name, args, .. } if name == LOCK_CHECK => self.analyze_lock(&args[0]),
@@ -5157,7 +5130,7 @@ impl Analyzer {
                 let own_args = self.analyze_call_args(args, &ctors, outer_count);
                 let typed_args: Vec<TypedExpr> = outer.into_iter().chain(own_args).collect();
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-                let matched = match self.resolve_ctor_overload(&ctors, &arg_types, &self.boxed_args(&typed_args)) {
+                let matched = match self.resolve_ctor_overload(&ctors, &arg_types, &self.boxed_args(&typed_args, args)) {
                     Some(c) => c,
                     None => {
                         self.error(
@@ -5196,7 +5169,7 @@ impl Analyzer {
                 let ctors = self.classes[cid as usize].constructors.clone();
                 let typed_args = self.analyze_call_args(args, &ctors, 0);
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-                let matched = match self.resolve_ctor_overload(&ctors, &arg_types, &self.boxed_args(&typed_args)) {
+                let matched = match self.resolve_ctor_overload(&ctors, &arg_types, &self.boxed_args(&typed_args, args)) {
                     Some(c) => c,
                     None => {
                         self.error(
@@ -5366,7 +5339,7 @@ impl Analyzer {
                     }
                 }
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-                let matched = match self.resolve_ctor_overload(&ctors, &arg_types, &self.boxed_args(&typed_args)) {
+                let matched = match self.resolve_ctor_overload(&ctors, &arg_types, &self.boxed_args(&typed_args, args)) {
                     Some(c) => c,
                     None => {
                         self.error(
@@ -6744,7 +6717,7 @@ impl Analyzer {
                         if let Some(candidates) = self.classes[iface_cid as usize].methods.get(name).cloned() {
                             let typed_args = self.analyze_call_args(args, &candidates, 0);
                             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-                            if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+                            if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args, args)) {
                                 self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
                                 let mut final_args = Vec::with_capacity(1 + typed_args.len());
                                 let this_slot = self.resolve_this_slot(span);
@@ -6802,7 +6775,7 @@ impl Analyzer {
                         if let Some(candidates) = self.find_static_methods(cid, name) {
                             let typed_args = self.analyze_call_args(args, &candidates, 0);
                             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-                            if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+                            if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args, args)) {
                                 self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
                                 let context = format!("{}.{} の引数", self.classes[cid as usize].name, name);
                                 let final_args =
@@ -7563,7 +7536,7 @@ impl Analyzer {
                     let typed_args = self.analyze_call_args(args, &candidates, 0);
                     let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
                     let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-                    let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+                    let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args, args)) {
                         Some(m) => m,
                         None => {
                             self.error(
@@ -7699,7 +7672,7 @@ impl Analyzer {
                     let typed_args = self.analyze_call_args(args, &candidates, 0);
                     let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
                     let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-                    let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+                    let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args, args)) {
                         Some(m) => m,
                         None => {
                             self.error(
@@ -7806,7 +7779,7 @@ impl Analyzer {
             };
             let typed_args = self.analyze_call_args(args, &candidates, 0);
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-            let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+            let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args, args)) {
                 Some(m) => m,
                 None => {
                     self.error(
@@ -8645,7 +8618,7 @@ impl Analyzer {
             if self.classes[cid as usize].methods.contains_key(name) || is_throwable_method {
                 let candidates = self.method_overloads(cid, name);
                 let typed_args = self.analyze_call_args(args, &candidates, 0);
-                if let Some(m) = self.static_overload(cid, name, &candidates, &typed_args) {
+                if let Some(m) = self.static_overload(cid, name, &candidates, &typed_args, args) {
                     return self.static_method_call(m, name, typed_args, args, span);
                 }
                 let this_slot = self.resolve_this_slot(span);
@@ -8673,7 +8646,7 @@ impl Analyzer {
                 let typed_args = self.analyze_call_args(args, &candidates, 0);
                 let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
                 let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-                if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+                if let Some(minfo) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args, args)) {
                     self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, None), &arg_types, span);
                     let context = format!("{}.{} の引数", self.classes[cid as usize].name, name);
                     let final_args =
@@ -8708,7 +8681,7 @@ impl Analyzer {
         }
 
         // User-defined top-level method call
-        let candidates = self.functions.get(name).cloned().unwrap_or_default();
+        let candidates = self.visible_functions(name);
         let typed_args = self.analyze_call_args(args, &candidates, 0);
         self.analyze_user_call(name, typed_args, args, span)
     }
@@ -8727,10 +8700,11 @@ impl Analyzer {
         name: &str,
         candidates: &[ClassMethodInfo],
         typed_args: &[TypedExpr],
+        raw_args: &[Expr],
     ) -> Option<ClassMethodInfo> {
         let statics = self.find_static_methods(cid, name)?;
         let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-        let chosen = self.resolve_class_method_overload(candidates, &arg_types, &self.boxed_args(typed_args))?;
+        let chosen = self.resolve_class_method_overload(candidates, &arg_types, &self.boxed_args(typed_args, raw_args))?;
         statics.iter().any(|m| m.func_id == chosen.func_id).then_some(chosen)
     }
 
@@ -8780,12 +8754,12 @@ impl Analyzer {
                     span,
                 );
             }
-            if let Some(m) = self.static_overload(cid, name, &candidates, &typed_args) {
+            if let Some(m) = self.static_overload(cid, name, &candidates, &typed_args, raw_args) {
                 return self.static_method_call(m, name, typed_args, raw_args, span);
             }
             let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-            let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+            let minfo = match self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args, raw_args)) {
                 Some(m) => m,
                 // `Map<String, V>` を継承したクラスの `get(Object)` など
                 None if self.backing_type(receiver.ty).is_some() => {
@@ -8847,7 +8821,7 @@ impl Analyzer {
         // `m.f()` のように、インスタンス経由で static メソッドを呼ぶ
         if let Some(candidates) = self.find_static_methods(cid, name) {
             let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-            if let Some(m) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args)) {
+            if let Some(m) = self.resolve_class_method_overload(&candidates, &arg_types, &self.boxed_args(&typed_args, raw_args)) {
                 return self.static_method_call(m, name, typed_args, raw_args, span);
             }
         }
@@ -12423,7 +12397,7 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
-        let candidates = match self.functions.get(name).cloned() {
+        let candidates = match Some(self.visible_functions(name)).filter(|f| !f.is_empty()) {
             Some(c) => c,
             None => {
                 // 自分のクラスで宣言していない `hashCode()` など
@@ -12467,7 +12441,7 @@ impl Analyzer {
 
         let inferred_types: Vec<Type> = typed_args.iter().map(|a| self.inference_type(a)).collect();
         let arg_types: Vec<Type> = typed_args.iter().map(|a| a.ty).collect();
-        let arg_boxed = self.boxed_args(&typed_args);
+        let arg_boxed = self.boxed_args(&typed_args, args);
         let sig = match self.resolve_func_overload(&candidates, &arg_types, &arg_boxed) {
             Some(s) => s,
             None => {
@@ -12609,7 +12583,10 @@ impl Analyzer {
     }
 
     /// `Integer` のように、箱に入った基本型の引数か
-    fn boxed_args(&self, args: &[TypedExpr]) -> Vec<bool> {
+    fn boxed_args(&self, args: &[TypedExpr], sources: &[Expr]) -> Vec<bool> {
+        // 外側のオブジェクトのように、書かれていない引数が前に付くことがある
+        let hidden = args.len().saturating_sub(sources.len());
+        let source_of = |i: usize| sources.get(i.checked_sub(hidden)?);
         let is_boxed = |a: &TypedExpr| match &a.kind {
             // `(Integer) x`
             TypedExprKind::CheckCast { .. } => true,
@@ -12617,7 +12594,8 @@ impl Analyzer {
             TypedExprKind::ArrayGet { target, .. } => self.array_kind(target) == Some(ArrayKind::Boxed),
             _ => self.is_nullable_boxed(a) || Self::is_boxed_int_element(a),
         };
-        args.iter().map(is_boxed).collect()
+        let is_result = |i, a| source_of(i).is_some_and(|source| self.is_wrapper_result(a, source));
+        args.iter().enumerate().map(|(i, a)| is_boxed(a) || is_result(i, a)).collect()
     }
 
     /// JDK と同じ順でオーバーロードを選ぶ。
@@ -12804,21 +12782,34 @@ impl Analyzer {
     }
 
     fn lookup_global_or_static_field(&self, name: &str) -> Option<GlobalVar> {
-        if let Some(cid) = self.current_class {
-            if let Some(g) = self.find_static_field(cid, name) {
-                return Some(g);
+        let own = self.lexical_classes().into_iter().find_map(|c| self.find_static_field(c, name));
+        own.or_else(|| self.globals.get(name).copied())
+    }
+
+    /// 解析している場所を囲むクラス（内側から順に）
+    fn lexical_classes(&self) -> Vec<u16> {
+        let by_name = |n: &String| self.class_name_to_id.get(n).copied();
+        let starts = self.current_class.into_iter().chain(self.anon_outer_classes()).chain(self.method_owner.as_ref().and_then(by_name));
+        let mut found = Vec::new();
+        for start in starts {
+            let mut cur = Some(start);
+            while let Some(c) = cur.filter(|c| !found.contains(c)) {
+                found.push(c);
+                cur = self.classes[c as usize].enclosing.as_ref().and_then(by_name);
             }
         }
-        if let Some(&g) = self.globals.get(name) {
-            return Some(g);
-        }
-        // Fallback: check static fields of any single-file class (e.g. Main class static fields accessed from main())
-        for cls in &self.classes {
-            if let Some(&g) = cls.static_fields.get(name) {
-                return Some(g);
-            }
-        }
-        None
+        found
+    }
+
+    /// クラス名を付けずに呼べる static メソッド。囲むクラスとその親から、内側から順に探す
+    fn visible_functions(&self, name: &str) -> Vec<FuncSig> {
+        let Some(all) = self.functions.get(name) else { return Vec::new() };
+        let of = |owner: Option<&String>| -> Vec<FuncSig> {
+            all.iter().filter(|f| f.enclosing_class.as_ref() == owner).cloned().collect()
+        };
+        let owners = self.lexical_classes().into_iter().flat_map(|c| self.static_owners(c));
+        let names = owners.map(|c| &self.classes[c as usize].name).chain(&self.method_owner);
+        names.map(|n| of(Some(n))).find(|f| !f.is_empty()).unwrap_or_else(|| of(None))
     }
 
     /// `Map.get(Object)` や `List.contains(Object)` の引数。
