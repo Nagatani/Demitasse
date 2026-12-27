@@ -89,6 +89,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `ArrayStoreException`（`Object[] o = new String[1]; o[0] = 1;`） | 例外にならず、代入できます（すべての配列への代入が遅くなるため、調べていません） |
 | `(T) value` のキャストの結果を、違う型の変数に入れたとき | `ClassCastException` にならず、そのまま入ります |
 | 同じ `Integer`・`Long`・`Double` などのオブジェクトを、2つの場所に入れて `==` で比べたとき | フィールド・コレクションの要素・メソッドの戻り値・型引数 `T` の値などは、別々に作ったものとして比べます。`list.add(a); list.add(a); list.get(0) == list.get(1)` や、`x = new Box(a); y = new Box(a); x.v == y.v`、`same(a, a)`（`<T> boolean same(T p, T q) { return p == q; }`）は、JDK では同じオブジェクトなので `true` ですが、`false` になります（`-128`〜`127` の整数は JDK と同じ `true`）。別々に作った値を比べたときは、JDK と同じ `false` です。値を比べるには `equals` を使ってください |
+| `Integer` などを入れた変数やフィールドに、`if` やループの中で代入し直したあとの `==` | 同じオブジェクトかもしれないときは、値で比べます。`if (t == null) t = new T(v); v == t.v` や、`x = a` のあとのループの中の `a = 1000` では、JDK で `false` になるときも `true` になることがあります。`x = a; a = 1000; x == a` のように順に実行されるときは、JDK と同じ `false` です |
 | ラムダ式の引数や、`Supplier` などの戻り値の `Integer` を `==` で比べたとき | 値で比べます。`BiPredicate<Integer, Integer> p = (x, y) -> x == y; p.test(1000, 1000)` は、JDK では `false` ですが `true` になります |
 | `Short`・`Byte` と、`Integer` を入れた `Object`・`Number` を `==` で比べたとき | 値で比べます。`Short a = 1; Object b = 1; a == b` は、JDK では `false` ですが `true` になります |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |

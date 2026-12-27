@@ -62,6 +62,14 @@ pub(super) fn has_continue(stmt: &TypedStmt) -> bool {
     any_jump(stmt, false, &|s, _| matches!(s.kind, TypedStmtKind::Continue(_)))
 }
 
+/// 必ず `return` で終わり、後ろの文や `catch` に進むことがないか
+pub(super) fn only_returns(stmt: &TypedStmt) -> bool {
+    let goes_on = |s: &TypedStmt, _: bool| {
+        matches!(s.kind, TypedStmtKind::Break(_) | TypedStmtKind::Continue(_) | TypedStmtKind::Yield(_) | TypedStmtKind::Throw(_))
+    };
+    !stmt_completes(stmt) && !any_jump(stmt, false, &goes_on)
+}
+
 fn any_jump(stmt: &TypedStmt, nested: bool, found: &dyn Fn(&TypedStmt, bool) -> bool) -> bool {
     let any = |stmts: &[TypedStmt]| stmts.iter().any(|s| any_jump(s, nested, found));
     found(stmt, nested)
@@ -136,6 +144,26 @@ impl CondAssigns {
     /// `if (true)` のように、結果がいつも true になる条件か
     pub(super) fn is_always_true(&self) -> bool {
         self.when_false.is_none()
+    }
+
+    /// `left && right` か `left || right` で代入している変数
+    pub(super) fn of_logical(op: BinaryOp, left: &Expr, right: &Expr) -> Self {
+        let mut seen = HashSet::new();
+        let (yes, no) = outcomes(left, Some(HashSet::new()), &mut seen);
+        let (when_true, when_false) = if op == BinaryOp::And {
+            let (both, right_no) = outcomes(right, yes, &mut seen);
+            (both, join(no, right_no))
+        } else {
+            let (right_yes, neither) = outcomes(right, no, &mut seen);
+            (join(yes, right_yes), neither)
+        };
+        Self { seen, when_true, when_false }
+    }
+
+    /// 結果が true でも false でも、必ず代入済みになる変数だけにする
+    pub(super) fn always(self) -> Self {
+        let names = join(self.when_true, self.when_false);
+        Self { seen: self.seen, when_true: names.clone(), when_false: names }
     }
 
     pub(super) fn is_empty(&self) -> bool {

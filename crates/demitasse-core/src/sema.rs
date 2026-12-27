@@ -23,7 +23,7 @@ mod signatures;
 mod streams;
 use boxing::{is_value_type, ArrayKind};
 use checks::int_width;
-use flow::{pattern_vars, CondAssigns, stmt_completes, stmts_complete, SwitchCoverage};
+use flow::{only_returns, pattern_vars, CondAssigns, stmt_completes, stmts_complete, SwitchCoverage};
 use checks::OwnMethod;
 use checks::is_statement_expr;
 use generics::{type_params_in_scope, GenericDecl, SuperArgs};
@@ -679,6 +679,14 @@ pub struct Analyzer {
     boxed_shared: HashSet<u32>,
     /// 拡張 for 文の変数の番号
     boxed_items: HashSet<u32>,
+    /// 新しく作った値を代入したばかりのフィールドと、そのときの次の番号
+    new_places: Vec<(boxing::BoxedPlace, u32)>,
+    /// 通り道が分かれるので、代入のたびに変数の番号を変えられないところ（switch と try）の深さ
+    replace_disabled: u32,
+    /// `break` と `continue` のところの、ラッパー型の変数の番号
+    jump_groups: Vec<boxing::BoxedGroups>,
+    /// 文として書いた代入の場所
+    assign_stmt: Option<Span>,
     /// `IntUnaryOperator` などと宣言したフィールドとメソッドの戻り値
     operators: HashSet<closures::OperatorPlace>,
     /// 定数式で初期化した final 変数の、文字列表現
@@ -812,6 +820,10 @@ impl Analyzer {
             boxed_aliases: HashMap::new(),
             boxed_shared: HashSet::new(),
             boxed_items: HashSet::new(),
+            new_places: Vec::new(),
+            replace_disabled: 0,
+            jump_groups: Vec::new(),
+            assign_stmt: None,
             operators: HashSet::new(),
             constants: Vec::new(),
             static_constants: HashMap::new(),
@@ -2457,6 +2469,34 @@ impl Analyzer {
     }
 
     fn analyze_stmt(&mut self, stmt: &Stmt) -> TypedStmt {
+        let has_branches = matches!(stmt.kind, StmtKind::Switch { .. } | StmtKind::TryCatch { .. });
+        let is_loop = matches!(
+            stmt.kind,
+            StmtKind::While { .. } | StmtKind::DoWhile { .. } | StmtKind::For { .. } | StmtKind::ForEach { .. }
+        );
+        if !has_branches && !is_loop && !matches!(stmt.kind, StmtKind::Labeled { .. }) {
+            return self.analyze_stmt_inner(stmt);
+        }
+        // 中を通らないことも、途中で抜けることもあるので、前と後のどちらの値かもしれないことにする
+        let before = self.boxed_groups();
+        let first_jump = self.jump_groups.len();
+        self.new_places.clear();
+        self.replace_disabled += u32::from(has_branches);
+        let typed = self.analyze_stmt_inner(stmt);
+        self.replace_disabled -= u32::from(has_branches);
+        self.new_places.clear();
+        self.join_boxed_groups(&before);
+        for groups in self.jump_groups[first_jump..].to_vec() {
+            self.join_boxed_groups(&groups);
+        }
+        // `break ラベル` で外の文から抜けることもあるので、いちばん外の文まで残す
+        if first_jump == 0 {
+            self.jump_groups.clear();
+        }
+        typed
+    }
+
+    fn analyze_stmt_inner(&mut self, stmt: &Stmt) -> TypedStmt {
         let line = stmt.span.line;
         let kind = match &stmt.kind {
             StmtKind::Empty => TypedStmtKind::Empty,
@@ -2704,7 +2744,10 @@ impl Analyzer {
                 }
             }
             StmtKind::ExprStmt(expr) => {
+                self.assign_stmt = (self.replace_disabled == 0).then_some(expr.span);
                 let te = self.analyze_expr(expr);
+                self.assign_stmt = None;
+                self.note_replaced(expr, &te);
                 TypedStmtKind::ExprStmt(te)
             }
             StmtKind::If {
@@ -2720,12 +2763,22 @@ impl Analyzer {
                 self.enter_outcome(&assigns, true, &pre_init, &after_cond);
                 // `if (!(o instanceof P p)) return;` の p は、then 節では使えず、else 節と後続の文で使える
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
+                let groups = self.boxed_groups();
                 let tt = Box::new(self.analyze_stmt(then_branch));
+                let then_groups = self.boxed_groups();
+                self.restore_boxed_groups(&groups);
+                self.new_places.clear();
                 let then_init = self.snapshot_initialized();
                 self.enter_outcome(&assigns, false, &pre_init, &after_cond);
                 let when_true = self.hide_vars(&pattern_vars(cond, true));
                 self.show_vars(when_false.clone());
                 let te = else_branch.as_ref().map(|b| Box::new(self.analyze_stmt(b)));
+                self.new_places.clear();
+                if te.as_ref().is_some_and(|e| only_returns(e)) {
+                    self.restore_boxed_groups(&then_groups);
+                } else if !only_returns(&tt) {
+                    self.join_boxed_groups(&then_groups);
+                }
                 self.show_vars(when_true);
                 self.pop_scope();
                 let else_init = self.snapshot_initialized();
@@ -3332,6 +3385,7 @@ impl Analyzer {
             }
             StmtKind::Labeled { label, stmt } => self.analyze_labeled(label, stmt),
             StmtKind::Break(label) => {
+                self.jump_groups.push(self.boxed_groups());
                 if let Some(label) = label {
                     self.check_label(label, false, stmt.span);
                 } else if self.loop_depth == 0 && self.switch_depth == 0 {
@@ -3349,6 +3403,7 @@ impl Analyzer {
                 TypedStmtKind::Break(label.clone())
             }
             StmtKind::Continue(label) => {
+                self.jump_groups.push(self.boxed_groups());
                 if self.loop_depth == 0 {
                     self.error("continue 文はループ（for / while / do-while）の中でのみ使用できます", stmt.span);
                 } else if let Some(label) = label {
@@ -3461,6 +3516,7 @@ impl Analyzer {
             }
             _ => self.analyze_expr_inner(expr, expected),
         };
+        self.forget_new_places(&te);
         match expected {
             Some(target) if matches!(te.ty, Type::Class(_)) => self.to_expected_functional(te, target, expr.span),
             _ => te,
@@ -4329,7 +4385,11 @@ impl Analyzer {
                     v.initialized = true;
                 }
                 if let Some(group) = var.boxed_int_group {
-                    self.note_boxed_alias(group, &tv);
+                    if self.assign_stmt == Some(expr.span) {
+                        self.replace_boxed_group(name, Some(&tv));
+                    } else {
+                        self.note_boxed_alias(group, &tv);
+                    }
                 }
                 let coerced = if var.is_boxed && tv.ty == Type::Null {
                     tv
@@ -4377,18 +4437,19 @@ impl Analyzer {
             } => {
                 self.push_scope();
                 let assigns = CondAssigns::of(cond);
-                let pre_init = if assigns.is_empty() { Vec::new() } else { self.snapshot_initialized() };
+                let has_assign = [cond, then_expr, else_expr].iter().any(|e| !CondAssigns::of(e).is_empty());
+                let pre_init = if has_assign { self.snapshot_initialized() } else { Vec::new() };
                 let tc = self.analyze_condition(cond, "三項演算子 '? :' の条件");
-                let after_cond = if assigns.is_empty() { Vec::new() } else { self.snapshot_initialized() };
+                let after_cond = if has_assign { self.snapshot_initialized() } else { Vec::new() };
                 self.enter_outcome(&assigns, true, &pre_init, &after_cond);
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
                 let tt = self.analyze_expr_with_expected(then_expr, expected);
-                let then_init = if assigns.is_empty() { Vec::new() } else { self.snapshot_initialized() };
+                let then_init = if has_assign { self.snapshot_initialized() } else { Vec::new() };
                 let when_true = self.hide_vars(&pattern_vars(cond, true));
                 self.show_vars(when_false);
                 self.enter_outcome(&assigns, false, &pre_init, &after_cond);
                 let te = self.analyze_expr_with_expected(else_expr, expected);
-                if !assigns.is_empty() {
+                if has_assign {
                     let else_init = self.snapshot_initialized();
                     self.merge_initialized(&pre_init, &then_init, &else_init, false, false);
                 }
@@ -6247,10 +6308,24 @@ impl Analyzer {
             pending.push((*op, left, right, first.span));
             first = left;
         }
+        let is_logical = |op: BinaryOp| matches!(op, BinaryOp::And | BinaryOp::Or);
+        let operands = || pending.iter().map(|p| p.2).chain([first]);
+        let has_assign = pending.iter().any(|p| is_logical(p.0)) && operands().any(|e| !CondAssigns::of(e).is_empty());
+        let before = if has_assign { self.snapshot_initialized() } else { Vec::new() };
         let mut acc = self.analyze_expr(first);
         while let Some((op, left, right, span)) = pending.pop() {
             self.forget_patterns(op, left);
+            // `a && (x = b)` の右側は、計算されないことがある
+            let branches = has_assign && is_logical(op);
+            if branches {
+                let after_left = self.snapshot_initialized();
+                self.enter_outcome(&CondAssigns::of(left), op == BinaryOp::And, &before, &after_left);
+            }
             let tr = self.analyze_expr(right);
+            if branches {
+                let after = self.snapshot_initialized();
+                self.enter_outcome(&CondAssigns::of_logical(op, left, right).always(), true, &before, &after);
+            }
             self.forget_patterns(op, right);
             if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                 self.check_wrapper_kinds((&acc, left), (&tr, right), span);
