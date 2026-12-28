@@ -136,6 +136,14 @@ impl Analyzer {
                 if let Some(shade) = func_id.and_then(|id| self.return_shades.get(&id)) {
                     return *shade;
                 }
+                let field = match &arg.kind {
+                    TypedExprKind::GetField { target, field_idx } => self.field_shade(target.ty, *field_idx),
+                    TypedExprKind::GlobalGet(slot) => self.global_shades.get(slot).copied().unwrap_or_default(),
+                    _ => Shade::Unknown,
+                };
+                if field != Shade::Unknown {
+                    return field;
+                }
                 match source.map(|s| &s.kind) {
                     Some(ExprKind::Cast { target_ty, .. }) => self.shade_of(&TypeRef::scalar(target_ty.clone())),
                     // `List<Number>` の `get(0)` など
@@ -246,10 +254,35 @@ impl Analyzer {
                 shade: self.param_shade(id, i),
             },
         };
+        // `f(int...)` の、`i` 番目の引数の型
+        let nth = |id: u16, params: &[Type], i: usize| {
+            let last = params.len() - 1;
+            if i < last {
+                return param(id, params, i);
+            }
+            let (is_boxed, shade) = match self.param_shade(id, last) {
+                Shade::Primitives(0) => (false, Shade::Unknown),
+                Shade::Primitives(w) => (false, Shade::Width(w)),
+                Shade::Boxes(w) if w > 0 => (true, Shade::Width(w)),
+                _ => (true, Shade::Unknown),
+            };
+            Given { ty: params[last].array_element_type().unwrap_or(Type::Object), kind: ArgKind { is_boxed, is_open: false, shade } }
+        };
         let same_count: Vec<&T> = candidates.iter().filter(|&c| signature(c).1.len() == args.len()).collect();
         let is_open = kinds.iter().any(|k| k.is_open);
         // 式の型がはっきりしないときや、呼べるものがないときは、細かい違いを見ずに選ぶ（エラーは引数の検査で出す）
+        // `f(Long)` と `f(int...)` の `f(1)` のように、可変長引数のほうだけが呼べる
+        let fits_varargs = |c: &'a T| {
+            let (id, params, is_varargs) = signature(c);
+            is_varargs
+                && args.len() + 1 >= params.len()
+                && (0..args.len()).all(|i| self.fits_param(given(i), nth(id, params, i), true, true))
+        };
+        let is_plain = args.iter().all(|&a| boxing::is_value_type(a) || a == Type::String);
         for (is_strict, allow_boxing) in [(true, false), (true, true), (false, false), (false, true)] {
+            if !is_strict && !allow_boxing && is_plain && candidates.iter().any(fits_varargs) {
+                break;
+            }
             let fits = |a: Given, p: Given, allow_boxing: bool| self.fits_param(a, p, allow_boxing, is_strict);
             let fitting: Vec<&T> = same_count
                 .iter()
@@ -286,23 +319,9 @@ impl Analyzer {
             .iter()
             .filter(|&c| {
                 let (_, params, is_varargs) = signature(c);
-                is_varargs && self.matches_varargs(params, args)
+                is_varargs && self.matches_varargs(params, args) && (!is_plain || fits_varargs(c) || !candidates.iter().any(fits_varargs))
             })
             .collect();
-        // `f(int...)` の、`i` 番目の引数の型
-        let nth = |id: u16, params: &[Type], i: usize| {
-            let last = params.len() - 1;
-            if i < last {
-                return param(id, params, i);
-            }
-            let (is_boxed, shade) = match self.param_shade(id, last) {
-                Shade::Primitives(0) => (false, Shade::Unknown),
-                Shade::Primitives(w) => (false, Shade::Width(w)),
-                Shade::Boxes(w) if w > 0 => (true, Shade::Width(w)),
-                _ => (true, Shade::Unknown),
-            };
-            Given { ty: params[last].array_element_type().unwrap_or(Type::Object), kind: ArgKind { is_boxed, is_open: false, shade } }
-        };
         let count = args.len().max(1);
         let best = fitting.iter().copied().find(|&m| {
             let (mid, mine, _) = signature(m);
@@ -360,7 +379,7 @@ impl Analyzer {
             (Shade::Width(w), Type::Char) => w == 32,
             (Shade::Number, Type::Object) => arg.kind.shade == Shade::Number,
             (Shade::Comparable, Type::Object) => arg.kind.shade == Shade::Comparable,
-            (Shade::Number, ty) => is_number(ty),
+            (Shade::Number, ty) => self.fits_number(ty),
             (Shade::Comparable, ty) => self.may_be_comparable(ty),
             (shade, Type::String) => arg.kind.shade != Shade::CharSequence || shade == Shade::CharSequence || param.ty != Type::String,
             (shade, Type::Array(_, dims)) => {
@@ -376,7 +395,15 @@ impl Analyzer {
         }
     }
 
-    fn may_be_comparable(&self, ty: Type) -> bool {
+    /// `Number` に入れられる型か。`AtomicInteger` などは、クラスとして用意してある
+    pub(super) fn fits_number(&self, ty: Type) -> bool {
+        match ty {
+            Type::Class(cid) => matches!(self.classes[cid as usize].name.as_str(), "AtomicInteger" | "AtomicLong"),
+            _ => is_number(ty),
+        }
+    }
+
+    pub(super) fn may_be_comparable(&self, ty: Type) -> bool {
         match ty {
             Type::Class(cid) => {
                 let info = &self.classes[cid as usize];
@@ -402,7 +429,7 @@ impl Analyzer {
     /// `Number` の引数に文字列を渡すなど、`Type` では見分けられない間違い
     pub(super) fn check_arg_shade(&mut self, arg: &TypedExpr, func_id: u16, index: usize, span: Span, context: &str) {
         let needed = match self.param_shade(func_id, index) {
-            Shade::Number if arg.ty != Type::Object && arg.ty != Type::Any && !is_number(arg.ty) => "Number",
+            Shade::Number if arg.ty != Type::Object && arg.ty != Type::Any && !self.fits_number(arg.ty) => "Number",
             Shade::Comparable if !self.may_be_comparable(arg.ty) => "Comparable",
             Shade::Width(w) if self.reference_params.contains(&(func_id, index)) && arg.ty == Type::Int => {
                 match (self.int_width_of(arg), w) {
@@ -523,6 +550,6 @@ impl Analyzer {
 
 /// `Number` に入れられる型か
 fn is_number(ty: Type) -> bool {
-    let is_builtin = |b: BuiltinClass| matches!(b.display_name(), "BigDecimal" | "BigInteger" | "AtomicInteger" | "AtomicLong");
+    let is_builtin = |b: BuiltinClass| matches!(b.display_name(), "BigDecimal" | "BigInteger");
     (ty.is_numeric() && ty != Type::Char) || matches!(ty, Type::Builtin(b) if is_builtin(b))
 }

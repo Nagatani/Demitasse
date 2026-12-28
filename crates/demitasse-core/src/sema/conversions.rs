@@ -3,7 +3,7 @@
 use super::*;
 
 /// 計算の結果などではなく、値の型が確かに分かる式か
-fn is_known(value: &TypedExpr) -> bool {
+pub(super) fn is_known(value: &TypedExpr) -> bool {
     match &value.kind {
         TypedExprKind::NullLit
         | TypedExprKind::IntLit(_)
@@ -95,6 +95,7 @@ impl Analyzer {
         if written.dims > 0 {
             self.check_array_value(value, source, ty, self.shade_of(written), context);
         }
+        self.check_shade_value(value, source, self.shade_of(written), context);
         self.check_type_param_value(value, source, ty, context);
         let TypeAnn::Named(name) = &written.base else { return };
         let is_value = boxing::is_value_type(value.ty) || value.ty == Type::String;
@@ -102,6 +103,72 @@ impl Analyzer {
             let given = self.format_type(value.ty);
             self.error(format!("型が一致しません。{context} には型パラメータ {name} 型が必要ですが、{given} 型が渡されました"), source.span);
         }
+    }
+
+    /// `Number` や `Comparable` と書いた変数・フィールド・戻り値に、入れられない値か
+    pub(super) fn check_shade_value(&mut self, value: &TypedExpr, source: &Expr, needed: Shade, context: &str) {
+        let shown = match needed {
+            Shade::Number => "Number",
+            Shade::Comparable => "Comparable",
+            _ => return,
+        };
+        let given = match value.ty {
+            Type::Error | Type::Null | Type::Void | Type::Any => return,
+            Type::Object => match self.arg_shade(value, Some(source)) {
+                Shade::Object => "Object".to_string(),
+                Shade::Number if needed == Shade::Comparable => "Number".to_string(),
+                Shade::Comparable if needed == Shade::Number => "Comparable".to_string(),
+                _ => return,
+            },
+            ty if needed == Shade::Number && self.fits_number(ty) => return,
+            ty if needed == Shade::Comparable && self.may_be_comparable(ty) => return,
+            ty => self.format_type(ty),
+        };
+        self.error(format!("型が一致しません。{context} には {shown} 型が必要ですが、{given} 型が渡されました"), source.span);
+    }
+
+    /// `(Byte) i` のように、中身の違うラッパー型へのキャストや、`Number` から `char` へのキャストか
+    pub(super) fn check_wrapper_cast(&mut self, value: &TypedExpr, source: &Expr, target_ty: &TypeAnn, target: Type, span: Span) {
+        if value.ty == Type::Object && target_ty.is_primitive() {
+            let shown = match (self.arg_shade(value, Some(source)), target) {
+                (Shade::Number, Type::Char | Type::Boolean) => "Number",
+                (Shade::Comparable, _) => "Comparable",
+                _ => return,
+            };
+            self.error(format!("{shown} 型を {target} 型にキャストできません"), span);
+            return;
+        }
+        if !target_ty.is_boxed_primitive() || value.ty != Type::Int || target != Type::Int || !is_known(value) {
+            return;
+        }
+        let (from, to) = (self.int_width_of(value), checks::int_width(&TypeRef::scalar(target_ty.clone())));
+        if from != 0 && from != to {
+            let given = match self.is_boxed_arg(value, source) {
+                true => wrapper_name(Type::Int, from),
+                false => number_name(Type::Int, from),
+            };
+            self.error(format!("{given} 型の値を {} 型にキャストすることはできません", wrapper_name(Type::Int, to)), span);
+        }
+    }
+
+    /// 複合代入の左側の、`Type` では区別しない型
+    pub(super) fn place_shade(&self, place: &TypedPlace) -> Shade {
+        match place {
+            TypedPlace::Local(slot) => {
+                let mut vars = self.scopes.iter().rev().flat_map(|s| s.values());
+                let written = vars.find(|v| v.slot == *slot).and_then(|v| v.written);
+                written.and_then(|i| self.written_types.get(i as usize)).map_or(Shade::Unknown, |t| self.shade_of(t))
+            }
+            TypedPlace::Global(slot) => self.global_shades.get(slot).copied().unwrap_or_default(),
+            TypedPlace::Field { target, field_idx } => self.field_shade(target.ty, *field_idx),
+            TypedPlace::Array { .. } => Shade::Unknown,
+        }
+    }
+
+    pub(super) fn field_shade(&self, owner: Type, field_idx: u16) -> Shade {
+        let Type::Class(cid) = owner else { return Shade::Unknown };
+        let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == field_idx);
+        field.and_then(|f| self.field_shades.get(&(f.owner, f.name.clone()))).copied().unwrap_or_default()
     }
 
     /// `Double d = 1;` のように、別の基本型からラッパー型へは変換できない
@@ -249,7 +316,7 @@ impl Analyzer {
 
     /// 定数の `case` の型が、`switch` の対象に合うか
     pub(super) fn check_case_type(&mut self, selector: &TypedExpr, source: &Expr, label: &TypedExpr, span: Span) {
-        let constant = matches!(label.ty, Type::Int | Type::Char | Type::String | Type::Boolean);
+        let constant = is_number(label.ty) || matches!(label.ty, Type::String | Type::Boolean);
         if constant && selector.ty == Type::Object && (self.is_declared_object(source) || self.written_type(source).is_some()) {
             self.error("Object 型などの値の case に、定数は書けません（case Integer i when i == 1 のように書いてください）", span);
             return;

@@ -95,7 +95,7 @@ impl Analyzer {
     pub(super) fn check_declarations(&mut self, program: &Program, own_methods: &[Vec<OwnMethod>]) {
         self.has_raw_comparable = program.has_raw_comparable;
         self.multi_bound_params = program.multi_bound_params.clone();
-        self.check_method_duplicates(&program.methods);
+        self.check_method_duplicates(&program.methods, &[]);
         for (i, cls) in program.classes.iter().enumerate() {
             let implements_comparable = |c: u16| {
                 program.classes.get(c as usize).is_some_and(|d| d.is_enum || d.interfaces.iter().any(|n| n == "Comparable"))
@@ -419,7 +419,7 @@ impl Analyzer {
     fn check_duplicates(&mut self, cls: &ClassDecl) {
         // record の先頭には、自動で作ったアクセサが並んでいる
         let generated = if cls.is_record { cls.fields.iter().filter(|f| !f.is_static).count() } else { 0 };
-        self.check_method_duplicates(cls.methods.get(generated..).unwrap_or_default());
+        self.check_method_duplicates(cls.methods.get(generated..).unwrap_or_default(), &cls.type_params);
         for (n, c) in cls.constructors.iter().enumerate() {
             let is_same = |o: &ConstructorDecl| self.same_params(&o.params, &c.params);
             if cls.constructors[..n].iter().any(is_same) {
@@ -428,7 +428,7 @@ impl Analyzer {
         }
     }
 
-    fn check_method_duplicates(&mut self, methods: &[MethodDecl]) {
+    fn check_method_duplicates(&mut self, methods: &[MethodDecl], class_params: &[(String, Option<String>)]) {
         for (n, m) in methods.iter().enumerate() {
             let is_same = |o: &MethodDecl| {
                 o.name == m.name
@@ -440,8 +440,50 @@ impl Analyzer {
             // トップレベルのメソッドは、登録したときに報告していることがある
             if methods[..n].iter().any(is_same) && !self.diagnostics.iter().any(|d| d.span == m.span) {
                 self.error(format!("同じ引数型のメソッド '{}' が重複定義されています", m.name), m.span);
+            } else if methods[..n].iter().any(|o| {
+                o.name == m.name && o.enclosing_class == m.enclosing_class && self.same_erasure(o, m, class_params)
+            }) {
+                self.error(
+                    format!("メソッド '{}' の引数の型が、型パラメータを Object などに置き換えると、ほかのメソッドと同じになります（name clash）", m.name),
+                    m.span,
+                );
             }
         }
+    }
+
+    /// `<T> void f(T a)` と `void f(Object a)` のように、型パラメータを上限の型に置き換えると同じになるか
+    fn same_erasure(&self, a: &MethodDecl, b: &MethodDecl, class_params: &[(String, Option<String>)]) -> bool {
+        // 型の名前と、型パラメータだったか
+        let erased = |m: &MethodDecl, p: &Param| -> Option<(String, bool)> {
+            let name = match &p.ty.base {
+                TypeAnn::Object => "Object",
+                TypeAnn::String => "String",
+                TypeAnn::Named(name) => {
+                    let mut params = m.type_params.iter().chain(class_params);
+                    if let Some((_, bound)) = params.find(|(t, _)| t == name) {
+                        return Some((bound.clone().unwrap_or_else(|| "Object".to_string()), true));
+                    }
+                    name
+                }
+                _ if p.type_name.is_empty() => return None,
+                _ => &p.type_name,
+            };
+            Some((name.to_string(), false))
+        };
+        let mut has_param = false;
+        a.params.len() == b.params.len()
+            && a.params.iter().zip(&b.params).all(|(p, q)| {
+                if p.ty.dims != q.ty.dims {
+                    return false;
+                }
+                if p.ty.base.is_primitive() || q.ty.base.is_primitive() {
+                    return p.ty.base == q.ty.base;
+                }
+                let (Some(x), Some(y)) = (erased(a, p), erased(b, q)) else { return false };
+                has_param |= x.1 || y.1;
+                x.0 == y.0
+            })
+            && has_param
     }
 
     /// `List` と `ArrayList` のように、区別せずに扱っている型は、書かれている名前で比べる。型引数の違いは区別されない
@@ -944,7 +986,8 @@ impl Analyzer {
                 TypedExprKind::CharLit(_) | TypedExprKind::LocalGet(_) => true,
                 TypedExprKind::Unary { operand, .. } => is_plain(operand),
                 TypedExprKind::Binary { left, right, .. } => is_plain(left) && is_plain(right),
-                _ => false,
+                TypedExprKind::CallNative { name, .. } => name.ends_with("::valueOf"),
+                _ => conversions::is_known(e),
             }
         }
         let is_number = |t: Type| t.is_numeric() || t == Type::Char;
