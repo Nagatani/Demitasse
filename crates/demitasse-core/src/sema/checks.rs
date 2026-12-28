@@ -630,7 +630,7 @@ impl Analyzer {
                 generic_arg0: None,
                 is_primitive: false,
                 is_declared_object: false,
-                is_queue: false,
+                declared_as: DeclaredAs::Other,
                 written: None,
                 array_kind: None,
                 maybe_assigned: false,
@@ -1080,32 +1080,40 @@ impl Analyzer {
         true
     }
 
-    pub(super) fn mark_queue(&mut self, name: &str) {
+    pub(super) fn mark_declared(&mut self, name: &str, declared_as: DeclaredAs) {
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
-            v.is_queue = true;
+            v.declared_as = declared_as;
         }
     }
 
-    /// `Deque`・`Queue` と書いて宣言した変数やフィールドか
-    pub(super) fn is_queue(&self, value: &TypedExpr) -> bool {
-        match &value.kind {
-            TypedExprKind::LocalGet(slot) => self.scopes.iter().flat_map(|s| s.values()).any(|v| v.slot == *slot && v.is_queue),
-            TypedExprKind::GlobalGet(slot) => self.queue_globals.contains(slot),
-            TypedExprKind::GetField { target, field_idx } => {
-                let Type::Class(cid) = target.ty else { return false };
-                let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx);
-                field.is_some_and(|f| self.field_classes.get(&(f.owner, f.name.clone())).is_some_and(|n| is_queue_name(n)))
+    /// 変数やフィールドの宣言に書かれた、クラスの種類
+    pub(super) fn declared_as(&self, value: &TypedExpr) -> DeclaredAs {
+        let found = match &value.kind {
+            TypedExprKind::LocalGet(slot) => {
+                let mut vars = self.scopes.iter().flat_map(|s| s.values()).filter(|v| v.slot == *slot).map(|v| v.declared_as);
+                vars.find(|u| *u != DeclaredAs::Other)
             }
-            _ => false,
-        }
+            TypedExprKind::CallNative { name, .. } if name == "Stack::new" => Some(DeclaredAs::Stack),
+            TypedExprKind::GlobalGet(slot) => self.declared_kinds.get(slot).copied(),
+            TypedExprKind::GetField { target, field_idx } => {
+                let Type::Class(cid) = target.ty else { return DeclaredAs::Other };
+                let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx);
+                field.map(|f| match self.field_classes.get(&(f.owner, f.name.clone())) {
+                    None if matches!(f.ty, Type::Map(..) | Type::Set(_)) => DeclaredAs::PlainInterface,
+                    name => DeclaredAs::of(name.map(String::as_str)),
+                })
+            }
+            _ => None,
+        };
+        found.unwrap_or(DeclaredAs::Other)
     }
 
     /// 仮引数を宣言する
     pub(super) fn declare_param(&mut self, p: &Param, ty: Type) -> u16 {
         let slot = self.declare_var(&p.name, ty, p.is_final, true, p.span);
         self.mark_primitive(&p.name, &p.ty);
-        if p.ty.dims == 0 && is_queue_name(&p.type_name) {
-            self.mark_queue(&p.name);
+        if p.ty.dims == 0 {
+            self.mark_declared(&p.name, DeclaredAs::of(Some(&p.type_name)));
         }
         slot
     }

@@ -58,7 +58,13 @@ impl Diagnostic {
     }
 
     /// 行番号に入れておいた番号（[`crate::span::mark_file`]）を、ファイル名に戻す
-    pub fn resolve_file(mut self, files: &[String]) -> Self {
+    ///
+    /// Java で書いた標準ライブラリの中なら、それを呼んだ、利用者のコードの行にする。`callers` は、呼び出し元の行
+    pub fn resolve_file(mut self, files: &[String], mut callers: impl Iterator<Item = u32>) -> Self {
+        let is_library = |line: u32| crate::span::split_line(line).0 > files.len();
+        if is_library(self.span.line) {
+            self.span.line = callers.find(|line| !is_library(*line)).unwrap_or(self.span.line);
+        }
         let (number, line) = crate::span::split_line(self.span.line);
         self.span.line = line;
         match number {

@@ -4912,3 +4912,19 @@ fn unsupported_charsets_are_reported() {
         assert!(error.message.contains(expected), "{}", error.message);
     }
 }
+
+/// Java で書いた標準ライブラリの中で例外が起きても、それを呼んだ、利用者のコードの行を表示する（#250）
+#[test]
+fn errors_in_java_libraries_point_at_the_caller() {
+    let source = "void f(int n) {\n    if (n > 0) f(n - 1);\n    else Math.absExact(Integer.MIN_VALUE);\n}\nvoid main() {\n    f(2);\n}";
+    let line = |program| match Vm::new(program, VmConfig::default()).run() {
+        VmOutcome::RuntimeError(error) => (error.span.line, error.file),
+        outcome => panic!("例外にならない: {outcome:?}"),
+    };
+    assert_eq!(line(compile(source).expect("コンパイルできる")), (3, None));
+
+    let helper = "class Helper {\n    static int size(int n) { return Math.absExact(n); }\n}";
+    let main = "class Main {\n    public static void main(String[] args) { Helper.size(Integer.MIN_VALUE); }\n}";
+    let program = compile_files(&[("Main.java", main), ("Helper.java", helper)]).expect("コンパイルできる");
+    assert_eq!(line(program), (2, Some("Helper.java".to_string())));
+}

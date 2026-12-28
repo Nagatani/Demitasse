@@ -75,6 +75,8 @@ pub struct Parser {
     /// `<T extends A & B>` の上限として使う、`A` と `B` を継承した型
     intersections: Vec<ClassDecl>,
     static_inits: Vec<InitBlock>,
+    /// 直前に読んだ匿名クラスの、`{ … }` の初期化ブロック
+    anon_inits: Vec<InitBlock>,
     user_defined_types: std::collections::HashSet<String>,
     /// 一緒にコンパイルするほかのファイルで宣言されたクラス
     package_types: std::collections::HashSet<String>,
@@ -206,6 +208,7 @@ impl Parser {
             anon_classes: Vec::new(),
             intersections: Vec::new(),
             static_inits: Vec::new(),
+            anon_inits: Vec::new(),
             user_defined_types,
             package_types: std::collections::HashSet::new(),
             unqualified_stdlib_refs: Vec::new(),
@@ -823,6 +826,7 @@ impl Parser {
         if !self.expect(&TokenKind::LBrace, "'{'") {
             return None;
         }
+        let mut static_inits = Vec::new();
         let mut compact_ctor_prefix: Vec<Stmt> = Vec::new();
         let mut extra_ctors: Vec<ConstructorDecl> = Vec::new();
         while self.has_more_members() {
@@ -834,6 +838,8 @@ impl Parser {
             let is_override = mods.is_override;
             if self.parse_member_type(&mods, &name) {
                 // `anon_classes` に追加済み
+            } else if is_static && self.peek_kind() == &TokenKind::LBrace {
+                static_inits.extend(self.parse_initializer(fields.len()));
             }
             // Compact constructor: `public RecordName { ... }`
             else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &name)
@@ -952,7 +958,7 @@ impl Parser {
             constructors,
             methods,
             private_fields: Vec::new(),
-            static_inits: Vec::new(),
+            static_inits,
             instance_inits: Vec::new(),
             enclosing_class: None,
             outer_type_params: Vec::new(),
@@ -1297,7 +1303,7 @@ impl Parser {
         }
 
         // Parse enum constants: `RED, GREEN("g") { ... }, BLUE;`
-        let mut consts: Vec<(String, Vec<Expr>, Option<(Vec<FieldDecl>, Vec<MethodDecl>)>, Span)> = Vec::new();
+        let mut consts: Vec<(String, Vec<Expr>, Option<(Vec<FieldDecl>, Vec<MethodDecl>)>, Vec<InitBlock>, Span)> = Vec::new();
         while !self.is_eof()
             && self.peek_kind() != &TokenKind::RBrace
             && self.peek_kind() != &TokenKind::Semicolon
@@ -1313,7 +1319,8 @@ impl Parser {
             } else {
                 None
             };
-            consts.push((cname, args, body, cspan));
+            let inits = std::mem::take(&mut self.anon_inits);
+            consts.push((cname, args, body, inits, cspan));
             if self.peek_kind() == &TokenKind::Comma {
                 self.advance();
             } else {
@@ -1347,8 +1354,8 @@ impl Parser {
         ];
 
         // Static final fields for each enum constant
-        let has_const_bodies = consts.iter().any(|(_, _, body, _)| body.is_some());
-        for (ord, (cname, cargs, body, cspan)) in consts.iter().enumerate() {
+        let has_const_bodies = consts.iter().any(|(_, _, body, ..)| body.is_some());
+        for (ord, (cname, cargs, body, _, cspan)) in consts.iter().enumerate() {
             let mut full_args = Vec::with_capacity(2 + cargs.len());
             full_args.push(Expr {
                 kind: ExprKind::StringLit(cname.clone()),
@@ -1527,7 +1534,7 @@ impl Parser {
         }
 
         // Synthesize subclasses for enum constants that define class bodies
-        for (cname, _cargs, body, cspan) in &consts {
+        for (cname, _cargs, body, inits, cspan) in &consts {
             if let Some((cfields, cmethods)) = body {
                 let sub_name = format!("{}${}", enum_name, cname);
                 let forward = |ctor: &ConstructorDecl| {
@@ -1560,7 +1567,7 @@ impl Parser {
                     constructors: user_ctors.iter().map(forward).collect(),
                     methods: cmethods.clone(),
                     static_inits: Vec::new(),
-            instance_inits: Vec::new(),
+                    instance_inits: inits.clone(),
                     private_fields: Vec::new(),
             enclosing_class: None,
             outer_type_params: Vec::new(),
@@ -1693,7 +1700,7 @@ impl Parser {
         // `public static EnumName[] values()`
         let const_refs: Vec<Expr> = consts
             .iter()
-            .map(|(cname, _, _, cspan)| Expr {
+            .map(|(cname, .., cspan)| Expr {
                 kind: ExprKind::FieldAccess {
                     target: Box::new(Expr {
                         kind: ExprKind::Ident(enum_name.clone()),
@@ -2967,9 +2974,12 @@ impl Parser {
                 if self.expect(&TokenKind::Semicolon, "';'") {
                     self.check_statement_expr(&expr);
                 }
-                Some(Stmt {
-                    kind: StmtKind::ExprStmt(expr),
-                    span,
+                Some(match split_print_chain(expr) {
+                    Ok(calls) => {
+                        let body = calls.into_iter().map(|e| Stmt { span, kind: StmtKind::ExprStmt(e) }).collect();
+                        Stmt { kind: StmtKind::Block(body), span }
+                    }
+                    Err(expr) => Stmt { kind: StmtKind::ExprStmt(expr), span },
                 })
             }
         }
@@ -4770,7 +4780,7 @@ impl Parser {
                 };
                 // 名前の違うメソッドだけなら、抽象メソッドが残る
                 let implements = |m: &MethodDecl| crate::functional::method_of(name) == Some((m.name.as_str(), m.params.len()));
-                if !fields.is_empty() || methods.len() != 1 || !implements(&methods[0]) {
+                if !fields.is_empty() || !self.anon_inits.is_empty() || methods.len() != 1 || !implements(&methods[0]) {
                     return Some(self.push_anon_class(name, Vec::new(), Vec::new(), fields, methods, start));
                 }
                 let end = self.prev_span();
@@ -4995,7 +5005,7 @@ impl Parser {
             constructors: Vec::new(),
             methods,
             static_inits: Vec::new(),
-            instance_inits: Vec::new(),
+            instance_inits: std::mem::take(&mut self.anon_inits),
             private_fields: Vec::new(),
             enclosing_class: None,
             outer_type_params,
@@ -5138,6 +5148,7 @@ impl Parser {
         self.expect(&TokenKind::LBrace, "'{'");
         let mut fields = Vec::new();
         let mut methods = Vec::new();
+        let mut inits = Vec::new();
         while self.has_more_members() {
             let start_pos = self.pos;
             let mods = self.consume_modifiers_and_annotations();
@@ -5169,6 +5180,8 @@ impl Parser {
                         }
                     }
                 }
+            } else if self.peek_kind() == &TokenKind::LBrace && !mods.is_static {
+                inits.extend(self.parse_initializer(fields.len()));
             } else {
                 self.advance();
             }
@@ -5177,6 +5190,7 @@ impl Parser {
             }
         }
         self.expect(&TokenKind::RBrace, "'}'");
+        self.anon_inits = inits;
         Some((fields, methods))
     }
 
@@ -6206,7 +6220,7 @@ pub(crate) fn is_alias(name: &str) -> bool {
         name,
         "ArrayList" | "LinkedList" | "Vector" | "Stack" | "Deque" | "Queue" | "ArrayDeque" | "PriorityQueue" | "Iterable"
             | "HashMap" | "LinkedHashMap" | "TreeMap" | "SortedMap" | "NavigableMap" | "HashSet" | "LinkedHashSet"
-            | "TreeSet" | "SortedSet" | "NavigableSet" | "StringBuffer"
+            | "TreeSet" | "SortedSet" | "NavigableSet" | "SequencedMap" | "StringBuffer"
     ) || FUNCTIONS.iter().any(|suffix| name.len() > suffix.len() && name.ends_with(suffix))
 }
 
@@ -6657,4 +6671,37 @@ fn always_leaves(stmt: &Stmt) -> bool {
         StmtKind::If { then_branch, else_branch: Some(e), .. } => always_leaves(then_branch) && always_leaves(e),
         _ => false,
     }
+}
+
+/// `System.out.printf("%d", 1).println();` を、`System.out.printf("%d", 1);` と `System.out.println();` に分ける
+fn split_print_chain(expr: Expr) -> Result<Vec<Expr>, Expr> {
+    fn is_stream(e: &Expr) -> bool {
+        matches!(&e.kind, ExprKind::FieldAccess { target, name }
+            if matches!(name.as_str(), "out" | "err") && matches!(&target.kind, ExprKind::Ident(c) if c == "System"))
+    }
+    fn stream_of(e: &Expr) -> Option<&Expr> {
+        match &e.kind {
+            ExprKind::MethodCall { target: Some(target), name, .. } if matches!(name.as_str(), "printf" | "format") => {
+                if is_stream(target) { Some(target) } else { stream_of(target) }
+            }
+            _ => None,
+        }
+    }
+    let stream = match &expr.kind {
+        ExprKind::MethodCall { target: Some(target), .. } => stream_of(target).cloned(),
+        _ => None,
+    };
+    let Some(stream) = stream else { return Err(expr) };
+    let mut calls = Vec::new();
+    let mut rest = expr;
+    while let ExprKind::MethodCall { target: Some(target), name, args } = rest.kind {
+        let is_last = is_stream(&target);
+        calls.push(Expr { kind: ExprKind::MethodCall { target: Some(Box::new(stream.clone())), name, args }, span: rest.span });
+        if is_last {
+            break;
+        }
+        rest = *target;
+    }
+    calls.reverse();
+    Ok(calls)
 }

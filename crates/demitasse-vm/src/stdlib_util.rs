@@ -407,6 +407,11 @@ pub(crate) fn dispatch_util(
             };
             Some(Ok(Value::Int(hash)))
         }
+        // Java で書いて補ったメソッドの、レシーバー
+        "Extra::receiver" => {
+            let label = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            Some(vm.reject_null(args.first()?, &label, line).map(|()| args[0].clone()))
+        }
         "Objects::hashCode" => {
             let a = args.first().unwrap_or(&Value::Null);
             Some(vm.value_hash(a, line).map(Value::Int))
@@ -988,8 +993,9 @@ pub(crate) fn dispatch_util(
         "List::addFirst" | "List::push" => {
             if let Some(Value::List(rc)) = args.first() {
                 if name == "List::push" && vm.is_stack(rc) {
-                    rc.borrow_mut().push(args.get(1).cloned().unwrap_or(Value::Null));
-                    return Some(Ok(Value::Null));
+                    let value = args.get(1).cloned().unwrap_or(Value::Null);
+                    rc.borrow_mut().push(value.clone());
+                    return Some(Ok(value));
                 }
             }
             if let Some(Value::List(rc)) = args.first() {
@@ -1739,6 +1745,17 @@ pub(crate) fn dispatch_util(
             }
             Some(Value::Int(cap)) => Some(vm.new_hash_map(*cap, line)),
             _ => Some(Ok(Value::new_map(Vec::new()))),
+        },
+        "Collection::comparator" => Some(Ok(match args.first() {
+            Some(Value::Map(rc)) => rc.borrow().comparator().unwrap_or(Value::Null),
+            Some(Value::Set(rc)) => rc.borrow().comparator().unwrap_or(Value::Null),
+            Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().comparator.clone().map_or(Value::Null, Value::Closure),
+            _ => Value::Null,
+        })),
+        "Collection::clone" => match args.first() {
+            Some(Value::Map(rc)) => Some(Ok(Value::Map(Rc::new(RefCell::new(rc.borrow().clone()))))),
+            Some(Value::Set(rc)) => Some(Ok(Value::Set(Rc::new(RefCell::new(rc.borrow().clone()))))),
+            _ => None,
         },
         "Map::putAll" => {
             if let (Some(Value::Map(dest)), Some(Value::Map(src))) = (args.first(), args.get(1)) {

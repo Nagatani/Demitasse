@@ -895,10 +895,18 @@ impl Vm {
         }
     }
 
+    /// 実行しているメソッドを呼んだ行を、内側から順に返す
+    fn caller_lines(&self) -> impl Iterator<Item = u32> + '_ {
+        self.frames.iter().rev().filter_map(|f| {
+            let lines = &self.program.functions[usize::from(f.func_id)].lines;
+            lines.get(f.ip.saturating_sub(1)).copied()
+        })
+    }
+
     /// 終了・入力待ち・実行時エラーのいずれかになるまで実行する
     pub fn run(&mut self) -> VmOutcome {
         match self.run_marked() {
-            VmOutcome::RuntimeError(error) => VmOutcome::RuntimeError(error.resolve_file(&self.program.files)),
+            VmOutcome::RuntimeError(error) => VmOutcome::RuntimeError(error.resolve_file(&self.program.files, self.caller_lines())),
             outcome => outcome,
         }
     }
@@ -2869,11 +2877,11 @@ impl Vm {
                     return self.reject_null(&Value::Null, "String.format の書式", line).err();
                 }
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
-                let args = match self.printf_args(&args, line) {
+                let args = match self.printf_args(&fmt, args.get(1..).unwrap_or_default(), line) {
                     Ok(args) => args,
                     Err(e) => return Some(e),
                 };
-                match format_java_printf(&fmt, &args[1..], &self.locale, |v| self.format_value(v)) {
+                match format_java_printf(&fmt, &args, &self.locale, |v| self.format_value(v)) {
                     Ok(formatted) => self.append_output(&formatted, false, line),
                     Err((partial, ex_type, msg)) => {
                         if !partial.is_empty() {
@@ -3268,11 +3276,11 @@ impl Vm {
                     return self.reject_null(&Value::Null, "String.format の書式", line).err();
                 }
                 let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
-                let args = match self.printf_args(&args, line) {
+                let args = match self.printf_args(&fmt, args.get(1..).unwrap_or_default(), line) {
                     Ok(args) => args,
                     Err(e) => return Some(e),
                 };
-                match format_java_printf(&fmt, &args[1..], &self.locale, |v| self.format_value(v)) {
+                match format_java_printf(&fmt, &args, &self.locale, |v| self.format_value(v)) {
                     Ok(formatted) => {
                         self.stack.push(Value::str(formatted));
                         None
@@ -4977,11 +4985,11 @@ impl Vm {
         }
         if name == "System.err::printf" {
             let fmt = args.first().map(|v| self.format_value(v)).unwrap_or_default();
-            let args = match self.printf_args(args, line) {
+            let args = match self.printf_args(&fmt, args.get(1..).unwrap_or_default(), line) {
                 Ok(args) => args,
                 Err(e) => return Err(e),
             };
-            match format_java_printf(&fmt, &args[1..], &self.locale, |v| self.format_value(v)) {
+            match format_java_printf(&fmt, &args, &self.locale, |v| self.format_value(v)) {
                 Ok(formatted) => {
                     if let Some(outcome) = self.append_output(&formatted, true, line) {
                         return Err(outcome);
@@ -5349,7 +5357,7 @@ impl Vm {
                 Some(Value::Array(items)) => items.borrow().clone(),
                 _ => vec![Value::Null],
             };
-            let items = self.printf_args(&items, line)?;
+            let items = self.printf_args(&fmt, &items, line)?;
             return match format_java_printf(&fmt, &items, &self.locale, |v| self.format_value(v)) {
                 Ok(text) => Ok(Value::str(text)),
                 Err((_, ex_type, msg)) => self.raise_exception(ex_type, msg, line).map_or(Ok(Value::Null), Err),
@@ -7255,10 +7263,15 @@ impl Vm {
     }
 
     /// 書式の引数のうち、オブジェクトやコレクションを `toString()` の結果に置き換える
-    pub(crate) fn printf_args(&mut self, args: &[Value], line: u32) -> Result<Vec<Value>, VmOutcome> {
-        let mut out = Vec::with_capacity(args.len());
+    pub(crate) fn printf_args(&mut self, fmt: &str, args: &[Value], line: u32) -> Result<FormatArgs, VmOutcome> {
+        let mut out = FormatArgs { values: Vec::with_capacity(args.len()), hashes: vec![None; args.len()] };
+        for i in hashed_args(fmt) {
+            if let Some(arg) = args.get(i) {
+                out.hashes[i] = Some(self.value_hash(arg, line)?);
+            }
+        }
         for arg in args {
-            out.push(match arg {
+            out.values.push(match arg {
                 Value::Object { .. }
                 | Value::List(_)
                 | Value::Set(_)
@@ -7583,6 +7596,45 @@ fn radix_sign(negative: bool, plus: bool, space: bool, parenthesize: bool) -> &'
     }
 }
 
+/// `printf` に渡す引数
+pub(crate) struct FormatArgs {
+    values: Vec<Value>,
+    /// `%h` で使う引数の `hashCode()`
+    hashes: Vec<Option<i32>>,
+}
+
+/// `%h` で使う引数の番号
+fn hashed_args(fmt: &str) -> Vec<usize> {
+    let mut found = Vec::new();
+    if !fmt.contains(['h', 'H']) {
+        return found;
+    }
+    let (mut next, mut last) = (0, 0);
+    let mut rest = fmt;
+    while let Some(at) = rest.find('%') {
+        rest = &rest[at + 1..];
+        let Some(end) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '%') else { break };
+        let (options, spec) = (&rest[..end], rest.as_bytes()[end]);
+        rest = &rest[end + 1..];
+        if matches!(spec, b'%' | b'n') {
+            continue;
+        }
+        if matches!(spec, b't' | b'T') {
+            rest = rest.get(1..).unwrap_or_default();
+        }
+        if let Some((index, _)) = options.split_once('$') {
+            last = index.parse::<usize>().unwrap_or(0).wrapping_sub(1);
+        } else if !options.starts_with('<') {
+            last = next;
+            next += 1;
+        }
+        if matches!(spec, b'h' | b'H') {
+            found.push(last);
+        }
+    }
+    found
+}
+
 /// `Double.toHexString` の表示（`0x1.8p1`）
 pub(crate) fn double_to_hex(d: f64) -> String {
     let sign = if d.is_sign_negative() && !d.is_nan() { "-" } else { "" };
@@ -7603,7 +7655,7 @@ pub(crate) fn double_to_hex(d: f64) -> String {
 
 pub(crate) fn format_java_printf<F>(
     fmt: &str,
-    args: &[Value],
+    args: &FormatArgs,
     default_locale: &str,
     format_val: F,
 ) -> Result<String, (String, &'static str, String)>
@@ -7757,7 +7809,7 @@ where
             }
         };
         last_idx = Some(val_idx);
-        let Some(val) = args.get(val_idx) else {
+        let Some(val) = args.values.get(val_idx) else {
             return Err((
                 out,
                 "MissingFormatArgumentException",
@@ -8043,7 +8095,8 @@ where
                 if spec == 'B' { s.to_uppercase() } else { s.to_string() }
             }
             'h' | 'H' => {
-                let h = crate::hash_table::java_hash_code(val) as u32;
+                let hash = args.hashes.get(val_idx).copied().flatten();
+                let h = hash.unwrap_or_else(|| crate::hash_table::java_hash_code(val)) as u32;
                 if matches!(val, Value::Null) {
                     if spec == 'H' { "NULL".to_string() } else { "null".to_string() }
                 } else if spec == 'H' { format!("{:X}", h) } else { format!("{:x}", h) }

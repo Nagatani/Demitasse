@@ -3,6 +3,7 @@ pub mod bytecode;
 pub mod compiler;
 pub mod diagnostic;
 pub mod exceptions;
+mod extras;
 pub mod functional;
 mod imports;
 pub mod lexer;
@@ -51,6 +52,17 @@ fn top_level_types(tokens: &[lexer::Token]) -> Vec<String> {
         }
     }
     names
+}
+
+/// 宣言している型の名前（内部クラスも含む）
+fn declared_types(tokens: &[lexer::Token]) -> Vec<String> {
+    use lexer::TokenKind;
+    let is_decl = |t: &lexer::Token| matches!(t.kind, TokenKind::KwClass | TokenKind::KwInterface | TokenKind::KwRecord | TokenKind::KwEnum);
+    let names = tokens.windows(2).filter(|w| is_decl(&w[0])).filter_map(|w| match &w[1].kind {
+        TokenKind::Ident(name) => Some(name.clone()),
+        _ => None,
+    });
+    names.collect()
 }
 
 /// `App.main(args)` や `App::main` と書かれた `App`
@@ -140,13 +152,13 @@ fn compile_sources(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Ve
         Err(errors) => {
             let mut shown: Vec<Diagnostic> = Vec::new();
             for mut error in errors {
-                error.message = nested_names::displayed(&error.message);
+                error.message = nested_names::displayed(&error.message).replace(extras::PREFIX, "");
                 // ほかのクラスから呼ばれる `main` は2回調べるので、同じエラーは1つにまとめる
                 if !shown.iter().any(|e| e.span == error.span && e.message == error.message) {
                     shown.push(error);
                 }
             }
-            Err(shown.into_iter().map(|e| e.resolve_file(&names)).collect())
+            Err(shown.into_iter().map(|e| e.resolve_file(&names, std::iter::empty())).collect())
         }
     }
 }
@@ -172,6 +184,7 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
         uses_callable: false,
     };
     let mut used_libraries = [false; JAVA_LIBRARIES.len()];
+    let mut used_extras = extras::Used::default();
     let mut private_types = parser::PrivateTypes::default();
     let mut all_errors = Vec::new();
     let multi = files.len() > 1;
@@ -180,6 +193,7 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
     for tokens in all_tokens.iter().filter(|_| multi) {
         package_types.extend(top_level_types(tokens));
     }
+    let declared_types: std::collections::HashSet<String> = all_tokens.iter().flat_map(|t| declared_types(t)).collect();
     let nested_names = nested_names::NestedNames::collect(all_tokens.iter().map(Vec::as_slice));
     // `App.main(args)` のように呼ばれている `main` を持つクラス
     let called_mains: std::collections::HashSet<String> = all_tokens.iter().flat_map(|t| called_mains(t)).collect();
@@ -201,6 +215,7 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
             span::mark_file(&mut tokens, index + 1);
         }
         rename_strict_math(&mut tokens);
+        extras::rename(&mut tokens, &declared_types, &mut used_extras);
         merged.has_prelude |= uses_prelude(&tokens);
         merged.uses_callable |=
             tokens.iter().any(|t| matches!(&t.kind, lexer::TokenKind::Ident(name) if name == "Callable"));
@@ -290,11 +305,10 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
 
     let prelude = merged.has_prelude.then_some(include_str!("prelude.java"));
     let used = used_libraries.iter().zip(JAVA_LIBRARIES).filter(|(is_used, _)| **is_used).map(|(_, (_, source))| source);
-    for source in prelude.into_iter().chain(used) {
+    for source in prelude.into_iter().chain(used).chain(extras::sources(used_extras)) {
         let mut tokens = Lexer::new(source).tokenize()?;
-        if multi {
-            span::mark_file(&mut tokens, files.len() + 1);
-        }
+        // `Program::files` は、1つのファイルだけのときは空
+        span::mark_file(&mut tokens, if multi { files.len() + 1 } else { 1 });
         let prelude = Parser::new(tokens).parse_program()?;
         for mut class in prelude.classes {
             // クラスを書かない形でも、標準ライブラリのクラスは利用者のファイルの内部クラスではない
