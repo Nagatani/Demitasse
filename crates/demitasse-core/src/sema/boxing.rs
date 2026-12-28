@@ -639,9 +639,11 @@ impl Analyzer {
             (
                 TypedExprKind::Ternary { then_expr, else_expr, .. },
                 ExprKind::Ternary { then_expr: then_source, else_expr: else_source, .. },
-            ) => [(then_expr, then_source), (else_expr, else_source)]
-                .iter()
-                .all(|(e, s)| matches!(s.kind, ExprKind::NullLit) || self.is_wrapper_value(e, s)),
+            ) => {
+                // `z ? i : null` は、`i` が `int` でも `Integer` になる
+                let has_null = [then_source, else_source].iter().any(|s| matches!(s.kind, ExprKind::NullLit));
+                has_null || (self.is_wrapper_value(then_expr, then_source) && self.is_wrapper_value(else_expr, else_source))
+            }
             (_, ExprKind::MethodCall { name, args, .. }) => match &expr.kind {
                 TypedExprKind::CallClosure { .. } => matches!(name.as_str(), "get" | "call" | "apply"),
                 TypedExprKind::CallBuiltin { args: typed, .. } | TypedExprKind::CallNative { args: typed, .. } => {

@@ -95,6 +95,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | ラムダ式の引数や、`Supplier` などの戻り値の `Integer` を `==` で比べたとき | 値で比べます。`BiPredicate<Integer, Integer> p = (x, y) -> x == y; p.test(1000, 1000)` は、JDK では `false` ですが `true` になります |
 | `Short`・`Byte` と、`Integer` を入れた `Object`・`Number` を `==` で比べたとき | 値で比べます。`Short a = 1; Object b = 1; a == b` は、JDK では `false` ですが `true` になります |
 | `Function` の値への `instanceof UnaryOperator` | 同じ形の関数型インターフェースは区別しないので、`true` になります |
+| `<T extends Number> void f(T a)` と `void f(Object a)` があるときの `f(1)` | JDK では `f(T)` が呼ばれますが、`f(Object)` が呼ばれます |
 | `enum` の初期化 | 初めて使うときではなく、プログラムの最初に行います。`enum` のコンストラクタや `static { … }` の中で表示すると、JDK より早く表示されます |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示し、`StringBuilder` の値への `instanceof StringBuffer` も `true` になります |
@@ -137,6 +138,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - 同じ型パラメータに、合わない型の値を渡すこと（`<T> void f(T a, List<T> b)` に、`String` と `List<Integer>` の変数を渡すなど）
 - `java`・`javax` で始まらない、存在しないパッケージの `import`（`import jave.util.List;`）。一緒に渡すほかのファイルのパッケージと、区別できないためです
 - `StringBuilder` 型の変数への `StringBuffer` の代入
+- `Number[] a = {1, "s"}` や、`List<Number>` への `add("s")` のように、配列やコレクションの要素に `Number` でない値を入れること（`Number` 型の変数・フィールド・引数・戻り値では、JDK と同じくエラーになります）
 - `DoubleStream` か `Stream<Double>` かが分からないところの、`map(d -> (int) d)`。`Double` は、JDK では `int` にキャストできません（`list.stream()` や、`Function<Double, Integer>` の変数では、JDK と同じくエラーになります）
 - 必ず例外を投げて終わる初期化ブロック（`{ throw new IllegalStateException(); }`）
 - `f(int)` と `f(Object)` があるときの、`f(true ? Collections.max(list) : 0)` のような、標準ライブラリの結果と `int` を並べた `?:`（JDK では、どちらを呼ぶか決められないのでエラーになります）

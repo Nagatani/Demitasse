@@ -4833,6 +4833,13 @@ impl Vm {
 
     #[inline(never)]
     fn exec_library(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, VmOutcome> {
+        // `Number n = new AtomicInteger(3); n.intValue()`
+        if let (true, Some(Value::Object { fields, .. })) = (name.starts_with("Number::"), args.first()) {
+            let held = fields.borrow().first().cloned();
+            if let Some(held @ (Value::Int(_) | Value::Long(_))) = held {
+                return self.exec_library(name, &[held], line);
+            }
+        }
         if name == "Collection::contents" || args.iter().any(|a| self.collection_contents(a).is_some()) {
             if let Some(result) = self.exec_collection_native(name, args, line) {
                 return result;

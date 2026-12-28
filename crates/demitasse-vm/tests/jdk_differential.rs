@@ -40287,6 +40287,912 @@ void c1() { try { IO.println(Stream.of(1).limit(-1L).toList());
 void main() { c0(); c1(); }"###,
         expected_output: "[1, 2]\n26\n[2, 3]\n[3, 4]\n-1\n",
     },
+    PositiveCase {
+        name: "issue305_reported_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(int a) { return "int"; } String f(Integer a) { return "Integer"; }
+void main() { boolean z = Integer.parseInt("1") == 1;
+int i = 3;
+IO.println(f(z ? i : null));
+IO.println(f(z ? null : i));
+IO.println(f(z ? 1 : null));
+IO.println(f((z ? i : null)));
+try { IO.println(f(z ? (z ? null : 1) : 2));
+} catch (NullPointerException e) { IO.println("npe");
+} IO.println(f(z ? i : 2));
+}"###,
+        expected_output: "Integer\nInteger\nInteger\nInteger\nnpe\nint\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(long a) { return "long";
+} String f(Long a) { return "Long";
+} String g(char a) { return "char";
+} String g(Character a) { return "Character";
+}
+void main() { boolean z = true;
+long i = 3;
+char c = 'a';
+IO.println(f(z ? i : null));
+IO.println(f(z ? null : i));
+IO.println(g(z ? c : null));
+IO.println(g(z ? null : c));
+IO.println(f(z ? i : 1));
+}"###,
+        expected_output: "Long\nLong\nCharacter\nCharacter\nlong\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { String f(int a) { return "int";
+} String f(Object a) { return "Object";
+} String g(double a) { return "double";
+} String g(Double a) { return "Double";
+} }
+void main() { boolean z = true;
+int i = 3;
+double d = 1;
+A a = new A();
+IO.println(a.f(z ? i : null));
+IO.println(a.f(z ? null : i));
+IO.println(a.g(z ? null : d));
+IO.println(a.g(z ? d : null));
+}"###,
+        expected_output: "Object\nObject\nDouble\nDouble\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(int a) { return "int"; } String f(Integer a) { return "Integer"; }
+void main() { int k = 2;
+IO.println(f(switch (k) { case 1 -> 1; default -> null; }));
+IO.println(f(switch (k) { case 1 -> null; default -> 1; }));
+}"###,
+        expected_output: "Integer\nInteger\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_041",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> Number f(T t) { return t;
+} <T extends Comparable<T>> Comparable<T> g(T t) { return t;
+} Number h(boolean b) { return b ? 1 : 2.5;
+} Number k(int x) { return switch (x) { case 1 -> 1;
+case 2 -> 2.5;
+default -> 3L;
+};
+}
+void main() { IO.println(f(1));
+IO.println(g("a"));
+IO.println(h(true));
+IO.println(k(1));
+IO.println(k(3));
+}"###,
+        expected_output: "1\na\n1.0\n1\n3\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_061",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Double a) { IO.println("D");
+} void f(int a) { IO.println("i");
+} void f(String a) { IO.println("S");
+}
+void main() { f(Integer.valueOf(8));
+f(8);
+f(Double.valueOf(1));
+f(1.5);
+f('a');
+byte b = 1;
+f(b);
+f("s");
+f(Short.valueOf((short) 1));
+}"###,
+        expected_output: "i\ni\nD\nD\ni\ni\nS\ni\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_062",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Double a) { IO.println("D"); } void f(double a) { IO.println("d"); }
+void main() { f(Long.valueOf(8)); f(8); f(Double.valueOf(1)); f(1.5f); f(Integer.valueOf(1)); }"###,
+        expected_output: "d\nd\nD\nd\nd\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_068",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void f(List<T> a) {} void f(Object a) {}
+void main() {  }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue305_reported_070",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Long a) { IO.println("Long"); } void f(int... a) { IO.println("int..."); }
+void main() { f(1); f(1, 2); f(1L); f(); Integer b = 1; f(b); }"###,
+        expected_output: "int...\nint...\nLong\nint...\nint...\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_071",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Long a) { IO.println("Long"); } void f(Object... a) { IO.println("Object..." + a.length); }
+void main() { Integer b = 1; f(b); f(1); f("s"); f(1L); f(1.5, 2); }"###,
+        expected_output: "Object...1\nObject...1\nObject...1\nLong\nObject...2\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_072",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { String f(Double a) { return "D";
+} String f(int... a) { return "i...";
+} String f(String s) { return "S";
+} }
+void main() { A a = new A(); IO.println(a.f(1) + a.f(1.5) + a.f("s") + a.f() + a.f(Integer.valueOf(2))); }"###,
+        expected_output: "i...DSi...i...\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_073",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { String s; A(Long a) { s = "L"; } A(int... a) { s = "i..."; } }
+void main() { IO.println(new A(1).s + new A(1L).s + new A(1, 2).s); }"###,
+        expected_output: "i...Li...\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { final int v;
+A(boolean b) { if (b && true) v = 1;
+else v = 2;
+} A(int n) { if (false && n > 0) { v = 9;
+} else { v = 3;
+} } }
+void main() { IO.println(new A(true).v + new A(1).v); }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Integer a) { return "I" + a;
+} String g(Object o) { return "O" + o;
+} String h(int a) { return "i" + a;
+}
+void main() { boolean z = false;
+int i = 3;
+IO.println(f(z ? i : null) + g(z ? i : null) + h(z ? null : i));
+Integer r = z ? i : null;
+IO.println(r);
+IO.println((z ? i : null) == null);
+List<Integer> l = new ArrayList<>();
+l.add(z ? i : null);
+IO.println(l);
+IO.println(z ? null : i);
+IO.println("" + (z ? 'a' : null));
+}"###,
+        expected_output: "InullOnulli3\nnull\ntrue\n[null]\n3\nnull\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(double d) { IO.println("double");
+} void f(Double d) { IO.println("Double");
+} void f(Object o) { IO.println("Object");
+}
+void main() { boolean z = true;
+int i = 1;
+double d = 2;
+f(z ? d : null);
+f(z ? i : null);
+f(z ? i : d);
+f(z ? "s" : null);
+f(z ? i : "s");
+Double w = 1.0;
+f(z ? w : null);
+f(z ? w : w);
+f(z ? w : 1);
+}"###,
+        expected_output: "Double\nObject\ndouble\nObject\nObject\nDouble\nDouble\ndouble\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { Number n = 1;
+static Number s = 2.5;
+Comparable<Integer> c = 3;
+Object o = 1;
+Number get() { return n;
+} Number neg(Number x) { return -x.doubleValue();
+} void set(Number x) { n = x;
+s = n;
+this.n = x;
+} }
+void main() { A a = new A();
+a.set(5);
+a.set(1.5f);
+a.n = 7L;
+a.n = a.get();
+A.s = a.n;
+Number v = a.n;
+v = a.neg(2);
+v = A.s;
+v = true ? a.n : 3;
+IO.println(a.n + " " + A.s + " " + v + a.c);
+a.o = a.n;
+Object[] arr = {a.n};
+Number[] ns = {1, a.n, v};
+ns[0] = 2;
+ns[1] = v;
+for (Number x : ns) { v = x;
+} IO.println(v);
+}"###,
+        expected_output: "7 7 73\n7\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> double sum(List<T> l) { double s = 0;
+for (T t : l) { Number n = t;
+s += n.doubleValue();
+} return s;
+} <T extends Comparable<T>> T max(T a, T b) { Comparable<T> c = a;
+return c.compareTo(b) > 0 ? a : b;
+} <T> Object id(T t) { Object o = t;
+return o;
+}
+void main() { IO.println(sum(List.of(1, 2.5)) + max(1, 2) + max("a", "b") + id(3));
+Number n = max(1, 2);
+Comparable<String> c = max("a", "b");
+IO.println(n + "" + c);
+Number m = Stream.of(1, 2).reduce(0, Integer::sum);
+IO.println(m);
+Number p = List.of(1, 2.5).get(1);
+IO.println(p);
+}"###,
+        expected_output: "5.5b3\n2b\n3\n2.5\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B } record P(int x) implements Comparable<P> { public int compareTo(P p) { return x - p.x; } }
+void main() { Comparable<?> c = E.A;
+c = new P(1);
+c = 'a';
+c = "s";
+c = true;
+Comparable<P> d = new P(2);
+IO.println(d.compareTo(new P(1)));
+Comparable[] a = {1, "s"};
+c = a[0];
+IO.println(c);
+c = java.time.LocalDate.of(2020, 1, 1);
+c = new java.math.BigDecimal("1");
+IO.println(c);
+Number n = new java.util.concurrent.atomic.AtomicInteger(3);
+IO.println(n);
+}"###,
+        expected_output: "1\n1\n1\n3\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void f(T a) { IO.println("T");
+} <T> void f(List<T> a) { IO.println("List");
+} void f(String a) { IO.println("S");
+} void f(int a) { IO.println("i");
+} <T> void f(T[] a) { IO.println("T[]");
+}
+void main() { f(1.5); f(List.of(1)); f("s"); f(1); f(new Integer[]{1}); }"###,
+        expected_output: "T\nList\nS\ni\nT[]\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T, U> { void f(T a, int b) { IO.println(1);
+} void f(U a, String b) { IO.println(2);
+} void g(T a) { IO.println("T");
+} void g(T a, T b) { IO.println("TT");
+} void h(List<T> a) { IO.println("L");
+} void h(Object a) { IO.println("O");
+} <V extends Number> void k(V v) { IO.println("V");
+} void k(String s) { IO.println("S");
+} void m(T[] a) { IO.println("arr");
+} void m(T a) { IO.println("one");
+} }
+void main() { A<String, Integer> a = new A<>();
+a.f("a", 1);
+a.f(1, "a");
+a.g("a");
+a.g("a", "b");
+a.h(1);
+a.h(List.of("a"));
+a.k(1);
+a.k("s");
+a.m("x");
+}"###,
+        expected_output: "1\n2\nT\nTT\nO\nL\nV\nS\none\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String s, Object... a) { IO.println("SO" + a.length);
+} void f(String s, int a) { IO.println("Si");
+} void f(Object... a) { IO.println("O" + a.length);
+}
+void main() { f("a", 1); f("a", 1, 2); f("a", "b"); f(1, 2); f(); f("a"); f("a", 1L); }"###,
+        expected_output: "Si\nSO2\nSO1\nO2\nO0\nSO0\nSO1\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i" + a.length);
+} void f(String s) { IO.println("S");
+} void f(double d) { IO.println("d");
+} void g(double... d) { IO.println("d" + d.length);
+} void g(Integer i) { IO.println("I");
+} void h(Integer... a) { IO.println("I" + a.length);
+} void h(long a) { IO.println("l");
+}
+void main() { f(1);
+f(1, 2);
+f("s");
+f('a');
+f(new int[]{1, 2, 3});
+g(1);
+g(1.5);
+g(1L);
+g('c');
+h(1);
+h(1, 2);
+h(Integer.valueOf(3));
+h();
+byte b = 1;
+f(b);
+h(b);
+}"###,
+        expected_output: "d\ni2\nS\nd\ni3\nI\nd1\nd1\nd1\nl\nI2\nl\nI0\nd\nl\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Long a, String... s) { IO.println("L" + s.length);
+} void f(Integer a, String... s) { IO.println("I" + s.length);
+} void f(Object a, String s) { IO.println("O");
+}
+void main() { f(1); f(1L); f(1, "a"); f(1L, "a", "b"); f(1, "a", "b"); }"###,
+        expected_output: "I0\nL0\nO\nL2\nI2\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class S { static String f(Long a) { return "L";
+} static String f(Object... a) { return "O" + a.length;
+} String g(char... c) { return "c" + c.length;
+} String g(String s) { return "S";
+} S(Double d) { IO.println("D");
+} S(Object... o) { IO.println("O" + o.length);
+} }
+void main() { IO.println(S.f('a') + S.f(1.5) + S.f(null, null) + S.f(5L));
+IO.println(new S(1).g('a') + new S(1.5).g("s") + new S("a", 2).g('a', 'b'));
+}"###,
+        expected_output: "O1O1O2L\nO1\nD\nO2\nc1Sc2\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Double d) { IO.println("D");
+} void g(Long l) { IO.println(l);
+} void h(Double d, Integer i) { IO.println(d + i);
+} Long id(Long x) { return x;
+}
+void main() { f(1.0);
+f(Double.valueOf(1));
+f(Double.parseDouble("1"));
+g(1L);
+g(id(3L));
+g(Long.valueOf(3));
+g(5L + 1);
+h(1.5, 2);
+h(Math.sqrt(4), "ab".length());
+List<Long> l = new ArrayList<>();
+l.add(1L);
+l.add(id(2L));
+l.add((long) 3);
+IO.println(l);
+g(l.get(0));
+Map<String, Long> m = new HashMap<>();
+m.put("a", l.get(1));
+m.merge("a", 1L, Long::sum);
+g(m.get("a"));
+List<Double> d = new ArrayList<>(List.of(1.0));
+d.add(2.0 * 3);
+d.set(0, d.get(1) / 2);
+IO.println(d);
+}"###,
+        expected_output: "D\nD\nD\n1\n3\n3\n6\n3.5\n4.0\n[1, 2, 3]\n1\n3\n[3.0, 6.0]\n",
+    },
+    PositiveCase {
+        name: "issue305_generic_overload_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class C { <V> void k(V v) { IO.println("V");
+} void k(String s) { IO.println("S");
+} <T> int m(T a, int b) { return 1;
+} int m(String a, int b) { return 2;
+} } class D extends C { void k(Integer i) { IO.println("DI");
+} @Override void k(String s) { IO.println("DS");
+} @Override <V> void k(V v) { IO.println("DV");
+} }
+void main() { C c = new C();
+c.k(1.5);
+c.k("s");
+c = new D();
+c.k(1);
+c.k("s");
+D d = new D();
+d.k(1);
+d.k("s");
+d.k(2.5);
+IO.println(c.m(1, 2) + c.m("a", 2));
+}"###,
+        expected_output: "V\nS\nDV\nDS\nDI\nDS\nDV\n3\n",
+    },
+    PositiveCase {
+        name: "issue305_generic_overload_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T> { String f(T t) { return "A.T";
+} String f(String s, int n) { return "A.S";
+} } class B extends A<Integer> { @Override String f(Integer t) { return "B.I";
+} String f(Double d) { return "B.D";
+} }
+void main() { A<Integer> a = new B();
+IO.println(a.f(1) + a.f("s", 1));
+B b = new B();
+IO.println(b.f(1) + b.f(1.5));
+}"###,
+        expected_output: "B.IA.S\nB.IB.D\n",
+    },
+    PositiveCase {
+        name: "issue305_generic_overload_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T> { String f(T t) { return "T";
+} String f(String s) { return "S";
+} } class B extends A<Integer> { @Override String f(Integer i) { return "BI";
+} @Override String f(String s) { return "BS";
+} }
+void main() { A<Integer> a = new B();
+IO.println(a.f(1) + a.f("s"));
+A<Double> d = new A<>();
+IO.println(d.f(1.5) + d.f("s"));
+}"###,
+        expected_output: "BIBS\nTS\n",
+    },
+    PositiveCase {
+        name: "issue305_generic_overload_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface V<R> { R visit(int a);
+<T> R visit(T t);
+R visit(String s);
+} class P implements V<String> { public String visit(int a) { return "i";
+} public <T> String visit(T t) { return "T";
+} public String visit(String s) { return "S";
+} }
+void main() { V<String> v = new P(); IO.println(v.visit(1) + v.visit("a") + v.visit(1.5)); }"###,
+        expected_output: "iST\n",
+    },
+    PositiveCase {
+        name: "issue305_generic_overload_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number n) { IO.println(n);
+} void g(Object o) { IO.println("O");
+} void g(Number n) { IO.println("N");
+} class Cell<T extends Comparable<T>> { T v;
+void set(T x) { v = x;
+} void set(int i, T x) { v = x;
+} }
+void main() { var a = new java.util.concurrent.atomic.AtomicInteger(3);
+f(a);
+g(a);
+Number n = a;
+IO.println(n.intValue() + 1);
+f(new java.math.BigInteger("5"));
+g("s");
+Cell<String> c = new Cell<>();
+c.set("a");
+c.set(1, "b");
+IO.println(c.v);
+}"###,
+        expected_output: "3\nN\n4\n5\nO\nb\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { int n = 0; int y; if (false && n < 3) { IO.println(y); } y = 1; IO.println(y); }
+
+void c1() { int n = 0; int y; if (false && n < 3) { IO.println(y); } else { y = 2; } IO.println(y); }
+
+void c2() { int n = 0;
+int y;
+if (n < 3 && (y = 5) > 1) IO.println(y);
+if (false && (y = 2) > 1) IO.println(y);
+int w;
+if (!(n < 3 && (w = 4) > 1)) return;
+IO.println(w);
+}
+
+void c3() { int y;
+if (true || y > 1) { y = 2;
+} IO.println(y);
+boolean a = false;
+int k;
+if (a && (k = 1) == 1) IO.println(k);
+}
+
+void c4() { int y;
+do { y = 1;
+} while (false && y < 3);
+IO.println(y);
+int x;
+while (true) { x = 1;
+break;
+} IO.println(x);
+int n = 0;
+for (int i = 0; false || i < 2; i++) n++;
+IO.println(n);
+}
+
+void c5() { Comparable<String> n = "b"; n += "a"; }
+
+void c6() { Object n = 1; n += "a"; IO.println(n); CharSequence c = "a"; IO.println(c + "b"); }
+
+void c7() { CharSequence c = "a"; c += "b"; IO.println(c); }
+
+void main() { c0(); c1(); c2(); c3(); c4(); c5(); c6(); c7(); }"###,
+        expected_output: "1\n2\n5\n4\n2\n1\n1\n2\n1a\nab\nab\n",
+    },
+    PositiveCase {
+        name: "issue305_reported_group1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { Number v = 1;
+v = 2.5;
+v = 3L;
+Integer i = 4;
+v = i;
+v = i + 1.5;
+Number w = v;
+v = new java.math.BigDecimal("1.5");
+v = java.math.BigInteger.ONE;
+v = null;
+Object o = 1;
+v = (Number) o;
+v = (Integer) o;
+IO.println(v + " " + w);
+v = List.of(1, 2).get(0);
+v = Integer.valueOf(3);
+v = Math.max(1, 2);
+IO.println(v);
+}
+
+void c1() { Comparable<String> c = "s";
+Comparable<Integer> d = 1;
+Comparable<?> e = 'c';
+e = true;
+e = 1.5;
+e = "x";
+Object o = 1;
+e = (Comparable<?>) o;
+e = java.time.LocalDate.of(2020, 1, 1);
+e = null;
+IO.println(c + " " + d + e);
+}
+
+void c2() { List<Number> l = new ArrayList<>(List.of(1, 2.5));
+Number s = l.get(1);
+for (Number n : l) IO.println(n);
+Map<String, Number> m = new HashMap<>();
+m.put("a", 1);
+Number q = m.get("a");
+Number[] a = {1, 2.5};
+Number r = a[1];
+IO.println(s + " " + q + r);
+var it = l.iterator();
+Number t = it.next();
+Optional<Number> o = Optional.of(1);
+Number u = o.get();
+Supplier<Number> p = () -> 5;
+Number w = p.get();
+Function<Number, Number> f = x -> x;
+Number z = f.apply(3);
+IO.println(t + " " + u + w + z);
+Number b = l.stream().filter(x -> x.intValue() > 1).findFirst().orElse(0);
+IO.println(b);
+}
+
+void c3() { short s = 1;
+Short b = (Short) s;
+Byte c = (Byte) (byte) 5;
+Integer i = 5;
+Integer k = (Integer) i;
+int j = (Integer) i;
+Integer m = (int) s;
+IO.println(b + c + k + j + m);
+byte q = 1;
+IO.println((Byte) q);
+IO.println((Integer) (q + 1));
+IO.println((short) i.intValue());
+}
+
+void main() { c0(); c1(); c2(); c3(); }"###,
+        expected_output: "1 5.5\n2\ns 1null\n1\n2.5\n2.5 12.5\n1 153\n2.5\n17\n1\n2\n5\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { boolean a = true, b = false;
+int x;
+if (a && (x = 3) > 2) IO.println(x);
+int y;
+if (b || (y = 4) < 3) IO.println(1);
+else IO.println(y);
+int w;
+if ((w = 1) > 0 && a) IO.println(w);
+IO.println(w);
+int v;
+boolean q = (v = 2) > 1 || a;
+IO.println(v);
+}
+
+void c1() { boolean a = true;
+int x;
+if (a && a) x = 1;
+else x = 2;
+IO.println(x);
+int y;
+if (false && a) y = 1;
+else y = 3;
+IO.println(y);
+int z;
+while (true || a) { z = 5;
+break;
+} IO.println(z);
+}
+
+void c2() { boolean a = true;
+int x;
+if (true && a) { x = 1;
+} else { x = 2;
+} boolean q = true && a;
+IO.println(x);
+final int k;
+if (a && x > 0) k = 1;
+else k = 2;
+IO.println(k);
+int s = false && a ? 1 : 2;
+IO.println(s);
+}
+
+void c3() { int n;
+for (int i = 0; ; i++) { if (i > 3 && true) { n = i;
+break;
+} } IO.println(n);
+int m;
+do { m = 3;
+} while (false && m > 1);
+IO.println(m);
+String t;
+boolean ok = true && (t = "q") != null;
+IO.println(ok);
+}
+
+void c4() { boolean a = true;
+int x;
+if (!(a && (x = 1) == 1)) return;
+IO.println(x);
+int y;
+if (a ? (y = 1) > 0 : (y = 2) > 0) IO.println(y);
+IO.println(y);
+int z;
+if (false && a && (z = 1) > 0) IO.println(z);
+}
+
+void c5() { boolean a = true;
+int x;
+if (a && a || (x = 1) > 5) IO.println("t");
+int c = 0;
+if (false && ++c > 0) {} if (true || ++c > 0) {} IO.println(c);
+int k;
+if (false || (k = 3) > 0) IO.println(k);
+ }
+
+void c6() { boolean z = true;
+int i = 3;
+try { h(!z ? i : null);
+} catch (NullPointerException e) { IO.println("npe");
+} } void h(int a) { IO.println(a);
+} void k() {  }
+
+void c7() { Map<String, Object> m = new HashMap<>();
+m.put("a", 1);
+Number n = (Number) m.get("a");
+Object o = m.get("a");
+if (o instanceof Number k) { Number j = k;
+IO.println(j);
+} if (o instanceof Integer i) { Number j = i;
+Comparable<Integer> c = i;
+IO.println(j + "" + c);
+} Number r = switch (o) { case Integer i -> i;
+case Double d -> d;
+default -> 0;
+};
+IO.println(r);
+var v = n;
+Number w = v;
+IO.println(w);
+}
+
+void main() { c0(); c1(); c2(); c3(); c4(); c5(); c6(); c7(); }"###,
+        expected_output: "3\n4\n1\n1\n2\n1\n3\n5\n1\n1\n2\n4\n3\ntrue\n1\n1\n1\nt\n0\n3\nnpe\n1\n11\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue305_allowed_group1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { Number n = 65;
+int i = (int) n;
+Integer j = (Integer) n;
+IO.println(i + j);
+Number d = 2.5;
+double e = (double) d;
+IO.println(e);
+Object o = 'x';
+char c = (char) o;
+IO.println(c);
+boolean b = (boolean) (Object) true;
+IO.println(b);
+Object l = 5L;
+long m = (long) l;
+IO.println(m);
+Comparable<Integer> k = 5;
+Integer q = (Integer) k;
+IO.println(q);
+byte r = n.byteValue();
+IO.println(r);
+}
+
+void c1() { byte b = 1;
+short s = 2;
+Byte bb = b;
+Short ss = (Short) s;
+Integer i = (Integer) (b + s);
+Integer j = (Integer) (int) b;
+int k = (int) bb;
+int m = (Byte) b;
+long l = (long) bb;
+Integer n = (Integer) 5;
+Object o = (Object) b;
+Number u = (Number) b;
+IO.println(bb + ss + i + j + k + m + l + n + " " + o + u);
+Integer w = (Integer) List.of(1).get(0);
+IO.println(w);
+int[] a = {7};
+Integer z = (Integer) a[0];
+Integer y = (Integer) "ab".length();
+Integer x = (Integer) (true ? 1 : 2);
+IO.println(z + y + x);
+ }
+
+void c2() { Object o = 5;
+switch (o) { case Integer i when i == 5 -> IO.println("5");
+case String s -> IO.println(s);
+default -> IO.println("?");
+} long l = 3;
+int q = switch ((int) l) { case 3 -> 1;
+default -> 0;
+};
+IO.println(q);
+Character c = 'a';
+switch (c) { case 'a' -> IO.println("a");
+default -> {} } String s = "x";
+switch (s) { case "x" -> IO.println("x");
+default -> {} } }
+
+void main() { c0(); c1(); c2(); }"###,
+        expected_output: "130\n2.5\nx\ntrue\n5\n5\n65\n15 11\n1\n10\n5\n1\na\nx\n",
+    },
+    PositiveCase {
+        name: "issue305_number_value_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { Number n = new java.util.concurrent.atomic.AtomicInteger(3);
+IO.println(n.intValue() + n.doubleValue());
+n = new java.util.concurrent.atomic.AtomicLong(4);
+IO.println(n.longValue());
+IO.println(n.floatValue());
+n = new java.math.BigDecimal("2.75");
+IO.println(n.intValue());
+IO.println(n.doubleValue());
+IO.println(n.longValue());
+IO.println(n.floatValue());
+n = new java.math.BigInteger("7");
+IO.println(n.intValue());
+IO.println(n.doubleValue() + n.floatValue());
+IO.println(n.longValue());
+List<Number> l = List.of(1, 2.5, new java.math.BigDecimal("1.5"));
+double s = 0;
+for (Number x : l) s += x.doubleValue();
+IO.println(s);
+}
+
+void main() { c0(); }"###,
+        expected_output: "6.0\n4\n4.0\n2\n2.75\n2\n2.75\n7\n14.0\n7\n5.0\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -60901,6 +61807,405 @@ default -> null;
 IO.println(a);
 } catch (NullPointerException e) { IO.println("npe");
 } }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int n = 0; int y; do { n++; } while (false && n < 3); int x = y; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int n = 0; int y; if (false && n < 3) {} IO.println(y); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { boolean z = true; int y; boolean q = false && z; IO.println(y); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { boolean z = true; int y; boolean q = true || z; IO.println(y); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { boolean z = true; int y; if (z || (false && z)) {} IO.println(y); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int n = 0; int y; while (false && n < 3) { y = 1; IO.println(y); } IO.println(y); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int n = 0; int y; IO.println(false && n < 3 ? 1 : 2); IO.println(y); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int y; boolean q = false; if (false) { IO.println(y); } IO.println(y); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number n = 1; n += "a"; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number v = "s"; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Object o = 1; Number v = o; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number v = true; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number v = 'a'; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_025",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Object o = 1; Comparable<?> v = o; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_026",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number v = 1; v = "s"; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number v = 1; v = 'c'; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { Number n = "s"; }
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { Number n; void f(Object o) { n = o; } }
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static Number n; void f(Object o) { n = o; } }
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_031",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+Number f() { return "s"; }
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_032",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+Number f(Object o) { return o; }
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_033",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+Comparable<?> f(Object o) { return o; }
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_034",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number n) {}
+void main() { f("s"); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_035",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number n) {}
+void main() { Object o = 1; f(o); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_036",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number n) {}
+void main() { f('a'); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_043",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int i = 1; Byte b = (Byte) i; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_044",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Integer i = 1; Short b = (Short) i; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_045",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { short s = 1; Integer b = (Integer) s; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_046",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { byte s = 1; Integer b = (Integer) s; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_048",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { byte b = 1; Short s = (Short) b; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_049",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Byte b = 1; Integer s = (Integer) b; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_050",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number n = 1; char x = (char) n; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_051",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number n = 1;
+int x = (int) n;
+IO.println(x);
+Object o = 'a';
+char c = (char) o;
+IO.println(c);
+Comparable<?> k = 'b';
+char d = (char) k;
+IO.println(d);
+}"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_052",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number n = 1; boolean x = (boolean) n; }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_053",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Object o = 1L; switch (o) { case 1L -> IO.println(1); default -> {} } }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_054",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { long o = 1L; switch (o) { case 1L -> IO.println(1); default -> {} } }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_055",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Object o = 1.5; switch (o) { case 1.5 -> IO.println(1); default -> {} } }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_056",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Double a) {} void f(int a) {}
+void main() { f(Long.valueOf(8)); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_057",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Double a) {} void f(String a) {}
+void main() { f(Integer.valueOf(8)); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_058",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Double a) {} void f(String a) {}
+void main() { f(8); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_059",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Double a) {} void f(int a) {}
+void main() { f(8L); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_060",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Long a) {} void f(String a) {}
+void main() { Integer i = 1; f(i); }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_063",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void f(T a) {} void f(Object a) {}
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_064",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { <T> void f(T a) {} void f(Object a) {} }
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_065",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T> { void f(T a) {} void f(Object a) {} }
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_066",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void f(T a) {} void f(Number a) {}
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_reported_067",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void f(T a, int b) {} void f(Object a, int b) {}
+void main() {  }"###,
+    },
+    NegativeCase {
+        name: "issue305_allowed_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T> { void f(T a) { IO.println("A.T");
+} } class B extends A<String> { void f(Object o, int k) { IO.println("B.O");
+} @Override void f(String s) { IO.println("B.S");
+} } interface I<T> { void g(T t);
+} class C implements I<Integer> { public void g(Integer i) { IO.println("I");
+} void g(Object o) { IO.println("O");
+} }
+void main() { new B().f("s"); new C().g(1); new C().g("s"); }"###,
     },
 ];
 

@@ -800,6 +800,9 @@ pub struct Analyzer {
     /// `Type` では区別しない、仮引数の型の違い（`byte` と `int`、`Number` と `Object` など）
     param_shades: HashMap<(u16, usize), overloads::Shade>,
     return_shades: HashMap<u16, overloads::Shade>,
+    /// `Number` や `Object` と書いて宣言したフィールドの、書かれた型
+    field_shades: HashMap<(u16, String), Shade>,
+    global_shades: HashMap<u16, Shade>,
     /// 標準のコレクションを継承したクラスの、中身を作る式
     backing_inits: HashMap<u16, ExprKind>,
     /// `int` など、基本型で宣言した仮引数（可変長引数を含む）
@@ -924,6 +927,8 @@ impl Analyzer {
             closure_kinds: HashMap::new(),
             param_shades: HashMap::new(),
             return_shades: HashMap::new(),
+            field_shades: HashMap::new(),
+            global_shades: HashMap::new(),
             backing_inits: HashMap::new(),
             primitive_params: HashSet::new(),
             boxed_globals: HashSet::new(),
@@ -1445,6 +1450,7 @@ impl Analyzer {
                     let is_constant = f.is_final && f.init.is_some() && int_width(&f.ty) == 32;
                     let width = if is_constant { 0 } else { int_width(&f.ty) };
                     self.field_widths.insert((i as u16, f.name.clone()), width);
+                    self.field_shades.insert((i as u16, f.name.clone()), self.shade_of(&f.ty));
                     own_fields_all[i].push((f.name.clone(), fty, bits, is_boxed, is_final, f.init.is_some()));
                 }
             }
@@ -1578,6 +1584,8 @@ impl Analyzer {
                         .iter()
                         .filter(|(_, (pn, pinfo))| {
                             pn == mname
+                                // 同じクラスの `k(T)` と `k(String)` は、オーバーライドではなくオーバーロード
+                                && self.method_decls[&pinfo.func_id].0 as usize != cid
                                 && pinfo.access != crate::ast::Access::Private
                                 && minfo.access != crate::ast::Access::Private
                                 && pinfo.params.len() == minfo.params.len()
@@ -2037,6 +2045,7 @@ impl Analyzer {
             self.operators.insert(closures::OperatorPlace::Static(slot));
         }
         let width = int_width(ty);
+        self.global_shades.insert(slot, self.shade_of(ty));
         self.global_widths.insert(slot, if is_final && width == 32 { 0 } else { width });
     }
 
@@ -3772,6 +3781,7 @@ impl Analyzer {
                 if target_ty.is_primitive() {
                     self.check_unboxing_cast(&ti, inner, target_ty, target, expr.span);
                 }
+                self.check_wrapper_cast(&ti, inner, target_ty, target, expr.span);
                 let is_primitive = |t: Type| t.is_numeric() || matches!(t, Type::Char | Type::Boolean);
                 if target_ty.is_boxed_primitive() && is_primitive(ti.ty) && is_primitive(target) && ti.ty != target {
                     let shown = ElemType::from_type(target).map_or_else(String::new, |e| e.boxed_display_name());
@@ -6313,6 +6323,8 @@ impl Analyzer {
     fn check_field_value(&mut self, value: &TypedExpr, source: &Expr, field: &FieldInfo) {
         let key = (field.owner, field.name.clone());
         let width = self.field_widths.get(&key).copied().unwrap_or(0);
+        let shade = self.field_shades.get(&key).copied().unwrap_or_default();
+        self.check_shade_value(value, source, shade, &format!("フィールド '{}'", field.name));
         self.check_place_value(value, source, field.ty, field.is_boxed, self.field_arrays.get(&key).copied(), width, &field.name);
     }
 
@@ -6320,6 +6332,8 @@ impl Analyzer {
         let width = self.global_widths.get(&field.slot).copied().unwrap_or(0);
         let is_boxed = self.boxed_globals.contains(&field.slot);
         let name = self.global_labels.get(&field.slot).map_or_else(String::new, |l| l.shown.clone());
+        let shade = self.global_shades.get(&field.slot).copied().unwrap_or_default();
+        self.check_shade_value(value, source, shade, &format!("フィールド '{name}'"));
         self.check_place_value(value, source, field.ty, is_boxed, self.global_arrays.get(&field.slot).copied(), width, &name);
     }
 
@@ -6405,7 +6419,11 @@ impl Analyzer {
         let (lt, rt) = (promote(place_ty), promote(value.ty));
         let calc_ty = if place_ty == Type::String && op == BinaryOp::Add && value.ty != Type::Void && !is_update {
             Some(Type::String)
-        } else if place_ty == Type::Object && op == BinaryOp::Add && value.ty == Type::String {
+        } else if place_ty == Type::Object
+            && op == BinaryOp::Add
+            && value.ty == Type::String
+            && self.place_shade(&place) != Shade::Number
+        {
             // `Object o = "a"; o += "b";`
             Some(Type::String)
         } else if lt == Type::Boolean && matches!(rt, Type::Boolean | Type::Any) && is_bitwise {
@@ -6499,14 +6517,14 @@ impl Analyzer {
             self.forget_patterns(op, left);
             // `a && (x = b)` の右側は、計算されないことがある
             let branches = has_assign && is_logical(op);
+            let after_left = if branches { self.snapshot_initialized() } else { Vec::new() };
             if branches {
-                let after_left = self.snapshot_initialized();
                 self.enter_outcome(&CondAssigns::of(left), op == BinaryOp::And, &before, &after_left);
             }
             let tr = self.analyze_expr(right);
             if branches {
-                let after = self.snapshot_initialized();
-                self.enter_outcome(&CondAssigns::of_logical(op, left, right).always(), true, &before, &after);
+                // 右側は計算されないことがあるので、左側のあとの状態に戻してから決める
+                self.enter_outcome(&CondAssigns::of_logical(op, left, right).always(), true, &before, &after_left);
             }
             self.forget_patterns(op, right);
             if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
