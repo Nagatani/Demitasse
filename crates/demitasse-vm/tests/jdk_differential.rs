@@ -41193,6 +41193,1123 @@ IO.println(s);
 void main() { c0(); }"###,
         expected_output: "6.0\n4\n4.0\n2\n2.75\n2\n2.75\n7\n14.0\n7\n5.0\n",
     },
+    PositiveCase {
+        name: "issue308_varargs_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, String... b) { IO.println("1"); } void f(String... a) { IO.println("2"); }
+void main() { f(); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, String... b) { IO.println("1"); } void f(String... a) { IO.println("2"); }
+void main() { f(new String[]{"a"}); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, String... b) { IO.println("1"); } void f(String... a) { IO.println("2"); }
+void main() { f("a", new String[]{"a"}); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f("a", 2); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object... a) { IO.println("O"); } void f(Integer... a) { IO.println("I"); }
+void main() { f(1, 2); }"###,
+        expected_output: "I\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i"); } void f(long... a) { IO.println("l"); }
+void main() { f(1, 2); }"###,
+        expected_output: "i\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i"); } void f(double... a) { IO.println("d"); }
+void main() { f(1, 2); }"###,
+        expected_output: "i\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i"); } void f(double... a) { IO.println("d"); }
+void main() { f(1, 2.0); }"###,
+        expected_output: "d\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i"); } void f(double... a) { IO.println("d"); }
+void main() { f(); }"###,
+        expected_output: "i\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i"); } void f(String... a) { IO.println("s"); }
+void main() { f(1); }"###,
+        expected_output: "i\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String... a) { IO.println("s"); } void f(Object... a) { IO.println("o"); }
+void main() { f(); }"###,
+        expected_output: "s\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String... a) { IO.println("s"); } void f(Object... a) { IO.println("o"); }
+void main() { f("a", "b"); }"###,
+        expected_output: "s\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String... a) { IO.println("s"); } void f(Object... a) { IO.println("o"); }
+void main() { f("a", 1); }"###,
+        expected_output: "o\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_025",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char... a) { IO.println("c"); } void f(int... a) { IO.println("i"); }
+void main() { f('a', 'b'); }"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_026",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char... a) { IO.println("c"); } void f(int... a) { IO.println("i"); }
+void main() { f('a', 1); }"###,
+        expected_output: "i\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char... a) { IO.println("c"); } void f(int... a) { IO.println("i"); }
+void main() { f(); }"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, int... b) { IO.println("1"); } void f(int a, int b, int... c) { IO.println("2"); }
+void main() { f(1); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_031",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, int... b) { IO.println("1"); } void f(long a, int... b) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_032",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, int... b) { IO.println("1"); } void f(double... b) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_034",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, double... b) { IO.println("1"); } void f(int... b) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_035",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, double... b) { IO.println("1"); } void f(double... b) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_038",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Integer a, Object... b) { IO.println("1"); } void f(Object... b) { IO.println("2"); }
+void main() { f(1, "a"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_039",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, Object... b) { IO.println("1"); } void f(Object... b) { IO.println("2"); }
+void main() { f("x", "a"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_040",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, Object... b) { IO.println("1"); } void f(Object... b) { IO.println("2"); }
+void main() { f("x"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_041",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, Object... b) { IO.println("1"); } void f(Object a, Object... b) { IO.println("2"); }
+void main() { f("x", 1); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_042",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, Object... b) { IO.println("1"); } void f(String... b) { IO.println("2"); }
+void main() { f("x", "y"); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_043",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, Object... b) { IO.println("1"); } void f(String a, String... b) { IO.println("2"); }
+void main() { f("x", "y"); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_044",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, Object... b) { IO.println("1"); } void f(String a, String... b) { IO.println("2"); }
+void main() { f("x"); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_046",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, int... b) { IO.println("1"); } void f(String a, String... b) { IO.println("2"); }
+void main() { f("x", 1); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_048",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, String b) { IO.println("1"); } void f(String... a) { IO.println("2"); }
+void main() { f("a", "b"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_049",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, String b) { IO.println("1");
+} void f(String a, String... b) { IO.println("2");
+} void f(String... b) { IO.println("3");
+}
+void main() { f("a", "b"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_050",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void f(T... a) { IO.println("T"); } void f(String... a) { IO.println("s"); }
+void main() { f("a", "b"); }"###,
+        expected_output: "s\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_053",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void f(T a, T... b) { IO.println("1"); } void f(String... a) { IO.println("2"); }
+void main() { f("a", "b"); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_054",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void f(List<T> a, T... b) { IO.println("1"); } void f(Object... a) { IO.println("2"); }
+void main() { f(List.of("a"), "b"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_055",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(List<String> a, String... b) { IO.println("1"); } void f(Object... a) { IO.println("2"); }
+void main() { f(List.of("a"), "b"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_056",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A {} class B extends A {} void f(A... a) { IO.println("A"); } void f(B... a) { IO.println("B"); }
+void main() { f(new B(), new B()); }"###,
+        expected_output: "B\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_058",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A {} class B extends A {} void f(A a, B... b) { IO.println("A"); } void f(B... b) { IO.println("B"); }
+void main() { f(new B(), new B()); }"###,
+        expected_output: "B\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_059",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A {} class B extends A {} void f(B a, A... b) { IO.println("A"); } void f(B... b) { IO.println("B"); }
+void main() { f(new B(), new B()); }"###,
+        expected_output: "B\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_061",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { P(String a, String... b) { IO.println("1"); } P(int... a) { IO.println("2"); } }
+void main() { new P("a", "b"); new P(); new P(1); }"###,
+        expected_output: "1\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_065",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { void f(String... b) { IO.println("P");
+} } class Q extends P { void f(String... a) { IO.println("Q");
+} }
+void main() { new Q().f("a", "b"); }"###,
+        expected_output: "Q\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_066",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { void f(Object... b) { IO.println("P");
+} } class Q extends P { void f(String... a) { IO.println("Q");
+} }
+void main() { new Q().f("a", "b"); }"###,
+        expected_output: "Q\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_068",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static int max(int a, int... r) { return a; } static double max(double a, double... r) { return a; }
+void main() { IO.println(max(1, 2, 3)); IO.println(max(1.0, 2)); IO.println(max(1, 2.5)); }"###,
+        expected_output: "1\n1.0\n1.0\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_069",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static int sum(int... r) { return r.length;
+} static double sum(double... r) { return r.length;
+} static String sum(String s, int... r) { return s;
+}
+void main() { IO.println(sum(1, 2, 3));
+IO.println(sum(1.0, 2));
+IO.println(sum("a", 2));
+IO.println(sum());
+}"###,
+        expected_output: "3\n2.0\na\n0\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_070",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(long a, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_074",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, Object... b) { IO.println("1"); } void f(int a, int... c) { IO.println("2"); }
+void main() { f(1, "a"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_078",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String... a) { IO.println("1"); } void f(Object... c) { IO.println("2"); }
+void main() { f(null, null); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_079",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Runnable r, String... a) { IO.println("1"); } void f(String... a) { IO.println("2"); }
+void main() { f(() -> {}, "a"); f("a", "b"); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_081",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int[] a, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(new int[]{1}, 2); f(1, 2); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_082",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int[]... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(new int[]{1}, new int[]{2}); f(1, 2); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_083",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(byte... b) { IO.println("b"); } void f(int... a) { IO.println("i"); }
+void main() { byte x = 1; f(x, x); f(1, 2); }"###,
+        expected_output: "b\ni\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_084",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(short... b) { IO.println("s"); } void f(char... a) { IO.println("c"); }
+void main() { byte x = 1; f(x, x); f('a'); }"###,
+        expected_output: "s\nc\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_085",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(float... b) { IO.println("f"); } void f(long... a) { IO.println("l"); }
+void main() { f(1, 2); f(1L); f(1f, 2); }"###,
+        expected_output: "l\nl\nf\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_086",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number... b) { IO.println("N"); } void f(Integer... a) { IO.println("I"); }
+void main() { f(1, 2); f(1, 2.0); }"###,
+        expected_output: "I\nN\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_090",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(CharSequence a, String... b) { IO.println("C"); } void f(String... a) { IO.println("S"); }
+void main() { f("a", "b"); }"###,
+        expected_output: "S\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_091",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String s, Object... b) { IO.println("1"); } void f(Object... a) { IO.println("2"); }
+void main() { f("%d", 1); f(1, 2); f(); }"###,
+        expected_output: "1\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_092",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char c, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f('a', 1); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_093",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char c, int... b) { IO.println("1"); } void f(String s, int... a) { IO.println("2"); }
+void main() { f('a', 1); f("a", 1); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_094",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(boolean c, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(true, 1); f(1); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_096",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface I { void go(String a, String... b);
+void go(int... a);
+} class M implements I { public void go(String a, String... b) { IO.println("1");
+} public void go(int... a) { IO.println("2");
+} }
+void main() { I i = new M(); i.go("a", "b"); i.go(1); i.go(); }"###,
+        expected_output: "1\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_097",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1, 2), B; E(int... a) { IO.println("i"); } }
+void main() { IO.println(E.A); }"###,
+        expected_output: "i\ni\nA\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_101",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record R(int a, int b) { R(int... x) { this(x[0], 0); } R(int a) { this(a, 9); } }
+void main() { IO.println(new R(1, 2)); IO.println(new R(1)); IO.println(new R(1, 2, 3)); }"###,
+        expected_output: "R[a=1, b=2]\nR[a=1, b=9]\nR[a=1, b=0]\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(List<Integer> a, Object... b) { IO.println("1"); } void f(Object... a) { IO.println("2"); }
+void main() { f(List.of(1), "b"); f("b", 1); f(); }"###,
+        expected_output: "1\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Map<String, Integer> a, String... b) { IO.println("1");
+} void f(List<String> a, String... b) { IO.println("2");
+} void f(Set<String> a, String... b) { IO.println("3");
+}
+void main() { f(new HashMap<>(), "b"); f(List.of("a"), "b"); f(new HashSet<String>(), "x", "y"); }"###,
+        expected_output: "1\n2\n3\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Collection<String> a, String... b) { IO.println("1");
+} void f(List<String> a, String... b) { IO.println("2");
+}
+void main() { f(List.of("a"), "b"); f(new ArrayList<String>(), "b"); f(new HashSet<String>(), "x"); }"###,
+        expected_output: "2\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Iterable<String> a, Object... b) { IO.println("1"); } void f(Object... a) { IO.println("2"); }
+void main() { f(List.of("a"), "b"); f(1, 2); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Comparable<String> a, Object... b) { IO.println("1"); } void f(Object... a) { IO.println("2"); }
+void main() { f("a", "b"); f(new int[0], 2); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number a, Object... b) { IO.println("1"); } void f(Object... a) { IO.println("2"); }
+void main() { f("a", "b"); f(new Object(), 2); }"###,
+        expected_output: "2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number a, Number... b) { IO.println("1"); } void f(Integer a, Number... b) { IO.println("2"); }
+void main() { f(1, 2.0); f(1.5, 2); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Exception a, String... b) { IO.println("1");
+} void f(RuntimeException a, String... b) { IO.println("2");
+}
+void main() { f(new IllegalStateException(), "b"); f(new Exception(), "b"); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Throwable a, Object... b) { IO.println("1"); } void f(String a, Object... b) { IO.println("2"); }
+void main() { f(new Exception("x"), "b"); f("x", new Exception("x"), 3); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Shape {} record C(int r) implements Shape {} record Sq(int r) implements Shape {} void f(Shape... a) { IO.println("S");
+} void f(C... a) { IO.println("C");
+}
+void main() { f(new C(1), new C(2)); f(new C(1), new Sq(2)); f(new Sq(1), new Sq(2)); f(); }"###,
+        expected_output: "C\nS\nS\nC\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Shape {} interface Z {} record C(int r) implements Shape, Z {} record D() implements Shape {} void f(Shape... a) { IO.println("S");
+} void f(Z... a) { IO.println("Z");
+}
+void main() { f(new D(), new D()); f(new C(1), new D()); }"###,
+        expected_output: "S\nS\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Box<T> { Box(T a, T... r) { IO.println("1"); } Box(List<T> r) { IO.println("2"); } }
+void main() { new Box<>("a", "b"); new Box<String>("a", "b"); new Box<>(List.of("a")); }"###,
+        expected_output: "1\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Box<T> { void add(T a) { IO.println("1");
+} void add(T... a) { IO.println("2");
+} void add(T a, int n) { IO.println("3");
+} }
+void main() { var b = new Box<String>();
+b.add("a");
+b.add("a", "b");
+b.add("a", 1);
+b.add();
+b.add("a", "b", "c");
+}"###,
+        expected_output: "1\n2\n3\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Box<T> { void add(T a, int... r) { IO.println("1"); } void add(int... a) { IO.println("2"); } }
+void main() { new Box<String>().add("a", 1); new Box<String>().add(1, 1); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> T max(T a, T... r) { return a; } int max(int a, int... r) { return -a; }
+void main() { IO.println(max("a", "b"));  }"###,
+        expected_output: "a\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void p(String s, T... a) { IO.println("1"); } void p(String... a) { IO.println("2"); }
+void main() { p("a", 1, 2); p("a", "b"); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void p(List<T> l, T... a) { IO.println("1"); } void p(String... a) { IO.println("2"); }
+void main() { p(new ArrayList<String>(), "x"); p("a", "b"); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void p(Predicate<T> l, T... a) { IO.println("1"); } void p(String... a) { IO.println("2"); }
+void main() { p((String x) -> true, "x"); p("a", "b"); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void p(IntBinaryOperator f, int... a) { IO.println("1"); } void p(String f, int... a) { IO.println("2"); }
+void main() { p((x, y) -> x, 1, 2); p("s", 1); p("s"); }"###,
+        expected_output: "1\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Op { int go(int a);
+} void p(Op f, int... a) { IO.println("1");
+} void p(int... a) { IO.println("2");
+}
+void main() { p(x -> x, 1, 2); p(1, 1); p(); }"###,
+        expected_output: "1\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_025",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void log(String fmt, Object... a) { IO.println("1");
+} void log(Object o) { IO.println("2");
+} void log(String s) { IO.println("3");
+}
+void main() { log("a"); log(1); log("a", 1); log("a", "b", null); log((Object) "a"); }"###,
+        expected_output: "3\n2\n1\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_026",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void log(String fmt, Object... a) { IO.println("1");
+} void log(String fmt, Throwable t) { IO.println("2");
+} void log(int level, String fmt, Object... a) { IO.println("3");
+}
+void main() { log("a"); log(1, "x"); log("a", 1); log("a", new Exception()); log(1, "a", "b"); }"###,
+        expected_output: "1\n3\n1\n2\n3\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int[] a) { IO.println("arr"); } void f(int a, int... r) { IO.println("1"); }
+void main() { f(1, 2); f(new int[]{1}); f(3); }"###,
+        expected_output: "1\narr\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int[] a, int... r) { IO.println("1"); } void f(int[]... r) { IO.println("2"); }
+void main() { f(new int[]{1}, 2); f(new int[]{1}, new int[]{1}); }"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_031",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String[] a, String... r) { IO.println("1"); } void f(String... r) { IO.println("2"); }
+void main() { f(new String[]{"a"}, "b"); f("a", "b"); f(new String[]{"a"}); }"###,
+        expected_output: "1\n2\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_032",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(long a, long... r) { IO.println("l");
+} void f(int a, int... r) { IO.println("i");
+} void f(double a, double... r) { IO.println("d");
+}
+void main() { f(1, 2); f(1L, 2); f(1, 2.0); f(1.0f, 2); }"###,
+        expected_output: "i\nl\nd\nd\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_033",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(byte a, int... r) { IO.println("b");
+} void f(short a, int... r) { IO.println("s");
+} void f(int a, int... r) { IO.println("i");
+}
+void main() { byte b = 1; short s = 1; f(b, 2); f(s, 2); f(1, 2); }"###,
+        expected_output: "b\ns\ni\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_034",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... r) { IO.println("i"); } void f(Integer a, Integer b, Integer c) { IO.println("I"); }
+void main() { f(1, 2, 3); f(1, 2); }"###,
+        expected_output: "I\ni\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_035",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Integer... r) { IO.println("I"); } void f(String s, Integer... c) { IO.println("s"); }
+void main() { Integer z = 3; f(z, 2, 3); f("a", z); f("a"); f(); }"###,
+        expected_output: "I\ns\ns\nI\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_036",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Integer... r) { IO.println("I"); } void f(Double... c) { IO.println("D"); }
+void main() { f(1, 2); f(1.0, 2.0); }"###,
+        expected_output: "I\nD\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_037",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Integer... r) { IO.println("I");
+} void f(Object... c) { IO.println("O");
+} void f(String... c) { IO.println("S");
+}
+void main() { f(1, 2); f(1.0, 2); f("a", "b"); }"###,
+        expected_output: "I\nO\nS\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_038",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char... r) { IO.println("c");
+} void f(String... c) { IO.println("S");
+} void f(boolean... c) { IO.println("b");
+}
+void main() { f('a', 'b'); f("a", "b"); f(true); }"###,
+        expected_output: "c\nS\nb\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_040",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, String... r) { IO.println("1"); } void f(String... c) { IO.println("2"); }
+void main() { f("a", "b"); f(1, "b"); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_042",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, String... r) { IO.println("1"); } void f(String b, Object... c) { IO.println("2"); }
+void main() { f("a", 1); f(1, "a"); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_043",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(LocalDate a, String... r) { IO.println("1");
+} void f(String... c) { IO.println("2");
+} void f(BigDecimal b, String... c) { IO.println("3");
+}
+void main() { f(LocalDate.of(2020, 1, 1), "b"); f("a", "b"); f(new BigDecimal("1"), "b"); }"###,
+        expected_output: "1\n2\n3\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_044",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum K { X, Y } void f(K k, K... r) { IO.println("1"); } void f(String s, K... r) { IO.println("2"); }
+void main() { f(K.X, K.Y); f("a", K.X); f(K.X); }"###,
+        expected_output: "1\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_046",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { void f(int... a) { IO.println("A");
+} } class B extends A { void f(int... a) { IO.println("B");
+} void f(int a) { IO.println("b1");
+} }
+void main() { new B().f(1, 2); new B().f(1); new B().f(); A a = new B(); a.f(1); }"###,
+        expected_output: "B\nb1\nB\nB\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_047",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+abstract class A { abstract void f(String s, int... a);
+void f(String s) { IO.println("s");
+} } class B extends A { void f(String s, int... a) { IO.println("B");
+} }
+void main() { new B().f("a", 2); new B().f("a"); A a = new B(); a.f("x", 1, 2); }"###,
+        expected_output: "B\ns\nB\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_048",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface I { default void f(String... a) { IO.println("I");
+} } class A implements I { public void f(String... a) { IO.println("A");
+} } class B extends A implements I { }
+void main() { new B().f("a", "b"); I i = new B(); i.f("a", "b"); }"###,
+        expected_output: "A\nA\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_049",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { A(String... a) { IO.println("A" + a.length);
+} A(int n, String... a) { IO.println("n" + a.length);
+} } class B extends A { B() { super("x", "y");
+} B(int k) { super(k, "z");
+} }
+void main() { new B(); new B(1); new A(); new A(1); }"###,
+        expected_output: "A2\nn1\nA0\nn0\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_050",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { A(String... a) { IO.println("A" + a.length); } }
+void main() { A a = new A("x", "y") { };
+Supplier<A> s = A::new;
+s.get();
+Function<String, A> g = A::new;
+g.apply("a");
+}"###,
+        expected_output: "A2\nA0\nA1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_051",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B("x", 2, 3), C();
+E(int... a) { IO.println("i" + a.length);
+} E(String s, int... a) { IO.println("s" + a.length);
+} }
+void main() { IO.println(E.A); }"###,
+        expected_output: "i1\ns2\ni0\nA\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_052",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static void f(int a, int... b) { IO.println("1"); } static void f(String a, int... b) { IO.println("2"); }
+void main() { IntStream.range(0, 2).forEach(i -> f(i, i));
+List.of("a").forEach(s -> f(s, 1));
+var x = 3;
+f(x, x);
+for (var y : List.of(1, 2)) f(y, y);
+}"###,
+        expected_output: "1\n1\n2\n1\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_053",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, Object... b) { IO.println("1"); } void f(String a, Object... b) { IO.println("2"); }
+void main() { f(null, "a"); f("a", (Object) null); Object o = "a"; f(o, 1); }"###,
+        expected_output: "2\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_055",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, Object... b) { IO.println("1"); } void f(Integer a, Object... b) { IO.println("2"); }
+void main() { f((String) null, "a"); f(true ? 1 : 2, "x"); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_056",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(StringBuilder a, Object... b) { IO.println("1");
+} void f(CharSequence a, Object... b) { IO.println("2");
+}
+void main() { f(new StringBuilder("a"), "a"); f("a", "a"); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_057",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Optional<String> a, String... b) { IO.println("1");
+} void f(Stream<String> a, String... b) { IO.println("2");
+}
+void main() { f(Optional.of("a"), "a"); f(Stream.of("a"), "a"); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_058",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<A, B> void f(A a, B... b) { IO.println("1"); } void f(int a, int... b) { IO.println("2"); }
+void main() { f("a", "b"); f("a", 1); }"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_059",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<A, B> void f(A a, B... b) { IO.println("1"); } void f(String a, String... b) { IO.println("2"); }
+void main() { f("a", "b"); f("a", 1); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_060",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void f(T... b) { IO.println("1"); } void f(Integer... b) { IO.println("2"); }
+void main() { f(1, 2); f(1.0, 2.0); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_061",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void f(T... b) { IO.println("1"); } void f(String... b) { IO.println("2"); }
+void main() { f(1, 2); f("a", "b"); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue308_varargs_other_062",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> T first(T a, T... r) { return a; } <T> T first(List<T> a, T... r) { return a.get(0); }
+void main() { IO.println(first("a", "b")); IO.println(first(List.of(1), 2)); }"###,
+        expected_output: "a\n1\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -62206,6 +63323,394 @@ class A<T> { void f(T a) { IO.println("A.T");
 } void g(Object o) { IO.println("O");
 } }
 void main() { new B().f("s"); new C().g(1); new C().g("s"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, String... b) { IO.println("1"); } void f(String... a) { IO.println("2"); }
+void main() { f("a", "b"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, String... b) { IO.println("1"); } void f(String... a) { IO.println("2"); }
+void main() { f("a"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(1); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Comparable<?> a, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object... a) { IO.println("O"); } void f(int... a) { IO.println("i"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i"); } void f(Integer... a) { IO.println("I"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i"); } void f(String... a) { IO.println("s"); }
+void main() { f(); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("i"); } void f(Object... a) { IO.println("o"); }
+void main() { f(); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String... a) { IO.println("s"); } void f(Integer... a) { IO.println("i"); }
+void main() { f(); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(boolean... a) { IO.println("b"); } void f(int... a) { IO.println("i"); }
+void main() { f(); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, int... b) { IO.println("1"); } void f(int a, int b, int... c) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, int... b) { IO.println("1"); } void f(int a, int b, int... c) { IO.println("2"); }
+void main() { f(1, 2, 3); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_033",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, double... b) { IO.println("1"); } void f(double a, int... b) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_036",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, Object... b) { IO.println("1"); } void f(Object... b) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_037",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int a, Object... b) { IO.println("1"); } void f(Object... b) { IO.println("2"); }
+void main() { f(1, "a"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_045",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, int... b) { IO.println("1"); } void f(String a, String... b) { IO.println("2"); }
+void main() { f("x"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_047",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, String b, String... c) { IO.println("1");
+} void f(String a, String... b) { IO.println("2");
+}
+void main() { f("a", "b", "c"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_051",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void f(T... a) { IO.println("T"); } void f(int... a) { IO.println("i"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_057",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A {} class B extends A {} void f(A a, B... b) { IO.println("A");
+} void f(B a, A... b) { IO.println("B");
+}
+void main() { f(new B(), new B()); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_060",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { P(String a, String... b) { IO.println("1"); } P(String... a) { IO.println("2"); } }
+void main() { new P("a", "b"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_062",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { static void f(String a, String... b) { IO.println("1");
+} static void f(String... a) { IO.println("2");
+} }
+void main() { P.f("a", "b"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_063",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { void f(String a, String... b) { IO.println("1"); } void f(String... a) { IO.println("2"); } }
+void main() { new P().f("a", "b"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_064",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { void f(String a, String... b) { IO.println("P");
+} } class Q extends P { void f(String... a) { IO.println("Q");
+} }
+void main() { new Q().f("a", "b"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_067",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { static int sum(int a, int... r) { return a; } static int sum(int... r) { return -1; } }
+void main() { IO.println(P.sum(1, 2, 3)); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_071",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Integer a, int... b) { IO.println("1"); } void f(int... a) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_072",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Integer a, int... b) { IO.println("1"); } void f(int a, int... c) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_073",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, Object... b) { IO.println("1"); } void f(int a, int... c) { IO.println("2"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_075",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, Object... b) { IO.println("1"); } void f(Object... c) { IO.println("2"); }
+void main() { f(1, "a"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_076",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, Object... b) { IO.println("1"); } void f(Object... c) { IO.println("2"); }
+void main() { f(null, "a"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_077",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String... a) { IO.println("1"); } void f(Integer... c) { IO.println("2"); }
+void main() { f(null, null); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_087",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number... b) { IO.println("N"); } void f(Comparable<?>... a) { IO.println("C"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_088",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number... b) { IO.println("N"); } void f(double... a) { IO.println("d"); }
+void main() { f(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_095",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface I { void go(String a, String... b);
+void go(String... a);
+} class M implements I { public void go(String a, String... b) { IO.println("1");
+} public void go(String... a) { IO.println("2");
+} }
+void main() { I i = new M(); i.go("a", "b"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_098",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1, 2); E(int... a) { IO.println("i"); } E(int a, int... b) { IO.println("1"); } }
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_099",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { P(String a, String... b) { IO.println("1");
+} P(String... a) { IO.println("2");
+} } class Q extends P { Q() { super("a", "b");
+} }
+void main() { new Q(); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_100",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { P(String a, String... b) { IO.println("1");
+} P(String... a) { IO.println("2");
+} P() { this("a", "b");
+} }
+void main() { new P(); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Shape {} interface Z {} record C(int r) implements Shape, Z {} void f(Shape... a) { IO.println("S");
+} void f(Z... a) { IO.println("Z");
+}
+void main() { f(new C(1), new C(2)); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Box<T> { void add(T a, T... r) { IO.println("1"); } void add(T... a) { IO.println("2"); } }
+void main() { new Box<String>().add("a", "b"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> T max(T a, T... r) { return a; } int max(int a, int... r) { return -a; }
+void main() { IO.println(max(1, 2));  }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T> void p(T... a) { IO.println("1"); } void p(Object... a) { IO.println("2"); }
+void main() { p(1, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int[][] a) { IO.println("arr2"); } void f(int[]... r) { IO.println("1"); }
+void main() { f(new int[]{1}); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_039",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char a, char... r) { IO.println("c"); } void f(char... c) { IO.println("S"); }
+void main() { f('a', 'b'); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_041",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object a, String... r) { IO.println("1"); } void f(String b, Object... c) { IO.println("2"); }
+void main() { f("a", "b"); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_045",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum K { X, Y } void f(K k, K... r) { IO.println("1"); } void f(K... r) { IO.println("2"); }
+void main() { f(K.X, K.Y); }"###,
+    },
+    NegativeCase {
+        name: "issue308_varargs_other_054",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String a, Object... b) { IO.println("1"); } void f(Integer a, Object... b) { IO.println("2"); }
+void main() { f(null, "a"); }"###,
     },
 ];
 
