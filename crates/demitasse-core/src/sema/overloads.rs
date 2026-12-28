@@ -48,6 +48,11 @@ impl Shade {
             _ => return None,
         })
     }
+
+    /// `Type` では `Object` や `String` と同じになる型か
+    pub(super) fn is_named(self) -> bool {
+        matches!(self, Self::Number | Self::Comparable | Self::CharSequence)
+    }
 }
 
 /// オーバーロードを選ぶときに見る、引数の式の性質
@@ -58,6 +63,8 @@ pub(super) struct ArgKind {
     /// `true ? id(1) : 0` のように、渡す先の型が決まるまで `int` か `Integer` か決まらない
     is_open: bool,
     shade: Shade,
+    /// 配列なら、その要素の型
+    element: Shade,
 }
 
 /// 引数の型 `Type` と、その性質
@@ -85,6 +92,16 @@ fn mentions(ty: &TypeAnn, name: &str) -> bool {
 impl Analyzer {
     pub(super) fn param_shade(&self, func_id: u16, index: usize) -> Shade {
         self.param_shades.get(&(func_id, index)).copied().unwrap_or_default()
+    }
+
+    /// 配列の引数の、要素の型
+    pub(super) fn element_shade(&self, func_id: u16, index: usize) -> Shade {
+        self.element_shades.get(&(func_id, index)).copied().unwrap_or_default()
+    }
+
+    /// `Integer...` のように、可変長引数の要素が参照型か
+    pub(super) fn takes_boxed_elements(&self, func_id: u16, index: usize) -> bool {
+        !matches!(self.param_shade(func_id, index), Shade::Primitives(_)) || matches!(self.element_shade(func_id, index), Shade::Primitives(_))
     }
 
     /// 書かれた型の、`Type` では区別しない違い
@@ -121,7 +138,14 @@ impl Analyzer {
                 0 => Shade::Unknown,
                 width => Shade::Width(width),
             },
-            Type::Object => {
+            // `String` は、`CharSequence` のこともある
+            Type::Object | Type::String => {
+                if let (TypedExprKind::Ternary { then_expr, else_expr, .. }, Some(ExprKind::Ternary { then_expr: a, else_expr: b, .. })) =
+                    (&arg.kind, source.map(|s| &s.kind))
+                {
+                    let (a, b) = (self.arg_shade(then_expr, Some(a)), self.arg_shade(else_expr, Some(b)));
+                    return if a == b { a } else { Shade::Unknown };
+                }
                 let func_id = match &arg.kind {
                     TypedExprKind::CallUser { func_id, .. } => Some(*func_id),
                     TypedExprKind::CallVirtual { receiver, method_name, .. } => match receiver.ty {
@@ -133,8 +157,9 @@ impl Analyzer {
                     },
                     _ => None,
                 };
-                if let Some(shade) = func_id.and_then(|id| self.return_shades.get(&id)) {
-                    return *shade;
+                let returned = func_id.and_then(|id| self.return_shades.get(&id)).copied();
+                if let Some(shade) = returned.filter(|&s| s != Shade::Unknown) {
+                    return shade;
                 }
                 let field = match &arg.kind {
                     TypedExprKind::GetField { target, field_idx } => self.field_shade(target.ty, *field_idx),
@@ -145,6 +170,7 @@ impl Analyzer {
                     return field;
                 }
                 match source.map(|s| &s.kind) {
+                    Some(ExprKind::NewObject { class_name, .. }) if class_name == "Object" => Shade::Object,
                     Some(ExprKind::Cast { target_ty, .. }) => self.shade_of(&TypeRef::scalar(target_ty.clone())),
                     // `List<Number>` の `get(0)` など
                     Some(ExprKind::MethodCall { target: Some(target), name, .. }) if boxing::returns_element(name) => {
@@ -175,6 +201,7 @@ impl Analyzer {
         let ty = match self.arg_shade(value, source) {
             Shade::Number if value.ty == Type::Object => "Number",
             Shade::Comparable if value.ty == Type::Object => "Comparable",
+            Shade::CharSequence if value.ty == Type::String => "CharSequence",
             _ => return,
         };
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
@@ -231,6 +258,7 @@ impl Analyzer {
                 is_boxed: is_boxed(a, source) || source.is_some_and(|s| self.is_wrapper_result(a, s)),
                 is_open: source.is_some_and(|s| self.is_open_choice(s, a)),
                 shade: self.arg_shade(a, source),
+                element: source.map_or(Shade::Unknown, |s| self.array_element_shade(a, s)),
             }
         };
         args.iter().enumerate().map(kind).collect()
@@ -252,6 +280,7 @@ impl Analyzer {
                 is_boxed: self.reference_params.contains(&(id, i)),
                 is_open: false,
                 shade: self.param_shade(id, i),
+                element: self.element_shade(id, i),
             },
         };
         // `f(int...)` の、`i` 番目の引数の型
@@ -260,13 +289,15 @@ impl Analyzer {
             if i < last {
                 return param(id, params, i);
             }
-            let (is_boxed, shade) = match self.param_shade(id, last) {
-                Shade::Primitives(0) => (false, Shade::Unknown),
-                Shade::Primitives(w) => (false, Shade::Width(w)),
-                Shade::Boxes(w) if w > 0 => (true, Shade::Width(w)),
-                _ => (true, Shade::Unknown),
-            };
-            Given { ty: params[last].array_element_type().unwrap_or(Type::Object), kind: ArgKind { is_boxed, is_open: false, shade } }
+            Given {
+                ty: params[last].array_element_type().unwrap_or(Type::Object),
+                kind: ArgKind {
+                    is_boxed: self.takes_boxed_elements(id, last),
+                    is_open: false,
+                    shade: self.element_shade(id, last),
+                    element: Shade::Unknown,
+                },
+            }
         };
         let same_count: Vec<&T> = candidates.iter().filter(|&c| signature(c).1.len() == args.len()).collect();
         let is_open = kinds.iter().any(|k| k.is_open);
@@ -278,7 +309,11 @@ impl Analyzer {
                 && args.len() + 1 >= params.len()
                 && (0..args.len()).all(|i| self.fits_param(given(i), nth(id, params, i), true, true))
         };
-        let is_plain = args.iter().all(|&a| boxing::is_value_type(a) || a == Type::String);
+        let is_plain = (0..args.len()).all(|i| match args[i] {
+            Type::Object => given(i).kind.shade != Shade::Unknown,
+            Type::Any | Type::Null => false,
+            ty => is_clear(ty),
+        });
         for (is_strict, allow_boxing) in [(true, false), (true, true), (false, false), (false, true)] {
             if !is_strict && !allow_boxing && is_plain && candidates.iter().any(fits_varargs) {
                 break;
@@ -325,7 +360,10 @@ impl Analyzer {
         let count = args.len().max(1);
         let is_specific = |m: &'a T, n: &'a T| {
             let ((mid, mine, _), (nid, theirs, _)) = (signature(m), signature(n));
-            (0..count.max(mine.len()).max(theirs.len())).all(|i| self.fits_param(nth(mid, mine, i), nth(nid, theirs, i), false, true))
+            (0..count.max(mine.len()).max(theirs.len())).all(|i| {
+                let (a, b) = (nth(mid, mine, i), nth(nid, theirs, i));
+                self.fits_param(a, b, false, true) || (a.ty == Type::StringBuilder && b.kind.shade == Shade::CharSequence)
+            })
         };
         // `f(String, String...)` と `f(String...)` のように、引数の数だけが違い、どちらが具体的とも言えないもの
         let is_tied = |m: &'a T, n: &'a T| {
@@ -333,11 +371,8 @@ impl Analyzer {
             mine.len() != theirs.len()
                 && (0..count.max(mine.len()).max(theirs.len())).all(|i| {
                     let (a, b) = (nth(mid, mine, i), nth(nid, theirs, i));
-                    let is_known = |id: u16, params: &[Type], g: Given| {
-                        g.ty != Type::Object || g.kind.shade == Shade::Object || (i + 1 >= params.len() && self.object_varargs.contains(&id))
-                    };
-                    let is_same_shade = a.ty == Type::Object || a.kind.shade == b.kind.shade;
-                    a.ty == b.ty && a.kind.is_boxed == b.kind.is_boxed && is_same_shade && is_known(mid, mine, a) && is_known(nid, theirs, b)
+                    let is_known = a.ty != Type::Object || a.kind.shade != Shade::Unknown;
+                    a.ty == b.ty && a.kind.is_boxed == b.kind.is_boxed && a.kind.shade == b.kind.shade && is_known
                 })
         };
         // 型がはっきりしていれば、確かに渡せるものだけから選ぶ
@@ -398,6 +433,7 @@ impl Analyzer {
             (Shade::Number, Type::Object) => arg.kind.shade == Shade::Number,
             (Shade::Comparable, Type::Object) => arg.kind.shade == Shade::Comparable,
             (Shade::Number, ty) => self.fits_number(ty),
+            (Shade::Comparable, Type::String) => arg.kind.shade != Shade::CharSequence,
             (Shade::Comparable, ty) => self.may_be_comparable(ty),
             (shade, Type::String) => arg.kind.shade != Shade::CharSequence || shade == Shade::CharSequence || param.ty != Type::String,
             (shade, Type::Array(_, dims)) => {
@@ -406,10 +442,44 @@ impl Analyzer {
                     (Shade::Primitives(a), Shade::Primitives(b)) | (Shade::Boxes(a), Shade::Boxes(b)) => a == b || a == 0 || b == 0,
                     (Shade::Primitives(_), Shade::Boxes(_) | Shade::References) => is_nested,
                     (Shade::Boxes(_) | Shade::References, Shade::Primitives(_)) => false,
-                    _ => true,
+                    _ => self.fits_element(arg.ty, arg.kind.element, param.ty, param.kind.element),
                 }
             }
             _ => true,
+        }
+    }
+
+    /// `String[]` を `Number[]` に渡すなど、要素の型が合わないものを除く
+    fn fits_element(&self, given: Type, given_shade: Shade, needed: Type, needed_shade: Shade) -> bool {
+        let (Type::Array(given, 1), Type::Array(needed, 1)) = (given, needed) else { return true };
+        let given = given.to_type();
+        match needed_shade {
+            Shade::Number | Shade::Comparable if given == Type::Object => matches!(given_shade, Shade::Unknown) || given_shade == needed_shade,
+            Shade::Number => given == Type::Any || self.fits_number(given),
+            Shade::Comparable => given_shade != Shade::CharSequence && self.may_be_comparable(given),
+            _ => given_shade != Shade::CharSequence || needed_shade == Shade::CharSequence || needed.to_type() != Type::String,
+        }
+    }
+
+    /// `Number[]` の変数や `new Number[]{…}` の、要素の型
+    fn array_element_shade(&self, array: &TypedExpr, source: &Expr) -> Shade {
+        if !matches!(array.ty, Type::Array(_, 1)) {
+            return Shade::Unknown;
+        }
+        match &source.kind {
+            ExprKind::NewArray { elem_ty, .. } => self.shade_of(&TypeRef::scalar(elem_ty.clone())),
+            ExprKind::ArrayLiteral { elem_ty: Some(ty), .. } => self.shade_of(&TypeRef::scalar(ty.base.clone())),
+            _ => self.written_type(source).filter(|t| t.dims == 1).map_or(Shade::Unknown, |t| self.shade_of(&TypeRef::scalar(t.base))),
+        }
+    }
+
+    /// `Number...` に `String[]` を渡していないか
+    pub(super) fn check_element_shade(&mut self, arg: &TypedExpr, source: &Expr, param: Type, needed: Shade, context: &str) {
+        let given = self.array_element_shade(arg, source);
+        if matches!(arg.ty, Type::Array(..)) && !self.fits_element(arg.ty, given, param, needed) {
+            let shown = |ty: Type, shade: Shade| shade.name(true).map_or_else(|| self.format_type(ty), |n| format!("{n}[]"));
+            let (needed, given) = (shown(param, needed), shown(arg.ty, given));
+            self.error(format!("型が一致しません。{context} には {needed} 型が必要ですが、{given} 型が渡されました"), source.span);
         }
     }
 
@@ -425,22 +495,21 @@ impl Analyzer {
         match ty {
             Type::Class(cid) => {
                 let info = &self.classes[cid as usize];
-                info.is_comparable || info.is_enum || info.is_interface
+                info.is_comparable || info.is_enum || info.name.contains(crate::ast::INTERSECTION)
             }
             Type::Array(..) | Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Optional(_) => false,
             _ => true,
         }
     }
 
-    /// `Number` の引数に、`Object` 型の値を渡していないか
+    /// `Number` の引数に `Object` 型の値を渡すなど、書かれた型を見ないと分からない間違い
     pub(super) fn check_object_arg(&mut self, arg: &TypedExpr, source: &Expr, func_id: u16, index: usize, context: &str) {
-        let needed = match self.param_shade(func_id, index) {
-            Shade::Number => "Number",
-            Shade::Comparable => "Comparable",
-            _ => return,
-        };
-        if arg.ty == Type::Object && self.arg_shade(arg, Some(source)) == Shade::Object {
-            self.error(format!("型が一致しません。{context} には {needed} 型が必要ですが、Object 型が渡されました"), source.span);
+        let needed = self.param_shade(func_id, index);
+        let is_char_sequence = arg.ty == Type::String && needed == Shade::Comparable && self.arg_shade(arg, Some(source)) == Shade::CharSequence;
+        if is_char_sequence {
+            self.error(format!("型が一致しません。{context} には Comparable 型が必要ですが、CharSequence 型が渡されました"), source.span);
+        } else if arg.ty == Type::Object {
+            self.check_shade_value(arg, source, needed, context);
         }
     }
 
@@ -449,22 +518,30 @@ impl Analyzer {
         let needed = match self.param_shade(func_id, index) {
             Shade::Number if arg.ty != Type::Object && arg.ty != Type::Any && !self.fits_number(arg.ty) => "Number",
             Shade::Comparable if !self.may_be_comparable(arg.ty) => "Comparable",
-            Shade::Width(w) if self.reference_params.contains(&(func_id, index)) && arg.ty == Type::Int => {
-                match (self.int_width_of(arg), w) {
-                    (8 | 16, 32) => "Integer",
-                    (8, 16) => "Short",
-                    _ => return,
-                }
-            }
-            _ => return,
+            shade => return self.check_width_arg(arg, shade, self.reference_params.contains(&(func_id, index)), span, context),
         };
         if matches!(arg.ty, Type::Error | Type::Null | Type::Void) {
             return;
         }
-        let given = match (arg.ty, self.int_width_of(arg)) {
-            (Type::Int, 8) => "byte".to_string(),
-            (Type::Int, 16) => "short".to_string(),
-            (ty, _) => self.format_type(ty),
+        let given = self.format_type(arg.ty);
+        self.error(format!("型が一致しません。{context} には {needed} 型が必要ですが、{given} 型が渡されました"), span);
+    }
+
+    /// `Integer` の引数に `byte` の値を渡していないか
+    pub(super) fn check_width_arg(&mut self, arg: &TypedExpr, needed: Shade, is_boxed: bool, span: Span, context: &str) {
+        let Shade::Width(w) = needed else { return };
+        let from = self.int_width_of(arg);
+        if !is_boxed && w < 32 && matches!(arg.ty, Type::Int | Type::Char) && from > w {
+            self.error(checks::narrowing_message(arg.ty, from, if w == 8 { "byte" } else { "short" }), span);
+        }
+        if !is_boxed || arg.ty != Type::Int {
+            return;
+        }
+        let (needed, given) = match (from, w) {
+            (8, 32) => ("Integer", "byte"),
+            (16, 32) => ("Integer", "short"),
+            (8, 16) => ("Short", "byte"),
+            _ => return,
         };
         self.error(format!("型が一致しません。{context} には {needed} 型が必要ですが、{given} 型が渡されました"), span);
     }

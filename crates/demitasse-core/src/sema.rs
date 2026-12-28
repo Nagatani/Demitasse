@@ -532,7 +532,7 @@ struct FuncSig {
     id: u16,
     params: Vec<Type>,
     param_boxed: Vec<bool>,
-    param_shades: Vec<overloads::Shade>,
+    param_shades: Vec<(overloads::Shade, overloads::Shade)>,
     enclosing_class: Option<String>,
     is_varargs: bool,
     return_type: Type,
@@ -801,8 +801,8 @@ pub struct Analyzer {
     closure_kinds: HashMap<u16, u8>,
     /// `Type` では区別しない、仮引数の型の違い（`byte` と `int`、`Number` と `Object` など）
     param_shades: HashMap<(u16, usize), overloads::Shade>,
-    /// `Object...` を受け取るメソッド
-    object_varargs: HashSet<u16>,
+    /// 配列の引数の、要素の型（`Number...` なら `Number`）
+    element_shades: HashMap<(u16, usize), overloads::Shade>,
     return_shades: HashMap<u16, overloads::Shade>,
     /// `Number` や `Object` と書いて宣言したフィールドの、書かれた型
     field_shades: HashMap<(u16, String), Shade>,
@@ -931,7 +931,7 @@ impl Analyzer {
             queue_globals: HashSet::new(),
             closure_kinds: HashMap::new(),
             param_shades: HashMap::new(),
-            object_varargs: HashSet::new(),
+            element_shades: HashMap::new(),
             return_shades: HashMap::new(),
             field_shades: HashMap::new(),
             global_shades: HashMap::new(),
@@ -1229,7 +1229,7 @@ impl Analyzer {
                 .iter()
                 .map(|p| p.ty.dims == 0 && p.ty.base.is_boxed_primitive())
                 .collect();
-            let param_shades = (0..param_types.len()).map(|i| self.param_shade(func_id, i)).collect();
+            let param_shades = (0..param_types.len()).map(|i| (self.param_shade(func_id, i), self.element_shade(func_id, i))).collect();
             let sig = FuncSig {
                 id: func_id,
                 params: param_types,
@@ -5269,7 +5269,7 @@ impl Analyzer {
                 }];
                 self.check_super_access(&matched, pid, expr.span);
                 let spans = std::iter::repeat_n(expr.span, outer_count).chain(args.iter().map(|a| a.span)).collect();
-                call_args.extend(self.coerce_ctor_args(typed_args, spans, &matched, "super(...) の引数", line));
+                call_args.extend(self.coerce_ctor_args(typed_args, spans, args, &matched, "super(...) の引数", line));
                 TypedExpr {
                     kind: TypedExprKind::CallUser {
                         func_id: matched.func_id,
@@ -5309,7 +5309,7 @@ impl Analyzer {
                     line,
                 }];
                 let spans = args.iter().map(|a| a.span).collect();
-                call_args.extend(self.coerce_ctor_args(typed_args, spans, &matched, "this(...) の引数", line));
+                call_args.extend(self.coerce_ctor_args(typed_args, spans, args, &matched, "this(...) の引数", line));
                 TypedExpr {
                     kind: TypedExprKind::CallUser {
                         func_id: matched.func_id,
@@ -5490,7 +5490,7 @@ impl Analyzer {
                     cid = self.infer_instance(cid, matched.func_id, &arg_types, expr.span);
                 }
                 let ctx = format!("new {} の引数", class_name);
-                let checked_args = self.coerce_ctor_args(typed_args, arg_spans, &matched, &ctx, line);
+                let checked_args = self.coerce_ctor_args(typed_args, arg_spans, args, &matched, &ctx, line);
                 let class_id = self.origin(cid);
                 TypedExpr {
                     kind: TypedExprKind::NewObject {
@@ -12753,34 +12753,39 @@ impl Analyzer {
         &mut self,
         typed_args: Vec<TypedExpr>,
         spans: Vec<Span>,
+        sources: &[Expr],
         ctor: &CtorInfo,
         ctx: &str,
         line: u32,
     ) -> Vec<TypedExpr> {
-        let raw_args: Vec<Expr> = spans.into_iter().map(|span| Expr { kind: ExprKind::NullLit, span }).collect();
+        // 外側のオブジェクトのように、書かれていない引数が前に付くことがある
+        let hidden = spans.len().saturating_sub(sources.len());
+        let outer: Vec<Expr> = spans.into_iter().take(hidden).map(|span| Expr { kind: ExprKind::NullLit, span }).collect();
+        let raw_args: Vec<&Expr> = outer.iter().chain(sources).collect();
         self.coerce_call_args(ctor.func_id, typed_args, &raw_args, &ctor.params, ctor.is_varargs, ctx, line)
     }
 
-    fn coerce_call_args(
+    fn coerce_call_args<R: std::borrow::Borrow<Expr>>(
         &mut self,
         func_id: u16,
         typed_args: Vec<TypedExpr>,
-        raw_args: &[Expr],
+        raw_args: &[R],
         params: &[Type],
         is_varargs: bool,
         ctx: &str,
         line: u32,
     ) -> Vec<TypedExpr> {
-        for (i, (arg, raw)) in typed_args.iter().zip(raw_args).enumerate().take(params.len()) {
+        for (i, (arg, raw)) in typed_args.iter().zip(raw_args.iter().map(R::borrow)).enumerate().take(params.len()) {
             self.check_object_arg(arg, raw, func_id, i, ctx);
             if !(is_varargs && i + 1 == params.len()) {
+                self.check_char_sequence(arg, raw, params[i], self.param_shade(func_id, i), ctx);
                 self.check_array_value(arg, raw, params[i], self.param_shade(func_id, i), ctx);
                 self.check_type_param_value(arg, raw, params[i], ctx);
             }
         }
         if !is_varargs || params.is_empty() {
             let mut out = Vec::with_capacity(typed_args.len());
-            for (i, ((arg, &pty), raw)) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()).enumerate() {
+            for (i, ((arg, &pty), raw)) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter().map(R::borrow)).enumerate() {
                 out.push(self.coerce_argument(arg, pty, (func_id, i), raw.span, ctx));
             }
             return out;
@@ -12792,19 +12797,27 @@ impl Analyzer {
             && self.is_assignable(typed_args[fixed].ty, vararg_arr_ty)
             && !self.is_single_element(&typed_args[fixed], vararg_arr_ty)
         {
+            if let Some(raw) = raw_args.get(fixed).map(R::borrow) {
+                self.check_array_value(&typed_args[fixed], raw, vararg_arr_ty, self.param_shade(func_id, fixed), ctx);
+                self.check_element_shade(&typed_args[fixed], raw, vararg_arr_ty, self.element_shade(func_id, fixed), ctx);
+            }
             let mut out = Vec::with_capacity(typed_args.len());
-            for (i, ((arg, &pty), raw)) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter()).enumerate() {
+            for (i, ((arg, &pty), raw)) in typed_args.into_iter().zip(params.iter()).zip(raw_args.iter().map(R::borrow)).enumerate() {
                 out.push(self.coerce_argument(arg, pty, (func_id, i), raw.span, ctx));
             }
             return out;
         }
+        let element_shade = self.element_shade(func_id, fixed);
         let elem_ty = vararg_arr_ty.array_element_type().unwrap_or(Type::Object);
         let mut out = Vec::with_capacity(params.len());
         let mut rest = Vec::new();
-        for (idx, (arg, raw)) in typed_args.into_iter().zip(raw_args.iter()).enumerate() {
+        for (idx, (arg, raw)) in typed_args.into_iter().zip(raw_args.iter().map(R::borrow)).enumerate() {
             if idx < fixed {
                 out.push(self.coerce_argument(arg, params[idx], (func_id, idx), raw.span, ctx));
             } else {
+                self.check_shade_value(&arg, raw, element_shade, ctx);
+                self.check_char_sequence(&arg, raw, elem_ty, element_shade, ctx);
+                self.check_width_arg(&arg, element_shade, self.takes_boxed_elements(func_id, fixed), raw.span, ctx);
                 rest.push(self.coerce_argument(arg, elem_ty, (func_id, fixed), raw.span, ctx));
             }
         }

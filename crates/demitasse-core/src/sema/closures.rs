@@ -261,7 +261,7 @@ impl Analyzer {
                 self.check_thrown_exception(ex, span);
             }
             let ctx = format!("new {} の引数", base_name);
-            call_args = self.coerce_ctor_args(typed, spans, &ctor, &ctx, line);
+            call_args = self.coerce_ctor_args(typed, spans, args, &ctor, &ctx, line);
             super_ctor = Some(ctor);
         } else if !args.is_empty() {
             self.error(

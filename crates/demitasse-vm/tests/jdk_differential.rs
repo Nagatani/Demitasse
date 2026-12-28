@@ -42310,6 +42310,1809 @@ import java.util.stream.*;
 void main() { IO.println(first("a", "b")); IO.println(first(List.of(1), 2)); }"###,
         expected_output: "a\n1\n",
     },
+    PositiveCase {
+        name: "issue311_char_sequence_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String s) { IO.println(s); }
+void main() { CharSequence c = "abc"; f(c.toString()); f(c + ""); f((String) c); }"###,
+        expected_output: "abc\nabc\nabc\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String s, int... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f("a", 1); f("a"); f(1, 2.0); }"###,
+        expected_output: "1\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String s, double... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f("a", 1.5); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f('a'); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f('a'); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int b, int... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f('a'); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(long... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f('a'); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(double... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f('a'); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String s, String... a) { IO.println("1"); } void f(CharSequence... a) { IO.println("2"); }
+void main() { f("a", "b"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String s, String t, String... a) { IO.println("1"); } void f(CharSequence... a) { IO.println("2"); }
+void main() { f("a", "b"); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number... a) { IO.println("1"); } void f(Object a) { IO.println("2"); }
+void main() { f(new String[]{"a"}); f(new Integer[]{1}); f(new Number[]{1}); }"###,
+        expected_output: "2\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Object b, Object... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f(1, 2); f("a", 1); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number b, Object... a) { IO.println("1"); } void f(Number... a) { IO.println("2"); }
+void main() { f(1, 2); f(1, "a"); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+double sum(Number... ns) { double s = 0; for (Number n : ns) s += n.doubleValue(); return s; }
+void main() { IO.println(sum(1, 2.5, 3L, 1f));
+Number[] a = {1, 2};
+IO.println(sum(a));
+IO.println(sum(new Integer[]{1, 2}));
+IO.println(sum(new Double[]{1.5}));
+List<Number> l = List.of(1, 2.5);
+IO.println(sum(l.toArray(new Number[0])));
+IO.println(sum(l.get(0), l.get(1)));
+IO.println(sum());
+for (Number n : l) IO.println(sum(n));
+l.forEach(n -> IO.println(sum(n, n)));
+var v = l.get(1);
+IO.println(sum(v));
+}"###,
+        expected_output: "7.5\n3.0\n3.0\n1.5\n3.5\n3.5\n0.0\n1.0\n2.5\n2.0\n5.0\n2.5\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+double sum(Number... ns) { double s = 0; for (Number n : ns) s += n.doubleValue(); return s; }
+void main() { List<Integer> l = List.of(1, 2);
+l.stream().map(x -> sum(x, 1)).forEach(IO::println);
+Map<String, Double> m = Map.of("a", 1.5);
+for (var e : m.entrySet()) IO.println(sum(e.getValue()));
+Optional<Integer> o = Optional.of(3);
+IO.println(sum(o.get()));
+IO.println(sum(new java.math.BigDecimal("1.5"), new java.math.BigInteger("3"), new java.util.concurrent.atomic.AtomicInteger(2)));
+}"###,
+        expected_output: "2.0\n3.0\n1.5\n3.0\n6.5\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> double sum(T... ns) { double s = 0; for (T n : ns) s += n.doubleValue(); return s; }
+void main() { IO.println(sum(1, 2)); IO.println(sum(1.5, 2)); Integer[] a = {1, 2}; IO.println(sum(a)); }"###,
+        expected_output: "3.0\n3.5\n3.0\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> T max(T... a) { T m = a[0];
+for (T x : a) if (x.compareTo(m) > 0) m = x;
+return m;
+}
+void main() { IO.println(max(1, 3, 2));
+IO.println(max("a", "c", "b"));
+Integer[] a = {1, 5};
+IO.println(max(a));
+IO.println(max(LocalDate.of(2020, 1, 1), LocalDate.of(2021, 1, 1)));
+}"###,
+        expected_output: "3\nc\n5\n2021-01-01\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void show(Object... a) { IO.println(a.length); }
+void main() { show(1, "a", null);
+show(new int[]{1, 2});
+show((Object) new String[]{"a", "b"});
+show(new String[]{"a", "b"});
+show(new Integer[]{1});
+Object[] o = {1, 2, 3};
+show(o);
+show(List.of(1, 2));
+show();
+show(new int[][]{{1}, {2}});
+}"###,
+        expected_output: "3\n1\n1\n2\n1\n3\n1\n0\n2\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void show(Comparable... a) { IO.println(a.length); }
+void main() { show(1, "a", 2.0, 'c', true); show(LocalDate.of(2020, 1, 1)); show(new String[]{"a", "b"}); }"###,
+        expected_output: "5\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum K { X } record P(int a) implements Comparable<P> { public int compareTo(P o) { return a - o.a;
+} } void show(Comparable<?>... a) { IO.println(a.length);
+}
+void main() { show(K.X, new P(1)); show(new P[]{new P(1)}); show(K.values()); }"###,
+        expected_output: "2\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void show(CharSequence... a) { for (CharSequence c : a) IO.println(c.length() + c.toString()); }
+void main() { show("a", "bb");
+CharSequence c = "abc";
+show(c, c.subSequence(0, 1));
+show(new String[]{"q"});
+show(String.valueOf(1), "a" + 1);
+}"###,
+        expected_output: "1a\n2bb\n3abc\n1a\n1q\n11\n2a1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String j(String s, CharSequence... a) { return s + String.join("-", a); }
+void main() { CharSequence c = "abc";
+String s = c.toString();
+IO.println(j(s, c));
+IO.println(j(c + "", "a"));
+IO.println(j(String.valueOf(c), "a"));
+String t = "" + c;
+if (c instanceof String u) IO.println(j(u, u));
+String w = (String) c;
+IO.println(w);
+Object o = c;
+IO.println(o);
+}"###,
+        expected_output: "abcabc\nabca\nabca\nabcabc\nabc\nabc\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_025",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void a(Number... n) { IO.println("N"); } void a(Object... n) { IO.println("O"); }
+void main() { a(1, 2); a("x"); a(1, "x"); a(new Number[]{1}); a(new Object[]{1}); a(new String[]{"a"}); }"###,
+        expected_output: "N\nO\nO\nN\nO\nO\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_026",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void a(Number[] n) { IO.println("N"); } void a(Object[] n) { IO.println("O"); }
+void main() { a(new Integer[]{1}); a(new String[]{"x"}); a(new Object[]{1}); Number[] z = {1}; a(z); }"###,
+        expected_output: "N\nO\nO\nN\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { void a(Number... n) { IO.println("N");
+} void a(Object... n) { IO.println("O");
+} } class B extends A { void a(Number... n) { IO.println("BN");
+} }
+void main() { A x = new B(); x.a(1, 2); x.a("x"); x.a(1, "x"); new B().a(1); }"###,
+        expected_output: "BN\nO\nO\nBN\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { void a(CharSequence[] n) { IO.println("C");
+} void a(String[] n) { IO.println("S");
+} void a(Comparable[] n) { IO.println("K");
+} } class B extends A { void a(String[] n) { IO.println("BS");
+} }
+void main() { A x = new B(); x.a(new String[]{"a"}); x.a(new CharSequence[]{"a"}); x.a(new Integer[]{1}); }"###,
+        expected_output: "BS\nC\nK\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Sh { void d(Number... a);
+} class C implements Sh { public void d(Number... a) { IO.println(a.length);
+} }
+void main() { Sh s = new C(); s.d(1, 2.0); Sh t = a -> IO.println("L" + a.length); t.d(1, 2, 3); }"###,
+        expected_output: "2\nL3\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Sh<T> { void d(T... a);
+} class C implements Sh<Number> { public void d(Number... a) { IO.println(a.length);
+} }
+void main() { Sh<Number> s = new C(); s.d(1, 2.0); new C().d(3); }"###,
+        expected_output: "2\n1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_031",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P<T> { T[] v; P(T... v) { this.v = v; } int n() { return v.length; } }
+void main() { IO.println(new P<Number>(1, 2.0).n());
+IO.println(new P<>("a", "b").n());
+IO.println(new P<CharSequence>("a").n());
+IO.println(new P<Object>(1, "a").n());
+}"###,
+        expected_output: "2\n2\n1\n2\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_032",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { P(String n, Number... v) { IO.println(n + v.length); } P(Number a) { IO.println("N" + a); } }
+void main() { new P("a", 1, 2.0);
+new P("a");
+new P(1);
+Number q = 3;
+new P(q);
+new P("b", q);
+Object o = "z";
+new P((String) o, (Number) q);
+}"###,
+        expected_output: "a2\na0\nN1\nN3\nb1\nz1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_034",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record R(Number a, CharSequence b, Comparable<Integer> c) {}
+void main() { IO.println(new R(1, "x", 2));
+Number n = 2.5;
+CharSequence s = "q";
+IO.println(new R(n, s, 3));
+}"###,
+        expected_output: "R[a=1, b=x, c=2]\nR[a=2.5, b=q, c=3]\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_035",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record R(String... a) { R(int n) { this("a" + n, "b"); } }
+void main() { IO.println(new R(1).a().length);
+IO.println(new R("x").a()[0]);
+IO.println(new R().a().length);
+}"###,
+        expected_output: "2\nx\n0\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_036",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(byte... b) { IO.println("b" + b.length); } void f(int... b) { IO.println("i" + b.length); }
+void main() { byte x = 1; f(x, x); f(1, 2); f((byte) 1, (byte) 2); f(new byte[]{1, 2}); }"###,
+        expected_output: "b2\ni2\nb2\nb2\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_037",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(byte... b) { IO.println(b.length); }
+void main() { byte x = 1; f(x, (byte) 3); f(new byte[]{1, 2, 3}); byte[] q = {1}; f(q); f(); }"###,
+        expected_output: "2\n3\n1\n0\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_039",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(short... b) { IO.println(b.length); }
+void main() { byte x = 1; f(x); short s = 2; f(s, x); f((short) 5); }"###,
+        expected_output: "1\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_040",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(char... b) { IO.println(new String(b)); }
+void main() { f('a', 'b'); f("xyz".toCharArray()); char c = 'q'; c++; f(c); f((char) (c + 1)); }"###,
+        expected_output: "ab\nxyz\nr\ns\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_041",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Integer... b) { IO.println(b.length); }
+void main() { f(1, 2);
+int i = 3;
+f(i, i + 1);
+f(new Integer[]{1, null});
+f(List.of(1, 2).toArray(new Integer[0]));
+f(null, 1);
+final int k = 4;
+f(k);
+}"###,
+        expected_output: "2\n2\n2\n2\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_042",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Long... b) { IO.println(b.length); }
+void main() { f(1L, 2L); long q = 4; f(q, q * 2); Long z = 3L; f(z); }"###,
+        expected_output: "2\n2\n1\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_046",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String g(CharSequence c) { return c.toString(); } CharSequence h(String c) { return c; }
+void main() { IO.println(g("a"));
+IO.println(h("b"));
+String s = g(h("c"));
+IO.println(s);
+IO.println(g(true ? "a" : "b"));
+}"###,
+        expected_output: "a\nb\nc\na\n",
+    },
+    PositiveCase {
+        name: "issue311_char_sequence_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { StringBuilder[] a = new StringBuilder[]{}; IO.println(a.length); }
+
+void c1() { StringBuilder[] a = new StringBuilder[2];
+IO.println(a.length);
+StringBuilder[] b = {new StringBuilder("x")};
+IO.println(b[0]);
+}
+
+void c2() { StringBuilder[] a = new StringBuilder[]{new StringBuilder("q")}; IO.println(a[0].append("z")); }
+
+void main() { c0(); c1(); c2(); }"###,
+        expected_output: "0\n2\nx\nqz\n",
+    },
+    PositiveCase {
+        name: "issue311_reported_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { CharSequence[] a = {"x", "yy"};
+for (CharSequence c : a) IO.println(c.length());
+CharSequence b = a[0];
+IO.println(b);
+String s = "p";
+b = s;
+IO.println(b.equals("p"));
+List<CharSequence> l = new ArrayList<>();
+l.add("a");
+l.add(b);
+IO.println(l);
+Function<CharSequence, Integer> f = CharSequence::length;
+IO.println(f.apply("abc"));
+}
+
+void c1() { StringBuilder[] b = new StringBuilder[3];
+for (int i = 0; i < b.length; i++) { b[i] = new StringBuilder();
+b[i].append(i);
+} IO.println(b[2]);
+IO.println(b[0] == null);
+StringBuilder[][] g = new StringBuilder[2][2];
+IO.println(g[1][1]);
+StringBuffer[] q = new StringBuffer[1];
+IO.println(q[0]);
+StringBuilder s = new StringBuilder("a");
+IO.println(s);
+}
+
+void main() { c0(); c1(); }"###,
+        expected_output: "1\n2\nx\ntrue\n[a, p]\n3\n2\nfalse\nnull\nnull\na\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00148",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Object... p0) { System.out.println("1"); }
+    static void f(Comparable<?>... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f();
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00156",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(Object... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f();
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00306",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(char p0, String... p1) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Character> l0 = new ArrayList<>();
+        l0.add('c');
+        String[] a2 = {"a"};
+        String[] a3 = {"a"};
+        f(l0.get(0), a2[0], a3[0]);
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00349",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0, String... p1) { System.out.println("1"); }
+    static void f(I... p0) { System.out.println("2"); }
+    static void f(Comparable<?> p0, Integer... p1) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f((I) new B());
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00386",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(A... p0) { System.out.println("1"); }
+    static void f(Comparable<?> p0, B... p1) { System.out.println("2"); }
+    static void f(Object p0, B... p1) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        I v0 = (I) new B();
+        f((args.length == 0 ? v0 : v0));
+    }
+}"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00388",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static CharSequence m0() { return "cs"; }
+    record R1(String x) {}
+    static void f(Integer p0, double p1) { System.out.println("1"); }
+    static void f(String p0, String p1) { System.out.println("2"); }
+    static void f(Object... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(m0(), new R1("a").x());
+    }
+}"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00634",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static char m2() { return 'c'; }
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(String p0, char... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        String w0 = "a";
+        var v0 = w0;
+        f(v0, m2());
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00716",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(Object... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object[]{});
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_00853",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static Number s3 = Integer.valueOf(3);
+    static void f(boolean... p0) { System.out.println("1"); }
+    static void f(char p0, long p1, Number... p2) { System.out.println("2"); }
+    static void f(Number... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        char v0 = 'c';
+        List<Long> l1 = new ArrayList<>();
+        l1.add(2L);
+        f(v0, l1.get(0), s3);
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01030",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(Object... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Integer> l0 = new ArrayList<>();
+        l0.add(1);
+        f(new Object(), l0.get(0));
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01226",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0) { System.out.println("1"); }
+    static void f(I p0, StringBuilder... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f((I) new B());
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01281",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(B... p0) { System.out.println("1"); }
+    static void f(Object... p0) { System.out.println("2"); }
+    static void f(Number... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Object> l0 = new ArrayList<>();
+        l0.add(new Object());
+        f(l0.get(0));
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01299",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(String p0, Double p1, int... p2) { System.out.println("1"); }
+    static void f(Object p0, Object... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a", Integer.valueOf(5), new int[]{});
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01355",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static double m0() { return 1.5; }
+    static void f(A p0, String... p1) { System.out.println("1"); }
+    static void f(double p0, Number... p1) { System.out.println("2"); }
+    static void f(Comparable<?>... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Number v1 = Integer.valueOf(3);
+        Number v2 = Integer.valueOf(3);
+        f(m0(), v1, (args.length == 0 ? v2 : v2));
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01461",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Integer... p0) { System.out.println("1"); }
+    static void f(Object p0, Object... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        int[] v0 = new int[]{1};
+        f(v0);
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01616",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static Object s0 = new Object();
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(Object p0, long p1, I... p2) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        long w1 = 2L;
+        var v1 = w1;
+        f(s0, v1);
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01687",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(List<String> p0) { System.out.println("2"); }
+    static void f(Comparable<?>... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(num);
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01735",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(Object... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f();
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01835",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static Number m0() { return Integer.valueOf(3); }
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(Number p0, double... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Integer v1 = Integer.valueOf(5);
+        f(m0(), (args.length == 0 ? v1 : v1));
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01858",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Long p0, Number... p1) { System.out.println("1"); }
+    static void f(long p0, Object... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Object v0 = new Object();
+        f(2L, v0, List.of("a"));
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01912",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(char... p0) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Character> l0 = new ArrayList<>();
+        l0.add('c');
+        f(l0.get(0));
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01919",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    record R0(char x) {}
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(char... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new R0('c').x());
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_01929",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(double p0, Integer p1, String... p2) { System.out.println("1"); }
+    static void f(long p0, Number... p1) { System.out.println("2"); }
+    static void f(Character p0, Comparable<?>... p1) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Character[] a0 = {Character.valueOf('x')};
+        Comparable<?> v1 = "cmp";
+        f(a0[0], (args.length == 0 ? v1 : v1));
+    }
+}"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_e1_02205",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(char p0, Object... p1) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f('c');
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00000",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(CharSequence p0, boolean... p1) { System.out.println("1"); }
+    static void f(String p0, Double... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cs);
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00311",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(CharSequence... p0) { System.out.println("1"); }
+    static void f(String p0, B... p1) { System.out.println("2"); }
+    static void f(A p0, B p1, char... p2) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cs);
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00317",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Integer p0, char p1, A... p2) { System.out.println("1"); }
+    static void f(Number p0, Number... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(1, 'c', new A());
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00469",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(A p0, double... p1) { System.out.println("1"); }
+    static void f(A p0, int... p1) { System.out.println("2"); }
+    static void f(Number... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new A());
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00520",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Object... p0) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object());
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00726",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?> p0, Object... p1) { System.out.println("1"); }
+    static void f(Double p0, Number p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(Integer.valueOf(5), new Object());
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00949",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(CharSequence... p0) { System.out.println("1"); }
+    static void f(String... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a");
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00953",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Double p0, StringBuilder... p1) { System.out.println("1"); }
+    static void f(Character... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(Double.valueOf(5), new StringBuilder[]{});
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_00968",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(int p0, char p1) { System.out.println("2"); }
+    static void f(Object... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cs, cmp);
+    }
+}"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_01112",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new String[]{"a"});
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_01146",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Object... p0) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(Integer.valueOf(5));
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_01343",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(CharSequence p0, Character p1, CharSequence... p2) { System.out.println("1"); }
+    static void f(StringBuilder... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new StringBuilder[]{});
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r1_01472",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Object... p0) { System.out.println("1"); }
+    static void f(CharSequence... p0) { System.out.println("2"); }
+    static void f(String... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f();
+    }
+}"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00124",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(Object... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object(), num);
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00138",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?> p0, Double... p1) { System.out.println("1"); }
+    static void f(CharSequence p0, double... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cs, 1.5);
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00170",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(CharSequence p0, boolean... p1) { System.out.println("1"); }
+    static void f(String p0, Object... p1) { System.out.println("2"); }
+    static void f(String... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cs, true);
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00283",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(String p0, double... p1) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a");
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00297",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(char p0, Integer p1, StringBuilder... p2) { System.out.println("1"); }
+    static void f(Comparable<?> p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f('c', Integer.valueOf(5), new StringBuilder[]{});
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00439",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(long p0, CharSequence... p1) { System.out.println("1"); }
+    static void f(Object p0, Comparable<?>... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(2L, cs, cs);
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00678",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(String p0, int... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a", 1);
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00692",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(String p0, double... p1) { System.out.println("1"); }
+    static void f(Integer... p0) { System.out.println("2"); }
+    static void f(Number... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a", 2L);
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_00800",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0, CharSequence p1, String... p2) { System.out.println("1"); }
+    static void f(Number p0, String... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(num, cs, "a");
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_01268",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Integer p0, Number... p1) { System.out.println("1"); }
+    static void f(int p0, CharSequence... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(1, cs);
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_01519",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0, char... p1) { System.out.println("1"); }
+    static void f(Comparable<?> p0, char p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(num, 'c');
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_01618",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(char p0, Number... p1) { System.out.println("1"); }
+    static void f(long p0, B... p1) { System.out.println("2"); }
+    static void f(char p0, String p1, double... p2) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f('c', "a");
+    }
+}"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_02095",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0) { System.out.println("1"); }
+    static void f(B p0, Object... p1) { System.out.println("2"); }
+    static void f(CharSequence... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new B());
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_02214",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    static void f(Object p0, char p1) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object(), 'c');
+    }
+}"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_r2_02309",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Character p0, Object... p1) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    static void f(Object... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(1, new Object(), new Object());
+    }
+}"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_v_ctor_00323",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    P(CharSequence... p0) { System.out.println("1"); }
+    P(String p0, long... p1) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P(cs);
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_v_iface_00302",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+interface Q {
+    void f(Comparable<?>... p0);
+    void f(int p0, Object... p1);
+    void f(List<String> p0, Object p1);
+}
+
+class P implements Q {
+    public void f(Comparable<?>... p0) { System.out.println("1"); }
+    public void f(int p0, Object... p1) { System.out.println("2"); }
+    public void f(List<String> p0, Object p1) { System.out.println("3"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Q q = new P();
+        q.f(1, new Object());
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_v_iface_00668",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+interface Q {
+    void f(Number... p0);
+    void f(long p0, Object p1, int[]... p2);
+}
+
+class P implements Q {
+    public void f(Number... p0) { System.out.println("1"); }
+    public void f(long p0, Object p1, int[]... p2) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Q q = new P();
+        q.f(2L, num, new int[]{1});
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_v_inh_00220",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Q {
+    void f(String... p0) { System.out.println("1"); }
+}
+
+class P extends Q {
+    void f(CharSequence... p0) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f("a", "a");
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_v_inh_00366",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Q {
+    void f(Object p0, CharSequence... p1) { System.out.println("1"); }
+}
+
+class P extends Q {
+    void f(Number p0, String... p1) { System.out.println("2"); }
+    void f(byte... p0) { System.out.println("3"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f(new int[]{1});
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_v_inst_00037",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    void f(StringBuilder... p0) { System.out.println("1"); }
+    void f(long p0, Double p1, Object... p2) { System.out.println("2"); }
+    void f(Number... p0) { System.out.println("3"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f(2L, Double.valueOf(5), new Object());
+    }
+}"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_v_inst_00171",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    void f(byte p0, int[] p1, int... p2) { System.out.println("1"); }
+    void f(Number... p0) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f((byte) 1, new int[]{1});
+    }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue311_matrix_v_inst_00659",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    void f(Object p0, Long p1) { System.out.println("1"); }
+    void f(B p0, int... p1) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f(new B(), 1);
+    }
+}"###,
+        expected_output: "2\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -63711,6 +65514,1359 @@ import java.util.function.*;
 import java.util.stream.*;
 void f(String a, Object... b) { IO.println("1"); } void f(Integer a, Object... b) { IO.println("2"); }
 void main() { f(null, "a"); }"###,
+    },
+    NegativeCase {
+        name: "issue311_char_sequence_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { CharSequence c = "abc"; String s = c; IO.println(s); }"###,
+    },
+    NegativeCase {
+        name: "issue311_char_sequence_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String s) { IO.println(s); }
+void main() { CharSequence c = "abc"; f(c); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number... a) { IO.println("2"); }
+void main() { f("a"); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Number... a) { IO.println("2"); }
+void main() { f(1, "a"); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int... a) { IO.println("2"); }
+void main() { f(new Integer[]{1}); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(Integer... a) { IO.println("2"); }
+void main() { f(new int[]{1}); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_038",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(byte... b) { IO.println(b.length); }
+void main() { f(1); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_043",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(String... a) { IO.println(a.length); }
+void main() { CharSequence c = "a"; f(c); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_044",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+void f(int x, String s) { IO.println(s); }
+void main() { CharSequence c = "a"; f(1, c); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_045",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String g(CharSequence c) { return c; }
+void main() { IO.println(g("a")); }"###,
+    },
+    NegativeCase {
+        name: "issue311_reported_049",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { StringBuilder s = new StringBuilder; }"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_00023",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(String p0, Number... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        String w0 = "a";
+        var v0 = w0;
+        int v2 = 1;
+        f(v0, v2);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_00268",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    record R0(CharSequence x) {}
+    static void f(String... p0) { System.out.println("1"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new R0("cs").x());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_00837",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Integer p0, StringBuilder p1) { System.out.println("1"); }
+    static void f(Number p0, Number... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Number> l0 = new ArrayList<>();
+        l0.add(Integer.valueOf(3));
+        f(cmp, l0.get(0));
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_01046",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0, CharSequence p1, Number... p2) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Number v0 = Integer.valueOf(3);
+        f(v0, cmp, num);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_01114",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(CharSequence p0, char p1, A... p2) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        I v0 = (I) new B();
+        char v1 = 'c';
+        List<String> w2 = List.of("a");
+        var v2 = w2;
+        A[] a4 = {new A()};
+        f(v0, v1, v2, a4[0]);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_01119",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static char m2() { return 'c'; }
+    static void f(long p0, Integer p1, char... p2) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        long[] a0 = {2L};
+        Number v1 = Integer.valueOf(3);
+        f(a0[0], (args.length == 0 ? v1 : v1), m2());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_01679",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static String s2 = "a";
+    static void f(long p0, String... p1) { System.out.println("1"); }
+    static void f(Integer p0, Number... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Integer> l0 = new ArrayList<>();
+        l0.add(Integer.valueOf(5));
+        double v3 = 1.5;
+        f(l0.get(0), s2, v3);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_01728",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Number> l0 = new ArrayList<>();
+        l0.add(Integer.valueOf(3));
+        f(l0.get(0), 'c');
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_01984",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static Integer s3 = Integer.valueOf(5);
+    static void f(B p0, CharSequence... p1) { System.out.println("1"); }
+    static void f(B p0, String p1, Integer... p2) { System.out.println("2"); }
+    static void f(Integer p0, B... p1) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<B> l0 = new ArrayList<>();
+        l0.add(new B());
+        CharSequence v2 = "cs";
+        f(l0.get(0), (args.length == 0 ? v2 : v2), Integer.valueOf(5), s3);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_02012",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static Comparable<?> s4 = "cmp";
+    static void f(int p0, Integer... p1) { System.out.println("1"); }
+    static void f(int p0, CharSequence p1, Comparable<?>... p2) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Integer> l0 = new ArrayList<>();
+        l0.add(1);
+        CharSequence w2 = "cs";
+        var v2 = w2;
+        int[] w5 = new int[]{1};
+        var v5 = w5;
+        f(l0.get(0), v2, s4, v5);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_02114",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(String... p0) { System.out.println("1"); }
+    static void f(String p0, Number... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        String w0 = "a";
+        var v0 = w0;
+        f(v0);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_02217",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(A... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f();
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_02450",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        List<Character> l0 = new ArrayList<>();
+        l0.add(Character.valueOf('x'));
+        f(l0.get(0));
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_e1_02455",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static I s2 = (I) new B();
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(Integer p0, I... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        CharSequence w0 = "cs";
+        var v0 = w0;
+        f(v0, s2);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00076",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(B p0, String... p1) { System.out.println("1"); }
+    static void f(Comparable<?>... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new B(), new A());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00160",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(String... p0) { System.out.println("1"); }
+    static void f(Comparable<?>... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a", new Object());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00282",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(int p0, Number... p1) { System.out.println("1"); }
+    static void f(Integer p0, Comparable<?> p1) { System.out.println("2"); }
+    static void f(int p0, List<String>... p1) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(1);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00299",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(char p0, StringBuilder p1, CharSequence... p2) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f('c', Integer.valueOf(5), cs);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00459",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0, CharSequence... p1) { System.out.println("1"); }
+    static void f(CharSequence p0, byte p1, String... p2) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cmp, cs);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00558",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(char... p0) { System.out.println("1"); }
+    static void f(Integer p0, String... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(Integer.valueOf(5), cs);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00692",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Integer p0, Double... p1) { System.out.println("1"); }
+    static void f(String... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a", cs);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00752",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(CharSequence p0, Object... p1) { System.out.println("1"); }
+    static void f(A p0) { System.out.println("2"); }
+    static void f(double p0, Number... p1) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(1.5, new Object());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_00955",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(Object p0, I p1, int... p2) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object(), 2L, 1);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_01201",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(long... p0) { System.out.println("1"); }
+    static void f(double p0, Number... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(Integer.valueOf(5), "a");
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r1_01336",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0, Double... p1) { System.out.println("1"); }
+    static void f(Comparable<?>... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(num, Integer.valueOf(5));
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_00604",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(B p0, int[]... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new B(), cmp);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_00611",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0, Object... p1) { System.out.println("1"); }
+    static void f(String[] p0, Integer... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object(), 2L, "a");
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_00721",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Integer p0, A... p1) { System.out.println("1"); }
+    static void f(Object p0, Number... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(Integer.valueOf(5));
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_00837",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(String... p0) { System.out.println("1"); }
+    static void f(byte... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cs);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_01076",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Character... p0) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(num, List.of("a"));
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_01477",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(int... p0) { System.out.println("1"); }
+    static void f(CharSequence p0, String p1) { System.out.println("2"); }
+    static void f(Number... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f('c', new Object());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_01515",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(String p0) { System.out.println("2"); }
+    static void f(List<String> p0, String p1) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object(), "a");
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_01640",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Comparable<?>... p0) { System.out.println("1"); }
+    static void f(Number p0, int p1, Number... p2) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object(), 1, "a");
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02131",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(int... p0) { System.out.println("1"); }
+    static void f(Number... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a", 1);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02156",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(String p0, double p1, Object... p2) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cmp);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02252",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(A p0, Number... p1) { System.out.println("1"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new A(), num, (I) new B());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02286",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(String p0, byte... p1) { System.out.println("1"); }
+    static void f(Object p0, double p1, Number... p2) { System.out.println("2"); }
+    static void f(int p0, long p1, int... p2) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(1.5, 2L, "a");
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02339",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    static void f(CharSequence p0, Number... p1) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(new Object(), num);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02478",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(String... p0) { System.out.println("1"); }
+    static void f(Number p0, Number... p1) { System.out.println("2"); }
+    static void f(Number... p0) { System.out.println("3"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(cs, num);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02523",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(double p0, Number... p1) { System.out.println("1"); }
+    static void f(int... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(1.5, 'c');
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02594",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number p0, Comparable<?>... p1) { System.out.println("1"); }
+    static void f(B... p0) { System.out.println("2"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(num, new B());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02748",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(int p0, Comparable<?>... p1) { System.out.println("1"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(1, num);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02816",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(Number... p0) { System.out.println("1"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f("a");
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_r2_02972",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Main {
+    static void f(byte... p0) { System.out.println("1"); }
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        f(Integer.valueOf(5));
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_ctor_00041",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    P(String p0, Comparable<?>... p1) { System.out.println("1"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P(cs, cmp, cmp);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_ctor_00277",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    P(Number... p0) { System.out.println("1"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P(new A());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_ctor_00353",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    P(Number... p0) { System.out.println("1"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P(new Object());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_ctor_00429",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    P(Number p0, Double... p1) { System.out.println("1"); }
+    P(Number... p0) { System.out.println("2"); }
+    P(String p0, Comparable<?>... p1) { System.out.println("3"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P("a", cmp, new A());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_iface_00064",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+interface Q {
+    void f(String p0);
+    void f(String p0, int... p1);
+}
+
+class P implements Q {
+    public void f(String p0) { System.out.println("1"); }
+    public void f(String p0, int... p1) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Q q = new P();
+        q.f(cs);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_iface_00491",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+interface Q {
+    void f(Number p0);
+    void f(char... p0);
+}
+
+class P implements Q {
+    public void f(Number p0) { System.out.println("1"); }
+    public void f(char... p0) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Q q = new P();
+        q.f(new Object());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_iface_00604",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+interface Q {
+    void f(Number... p0);
+}
+
+class P implements Q {
+    public void f(Number... p0) { System.out.println("1"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Q q = new P();
+        q.f("a", num);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_iface_00623",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+interface Q {
+    void f(Integer p0, String p1, Number... p2);
+    void f(String p0);
+    void f(Number... p0);
+}
+
+class P implements Q {
+    public void f(Integer p0, String p1, Number... p2) { System.out.println("1"); }
+    public void f(String p0) { System.out.println("2"); }
+    public void f(Number... p0) { System.out.println("3"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Q q = new P();
+        q.f(true);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_iface_00657",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+interface Q {
+    void f(Integer... p0);
+    void f(Comparable<?> p0, int... p1);
+}
+
+class P implements Q {
+    public void f(Integer... p0) { System.out.println("1"); }
+    public void f(Comparable<?> p0, int... p1) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        Q q = new P();
+        q.f(new Object());
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_inh_00018",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Q {
+    void f(String p0, B... p1) { System.out.println("1"); }
+}
+
+class P extends Q {
+    void f(CharSequence p0, Number... p1) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f("a");
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_inh_00439",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Q {
+    void f(int p0, Integer p1, CharSequence... p2) { System.out.println("1"); }
+}
+
+class P extends Q {
+    void f(Object p0, int p1, String... p2) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f(cs, Integer.valueOf(5), cs);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_inh_00554",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class Q {
+    void f(Object p0, Number p1, int... p2) { System.out.println("1"); }
+}
+
+class P extends Q {
+    void f(long p0, String... p1) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f('c', cs);
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_inst_00053",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    void f(Comparable<?> p0, Integer... p1) { System.out.println("1"); }
+    void f(String... p0) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f((I) new B(), Integer.valueOf(5), Integer.valueOf(5));
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_inst_00115",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    void f(Integer p0, Object... p1) { System.out.println("1"); }
+    void f(Object p0, Number... p1) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f(new Object(), "a");
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_inst_00342",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    void f(String[]... p0) { System.out.println("1"); }
+    void f(Comparable<?>... p0) { System.out.println("2"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f();
+    }
+}"###,
+    },
+    NegativeCase {
+        name: "issue311_matrix_v_inst_00596",
+        source: r###"import java.util.*;
+
+interface I {}
+class A {}
+class B extends A implements I {}
+
+class P {
+    void f(I p0, CharSequence... p1) { System.out.println("1"); }
+    void f(Number... p0) { System.out.println("2"); }
+    void f(double p0, Object... p1) { System.out.println("3"); }
+}
+
+class Main {
+    public static void main(String[] args) {
+        Number num = 3;
+        CharSequence cs = "cs";
+        Comparable<?> cmp = "cmp";
+        new P().f("a", 1);
+    }
+}"###,
     },
 ];
 
