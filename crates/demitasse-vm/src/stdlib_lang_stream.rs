@@ -298,7 +298,10 @@ pub(crate) fn dispatch_lang_stream(
         // ===== java.lang.Integer / Double extras =====
         "Integer::valueOf" => match args.first() {
             Some(Value::Int(n)) => Some(Ok(Value::Int(*n))),
-            value @ Some(Value::Str(_) | Value::Null) => Some(vm.exec_native("Integer::parseIntRadix", &[value?.clone(), Value::Int(10)], line)),
+            value @ Some(Value::Str(_) | Value::Null) => {
+                let radix = args.get(1).cloned().unwrap_or(Value::Int(10));
+                Some(vm.exec_native("Integer::parseIntRadix", &[value?.clone(), radix], line))
+            }
             _ => Some(Ok(Value::Int(0))),
         },
         "Integer::toString" => Some(Ok(Value::str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
@@ -1001,20 +1004,8 @@ pub(crate) fn dispatch_lang_stream(
             if let Some(Value::Int(n)) = args.first() {
                 return Some(Ok(Value::Long(*n as i64)));
             }
-            let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
-            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10) as u32;
-            match i64::from_str_radix(&crate::vm::ascii_digits(&s), radix) {
-                Ok(n) => Some(Ok(Value::Long(n))),
-                Err(_) => Some(match vm.raise_exception_jdk(
-                    "NumberFormatException",
-                    Some(format!("For input string: \"{}\"", s)),
-                    format!("文字列 '{}' を long 型に変換できません（NumberFormatException）", s),
-                    line,
-                ) {
-                    Some(o) => Err(o),
-                    None => Ok(Value::Long(0)),
-                }),
-            }
+            let radix = args.get(1).cloned().unwrap_or(Value::Int(10));
+            Some(vm.exec_native("Long::parseLongRadix", &[args.first()?.clone(), radix], line))
         }
         "Long::toString" => Some(Ok(Value::str(arg_i64(args.first()).to_string()))),
         "Long::compare" => Some(Ok(Value::Int(arg_i64(args.first()).cmp(&arg_i64(args.get(1))) as i32))),

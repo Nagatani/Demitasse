@@ -5066,73 +5066,23 @@ impl Vm {
             }
             return Ok(list);
         }
-        if name == "Integer::parseIntRadix" {
-            let s = match args.first() {
-                Some(Value::Str(s)) => (**s).clone(),
-                _ => {
-                    if let Some(o) = self.raise_exception_jdk(
-                        "NumberFormatException",
-                        Some("Cannot parse null string".to_string()),
-                        "null を int 型の整数に変換できません（NumberFormatException）".to_string(),
-                        line,
-                    ) {
-                        return Err(o);
-                    }
-                    return Ok(Value::Int(0));
-                }
+        if matches!(name, "Integer::parseIntRadix" | "Long::parseLongRadix") {
+            let is_long = name == "Long::parseLongRadix";
+            let text = args.first().and_then(|v| if let Value::Str(s) = v { Some(s.as_str()) } else { None });
+            let message = match parse_radix(text, args.get(1).and_then(Value::as_int).unwrap_or(10)) {
+                Ok(n) if is_long => return Ok(Value::Long(n)),
+                Ok(n) => match i32::try_from(n) {
+                    Ok(n) => return Ok(Value::Int(n)),
+                    Err(_) => not_a_number(text.unwrap_or_default(), args.get(1).and_then(Value::as_int).unwrap_or(10)),
+                },
+                Err(message) => message,
             };
-            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10) as u32;
-            if !(2..=36).contains(&radix) {
-                if let Some(o) = self.raise_exception_jdk(
-                    "NumberFormatException",
-                    Some(format!("radix {} out of range", radix)),
-                    format!("基数 {} が範囲外です（2〜36 を指定してください）", radix),
-                    line,
-                ) {
-                    return Err(o);
-                }
-                return Ok(Value::Int(0));
-            }
-            return match i32::from_str_radix(&ascii_digits(&s), radix) {
-                Ok(n) => Ok(Value::Int(n)),
-                Err(_) => {
-                    if let Some(o) = self.raise_exception_jdk(
-                        "NumberFormatException",
-                        Some(format!("For input string: \"{}\"", s)),
-                        format!("文字列 '{}' を {} 進数の int に変換できません", s, radix),
-                        line,
-                    ) {
-                        return Err(o);
-                    }
-                    Ok(Value::Int(0))
-                }
-            };
+            return self.raise_exception("NumberFormatException", message, line).map_or(Ok(Value::Null), Err);
         }
         if name == "Integer::toStringRadix" {
             let n = args.first().and_then(|v| v.as_int()).unwrap_or(0);
             let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10).clamp(2, 36) as u32;
             return Ok(Value::str(format_i64_radix(n as i64, radix)));
-        }
-        if name == "Long::parseLongRadix" {
-            let s = match args.first() {
-                Some(Value::Str(s)) => (**s).clone(),
-                _ => String::new(),
-            };
-            let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10).clamp(2, 36) as u32;
-            return match i64::from_str_radix(&ascii_digits(&s), radix) {
-                Ok(n) => Ok(Value::Long(n)),
-                Err(_) => {
-                    if let Some(o) = self.raise_exception_jdk(
-                        "NumberFormatException",
-                        Some(format!("For input string: \"{}\"", s)),
-                        format!("文字列 '{}' を {} 進数の long に変換できません", s, radix),
-                        line,
-                    ) {
-                        return Err(o);
-                    }
-                    Ok(Value::Long(0))
-                }
-            };
         }
         if name == "Long::toStringRadix" {
             let n = args.first().and_then(|v| v.as_long()).unwrap_or(0);
@@ -7594,6 +7544,21 @@ fn radix_sign(negative: bool, plus: bool, space: bool, parenthesize: bool) -> &'
         (_, _, true) => " ",
         _ => "",
     }
+}
+
+/// `Integer.parseInt(text, radix)` や `Long.parseLong(text, radix)`。`Err` は、例外のメッセージ
+fn parse_radix(text: Option<&str>, radix: i32) -> Result<i64, String> {
+    let text = text.ok_or("Cannot parse null string")?;
+    match radix {
+        ..2 => Err(format!("radix {radix} less than Character.MIN_RADIX")),
+        37.. => Err(format!("radix {radix} greater than Character.MAX_RADIX")),
+        _ => i64::from_str_radix(&ascii_digits(text), radix as u32).map_err(|_| not_a_number(text, radix)),
+    }
+}
+
+fn not_a_number(text: &str, radix: i32) -> String {
+    let suffix = if radix == 10 { String::new() } else { format!(" under radix {radix}") };
+    format!("For input string: \"{text}\"{suffix}")
 }
 
 /// `printf` に渡す引数

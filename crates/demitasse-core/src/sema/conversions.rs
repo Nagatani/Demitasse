@@ -140,8 +140,68 @@ impl Analyzer {
         }
     }
 
+    /// `new G<String>(c)` や `g.set(c)` で、型パラメータ `T` の引数に、型引数と合わない値を渡していないか。
+    /// `Type` では、`G<String>` と `G<CharSequence>` を区別しないので、書かれた型引数を使う
+    pub(super) fn check_type_arg_values(
+        &mut self,
+        (class, func_id): (u16, u16),
+        type_args: &[TypeAnn],
+        args: &[TypedExpr],
+        sources: &[Expr],
+        context: &str,
+    ) {
+        // 外側のオブジェクトのように、書かれていない引数が前に付くことがある
+        let hidden = args.len().saturating_sub(sources.len());
+        for ((i, arg), source) in args.iter().enumerate().skip(hidden).zip(sources) {
+            let Some((Some(owner), name)) = self.type_var_params.get(&(func_id, i)) else { continue };
+            let Some(written) = self.type_arg_in(self.origin(class), type_args, *owner, name) else { continue };
+            if written == TypeAnn::String {
+                self.check_char_sequence(arg, source, Type::String, Shade::Unknown, context);
+            } else if !matches!(arg.ty, Type::Array(..)) {
+                self.check_shade_value(arg, source, self.shade_of(&TypeRef::scalar(written)), context);
+            }
+        }
+    }
+
+    /// `class C<T> extends A<List<T>>` の `C<String>` を、親の `owner`（`A<U>`）として見たときの、`name`（`U`）の型引数
+    fn type_arg_in(&self, class: u16, type_args: &[TypeAnn], owner: u16, name: &str) -> Option<TypeAnn> {
+        let mut queue = vec![(class, type_args.to_vec())];
+        let mut i = 0;
+        while i < queue.len() && i < 64 {
+            let (class, args) = queue[i].clone();
+            if class == owner {
+                let params = self.generic_decls.get(&class)?.type_params();
+                return args.get(params.iter().position(|(n, _)| n == name)?).cloned();
+            }
+            if let Some(decl) = self.super_args.get(&class) {
+                queue.extend(decl.1.iter().map(|(sup, written)| {
+                    (*sup, written.iter().map(|a| super::declared::substitute(a, &decl.0, &args)).collect())
+                }));
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// `new G<String>()` や `G<String>` の変数の、書かれた型引数
+    pub(super) fn written_type_args(&self, source: &Expr) -> Vec<TypeAnn> {
+        if let ExprKind::NewObject { type_args, .. } = &source.kind {
+            return type_args.clone();
+        }
+        match self.written_type(source) {
+            Some(TypeRef { base: TypeAnn::Parameterized(_, args), dims: 0, .. }) => args,
+            Some(TypeRef { type_args, dims: 0, .. }) => type_args,
+            _ => Vec::new(),
+        }
+    }
+
     /// `(Byte) i` のように、中身の違うラッパー型へのキャストや、`Number` から `char` へのキャストか
     pub(super) fn check_wrapper_cast(&mut self, value: &TypedExpr, source: &Expr, target_ty: &TypeAnn, target: Type, span: Span) {
+        let is_number = self.shade_of(&TypeRef::scalar(target_ty.clone())) == Shade::Number;
+        if value.ty == Type::String && is_number && self.arg_shade(value, Some(source)) != Shade::CharSequence {
+            self.error("String 型の値を Number 型にキャストすることはできません", span);
+            return;
+        }
         if value.ty == Type::Object && target_ty.is_primitive() {
             let shown = match (self.arg_shade(value, Some(source)), target) {
                 (Shade::Number, Type::Char | Type::Boolean) => "Number",

@@ -236,7 +236,6 @@ impl Analyzer {
                 };
                 return Some(self.native_with(format!("String::{name}"), vec![receiver.clone()], args, params, ty, span));
             }
-            Type::Map(..) | Type::Set(_) if args.is_empty() && !self.declared_as(receiver).has_method(name) => return None,
             Type::Map(e, _) | Type::Set(e) if (name, args.len()) == ("comparator", 0) => {
                 return Some(native("Collection::comparator", vec![receiver.clone()], Type::Comparator(e), line));
             }
@@ -251,11 +250,7 @@ impl Analyzer {
                         self.coerce_to_primitive(size, Type::Int, args[0].span, "ensureCapacity の引数");
                         Some(native("List::trimToSize", vec![receiver.clone()], Type::Void, line))
                     }
-                    ("clone", 0) => Some(TypedExpr {
-                        kind: TypedExprKind::CallBuiltin { builtin: BuiltinId::ListCopy, args: vec![receiver.clone()] },
-                        ty: Type::List(elem),
-                        line,
-                    }),
+                    ("clone", 0) => Some(native("Collection::clone", vec![receiver.clone()], Type::List(elem), line)),
                     _ => None,
                 };
             }

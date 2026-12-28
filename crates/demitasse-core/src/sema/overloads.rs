@@ -138,11 +138,21 @@ impl Analyzer {
                 0 => Shade::Unknown,
                 width => Shade::Width(width),
             },
+            // `(String) c` は、`c` をどう宣言していても `String`。型だけを見るキャストは `arg` に残らない
+            Type::Object | Type::String if matches!(source.map(|s| &s.kind), Some(ExprKind::Cast { .. })) => {
+                let Some(ExprKind::Cast { target_ty, .. }) = source.map(|s| &s.kind) else { return Shade::Unknown };
+                self.shade_of(&TypeRef::scalar(target_ty.clone()))
+            }
             // `String` は、`CharSequence` のこともある
             Type::Object | Type::String => {
                 if let (TypedExprKind::Ternary { then_expr, else_expr, .. }, Some(ExprKind::Ternary { then_expr: a, else_expr: b, .. })) =
                     (&arg.kind, source.map(|s| &s.kind))
                 {
+                    match (then_expr.ty, else_expr.ty) {
+                        (Type::Null, _) => return self.arg_shade(else_expr, Some(b)),
+                        (_, Type::Null) => return self.arg_shade(then_expr, Some(a)),
+                        _ => {}
+                    }
                     let (a, b) = (self.arg_shade(then_expr, Some(a)), self.arg_shade(else_expr, Some(b)));
                     return if a == b { a } else { Shade::Unknown };
                 }
@@ -171,7 +181,6 @@ impl Analyzer {
                 }
                 match source.map(|s| &s.kind) {
                     Some(ExprKind::NewObject { class_name, .. }) if class_name == "Object" => Shade::Object,
-                    Some(ExprKind::Cast { target_ty, .. }) => self.shade_of(&TypeRef::scalar(target_ty.clone())),
                     // `List<Number>` の `get(0)` など
                     Some(ExprKind::MethodCall { target: Some(target), name, .. }) if boxing::returns_element(name) => {
                         let element = self.written_type(target).and_then(|t| match t.base {

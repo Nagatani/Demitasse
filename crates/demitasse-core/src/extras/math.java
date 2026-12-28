@@ -121,4 +121,9 @@ final class __ExtraMath {
         divideExact(a, b);
         return -Math.floorDiv(-(long) a, (long) b) == 0 ? 0 : (int) -Math.floorDiv(-(long) a, (long) b);
     }
+
+    static long ceilDivExact(long a, long b) {
+        long quotient = divideExact(a, b);
+        return a % b != 0 && (a < 0) == (b < 0) ? quotient + 1 : quotient;
+    }
 }

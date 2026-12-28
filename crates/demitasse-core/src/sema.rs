@@ -804,6 +804,10 @@ pub struct Analyzer {
     param_shades: HashMap<(u16, usize), overloads::Shade>,
     /// 配列の引数の、要素の型（`Number...` なら `Number`）
     element_shades: HashMap<(u16, usize), overloads::Shade>,
+    /// `T t` や `T... t` のように、型パラメータで書いた引数の、型パラメータの名前と、それを宣言したクラス
+    type_var_params: HashMap<(u16, usize), (Option<u16>, String)>,
+    /// `G<String> g = new G<>(…)` の `new` の場所と、省略した型引数
+    omitted_type_args: Option<(Span, Vec<TypeAnn>)>,
     return_shades: HashMap<u16, overloads::Shade>,
     /// `Number` や `Object` と書いて宣言したフィールドの、書かれた型
     field_shades: HashMap<(u16, String), Shade>,
@@ -933,6 +937,8 @@ impl Analyzer {
             closure_kinds: HashMap::new(),
             param_shades: HashMap::new(),
             element_shades: HashMap::new(),
+            type_var_params: HashMap::new(),
+            omitted_type_args: None,
             return_shades: HashMap::new(),
             field_shades: HashMap::new(),
             global_shades: HashMap::new(),
@@ -1215,7 +1221,7 @@ impl Analyzer {
                     param_types.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                 }
             }
-            self.note_invariant_params(func_id, &method.params);
+            self.note_invariant_params(func_id, &method.params, None);
             self.note_return_width(func_id, &method.return_type);
             if self.is_read_only_span(method.span) {
                 self.read_only_funcs.insert(func_id);
@@ -1349,7 +1355,7 @@ impl Analyzer {
                     for p in &ctor.params {
                         cparams.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                     }
-                    self.note_invariant_params(ctor_id, &ctor.params);
+                    self.note_invariant_params(ctor_id, &ctor.params, Some((i as u16, &[])));
                     self.classes[i].constructors.push(CtorInfo {
                         is_private: ctor.is_private,
                         func_id: ctor_id,
@@ -1469,7 +1475,7 @@ impl Analyzer {
                 for p in &m.params {
                     ptypes.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                 }
-                self.note_invariant_params(mid, &m.params);
+                self.note_invariant_params(mid, &m.params, Some((i as u16, &m.type_params)));
                 self.note_return_width(mid, &m.return_type);
                 if self.is_read_only_span(m.span) {
                     self.read_only_funcs.insert(mid);
@@ -2596,6 +2602,11 @@ impl Analyzer {
             } => {
                 if let Some(init) = init {
                     self.check_lambda_target(ty, init);
+                    if let (TypeAnn::Named(declared), ExprKind::NewObject { class_name, type_args, .. }) = (&ty.base, &init.kind) {
+                        if ty.dims == 0 && type_args.is_empty() && declared == class_name {
+                            self.omitted_type_args = Some((init.span, ty.type_args.clone()));
+                        }
+                    }
                 }
                 let (resolved_ty, typed_init) = if ty.base == TypeAnn::Var && ty.dims == 0 {
                     match init {
@@ -5489,6 +5500,9 @@ impl Analyzer {
                     cid = self.infer_instance(cid, matched.func_id, &arg_types, expr.span);
                 }
                 let ctx = format!("new {} の引数", class_name);
+                let omitted = self.omitted_type_args.take_if(|(span, _)| *span == expr.span).map(|(_, args)| args);
+                let written = omitted.as_ref().unwrap_or(type_args);
+                self.check_type_arg_values((cid, matched.func_id), written, &typed_args, args, &ctx);
                 let checked_args = self.coerce_ctor_args(typed_args, arg_spans, args, &matched, &ctx, line);
                 let class_id = self.origin(cid);
                 TypedExpr {
@@ -8058,7 +8072,8 @@ impl Analyzer {
             }
             let tt = self.analyze_expr(target_expr);
             let tt = self.as_receiver(tt, name, args.len());
-            let is_sequenced = matches!(tt.ty, Type::Map(..)) && self.declared_as(&tt).has_method(name);
+            let is_sequenced = matches!(tt.ty, Type::Map(..))
+                && (matches!(target_expr.kind, ExprKind::Cast { .. }) || self.declared_as(&tt).has_method(name));
             // `Vector` の古いメソッドは、List の同じ働きのものとして扱う
             let name = match name {
                 "sequencedKeySet" if is_sequenced => "keySet",
@@ -8076,8 +8091,14 @@ impl Analyzer {
             if let Some(call) = self.analyze_extra_call(&tt, target_expr, name, args, span) {
                 return call;
             }
-            if let Some(call) = self.analyze_library_instance(&tt, name, args, span) {
-                return call;
+            // `((HashSet<Integer>) s).clone()` なら、`s` の宣言は関係ない
+            let is_known_method = !matches!(tt.ty, Type::Map(..) | Type::Set(_))
+                || matches!(target_expr.kind, ExprKind::Cast { .. })
+                || self.declared_as(&tt).has_method(name);
+            if is_known_method {
+                if let Some(call) = self.analyze_library_instance(&tt, name, args, span) {
+                    return call;
+                }
             }
             if let Some(call) = self.analyze_throwable_state(&tt, name, args, span) {
                 return call;
@@ -8590,7 +8611,7 @@ impl Analyzer {
                     };
                     if recv_generic_arg0.is_none() && candidates.iter().any(has_type_params) {
                         let typed_args = self.analyze_call_args(args, &candidates, 0);
-                        return self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
+                        return self.analyze_class_method_call(tt, cid, name, typed_args, (Some(target_expr), args), span);
                     }
                     let typed_args: Vec<TypedExpr> = args
                         .iter()
@@ -8620,7 +8641,7 @@ impl Analyzer {
                             self.analyze_expr_with_expected(a, param_exp)
                         })
                         .collect();
-                    let mut res = self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
+                    let mut res = self.analyze_class_method_call(tt, cid, name, typed_args, (Some(target_expr), args), span);
                     if res.ty == Type::Any && self.classes[cid as usize].type_param_count == 1 {
                         if let Some(g0) = recv_generic_arg0 {
                             res.ty = g0;
@@ -8801,7 +8822,7 @@ impl Analyzer {
                 return res;
             }
             if let Type::Class(cid) = tt.ty {
-                return self.analyze_class_method_call(tt, cid, name, typed_args, args, span);
+                return self.analyze_class_method_call(tt, cid, name, typed_args, (Some(target_expr), args), span);
             }
             if tt.ty != Type::Error {
                 let msg = if tt.ty.is_array() && name == "length" {
@@ -8854,7 +8875,7 @@ impl Analyzer {
                     ty: Type::Class(cid),
                     line,
                 };
-                return self.analyze_class_method_call(receiver, cid, name, typed_args, args, span);
+                return self.analyze_class_method_call(receiver, cid, name, typed_args, (None, args), span);
             }
             let static_owner = self.enclosing_static_owner(name);
             if static_owner != Some(cid) && self.inherits_collection_method(cid, name) {
@@ -8865,7 +8886,7 @@ impl Analyzer {
                 if let Some((receiver, owner)) = self.resolve_outer_method(name, span) {
                     let candidates = self.method_overloads(owner, name);
                     let typed_args = self.analyze_call_args(args, &candidates, 0);
-                    return self.analyze_class_method_call(receiver, owner, name, typed_args, args, span);
+                    return self.analyze_class_method_call(receiver, owner, name, typed_args, (None, args), span);
                 }
             }
             if let Some(candidates) = static_owner.and_then(|o| self.find_static_methods(o, name)) {
@@ -8960,7 +8981,7 @@ impl Analyzer {
         cid: u16,
         name: &str,
         typed_args: Vec<TypedExpr>,
-        raw_args: &[Expr],
+        (target, raw_args): (Option<&Expr>, &[Expr]),
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
@@ -9015,6 +9036,11 @@ impl Analyzer {
             };
             self.check_call_throws(&minfo.throws, &minfo.generic, (minfo.func_id, Some(cid)), &arg_types, span);
             self.check_invariance(minfo.func_id, &minfo.params, &typed_args, span);
+            if let Some(target) = target {
+                let type_args = self.written_type_args(target);
+                let context = format!("メソッド '{name}' の引数");
+                self.check_type_arg_values((cid, minfo.func_id), &type_args, &typed_args, raw_args, &context);
+            }
             let checked = self.coerce_call_args(
                 minfo.func_id,
                 typed_args,
@@ -12786,7 +12812,9 @@ impl Analyzer {
         for (i, (arg, raw)) in typed_args.iter().zip(raw_args.iter().map(R::borrow)).enumerate().take(params.len()) {
             self.check_object_arg(arg, raw, func_id, i, ctx);
             if !(is_varargs && i + 1 == params.len()) {
-                self.check_char_sequence(arg, raw, params[i], self.param_shade(func_id, i), ctx);
+                if !self.type_var_params.contains_key(&(func_id, i)) {
+                    self.check_char_sequence(arg, raw, params[i], self.param_shade(func_id, i), ctx);
+                }
                 self.check_array_value(arg, raw, params[i], self.param_shade(func_id, i), ctx);
                 self.check_type_param_value(arg, raw, params[i], ctx);
             }
@@ -12824,7 +12852,9 @@ impl Analyzer {
                 out.push(self.coerce_argument(arg, params[idx], (func_id, idx), raw.span, ctx));
             } else {
                 self.check_shade_value(&arg, raw, element_shade, ctx);
-                self.check_char_sequence(&arg, raw, elem_ty, element_shade, ctx);
+                if !self.type_var_params.contains_key(&(func_id, fixed)) {
+                    self.check_char_sequence(&arg, raw, elem_ty, element_shade, ctx);
+                }
                 self.check_width_arg(&arg, element_shade, self.takes_boxed_elements(func_id, fixed), raw.span, ctx);
                 rest.push(self.coerce_argument(arg, elem_ty, (func_id, fixed), raw.span, ctx));
             }

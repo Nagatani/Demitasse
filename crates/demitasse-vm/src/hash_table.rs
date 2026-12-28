@@ -356,6 +356,21 @@ impl JavaHashMap {
         self.next_seq = 0;
     }
 
+    /// `clone()`。`HashMap` と `HashSet` は、要素の数に合わせた大きさの表に入れ直すので、並びが変わることがある
+    pub(crate) fn duplicate(&self) -> Self {
+        let mut copy = self.clone();
+        if self.linked || self.tree.is_some() {
+            return copy;
+        }
+        let size = if self.len == 0 { 16 } else { capacity_for(self.len).next_power_of_two() };
+        let mut buckets = vec![Vec::new(); size];
+        for (h, k, v, seq) in self.buckets.iter().flatten() {
+            buckets[*h as usize & (size - 1)].push((*h, k.clone(), v.clone(), *seq));
+        }
+        copy.buckets = buckets;
+        copy
+    }
+
     /// `new HashMap(cap)` のように、最初の表の大きさを決める
     pub fn set_initial_capacity(&mut self, cap: usize) {
         self.initial_cap = self.initial_cap.max(cap.max(1).next_power_of_two());
@@ -915,6 +930,21 @@ impl JavaHashSet {
             map.borrow_mut().clear();
         }
         self.mark_synced();
+    }
+
+    /// `clone()`。`HashMap` と `HashSet` は、要素の数に合わせた大きさの表に入れ直すので、並びが変わることがある
+    pub(crate) fn duplicate(&self) -> Self {
+        let mut copy = self.clone();
+        if self.linked || self.tree.is_some() {
+            return copy;
+        }
+        let size = if self.len == 0 { 16 } else { capacity_for(self.len).next_power_of_two() };
+        let mut buckets = vec![Vec::new(); size];
+        for (h, v, seq) in self.buckets.iter().flatten() {
+            buckets[*h as usize & (size - 1)].push((*h, v.clone(), *seq));
+        }
+        copy.buckets = buckets;
+        copy
     }
 
     /// `new HashMap(cap)` のように、最初の表の大きさを決める
