@@ -6,6 +6,7 @@ final class __ExtraInteger {
 
     static int parseUnsignedInt(String s, int radix) {
         if (s == null) throw new NumberFormatException("Cannot parse null string");
+        if (radix < 2 || radix > 36) return Integer.parseInt(s, radix);
         if (s.startsWith("-")) throw new NumberFormatException("Illegal leading minus sign on unsigned string " + s + ".");
         if (s.length() <= 5 || radix == 10 && s.length() <= 9) return Integer.parseInt(s, radix);
         long value = Long.parseLong(s, radix);
@@ -27,6 +28,7 @@ final class __ExtraLong {
 
     static long parseUnsignedLong(String s, int radix) {
         if (s == null) throw new NumberFormatException("Cannot parse null string");
+        if (radix < 2 || radix > 36) return Integer.parseInt(s, radix);
         if (s.startsWith("-")) throw new NumberFormatException("Illegal leading minus sign on unsigned string " + s + ".");
         if (s.length() <= 12 || radix == 10 && s.length() <= 18) return Long.parseLong(s, radix);
         BigInteger value = new BigInteger(s, radix);

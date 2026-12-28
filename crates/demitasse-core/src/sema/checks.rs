@@ -1029,6 +1029,16 @@ impl Analyzer {
         }
     }
 
+    /// `<T extends Comparable<T>> void f(T t)` の `t` と、`Comparable<Integer>` の引数を覚えておく
+    pub(super) fn note_param_bounds(&mut self, func_id: u16, params: &[Param], type_params: &[(String, Option<String>)]) {
+        for (i, p) in params.iter().enumerate().filter(|(_, p)| p.ty.dims == 0) {
+            let TypeAnn::Named(name) = &p.ty.base else { continue };
+            if let Some((_, Some(bound))) = type_params.iter().find(|(n, _)| n == name) {
+                self.param_bounds.insert((func_id, i), bound.clone());
+            }
+        }
+    }
+
     /// 仮引数のうち、型引数がワイルドカードでも型パラメータでもない `List<クラス>` を覚えておく
     pub(super) fn note_invariant_params(&mut self, func_id: u16, params: &[Param], owner: Option<(u16, &[(String, Option<String>)])>) {
         let widths = params.iter().map(|p| if p.ty.dims == 0 { int_width(&p.ty) } else { 0 }).collect();
@@ -1036,6 +1046,9 @@ impl Analyzer {
         for (i, p) in params.iter().enumerate() {
             let shade = self.shade_of(&p.ty);
             self.param_shades.insert((func_id, i), shade);
+            if let Some(compared) = self.compared_type(&p.ty) {
+                self.compared_params.insert((func_id, i), compared);
+            }
             if let (TypeAnn::Named(name), true) = (&p.ty.base, p.ty.dims == u8::from(p.is_varargs)) {
                 if self.lookup_type_param(name).is_some() {
                     // `<T> void m(T t)` の `T` は、クラスの型引数とは関係ない

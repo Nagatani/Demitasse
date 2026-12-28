@@ -30,7 +30,7 @@ pub(crate) fn dispatch_math(
         // ===== BigDecimal construction & constants =====
         "BigDecimal::new" | "BigDecimal::valueOf" => {
             let s = match args.first() {
-                Some(Value::Str(s)) => s.trim().to_string(),
+                Some(Value::Str(s)) => (**s).clone(),
                 // new BigDecimal(double) は、double の値を誤差も含めてそのまま表す
                 Some(Value::Double(d)) if name == "BigDecimal::new" => {
                     let exact = format!("{:.1074}", d);
@@ -46,8 +46,9 @@ pub(crate) fn dispatch_math(
                     scale: args.get(1).and_then(|v| v.as_int()).unwrap_or(scale),
                     negative,
                 }))),
-                Err(msg) => {
-                    if let Some(o) = vm.raise_exception("NumberFormatException", msg, line) {
+                Err(message) => {
+                    let shown = message.clone().unwrap_or_default();
+                    if let Some(o) = vm.raise_exception_jdk("NumberFormatException", message, shown, line) {
                         return Some(Err(o));
                     }
                     Some(Ok(Value::Null))
@@ -320,16 +321,12 @@ pub(crate) fn dispatch_math(
         // ===== BigInteger =====
         "BigInteger::new" | "BigInteger::valueOf" => {
             let s = match args.first() {
-                Some(Value::Str(s)) => s.trim().to_string(),
+                Some(Value::Str(s)) => (**s).clone(),
                 Some(Value::Int(n)) => n.to_string(),
                 Some(other) => vm.format_value(other),
                 None => "0".to_string(),
             };
-            let parsed = match args.get(1).and_then(Value::as_int) {
-                Some(radix) if radix != 10 => parse_big_int_radix(&s, radix as u32),
-                _ => parse_big_int(&s),
-            };
-            match parsed {
+            match parse_big_int(&s, args.get(1).and_then(Value::as_int).unwrap_or(10)) {
                 Ok((digits, negative)) => Some(Ok(Value::Native(NativeValue::BigInteger {
                     digits,
                     negative,
@@ -757,85 +754,100 @@ fn extract_two_bi(args: &[Value]) -> Option<((String, bool), (String, bool))> {
     Some((extract_bi(args.first()?)?, extract_bi(args.get(1)?)?))
 }
 
-/// 数として読めない文字列に対する、JDK の例外メッセージ
-fn big_decimal_error(raw: &str) -> String {
-    match raw.chars().find(|c| !matches!(c, '0'..='9' | '.' | 'e' | 'E' | '+' | '-')) {
-        Some(c) => format!(
-            "Character {c} is neither a decimal digit number, decimal point, nor \"e\" notation exponential mark."
-        ),
-        None => "Character array is missing \"exponent\" mark 'e' or 'E'.".to_string(),
+/// `new BigDecimal(raw)`。`Err` は、例外のメッセージ（JDK でも、メッセージのない例外がある）
+fn parse_big_decimal(raw: &str) -> Result<(String, i32, bool), Option<String>> {
+    let error = |message: &str| Some(message.to_string());
+    if raw.is_empty() {
+        return Err(None);
     }
+    let text = crate::vm::ascii_digits(raw);
+    let mut digits = String::new();
+    let mut fraction = None;
+    let mut exponent = 0;
+    let body = text.strip_prefix(['-', '+']).unwrap_or(&text);
+    for (at, c) in body.char_indices() {
+        match c {
+            '0'..='9' => {
+                digits.push(c);
+                fraction = fraction.map(|n: i64| n + 1);
+            }
+            '.' if fraction.is_some() => return Err(error("Character array contains more than one decimal point.")),
+            '.' => fraction = Some(0),
+            'e' | 'E' => {
+                exponent = parse_exponent(&body[at + 1..])?;
+                break;
+            }
+            _ => {
+                let expected = "neither a decimal digit number, decimal point, nor \"e\" notation exponential mark";
+                return Err(Some(format!("Character {c} is {expected}.")));
+            }
+        }
+    }
+    if digits.is_empty() {
+        return Err(error("No digits found."));
+    }
+    let scale = i32::try_from(fraction.unwrap_or(0) - exponent).map_err(|_| error("Scale out of range."))?;
+    let digits = trim_leading_zeros(&digits);
+    let is_negative = raw.starts_with('-') && digits != "0";
+    Ok((digits, scale, is_negative))
 }
 
-fn parse_big_decimal(raw: &str) -> Result<(String, i32, bool), String> {
-    let s = raw.trim();
-    if s.is_empty() {
-        return Err("Index 0 out of bounds for length 0".to_string());
+fn parse_exponent(text: &str) -> Result<i64, Option<String>> {
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    if digits.is_empty() {
+        return Err(None);
     }
-    let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
-        (true, r)
-    } else if let Some(r) = s.strip_prefix('+') {
-        (false, r)
-    } else {
-        (false, s)
-    };
-    let (mantissa, exp): (&str, i32) = if let Some(idx) = rest.find(|c| c == 'e' || c == 'E') {
-        let e = rest[idx + 1..]
-            .parse::<i32>()
-            .map_err(|_| big_decimal_error(raw))?;
-        (&rest[..idx], e)
-    } else {
-        (rest, 0)
-    };
-    let (int_part, frac_part) = if let Some(dot) = mantissa.find('.') {
-        (&mantissa[..dot], &mantissa[dot + 1..])
-    } else {
-        (mantissa, "")
-    };
-    if int_part.is_empty() && frac_part.is_empty() {
-        return Err(big_decimal_error(raw));
+    let zeros = digits.bytes().take_while(|&b| b == b'0').count();
+    if digits.len() - zeros > 10 {
+        return Err(Some("Too many nonzero exponent digits.".to_string()));
     }
-    if !int_part.bytes().all(|b| b.is_ascii_digit()) || !frac_part.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(big_decimal_error(raw));
-    }
-    let combined = format!("{}{}", int_part, frac_part);
-    let digits = trim_leading_zeros(&combined);
-    let scale = (frac_part.len() as i32) - exp;
-    let negative = neg && digits != "0";
-    Ok((digits, scale, negative))
+    let value: i64 = match digits.bytes().all(|b| b.is_ascii_digit()) {
+        true => digits.parse().unwrap_or(0),
+        false => return Err(Some("Not a digit.".to_string())),
+    };
+    Ok(if text.starts_with('-') { -value } else { value })
 }
 
-fn parse_big_int(raw: &str) -> Result<(String, bool), String> {
-    let s = raw.trim();
-    let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
-        (true, r)
-    } else if let Some(r) = s.strip_prefix('+') {
-        (false, r)
-    } else {
-        (false, s)
-    };
-    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(if rest.is_empty() {
-            "Zero length BigInteger".to_string()
-        } else {
-            format!("For input string: \"{raw}\"")
-        });
-    }
-    let digits = trim_leading_zeros(rest);
-    Ok((digits.clone(), neg && digits != "0"))
-}
+/// `radix` 進数の数字を、`int` に入るだけまとめて読むときの桁数
+const DIGITS_PER_INT: [usize; 37] = [
+    0, 0, 30, 19, 15, 13, 11, 11, 10, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5,
+];
 
-fn parse_big_int_radix(raw: &str, radix: u32) -> Result<(String, bool), String> {
-    let error = || format!("For input string: \"{raw}\" under radix {radix}");
+/// `new BigInteger(raw, radix)`。`Err` は、例外のメッセージ
+fn parse_big_int(raw: &str, radix: i32) -> Result<(String, bool), String> {
+    if !(2..=36).contains(&radix) {
+        return Err("Radix out of range".to_string());
+    }
     let digits = raw.strip_prefix(['-', '+']).unwrap_or(raw);
-    if digits.is_empty() || !(2..=36).contains(&radix) {
-        return Err(error());
+    if digits.contains(['-', '+']) {
+        return Err("Illegal embedded sign character".to_string());
     }
+    if digits.is_empty() {
+        return Err("Zero length BigInteger".to_string());
+    }
+    let ascii = crate::vm::ascii_digits(digits);
     let base = radix.to_string();
     let mut value = "0".to_string();
-    for c in digits.chars() {
-        let digit = c.to_digit(radix).ok_or_else(error)?;
-        value = uint_add(&uint_mul(&value, &base), &digit.to_string());
+    if radix == 10 && ascii.bytes().all(|b| b.is_ascii_digit()) {
+        value = trim_leading_zeros(&ascii);
+    } else {
+        // JDK は、何桁かずつ `Integer.parseInt` で読むので、メッセージにはその部分だけが入る
+        let shown: Vec<char> = digits.chars().collect();
+        let ascii: Vec<char> = ascii.chars().collect();
+        let start = ascii.iter().take_while(|&&c| c == '0').count();
+        let size = DIGITS_PER_INT[radix as usize];
+        let mut at = start;
+        while at < ascii.len() {
+            let len = if at == start { (ascii.len() - at - 1) % size + 1 } else { size };
+            let group = at..at + len;
+            if ascii[group.clone()].iter().any(|c| !c.is_digit(radix as u32)) {
+                return Err(crate::vm::not_a_number(&shown[group].iter().collect::<String>(), radix));
+            }
+            for digit in ascii[group].iter().filter_map(|c| c.to_digit(radix as u32)) {
+                value = uint_add(&uint_mul(&value, &base), &digit.to_string());
+            }
+            at += len;
+        }
     }
     let is_negative = raw.starts_with('-') && value != "0";
     Ok((value, is_negative))

@@ -279,6 +279,7 @@ impl Vm {
             (Value::List(_), Value::List(_)) | (Value::Set(_), Value::Set(_)) | (Value::Map(_), Value::Map(_)) if a.equals(b) => {
                 Ok(true)
             }
+            (Value::List(x), Value::List(y)) if x.is_deque() || y.is_deque() => Ok(false),
             (Value::List(x), Value::List(y)) => Ok(x.borrow().len() == y.borrow().len() && add_pairs(&x.borrow(), &y.borrow())),
             (Value::Set(x), Value::Set(y)) => {
                 let (x, y) = (x.borrow().to_vec(), y.borrow().to_vec());
@@ -352,7 +353,7 @@ impl Vm {
             Value::Object { fields, .. } if has_items(&self.program, value) => {
                 Hashing::new(0, fields.borrow().clone(), true, false)
             }
-            Value::List(rc) => Hashing::new(1, rc.borrow().clone(), true, false),
+            Value::List(rc) if !rc.is_deque() => Hashing::new(1, rc.borrow().clone(), true, false),
             Value::Set(rc) => Hashing::new(0, rc.borrow().to_vec(), false, false),
             Value::Map(rc) => {
                 Hashing::new(0, rc.borrow().entries().into_iter().flat_map(|(k, v)| [k, v]).collect(), false, true)

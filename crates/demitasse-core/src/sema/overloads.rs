@@ -55,6 +55,14 @@ impl Shade {
     }
 }
 
+/// 配列の型を書いた場所
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum ArrayPlace {
+    Field(u16, String),
+    Static(u16),
+    Return(u16),
+}
+
 /// オーバーロードを選ぶときに見る、引数の式の性質
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct ArgKind {
@@ -65,6 +73,8 @@ pub(super) struct ArgKind {
     shade: Shade,
     /// 配列なら、その要素の型
     element: Shade,
+    /// `Comparable<Integer>` の引数なら、その型引数
+    compared: Option<Type>,
 }
 
 /// 引数の型 `Type` と、その性質
@@ -148,26 +158,12 @@ impl Analyzer {
                 if let (TypedExprKind::Ternary { then_expr, else_expr, .. }, Some(ExprKind::Ternary { then_expr: a, else_expr: b, .. })) =
                     (&arg.kind, source.map(|s| &s.kind))
                 {
-                    match (then_expr.ty, else_expr.ty) {
-                        (Type::Null, _) => return self.arg_shade(else_expr, Some(b)),
-                        (_, Type::Null) => return self.arg_shade(then_expr, Some(a)),
-                        _ => {}
-                    }
-                    let (a, b) = (self.arg_shade(then_expr, Some(a)), self.arg_shade(else_expr, Some(b)));
-                    return if a == b { a } else { Shade::Unknown };
+                    return self.choice_shade([(then_expr, a), (else_expr, b)]).0;
                 }
-                let func_id = match &arg.kind {
-                    TypedExprKind::CallUser { func_id, .. } => Some(*func_id),
-                    TypedExprKind::CallVirtual { receiver, method_name, .. } => match receiver.ty {
-                        Type::Class(cid) => {
-                            let mut methods = self.classes[cid as usize].methods.values().flatten();
-                            methods.find(|m| &m.key == method_name).map(|m| m.func_id)
-                        }
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                let returned = func_id.and_then(|id| self.return_shades.get(&id)).copied();
+                if let Some(Expr { kind: ExprKind::SwitchExpr { .. }, span }) = source {
+                    return self.switch_shades.get(span).map(|s| s.0).unwrap_or_default();
+                }
+                let returned = self.called_method(arg).and_then(|id| self.return_shades.get(&id)).copied();
                 if let Some(shade) = returned.filter(|&s| s != Shade::Unknown) {
                     return shade;
                 }
@@ -189,7 +185,7 @@ impl Analyzer {
                         });
                         element.map_or(Shade::Unknown, |e| self.shade_of(&TypeRef::scalar(e)))
                     }
-                    _ => source.and_then(|s| self.written_type(s)).map_or(Shade::Unknown, |t| self.shade_of(&t)),
+                    _ => self.declared_ref(arg, source).map_or(Shade::Unknown, |t| self.shade_of(&t)),
                 }
             }
             Type::Array(..) => {
@@ -205,18 +201,161 @@ impl Analyzer {
         }
     }
 
+    fn choice_shade(&self, values: [(&TypedExpr, &Expr); 2]) -> (Shade, Option<Type>) {
+        self.common_shade(values.map(|(v, source)| (v.ty, self.arg_shade(v, Some(source)), self.arg_compared(v, Some(source)))))
+    }
+
+    fn called_method(&self, call: &TypedExpr) -> Option<u16> {
+        match &call.kind {
+            TypedExprKind::CallUser { func_id, .. } => Some(*func_id),
+            TypedExprKind::CallVirtual { receiver, method_name, .. } => match receiver.ty {
+                Type::Class(cid) => {
+                    let mut methods = self.classes[cid as usize].methods.values().flatten();
+                    methods.find(|m| &m.key == method_name).map(|m| m.func_id)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `条件 ? c : "a"` や switch 式の、全体の型と、`Comparable` として見たときの、比べる相手の型。
+    /// `values` は、それぞれの値の、同じもの
+    pub(super) fn common_shade(&self, values: impl IntoIterator<Item = (Type, Shade, Option<Type>)>) -> (Shade, Option<Type>) {
+        let values: Vec<_> = values.into_iter().filter(|v| v.0 != Type::Null).collect();
+        let Some(&first) = values.first() else { return (Shade::Unknown, None) };
+        let has = |shade: Shade| values.iter().any(|v| v.1 == shade);
+        let all = |fits: &dyn Fn(Type, Shade) -> bool| values.iter().all(|v| fits(v.0, v.1));
+        let compared = first.2.filter(|&c| values.iter().all(|v| v.2 == Some(c)));
+        let is_mixed = compared.is_none() && values.iter().all(|v| v.2.is_some());
+        let is_ordered = |ty: Type, shade: Shade| (ty == Type::String && shade != Shade::CharSequence) || boxing::is_value_type(ty) || ty == Type::Char;
+        let shade = if all(&|ty, shade| (ty, shade) == (first.0, first.1)) {
+            first.1
+        } else if has(Shade::Object) {
+            Shade::Object
+        } else if has(Shade::CharSequence) && all(&|ty, _| ty == Type::String) {
+            Shade::CharSequence
+        } else if has(Shade::Number) && all(&|ty, shade| shade == Shade::Number || self.fits_number(ty)) {
+            Shade::Number
+        } else if has(Shade::Comparable) && all(&|ty, shade| shade == Shade::Comparable || is_ordered(ty, shade)) {
+            Shade::Comparable
+        } else {
+            Shade::Unknown
+        };
+        // `Comparable<String>` と `Comparable<Integer>` の両方があると、どちらの引数にも渡せない
+        let shade = if shade == Shade::Comparable && is_mixed { Shade::Unknown } else { shade };
+        (shade, compared)
+    }
+
+    pub(super) fn note_named_array(&mut self, place: ArrayPlace, ty: &TypeRef) {
+        if ty.dims > 0 && self.shade_of(&TypeRef::scalar(ty.base.clone())).is_named() {
+            self.named_arrays.insert(place, ty.clone());
+        }
+    }
+
+    /// 書かれた型。`a.items[0]` のように、名前だけでは分からないものは、解析した式から探す
+    fn declared_ref(&self, value: &TypedExpr, source: Option<&Expr>) -> Option<TypeRef> {
+        if let Some(written) = source.and_then(|s| self.written_type(s)) {
+            return Some(written);
+        }
+        let place = match &value.kind {
+            TypedExprKind::GetField { target, field_idx } => {
+                let Type::Class(cid) = target.ty else { return None };
+                let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx)?;
+                ArrayPlace::Field(field.owner, field.name.clone())
+            }
+            TypedExprKind::GlobalGet(slot) => ArrayPlace::Static(*slot),
+            TypedExprKind::ArrayGet { target, .. } => {
+                let array = match source.map(|s| &s.kind) {
+                    Some(ExprKind::Index { target, .. }) => Some(&**target),
+                    _ => None,
+                };
+                let array = self.declared_ref(target, array)?;
+                return Some(TypeRef { dims: array.dims.checked_sub(1)?, ..array });
+            }
+            _ => ArrayPlace::Return(self.called_method(value)?),
+        };
+        self.named_arrays.get(&place).cloned()
+    }
+
+    /// `for (var c : items)` の `c` は、`items` の要素の型で宣言したものとして扱う
+    pub(super) fn note_var_item(&mut self, name: &str, ty: Type, items: &TypedExpr, source: &Expr) {
+        let element = match items.ty {
+            Type::Array(..) => self.declared_ref(items, Some(source)).map(|t| TypeRef { dims: t.dims.saturating_sub(1), ..t }),
+            _ => self.written_type_args(source).first().map(|a| TypeRef::scalar(a.clone())),
+        };
+        let Some(element) = element.filter(|e| self.shade_of(&TypeRef::scalar(e.base.clone())).is_named()) else { return };
+        if matches!(ty, Type::Object | Type::String | Type::Array(..)) {
+            self.note_written(name, element);
+        }
+    }
+
+    fn note_written(&mut self, name: &str, ty: TypeRef) {
+        if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
+            v.written = Some(self.written_types.len() as u32);
+            self.written_types.push(ty);
+        }
+    }
+
+    /// 値を `Comparable` として見たときの、比べる相手の型。分からなければ `None`
+    pub(super) fn arg_compared(&self, arg: &TypedExpr, source: Option<&Expr>) -> Option<Type> {
+        match (&arg.kind, source.map(|s| (&s.kind, s.span))) {
+            (_, Some((ExprKind::SwitchExpr { .. }, span))) => self.switch_shades.get(&span)?.1,
+            (TypedExprKind::Ternary { then_expr, else_expr, .. }, Some((ExprKind::Ternary { then_expr: a, else_expr: b, .. }, _)))
+                if arg.ty == Type::Object =>
+            {
+                self.choice_shade([(then_expr, a), (else_expr, b)]).1
+            }
+            _ if arg.ty == Type::Object => self.compared_type(&self.declared_ref(arg, source)?),
+            _ => Some(arg.ty),
+        }
+    }
+
+    /// `Comparable<Integer>` の `Integer`。`Integer` や `String` のように、比べる相手が決まっているものだけ
+    pub(super) fn compared_type(&self, ty: &TypeRef) -> Option<Type> {
+        let (base, args) = match &ty.base {
+            TypeAnn::Parameterized(base, args) => (&**base, args),
+            base => (base, &ty.type_args),
+        };
+        if ty.dims > 0 || !matches!(base, TypeAnn::Named(n) if n == "Comparable" && self.is_object_like(n)) {
+            return None;
+        }
+        Some(match args.first()? {
+            TypeAnn::String => Type::String,
+            TypeAnn::BoxedInt => Type::Int,
+            _ => return None,
+        })
+    }
+
+    /// `Comparable<Integer>` に入れられるか。分からなければ `true`
+    pub(super) fn fits_compared(ty: Type, compared: Type) -> bool {
+        ty == compared || !(boxing::is_value_type(ty) || matches!(ty, Type::Char | Type::String | Type::Builtin(_)))
+    }
+
+    pub(super) fn report_compared(&mut self, given: Type, compared: Type, span: Span, context: &str) {
+        let boxed = |ty: Type| ElemType::from_type(ty).map_or_else(|| ty.to_string(), |e| e.boxed_display_name());
+        self.error(
+            format!("型が一致しません。{context} には Comparable<{}> 型が必要ですが、{} 型が渡されました", boxed(compared), boxed(given)),
+            span,
+        );
+    }
+
     /// `var n = number();` の変数は、`Number` と書いて宣言したものとして扱う
     pub(super) fn note_inferred_shade(&mut self, name: &str, value: &TypedExpr, source: Option<&Expr>) {
         let ty = match self.arg_shade(value, source) {
             Shade::Number if value.ty == Type::Object => "Number",
             Shade::Comparable if value.ty == Type::Object => "Comparable",
             Shade::CharSequence if value.ty == Type::String => "CharSequence",
+            _ if value.ty.is_array() => {
+                let array = self.declared_ref(value, source);
+                if let Some(ty) = array.filter(|t| self.shade_of(&TypeRef::scalar(t.base.clone())).is_named()) {
+                    self.note_written(name, ty);
+                }
+                return;
+            }
             _ => return,
         };
-        if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
-            v.written = Some(self.written_types.len() as u32);
-            self.written_types.push(TypeRef::scalar(TypeAnn::Named(ty.to_string())));
-        }
+        self.note_written(name, TypeRef::scalar(TypeAnn::Named(ty.to_string())));
     }
 
     /// `byte[]` や `int[]` の要素の幅。分からなければ 0
@@ -268,6 +407,7 @@ impl Analyzer {
                 is_open: source.is_some_and(|s| self.is_open_choice(s, a)),
                 shade: self.arg_shade(a, source),
                 element: source.map_or(Shade::Unknown, |s| self.array_element_shade(a, s)),
+                compared: self.arg_compared(a, source),
             }
         };
         args.iter().enumerate().map(kind).collect()
@@ -290,6 +430,7 @@ impl Analyzer {
                 is_open: false,
                 shade: self.param_shade(id, i),
                 element: self.element_shade(id, i),
+                compared: self.compared_params.get(&(id, i)).copied(),
             },
         };
         // `f(int...)` の、`i` 番目の引数の型
@@ -305,10 +446,26 @@ impl Analyzer {
                     is_open: false,
                     shade: self.element_shade(id, last),
                     element: Shade::Unknown,
+                    compared: None,
                 },
             }
         };
+        // `<T extends Comparable<T>> void f(T t)` と `f(Object)` の `f(new int[0])` では、`f(Object)` を選ぶ
+        let fits_bounds = |c: &&'a T| {
+            let id = signature(c).0;
+            (0..args.len()).all(|i| match self.param_bounds.get(&(id, i)) {
+                // `Comparable<String>` の値は、`T extends Comparable<T>` には合わない
+                Some(bound) if matches!(args[i], Type::Object) => bound == "Object" || (bound == "Number" && given(i).kind.shade == Shade::Number),
+                Some(bound) if given(i).kind.shade == Shade::CharSequence => bound == "CharSequence" || bound == "Object",
+                // 値の型が混ざった switch 式
+                Some(bound) if bound == "Comparable" && boxing::is_value_type(args[i]) && kinds.get(i).is_some_and(|k| k.compared.is_none()) => false,
+                Some(bound) => self.fits_bound(args[i], bound, false) && (bound != "Comparable" || self.may_be_comparable(args[i])),
+                None => true,
+            })
+        };
         let same_count: Vec<&T> = candidates.iter().filter(|&c| signature(c).1.len() == args.len()).collect();
+        let bounded: Vec<&T> = same_count.iter().copied().filter(fits_bounds).collect();
+        let same_count = if bounded.is_empty() { same_count } else { bounded };
         let is_open = kinds.iter().any(|k| k.is_open);
         // 式の型がはっきりしないときや、呼べるものがないときは、細かい違いを見ずに選ぶ（エラーは引数の検査で出す）
         // `f(Long)` と `f(int...)` の `f(1)` のように、可変長引数のほうだけが呼べる
@@ -345,7 +502,16 @@ impl Analyzer {
                 })
             };
             // `f(T)` と `f(String)` では、型パラメータでないほうを選ぶ
-            let type_params = |&m: &&'a T| signature(m).1.iter().filter(|&&p| p == Type::Any).count();
+            // `f(T)` と `f(Object)` があるなら、`T` には上限があるので、`f(T)` のほうが具体的
+            let type_params = |&m: &&'a T| -> usize {
+                let (id, params, _) = signature(m);
+                let rank = |(i, &p): (usize, &Type)| match p {
+                    Type::Any => 1,
+                    Type::Object if self.param_shade(id, i) == Shade::Object => 2,
+                    _ => 0,
+                };
+                params.iter().enumerate().map(rank).sum()
+            };
             let best = fitting.iter().copied().filter(is_best).min_by_key(type_params);
             let exact = || fitting.iter().copied().find(|&c| signature(c).1.iter().zip(args).all(|(p, a)| p == a));
             if best.is_none() && args.contains(&Type::Null) && fitting.len() > 1 && exact().is_none() {
@@ -440,8 +606,12 @@ impl Analyzer {
             (Shade::Width(w), Type::Int) => width(arg) <= w,
             (Shade::Width(w), Type::Char) => w == 32,
             (Shade::Number, Type::Object) => arg.kind.shade == Shade::Number,
-            (Shade::Comparable, Type::Object) => arg.kind.shade == Shade::Comparable,
             (Shade::Number, ty) => self.fits_number(ty),
+            (Shade::Comparable, Type::Object) => {
+                let is_same = arg.kind.compared.is_none() || param.kind.compared.is_none() || arg.kind.compared == param.kind.compared;
+                arg.kind.shade == Shade::Comparable && is_same
+            }
+            (Shade::Comparable, ty) if param.kind.compared.is_some_and(|c| !Self::fits_compared(ty, c)) => false,
             (Shade::Comparable, Type::String) => arg.kind.shade != Shade::CharSequence,
             (Shade::Comparable, ty) => self.may_be_comparable(ty),
             (shade, Type::String) => arg.kind.shade != Shade::CharSequence || shade == Shade::CharSequence || param.ty != Type::String,
@@ -478,7 +648,7 @@ impl Analyzer {
         match &source.kind {
             ExprKind::NewArray { elem_ty, .. } => self.shade_of(&TypeRef::scalar(elem_ty.clone())),
             ExprKind::ArrayLiteral { elem_ty: Some(ty), .. } => self.shade_of(&TypeRef::scalar(ty.base.clone())),
-            _ => self.written_type(source).filter(|t| t.dims == 1).map_or(Shade::Unknown, |t| self.shade_of(&TypeRef::scalar(t.base))),
+            _ => self.declared_ref(array, Some(source)).filter(|t| t.dims == 1).map_or(Shade::Unknown, |t| self.shade_of(&TypeRef::scalar(t.base))),
         }
     }
 
@@ -524,6 +694,9 @@ impl Analyzer {
 
     /// `Number` の引数に文字列を渡すなど、`Type` では見分けられない間違い
     pub(super) fn check_arg_shade(&mut self, arg: &TypedExpr, func_id: u16, index: usize, span: Span, context: &str) {
+        if let Some(&compared) = self.compared_params.get(&(func_id, index)).filter(|&&c| !Self::fits_compared(arg.ty, c)) {
+            return self.report_compared(arg.ty, compared, span, context);
+        }
         let needed = match self.param_shade(func_id, index) {
             Shade::Number if arg.ty != Type::Object && arg.ty != Type::Any && !self.fits_number(arg.ty) => "Number",
             Shade::Comparable if !self.may_be_comparable(arg.ty) => "Comparable",
