@@ -395,6 +395,8 @@ impl Analyzer {
     pub(super) fn method_key(&self, name: &str, params: &[Type], func_id: u16) -> String {
         let shade_name = |i: usize| self.param_shade(func_id, i).name(self.reference_params.contains(&(func_id, i)));
         let show = |(i, &p): (usize, &Type)| match self.erase(p) {
+            // `Number[]` と `Object[]` は、別の型
+            Type::Array(..) if self.element_shade(func_id, i).is_named() => format!("{:?}[]", self.element_shade(func_id, i)),
             p if shade_name(i).is_some() || self.reference_params.contains(&(func_id, i)) => {
                 if let Some(name) = shade_name(i) {
                     return name.to_string();

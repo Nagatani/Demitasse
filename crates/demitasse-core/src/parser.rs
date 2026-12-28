@@ -4653,7 +4653,7 @@ impl Parser {
             });
         }
 
-        if base == TypeAnn::StringBuilder {
+        if base == TypeAnn::StringBuilder && self.peek_kind() != &TokenKind::LBracket {
             self.expect(&TokenKind::LParen, "'('");
             let init = if self.peek_kind() != &TokenKind::RParen {
                 Some(Box::new(self.parse_expr()?))

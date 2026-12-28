@@ -96,7 +96,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `Short`・`Byte` と、`Integer` を入れた `Object`・`Number` を `==` で比べたとき | 値で比べます。`Short a = 1; Object b = 1; a == b` は、JDK では `false` ですが `true` になります |
 | `Function` の値への `instanceof UnaryOperator` | 同じ形の関数型インターフェースは区別しないので、`true` になります |
 | `<T extends Number> void f(T a)` と `void f(Object a)` があるときの `f(1)` | JDK では `f(T)` が呼ばれますが、`f(Object)` が呼ばれます |
-| 可変長引数のメソッドのオーバーロードのうち、まれな形 | `f(Function<A, B> g, int... a)` と `f(BiFunction<A, B, C> g, int... a)` のように、ラムダ式を受け取る型だけが違うものと、`f(CharSequence... a)` と `f(String... a)` の組み合わせは、JDK では動きますが、エラーになることがあります。`<T> void f(T a, T... b)` と `<T> void f(T... a)` があるときの `f("a", "b")` は、JDK ではあいまいでエラーになりますが、動きます |
+| 可変長引数のメソッドのオーバーロードのうち、まれな形 | `f(Function<A, B> g, int... a)` と `f(BiFunction<A, B, C> g, int... a)` のように、ラムダ式を受け取る型だけが違うものは、JDK では動きますが、エラーになることがあります。`<T> void f(T a, T... b)` と `<T> void f(T... a)` があるときの `f("a", "b")` は、JDK ではあいまいでエラーになりますが、動きます |
 | `enum` の初期化 | 初めて使うときではなく、プログラムの最初に行います。`enum` のコンストラクタや `static { … }` の中で表示すると、JDK より早く表示されます |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示し、`StringBuilder` の値への `instanceof StringBuffer` も `true` になります |

@@ -96,6 +96,7 @@ impl Analyzer {
             self.check_array_value(value, source, ty, self.shade_of(written), context);
         }
         self.check_shade_value(value, source, self.shade_of(written), context);
+        self.check_char_sequence(value, source, ty, self.shade_of(written), context);
         self.check_type_param_value(value, source, ty, context);
         let TypeAnn::Named(name) = &written.base else { return };
         let is_value = boxing::is_value_type(value.ty) || value.ty == Type::String;
@@ -121,10 +122,22 @@ impl Analyzer {
                 _ => return,
             },
             ty if needed == Shade::Number && self.fits_number(ty) => return,
+            Type::String if needed == Shade::Comparable && self.arg_shade(value, Some(source)) == Shade::CharSequence => "CharSequence".to_string(),
             ty if needed == Shade::Comparable && self.may_be_comparable(ty) => return,
             ty => self.format_type(ty),
         };
         self.error(format!("型が一致しません。{context} には {shown} 型が必要ですが、{given} 型が渡されました"), source.span);
+    }
+
+    /// `CharSequence` の値を、キャストせずに `String` に入れていないか
+    pub(super) fn check_char_sequence(&mut self, value: &TypedExpr, source: &Expr, target: Type, needed: Shade, context: &str) {
+        if value.ty == Type::String
+            && target == Type::String
+            && needed != Shade::CharSequence
+            && self.arg_shade(value, Some(source)) == Shade::CharSequence
+        {
+            self.error(format!("型が一致しません。{context} には String 型が必要ですが、CharSequence 型が渡されました"), source.span);
+        }
     }
 
     /// `(Byte) i` のように、中身の違うラッパー型へのキャストや、`Number` から `char` へのキャストか
