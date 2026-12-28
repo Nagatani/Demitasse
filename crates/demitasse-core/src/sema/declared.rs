@@ -42,7 +42,7 @@ impl LaterFields {
     }
 }
 
-fn substitute(ty: &TypeAnn, params: &[(String, Option<String>)], args: &[TypeAnn]) -> TypeAnn {
+pub(super) fn substitute(ty: &TypeAnn, params: &[(String, Option<String>)], args: &[TypeAnn]) -> TypeAnn {
     match ty {
         TypeAnn::Named(n) => match params.iter().position(|(p, _)| p == n) {
             Some(i) => args.get(i).cloned().unwrap_or_else(|| ty.clone()),

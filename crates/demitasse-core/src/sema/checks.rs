@@ -1030,12 +1030,19 @@ impl Analyzer {
     }
 
     /// 仮引数のうち、型引数がワイルドカードでも型パラメータでもない `List<クラス>` を覚えておく
-    pub(super) fn note_invariant_params(&mut self, func_id: u16, params: &[Param]) {
+    pub(super) fn note_invariant_params(&mut self, func_id: u16, params: &[Param], owner: Option<(u16, &[(String, Option<String>)])>) {
         let widths = params.iter().map(|p| if p.ty.dims == 0 { int_width(&p.ty) } else { 0 }).collect();
         self.func_widths.insert(func_id, (0, widths));
         for (i, p) in params.iter().enumerate() {
             let shade = self.shade_of(&p.ty);
             self.param_shades.insert((func_id, i), shade);
+            if let (TypeAnn::Named(name), true) = (&p.ty.base, p.ty.dims == u8::from(p.is_varargs)) {
+                if self.lookup_type_param(name).is_some() {
+                    // `<T> void m(T t)` の `T` は、クラスの型引数とは関係ない
+                    let owner = owner.filter(|(_, own)| !own.iter().any(|(n, _)| n == name)).map(|(class, _)| class);
+                    self.type_var_params.insert((func_id, i), (owner, name.clone()));
+                }
+            }
             if p.ty.dims > 0 {
                 let element = TypeRef { dims: p.ty.dims - 1, ..p.ty.clone() };
                 self.element_shades.insert((func_id, i), self.shade_of(&element));
@@ -1128,12 +1135,15 @@ impl Analyzer {
         let is_open = self.is_open_type(ty);
         let is_open_array = ty.dims > 0 && self.is_open_type(&TypeRef { dims: 0, ..ty.clone() });
         let holds_numbers = self.holds_numbers(ty);
+        // `G<String>` に `CharSequence` の値を渡していないか調べるのに使う
+        let is_instance = ty.type_args.contains(&TypeAnn::String)
+            && matches!(&ty.base, TypeAnn::Named(n) if self.class_name_to_id.contains_key(n));
         let is_char_sequence = self.shade_of(&TypeRef { dims: 0, ..ty.clone() }) == overloads::Shade::CharSequence;
         let group = is_open.then(|| self.alloc_boxed_group());
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
             v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
-            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_open || is_open_array || holds_numbers || is_char_sequence {
+            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_open || is_open_array || holds_numbers || is_char_sequence || is_instance {
                 v.written = Some(self.written_types.len() as u32);
                 self.written_types.push(ty.clone());
             }

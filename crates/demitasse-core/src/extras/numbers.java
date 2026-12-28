@@ -5,11 +5,11 @@ final class __ExtraInteger {
     static int parseUnsignedInt(String s) { return parseUnsignedInt(s, 10); }
 
     static int parseUnsignedInt(String s, int radix) {
-        if (s == null) throw new NumberFormatException("Cannot parse null string: null");
+        if (s == null) throw new NumberFormatException("Cannot parse null string");
         if (s.startsWith("-")) throw new NumberFormatException("Illegal leading minus sign on unsigned string " + s + ".");
-        if (s.length() < 10) return Integer.parseInt(s, radix);
+        if (s.length() <= 5 || radix == 10 && s.length() <= 9) return Integer.parseInt(s, radix);
         long value = Long.parseLong(s, radix);
-        if (value > 0xffffffffL) throw new NumberFormatException("String value " + s + " exceeds range of unsigned int.");
+        if (value >>> 32 != 0) throw new NumberFormatException("String value " + s + " exceeds range of unsigned int.");
         return (int) value;
     }
 }
@@ -26,9 +26,9 @@ final class __ExtraLong {
     static long parseUnsignedLong(String s) { return parseUnsignedLong(s, 10); }
 
     static long parseUnsignedLong(String s, int radix) {
-        if (s == null) throw new NumberFormatException("Cannot parse null string: null");
+        if (s == null) throw new NumberFormatException("Cannot parse null string");
         if (s.startsWith("-")) throw new NumberFormatException("Illegal leading minus sign on unsigned string " + s + ".");
-        if (s.length() < 13) return Long.parseLong(s, radix);
+        if (s.length() <= 12 || radix == 10 && s.length() <= 18) return Long.parseLong(s, radix);
         BigInteger value = new BigInteger(s, radix);
         if (value.bitLength() > 64) throw new NumberFormatException("String value " + s + " exceeds range of unsigned long.");
         return value.longValue();

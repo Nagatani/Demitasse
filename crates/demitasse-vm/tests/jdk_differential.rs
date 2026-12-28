@@ -44893,6 +44893,2064 @@ IO.println(q);
 void main() { c0(); c1(); c2(); c3(); c4(); c5(); c6(); }"###,
         expected_output: "{a=1, b=2}\n[3, 4]\n3\ninit\ng\nba[a, b]\n3\n[3]\n0 x\n1 x\nabq\n1\ntrue\n1\n[1, 2] [1, 2, 5]\n{a=[1, 2]} {a=[1, 2], b=null}\n[z]\n[2.220446049250313E-16, 8.881784197001252E-16]\n6\n32\n7\n-1.0\n3\n",
     },
+    PositiveCase {
+        name: "issue316_cast_and_clone_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+CharSequence c = "hi";
+void main() { String s = (String) c; IO.println(s); }"###,
+        expected_output: "hi\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { CharSequence c = "a";
+static CharSequence d = "d";
+CharSequence m() { return c;
+} } record R(CharSequence c) { } CharSequence ret() { return "r";
+}
+void main() { A a = new A();
+String s = (String) a.c + (String) A.d;
+IO.println(s);
+String t = (String) A.d;
+String u = (String) a.c;
+String v = (String) a.m();
+String w = (String) new R("w").c();
+String x = (String) ret();
+IO.println(t + u + v + w + x);
+String y = ((String) a.c);
+IO.println(y);
+String z = true ? (String) a.c : "";
+IO.println(z);
+}"###,
+        expected_output: "ad\ndaawr\na\na\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+CharSequence c = "hi";
+void f(String s) { IO.println("S");
+} void f(CharSequence s) { IO.println("C");
+} void g(String... s) { IO.println("S");
+} void g(CharSequence... s) { IO.println("C");
+} CharSequence r() { return "x";
+}
+void main() { f((String) c);
+f(c);
+f((String) r());
+f(r());
+g((String) c);
+g(c);
+g((String) r());
+f((CharSequence) "a");
+String l = "a";
+f((CharSequence) l);
+var v = (String) c;
+f(v);
+var w = c;
+f(w);
+}"###,
+        expected_output: "S\nC\nS\nC\nS\nC\nS\nC\nC\nS\nC\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { Number n = 5;
+Object o = "s";
+Comparable<String> k = "k";
+Number m() { return 6;
+} } void f(Integer i) { IO.println("I");
+} void f(Number n) { IO.println("N");
+} void f(Object n) { IO.println("O");
+}
+void main() { A a = new A();
+Integer i = (Integer) a.n;
+int j = (Integer) a.n;
+int q = (int) a.n;
+IO.println(i + j + q);
+f((Integer) a.n);
+f(a.n);
+f((Integer) a.m());
+f((Object) a.n);
+String s = (String) a.k;
+IO.println(s);
+String p = (String) a.o;
+IO.println(p);
+f((Object) 5);
+}"###,
+        expected_output: "15\nI\nN\nI\nO\nk\ns\nO\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+void main() { CharSequence c = "hi";
+IO.println(new G<CharSequence>(c).v);
+G<CharSequence> g = new G<>(c);
+IO.println(g.v);
+G<CharSequence> h = new G<>("x");
+IO.println(h.v);
+}"###,
+        expected_output: "hi\nhi\nx\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record R<T>(T v) { } record P<A, B>(A a, B b) { }
+void main() { CharSequence c = "hi";
+R<CharSequence> r = new R<>(c);
+IO.println(r.v());
+IO.println(new R<CharSequence>(c));
+var q = new R<>(c);
+IO.println(q.v());
+IO.println(new P<Integer, CharSequence>(1, c));
+P<CharSequence, Number> p = new P<>(c, 5);
+IO.println(p);
+Number n = 3;
+IO.println(new R<Number>(n));
+Comparable<String> k = "k";
+IO.println(new R<Comparable<String>>(k));
+ }"###,
+        expected_output: "hi\nR[v=hi]\nhi\nP[a=1, b=hi]\nP[a=hi, b=5]\nR[v=3]\nR[v=k]\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T extends CharSequence> { T v;
+G(T v) { this.v = v;
+} int n() { return v.length();
+} } class H<T> { H(List<T> l, T... t) { IO.println(l + " " + t.length);
+} }
+void main() { CharSequence c = "hi";
+IO.println(new G<CharSequence>(c).n());
+IO.println(new G<>(c).n());
+IO.println(new G<>("abc").n());
+List<CharSequence> l = new ArrayList<>();
+l.add(c);
+new H<CharSequence>(l, c, "b");
+new H<>(l, c);
+}"###,
+        expected_output: "2\n2\n3\n[hi] 2\n[hi] 1\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface F<T> { void a(T t); } class I<T> { class In { T v; In(T v) { this.v = v; } } }
+void main() { CharSequence c = "hi";
+F<CharSequence> f = x -> IO.println(x);
+f.a(c);
+F<CharSequence> g = new F<>() { public void a(CharSequence x) { IO.println(x.length());
+} };
+g.a(c);
+I<CharSequence> i = new I<>();
+IO.println(i.new In(c).v);
+}"###,
+        expected_output: "hi\n2\nhi\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G() { } G(T v) { this.v = v; } void set(T t) { v = t; } }
+void main() { CharSequence c = "hi";
+G<String> b = new G<>("x");
+b.set("k");
+G<CharSequence> a = new G<>("x");
+a.set(c);
+a.v = c;
+IO.println(a.v + b.v);
+G<Object> o = new G<>(c);
+o.set(c);
+IO.println(o.v);
+}"###,
+        expected_output: "hik\nhi\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface F<T> { void a(T t);
+} class B implements F<CharSequence> { public void a(CharSequence x) { IO.println("b" + x);
+} } class C<T> { T t;
+void put(F<T> f, T t) { f.a(t);
+} }
+void main() { CharSequence c = "hi";
+new B().a(c);
+F<CharSequence> f = new B();
+f.a(c);
+new C<CharSequence>().put(f, c);
+new C<CharSequence>().put(x -> IO.println(x), c);
+Consumer<CharSequence> k = x -> IO.println(x);
+k.accept(c);
+Function<CharSequence, Integer> l = CharSequence::length;
+IO.println(l.apply(c));
+Optional<CharSequence> o = Optional.of(c);
+IO.println(o.get());
+}"###,
+        expected_output: "bhi\nbhi\nbhi\nhi\nhi\n2\nhi\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v;
+G(T v) { this.v = v;
+} } class S extends G<CharSequence> { S(CharSequence c) { super(c);
+} } class U<T> extends G<T> { U(T t) { super(t);
+} } record Q<A>(String n, A a, List<A> l) { } enum E { A("x");
+final CharSequence c;
+E(CharSequence c) { this.c = c;
+} }
+void main() { CharSequence c = "hi";
+IO.println(new S(c).v);
+IO.println(new U<CharSequence>(c).v);
+IO.println(new U<>(c).v);
+IO.println(new Q<CharSequence>("n", c, List.of(c)));
+String s = (String) E.A.c;
+IO.println(s);
+G<CharSequence>[] arr = new G[1];
+arr[0] = new G<>(c);
+IO.println(arr[0].v);
+}"###,
+        expected_output: "hi\nhi\nhi\nQ[n=n, a=hi, l=[hi]]\nx\nhi\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static <T> T id(T t) { return t;
+} static <T extends CharSequence> int len(T t) { return t.length();
+} static <T> List<T> two(T a, T b) { return List.of(a, b);
+} }
+void main() { CharSequence c = "hi";
+IO.println(A.id(c));
+CharSequence d = A.id(c);
+IO.println(A.len(c) + " " + A.two(c, "x") + d);
+String s = A.id((String) c);
+IO.println(s);
+var l = new ArrayList<CharSequence>();
+l.add(c);
+String t = (String) l.get(0);
+IO.println(t);
+Map<String, CharSequence> m = new HashMap<>();
+m.put("a", c);
+String u = (String) m.get("a");
+IO.println(u);
+switch ((String) c) { case "hi" -> IO.println("ok");
+default -> {} } }"###,
+        expected_output: "hi\n2 [hi, x]hi\nhi\nhi\nhi\nok\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { CharSequence c = "a";
+String s() { return (String) c;
+} String t(boolean b) { return b ? (String) c : null;
+} String u(int n) { return switch (n) { case 1 -> (String) c;
+default -> "z";
+};
+} }
+void main() { A a = new A();
+IO.println(a.s() + a.t(true) + a.u(1));
+String[] r = {(String) a.c};
+IO.println(r[0]);
+List<String> l = new ArrayList<>();
+l.add((String) a.c);
+IO.println(l);
+String s = "x";
+s = (String) a.c;
+s += (String) a.c;
+IO.println(s);
+Supplier<String> f = () -> (String) a.c;
+IO.println(f.get());
+Object o = a.c;
+String p = (String) o;
+IO.println(p);
+Comparable<String> k = (Comparable<String>) a.c;
+IO.println(k.compareTo("a"));
+}"###,
+        expected_output: "aaa\na\n[a]\naa\na\na\n0\n",
+    },
+    PositiveCase {
+        name: "issue316_inherited_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T> { T v;
+void set(T t) { v = t;
+} } class C<T, U> extends A<U> { } class D<T> extends A<CharSequence> { }
+void main() { C<String, Integer> c = new C<>();
+c.set(5);
+IO.println(c.v);
+C<String, CharSequence> d = new C<>();
+CharSequence x = "x";
+d.set(x);
+IO.println(d.v);
+D<String> e = new D<>();
+e.set(x);
+IO.println(e.v);
+D<Number> f = new D<>();
+f.set("q");
+IO.println(f.v);
+}"###,
+        expected_output: "5\nx\nx\nq\n",
+    },
+    PositiveCase {
+        name: "issue316_inherited_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; <T> void m(T t) { IO.println(t); } G() { } static <T> void s(T t) { IO.println(t); } }
+void main() { CharSequence x = "x";
+G<String> g = new G<>();
+g.m(x);
+g.m(5);
+G<Number> h = new G<>();
+h.m("s");
+G.s(x);
+}"###,
+        expected_output: "x\n5\ns\nx\n",
+    },
+    PositiveCase {
+        name: "issue316_inherited_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface I<T> { void a(T t);
+} interface J<T, U> extends I<U> { } class K<T, U> implements J<T, U> { public void a(U u) { IO.println(u);
+} }
+void main() { J<String, Integer> j = new K<>();
+j.a(5);
+J<Number, String> n = x -> IO.println(x);
+n.a("s");
+K<String, CharSequence> k = new K<>();
+CharSequence c = "c";
+k.a(c);
+}"###,
+        expected_output: "5\ns\nc\n",
+    },
+    PositiveCase {
+        name: "issue316_inherited_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class O<T> { class In<U> { In(U u, T t) { IO.println("" + u + t);
+} void p(T t, U u) { IO.println("" + t + u);
+} } class Jn<T> { Jn(T t) { IO.println(t);
+} void p(T t) { IO.println(t);
+} } }
+void main() { CharSequence c = "c";
+O<String> o = new O<>();
+var i = o.new In<>(c, "s");
+i.p("s", c);
+var j = o.new Jn<>(5);
+j.p(6);
+}"###,
+        expected_output: "cs\nsc\n5\n6\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { Stack<Integer> m = new Stack<>();
+m.push(1);
+Stack<Integer> n = (Stack<Integer>) m.clone();
+IO.println("" + n.push(5));
+IO.println(n + " " + m + n.peek() + n.pop() + n.search(1));
+n.push(7);
+IO.println(n.peek());
+LinkedList<Integer> l = new LinkedList<>(List.of(1, 2));
+LinkedList<Integer> k = (LinkedList<Integer>) l.clone();
+k.push(0);
+IO.println(k);
+ArrayDeque<Integer> d = new ArrayDeque<>(List.of(1, 2));
+ArrayDeque<Integer> e = d.clone();
+e.push(0);
+IO.println(e + " " + d);
+IO.println(n.getClass().getName() + k.getClass().getName() + e.getClass().getName());
+}
+
+void c1() { IO.println(Integer.parseUnsignedInt("ffffffff", 16));
+IO.println(Integer.parseUnsignedInt("80000000", 16));
+IO.println(Integer.parseUnsignedInt("7fffffff", 16));
+IO.println(Integer.parseUnsignedInt("+11", 2));
+IO.println(Integer.parseUnsignedInt("zz", 36));
+IO.println(Integer.parseUnsignedInt("11111111111111111111111111111111", 2));
+IO.println(Long.parseUnsignedLong("ffffffffffffffff", 16));
+IO.println(Long.parseUnsignedLong("8000000000000000", 16));
+IO.println(Long.parseUnsignedLong("7f", 16));
+IO.println(Integer.parseUnsignedInt("4294967295"));
+IO.println(Long.parseUnsignedLong("zzz", 36));
+ }
+
+void c2() { for (String s : new String[]{"100000000", "-1", "", "g", "+", "fffffffff", null}) { try { IO.println(Integer.parseUnsignedInt(s, 16));
+} catch (NumberFormatException e) { IO.println(e.getMessage());
+} } for (String s : new String[]{"10000000000000000", "-1", "", "g", "+", null}) { try { IO.println(Long.parseUnsignedLong(s, 16));
+} catch (NumberFormatException e) { IO.println(e.getMessage());
+} } for (int r : new int[]{1, 37}) try { Integer.parseUnsignedInt("1", r);
+} catch (NumberFormatException e) { IO.println(e.getMessage());
+} }
+
+void c3() { HashSet<Integer> s = new HashSet<>(List.of(1, 2, 3));
+HashSet<Integer> c = (HashSet<Integer>) s.clone();
+c.add(9);
+IO.println(c);
+HashMap<Integer, Integer> m = new HashMap<>(Map.of(1, 1, 2, 2));
+HashMap<Integer, Integer> d = (HashMap<Integer, Integer>) m.clone();
+d.put(9, 9);
+IO.println(d);
+IO.println(m + " " + s);
+}
+
+void c4() { for (int n = 0; n < 40; n += 3) { HashSet<Integer> s = new HashSet<>();
+HashMap<Integer, Integer> m = new HashMap<>();
+HashMap<String, Integer> t = new HashMap<>(64);
+for (int i = 0; i < n; i++) { s.add(i * 17 % 101);
+m.put(i * 13 % 103, i);
+t.put("k" + i * 7, i);
+} var c = (HashSet<Integer>) s.clone();
+var d = (HashMap<Integer, Integer>) m.clone();
+var u = (HashMap<String, Integer>) t.clone();
+IO.println(c + " " + d + " " + u);
+for (int i = 0; i < 5; i++) { c.add(i * 33);
+d.put(i * 65, i);
+u.put("z" + i, i);
+} IO.println(c + " " + d + " " + u);
+} }
+
+void c5() { LinkedHashMap<Integer, Integer> m = new LinkedHashMap<>();
+m.put(9, 1);
+m.put(1, 1);
+var d = (LinkedHashMap<Integer, Integer>) m.clone();
+d.put(0, 0);
+IO.println(d);
+LinkedHashMap<Integer, Integer> a = new LinkedHashMap<>(16, .75f, true);
+a.put(1, 1);
+a.put(2, 2);
+var b = (LinkedHashMap<Integer, Integer>) a.clone();
+b.get(1);
+IO.println(b + " " + a);
+TreeMap<Integer, Integer> t = new TreeMap<>(Comparator.reverseOrder());
+t.put(1, 1);
+t.put(2, 2);
+var u = (TreeMap<Integer, Integer>) t.clone();
+u.put(3, 3);
+IO.println(u + " " + t);
+TreeSet<Integer> s = new TreeSet<>(Comparator.reverseOrder());
+s.addAll(List.of(1, 2));
+var v = (TreeSet<Integer>) s.clone();
+v.add(3);
+IO.println(v);
+LinkedHashSet<Integer> l = new LinkedHashSet<>(List.of(5));
+var k = (LinkedHashSet<Integer>) l.clone();
+k.add(1);
+IO.println(k);
+IO.println(d.getClass() + " " + u.getClass() + k.getClass());
+}
+
+void c6() { IO.println(Math.ceilDivExact(7L, 2L));
+IO.println(Math.floorDivExact(-7L, 2L));
+IO.println(Math.divideExact(7L, 2L));
+IO.println(Math.ceilDivExact(7, 2L));
+IO.println(Math.ceilDivExact(-7L, 2));
+IO.println(Math.ceilDivExact(7, -2));
+try { Math.ceilDivExact(Long.MIN_VALUE, -1L);
+} catch (ArithmeticException e) { IO.println(e.getMessage());
+} try { Math.ceilDivExact(1L, 0L);
+} catch (ArithmeticException e) { IO.println(e.getMessage());
+} }
+
+void c7() { Set<Integer> s = new HashSet<>(Set.of(1));
+((HashSet<Integer>) s).clone();
+Iterator<Integer> it = s.iterator();
+it.next();
+HashSet<Integer> h = new HashSet<>(s);
+for (int x : h) { var c = (HashSet<Integer>) h.clone();
+c.add(5);
+IO.println(c.size());
+} }
+
+void main() { c0(); c1(); c2(); c3(); c4(); c5(); c6(); c7(); }"###,
+        expected_output: "5\n[1, 5] [1]551\n7\n[0, 1, 2]\n[0, 1, 2] [1, 2]\njava.util.Stackjava.util.LinkedListjava.util.ArrayDeque\n-1\n-2147483648\n2147483647\n3\n1295\n-1\n-1\n-9223372036854775808\n127\n-1\n46655\nString value 100000000 exceeds range of unsigned int.\nIllegal leading minus sign on unsigned string -1.\nFor input string: \"\" under radix 16\nFor input string: \"g\" under radix 16\nFor input string: \"+\" under radix 16\nString value fffffffff exceeds range of unsigned int.\nCannot parse null string\nString value 10000000000000000 exceeds range of unsigned long.\nIllegal leading minus sign on unsigned string -1.\nFor input string: \"\" under radix 16\nFor input string: \"g\" under radix 16\nFor input string: \"+\" under radix 16\nCannot parse null string\nradix 1 less than Character.MIN_RADIX\nradix 37 greater than Character.MAX_RADIX\n[1, 9, 2, 3]\n{1=1, 9=9, 2=2}\n{1=1, 2=2} [1, 2, 3]\n[] {} {}\n[0, 33, 66, 99, 132] {0=0, 65=1, 130=2, 195=3, 260=4} {z0=0, z1=1, z2=2, z3=3, z4=4}\n[0, 17, 34] {0=0, 13=1, 26=2} {k7=1, k0=0, k14=2}\n[0, 17, 33, 34, 66, 99, 132] {0=0, 65=1, 130=2, 195=3, 260=4, 26=2, 13=1} {k0=0, z0=0, z1=1, z2=2, z3=3, z4=4, k7=1, k14=2}\n[0, 17, 34, 51, 68, 85] {0=0, 65=5, 26=2, 52=4, 13=1, 39=3} {k28=4, k21=3, k35=5, k7=1, k0=0, k14=2}\n[0, 17, 33, 34, 66, 51, 99, 68, 132, 85] {0=0, 65=1, 130=2, 195=3, 52=4, 260=4, 39=3, 26=2, 13=1} {k28=4, k0=0, z0=0, z1=1, z2=2, z3=3, z4=4, k21=3, k35=5, k7=1, k14=2}\n[0, 17, 1, 34, 18, 51, 35, 68, 85] {0=0, 65=5, 1=8, 52=4, 39=3, 26=2, 91=7, 13=1, 78=6} {k28=4, k49=7, k0=0, k42=6, k21=3, k35=5, k7=1, k56=8, k14=2}\n[0, 1, 33, 34, 66, 35, 99, 68, 132, 17, 18, 51, 85] {0=0, 65=1, 1=8, 130=2, 195=3, 52=4, 260=4, 39=3, 26=2, 91=7, 13=1, 78=6} {k0=0, k42=6, k21=3, k35=5, k7=1, k56=8, k14=2, k28=4, k49=7, z0=0, z1=1, z2=2, z3=3, z4=4}\n[0, 17, 1, 34, 18, 51, 35, 68, 52, 85, 69, 86] {0=0, 65=5, 1=8, 52=4, 39=3, 40=11, 26=2, 91=7, 27=10, 13=1, 78=6, 14=9} {k28=4, k49=7, k70=10, k0=0, k42=6, k63=9, k77=11, k21=3, k35=5, k7=1, k56=8, k14=2}\n[0, 1, 33, 34, 66, 35, 99, 68, 132, 69, 17, 18, 51, 52, 85, 86] {0=0, 65=1, 1=8, 130=2, 195=3, 260=4, 39=3, 40=11, 13=1, 78=6, 14=9, 52=4, 26=2, 91=7, 27=10} {k70=10, k0=0, k42=6, k63=9, k77=11, k21=3, k35=5, k7=1, k56=8, k14=2, k28=4, k49=7, z0=0, z1=1, z2=2, z3=3, z4=4}\n[0, 1, 34, 2, 35, 68, 36, 69, 17, 18, 51, 19, 52, 85, 86] {0=0, 65=5, 1=8, 66=13, 39=3, 40=11, 13=1, 78=6, 14=9, 79=14, 52=4, 53=12, 26=2, 91=7, 27=10} {k91=13, k70=10, k0=0, k84=12, k42=6, k63=9, k77=11, k98=14, k21=3, k35=5, k7=1, k56=8, k14=2, k28=4, k49=7}\n[0, 1, 33, 34, 2, 66, 35, 99, 68, 36, 132, 69, 17, 18, 51, 19, 52, 85, 86] {0=0, 65=1, 1=8, 66=13, 130=2, 195=3, 260=4, 39=3, 40=11, 13=1, 78=6, 14=9, 79=14, 52=4, 53=12, 26=2, 91=7, 27=10} {k91=13, k70=10, k0=0, k84=12, k42=6, k63=9, k77=11, k98=14, k21=3, k35=5, k7=1, k56=8, k14=2, k28=4, k49=7, z0=0, z1=1, z2=2, z3=3, z4=4}\n[0, 1, 34, 2, 35, 68, 36, 69, 70, 17, 18, 51, 19, 52, 85, 53, 86, 87] {0=0, 65=5, 1=8, 66=13, 2=16, 39=3, 40=11, 13=1, 78=6, 14=9, 79=14, 15=17, 52=4, 53=12, 26=2, 91=7, 27=10, 92=15} {k91=13, k70=10, k0=0, k84=12, k42=6, k63=9, k77=11, k98=14, k21=3, k35=5, k7=1, k56=8, k14=2, k28=4, k49=7, k112=16, k105=15, k119=17}\n[0, 1, 33, 34, 2, 66, 35, 99, 68, 36, 132, 69, 70, 17, 18, 51, 19, 52, 85, 53, 86, 87] {0=0, 65=1, 1=8, 66=13, 2=16, 130=2, 195=3, 260=4, 39=3, 40=11, 13=1, 78=6, 14=9, 79=14, 15=17, 52=4, 53=12, 26=2, 91=7, 27=10, 92=15} {k91=13, k70=10, k0=0, k84=12, k42=6, k63=9, k77=11, k98=14, k21=3, k35=5, k7=1, k56=8, k14=2, k28=4, k49=7, k112=16, z0=0, z1=1, z2=2, z3=3, k105=15, z4=4, k119=17}\n[0, 1, 34, 2, 35, 3, 68, 36, 69, 37, 70, 17, 18, 51, 19, 52, 20, 85, 53, 86, 87] {0=0, 65=5, 1=8, 66=13, 2=16, 39=3, 40=11, 41=19, 13=1, 78=6, 14=9, 79=14, 15=17, 52=4, 53=12, 54=20, 26=2, 91=7, 27=10, 92=15, 28=18} {k91=13, k70=10, k0=0, k84=12, k42=6, k63=9, k77=11, k98=14, k21=3, k35=5, k7=1, k56=8, k14=2, k28=4, k49=7, k140=20, k112=16, k133=19, k105=15, k126=18, k119=17}\n[0, 1, 2, 66, 3, 68, 132, 69, 70, 17, 18, 19, 20, 85, 86, 87, 33, 34, 35, 99, 36, 37, 51, 52, 53] {0=0, 65=1, 1=8, 66=13, 2=16, 130=2, 195=3, 260=4, 39=3, 40=11, 41=19, 13=1, 78=6, 14=9, 79=14, 15=17, 52=4, 53=12, 54=20, 26=2, 91=7, 27=10, 92=15, 28=18} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k140=20, k105=15, k126=18, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k112=16, z0=0, k133=19, z1=1, z2=2, z3=3, z4=4, k119=17}\n[0, 1, 34, 2, 35, 3, 68, 36, 69, 37, 70, 71, 17, 18, 51, 19, 52, 20, 85, 53, 86, 54, 87, 88] {0=0, 65=5, 1=8, 66=13, 2=16, 67=21, 39=3, 40=11, 41=19, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 52=4, 53=12, 54=20, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23} {k91=13, k70=10, k0=0, k84=12, k42=6, k63=9, k77=11, k98=14, k21=3, k35=5, k7=1, k56=8, k14=2, k161=23, k28=4, k49=7, k140=20, k154=22, k112=16, k133=19, k147=21, k105=15, k126=18, k119=17}\n[0, 1, 2, 66, 3, 68, 132, 69, 70, 71, 17, 18, 19, 20, 85, 86, 87, 88, 33, 34, 35, 99, 36, 37, 51, 52, 53, 54] {0=0, 65=1, 1=8, 66=13, 2=16, 130=2, 67=21, 195=3, 260=4, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 39=3, 40=11, 41=19, 52=4, 53=12, 54=20} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k140=20, k147=21, k105=15, k126=18, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k154=22, k112=16, z0=0, k133=19, z1=1, z2=2, z3=3, z4=4, k119=17}\n[0, 1, 2, 3, 68, 4, 69, 70, 71, 17, 18, 19, 20, 85, 21, 86, 87, 88, 34, 35, 36, 37, 38, 51, 52, 53, 54] {0=0, 65=5, 1=8, 66=13, 2=16, 67=21, 3=24, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 39=3, 40=11, 41=19, 52=4, 53=12, 54=20} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k147=21, k168=24, k105=15, k126=18, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k154=22, k175=25, k112=16, k133=19, k119=17}\n[0, 1, 2, 66, 3, 68, 4, 132, 69, 70, 71, 17, 18, 19, 20, 85, 21, 86, 87, 88, 33, 34, 35, 99, 36, 37, 38, 51, 52, 53, 54] {0=0, 65=1, 1=8, 66=13, 2=16, 130=2, 67=21, 3=24, 195=3, 260=4, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 39=3, 40=11, 41=19, 52=4, 53=12, 54=20} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k147=21, k168=24, k105=15, k126=18, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k154=22, k175=25, k112=16, z0=0, k133=19, z1=1, z2=2, z3=3, z4=4, k119=17}\n[0, 1, 2, 3, 68, 4, 69, 70, 71, 72, 17, 18, 19, 20, 85, 21, 86, 87, 88, 89, 34, 35, 36, 37, 38, 51, 52, 53, 54, 55] {0=0, 65=5, 1=8, 66=13, 2=16, 67=21, 3=24, 68=29, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 39=3, 40=11, 41=19, 42=27, 52=4, 53=12, 54=20, 55=28} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k189=27, k147=21, k168=24, k105=15, k126=18, k203=29, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k196=28, k154=22, k175=25, k112=16, k133=19, k119=17}\n[0, 1, 2, 66, 3, 68, 4, 132, 69, 70, 71, 72, 17, 18, 19, 20, 85, 21, 86, 87, 88, 89, 33, 34, 35, 99, 36, 37, 38, 51, 52, 53, 54, 55] {0=0, 65=1, 1=8, 66=13, 2=16, 130=2, 67=21, 3=24, 195=3, 68=29, 260=4, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 39=3, 40=11, 41=19, 42=27, 52=4, 53=12, 54=20, 55=28} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k189=27, k147=21, k168=24, k105=15, k126=18, k203=29, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k196=28, k154=22, k175=25, k112=16, z0=0, k133=19, z1=1, z2=2, z3=3, z4=4, k119=17}\n[0, 1, 2, 3, 68, 4, 69, 5, 70, 71, 72, 17, 18, 19, 20, 85, 21, 86, 22, 87, 88, 89, 34, 35, 36, 37, 38, 39, 51, 52, 53, 54, 55] {0=0, 65=5, 1=8, 66=13, 2=16, 67=21, 3=24, 68=29, 4=32, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 81=30, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 94=31, 39=3, 40=11, 41=19, 42=27, 52=4, 53=12, 54=20, 55=28} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k189=27, k147=21, k224=32, k168=24, k105=15, k126=18, k203=29, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k196=28, k154=22, k175=25, k112=16, k133=19, k210=30, k217=31, k119=17}\n[0, 1, 2, 66, 3, 68, 4, 132, 69, 5, 70, 71, 72, 17, 18, 19, 20, 85, 21, 86, 22, 87, 88, 89, 33, 34, 35, 99, 36, 37, 38, 39, 51, 52, 53, 54, 55] {0=0, 65=1, 1=8, 66=13, 2=16, 130=2, 67=21, 3=24, 195=3, 68=29, 4=32, 260=4, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 81=30, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 94=31, 39=3, 40=11, 41=19, 42=27, 52=4, 53=12, 54=20, 55=28} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k189=27, k147=21, k224=32, k168=24, k105=15, k126=18, k203=29, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k196=28, k154=22, k175=25, k112=16, z0=0, k133=19, k210=30, z1=1, z2=2, z3=3, z4=4, k217=31, k119=17}\n[0, 1, 2, 3, 68, 4, 69, 5, 70, 71, 72, 73, 17, 18, 19, 20, 85, 21, 86, 22, 87, 88, 89, 90, 34, 35, 36, 37, 38, 39, 51, 52, 53, 54, 55, 56] {0=0, 65=5, 1=8, 66=13, 2=16, 67=21, 3=24, 68=29, 4=32, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 81=30, 17=33, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 94=31, 30=34, 39=3, 40=11, 41=19, 42=27, 43=35, 52=4, 53=12, 54=20, 55=28} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k189=27, k147=21, k224=32, k168=24, k245=35, k105=15, k126=18, k203=29, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k196=28, k154=22, k231=33, k175=25, k112=16, k133=19, k210=30, k217=31, k238=34, k119=17}\n[0, 1, 2, 66, 3, 68, 4, 132, 69, 5, 70, 71, 72, 73, 17, 18, 19, 20, 85, 21, 86, 22, 87, 88, 89, 90, 33, 34, 35, 99, 36, 37, 38, 39, 51, 52, 53, 54, 55, 56] {0=0, 65=1, 1=8, 66=13, 2=16, 130=2, 67=21, 3=24, 195=3, 68=29, 4=32, 260=4, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 81=30, 17=33, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 94=31, 30=34, 39=3, 40=11, 41=19, 42=27, 43=35, 52=4, 53=12, 54=20, 55=28} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k189=27, k147=21, k224=32, k168=24, k245=35, k105=15, k126=18, k203=29, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k196=28, k154=22, k231=33, k175=25, k112=16, z0=0, k133=19, k210=30, z1=1, z2=2, z3=3, z4=4, k217=31, k238=34, k119=17}\n[0, 1, 2, 3, 68, 4, 69, 5, 70, 6, 71, 72, 73, 17, 18, 19, 20, 85, 21, 86, 22, 87, 23, 88, 89, 90, 34, 35, 36, 37, 38, 39, 40, 51, 52, 53, 54, 55, 56] {0=0, 65=5, 1=8, 66=13, 2=16, 67=21, 3=24, 68=29, 4=32, 69=37, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 81=30, 17=33, 82=38, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 94=31, 30=34, 39=3, 40=11, 41=19, 42=27, 43=35, 52=4, 53=12, 54=20, 55=28, 56=36} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k189=27, k266=38, k147=21, k224=32, k168=24, k245=35, k105=15, k126=18, k203=29, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k196=28, k154=22, k231=33, k175=25, k252=36, k112=16, k133=19, k210=30, k259=37, k217=31, k238=34, k119=17}\n[0, 1, 2, 66, 3, 68, 4, 132, 69, 5, 70, 6, 71, 72, 73, 17, 18, 19, 20, 85, 21, 86, 22, 87, 23, 88, 89, 90, 33, 34, 35, 99, 36, 37, 38, 39, 40, 51, 52, 53, 54, 55, 56] {0=0, 65=1, 1=8, 66=13, 2=16, 130=2, 67=21, 3=24, 195=3, 68=29, 4=32, 260=4, 69=37, 13=1, 78=6, 14=9, 79=14, 15=17, 80=22, 16=25, 81=30, 17=33, 82=38, 26=2, 91=7, 27=10, 92=15, 28=18, 93=23, 29=26, 94=31, 30=34, 39=3, 40=11, 41=19, 42=27, 43=35, 52=4, 53=12, 54=20, 55=28, 56=36} {k91=13, k70=10, k77=11, k98=14, k35=5, k56=8, k14=2, k161=23, k182=26, k140=20, k189=27, k266=38, k147=21, k224=32, k168=24, k245=35, k105=15, k126=18, k203=29, k0=0, k84=12, k42=6, k63=9, k21=3, k7=1, k28=4, k49=7, k196=28, k154=22, k231=33, k175=25, k252=36, k112=16, z0=0, k133=19, k210=30, z1=1, z2=2, z3=3, k259=37, z4=4, k217=31, k238=34, k119=17}\n{9=1, 1=1, 0=0}\n{2=2, 1=1} {1=1, 2=2}\n{3=3, 2=2, 1=1} {2=2, 1=1}\n[3, 2, 1]\n[5, 1]\nclass java.util.LinkedHashMap class java.util.TreeMapclass java.util.LinkedHashSet\n4\n-4\n3\n4\n-3\n-3\nlong overflow\n/ by zero\n2\n",
+    },
+    PositiveCase {
+        name: "issue316_cast_and_clone_group1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { IO.println(Integer.valueOf("11", 2));
+IO.println(Long.valueOf("11", 2));
+Integer x = Integer.valueOf("7f", 16);
+IO.println(x);
+for (String s : new String[]{null, "", "g", "-", "+", "99999999999999999999999"}) for (int r : new int[]{1, 10, 16, 37}) { try { IO.println(Integer.parseInt(s, r));
+} catch (NumberFormatException e) { IO.println("I " + r + e.getMessage());
+} try { IO.println(Long.parseLong(s, r));
+} catch (NumberFormatException e) { IO.println("L " + r + e.getMessage());
+} try { IO.println(Integer.valueOf(s, r));
+} catch (NumberFormatException e) { IO.println("V " + r + e.getMessage());
+} } try { Long.parseLong(null);
+} catch (NumberFormatException e) { IO.println(e.getMessage());
+} try { Long.valueOf("x");
+} catch (NumberFormatException e) { IO.println(e.getMessage());
+} }
+
+void main() { c0(); }"###,
+        expected_output: "3\n3\n127\nI 1Cannot parse null string\nL 1Cannot parse null string\nV 1Cannot parse null string\nI 10Cannot parse null string\nL 10Cannot parse null string\nV 10Cannot parse null string\nI 16Cannot parse null string\nL 16Cannot parse null string\nV 16Cannot parse null string\nI 37Cannot parse null string\nL 37Cannot parse null string\nV 37Cannot parse null string\nI 1radix 1 less than Character.MIN_RADIX\nL 1radix 1 less than Character.MIN_RADIX\nV 1radix 1 less than Character.MIN_RADIX\nI 10For input string: \"\"\nL 10For input string: \"\"\nV 10For input string: \"\"\nI 16For input string: \"\" under radix 16\nL 16For input string: \"\" under radix 16\nV 16For input string: \"\" under radix 16\nI 37radix 37 greater than Character.MAX_RADIX\nL 37radix 37 greater than Character.MAX_RADIX\nV 37radix 37 greater than Character.MAX_RADIX\nI 1radix 1 less than Character.MIN_RADIX\nL 1radix 1 less than Character.MIN_RADIX\nV 1radix 1 less than Character.MIN_RADIX\nI 10For input string: \"g\"\nL 10For input string: \"g\"\nV 10For input string: \"g\"\nI 16For input string: \"g\" under radix 16\nL 16For input string: \"g\" under radix 16\nV 16For input string: \"g\" under radix 16\nI 37radix 37 greater than Character.MAX_RADIX\nL 37radix 37 greater than Character.MAX_RADIX\nV 37radix 37 greater than Character.MAX_RADIX\nI 1radix 1 less than Character.MIN_RADIX\nL 1radix 1 less than Character.MIN_RADIX\nV 1radix 1 less than Character.MIN_RADIX\nI 10For input string: \"-\"\nL 10For input string: \"-\"\nV 10For input string: \"-\"\nI 16For input string: \"-\" under radix 16\nL 16For input string: \"-\" under radix 16\nV 16For input string: \"-\" under radix 16\nI 37radix 37 greater than Character.MAX_RADIX\nL 37radix 37 greater than Character.MAX_RADIX\nV 37radix 37 greater than Character.MAX_RADIX\nI 1radix 1 less than Character.MIN_RADIX\nL 1radix 1 less than Character.MIN_RADIX\nV 1radix 1 less than Character.MIN_RADIX\nI 10For input string: \"+\"\nL 10For input string: \"+\"\nV 10For input string: \"+\"\nI 16For input string: \"+\" under radix 16\nL 16For input string: \"+\" under radix 16\nV 16For input string: \"+\" under radix 16\nI 37radix 37 greater than Character.MAX_RADIX\nL 37radix 37 greater than Character.MAX_RADIX\nV 37radix 37 greater than Character.MAX_RADIX\nI 1radix 1 less than Character.MIN_RADIX\nL 1radix 1 less than Character.MIN_RADIX\nV 1radix 1 less than Character.MIN_RADIX\nI 10For input string: \"99999999999999999999999\"\nL 10For input string: \"99999999999999999999999\"\nV 10For input string: \"99999999999999999999999\"\nI 16For input string: \"99999999999999999999999\" under radix 16\nL 16For input string: \"99999999999999999999999\" under radix 16\nV 16For input string: \"99999999999999999999999\" under radix 16\nI 37radix 37 greater than Character.MAX_RADIX\nL 37radix 37 greater than Character.MAX_RADIX\nV 37radix 37 greater than Character.MAX_RADIX\nCannot parse null string\nFor input string: \"x\"\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00129",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static String v = "s";
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    var x = (CharSequence) v; f(x);
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00180",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(String v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("s");
+    f((CharSequence) r.v());
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00185",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(String v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("s");
+    f(args.length == 0 ? (CharSequence) r.v() : null);
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00186",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(String v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("s");
+    List<CharSequence> l = List.of((CharSequence) r.v()); System.out.println(l);
+  }
+}"###,
+        expected_output: "[s]\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00237",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static String v() { return "s"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    var x = (CharSequence) v(); f(x);
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00239",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static String v() { return "s"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    f(args.length == 0 ? (CharSequence) v() : null);
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00292",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    String[] v = {"s"};
+    System.out.println(h((CharSequence) v[0]));
+  }
+}"###,
+        expected_output: "s\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00294",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    String[] v = {"s"};
+    List<CharSequence> l = List.of((CharSequence) v[0]); System.out.println(l);
+  }
+}"###,
+        expected_output: "[s]\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00342",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    List<String> v = new ArrayList<>(); v.add("s");
+    f((CharSequence) v.get(0));
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00385",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    CharSequence v = "c";
+    CharSequence[] l = {v}; f(l[0]);
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00400",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    CharSequence v = "c";
+    System.out.println(h((CharSequence) v));
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00510",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static CharSequence v = "c";
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    List<CharSequence> l = List.of((CharSequence) v); System.out.println(l);
+  }
+}"###,
+        expected_output: "[c]\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00558",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(CharSequence v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("c");
+    f((CharSequence) r.v());
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00600",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static CharSequence v() { return "c"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    List<CharSequence> l = List.of(v()); System.out.println(l);
+  }
+}"###,
+        expected_output: "[c]\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00682",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    CharSequence[] v = {"c"};
+    Object[] l = {(Object) v[0]}; f(l[0]);
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00724",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    List<CharSequence> v = new ArrayList<>(); v.add("c");
+    System.out.println(h((CharSequence) v.get(0)));
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00759",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Number v = 5;
+    var x = v; f(x);
+  }
+}"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00790",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Number v = 5;
+    Object[] l = {(Object) v}; f(l[0]);
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00794",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Number v = 5;
+    Number x = (Number) v; f(x);
+  }
+}"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00799",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Number v = 5;
+    Number[] l = {(Number) v}; f(l[0]);
+  }
+}"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_00957",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(Number v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R(5);
+    var x = (Number) r.v(); f(x);
+  }
+}"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_01015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Number v() { return 5; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    Number[] l = {(Number) v()}; f(l[0]);
+  }
+}"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_01033",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Number[] v = {5};
+    Number[] l = {v[0]}; f(l[0]);
+  }
+}"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_01059",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Number[] v = {5};
+    List<Object> l = List.of((Object) v[0]); System.out.println(l);
+  }
+}"###,
+        expected_output: "[5]\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_01069",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Number[] v = {5};
+    Number[] l = {(Number) v[0]}; f(l[0]);
+  }
+}"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_01127",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    List<Number> v = new ArrayList<>(); v.add(5);
+    Integer x = (Integer) v.get(0); f(x);
+  }
+}"###,
+        expected_output: "I\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_01693",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(Object v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("o");
+    g((CharSequence) r.v());
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_01696",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(Object v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("o");
+    System.out.println(h((CharSequence) r.v()));
+  }
+}"###,
+        expected_output: "o\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_01968",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class A { Comparable<String> v = "k"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    A a = new A();
+    List<CharSequence> l = List.of((CharSequence) a.v); System.out.println(l);
+  }
+}"###,
+        expected_output: "[k]\n",
+    },
+    PositiveCase {
+        name: "issue316_c1_02126",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Comparable<String> v() { return "k"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    CharSequence x = (CharSequence) v(); f(x);
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00315",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    String x = "s";
+    System.out.println(new P<CharSequence, Integer>(x, 1).a);
+  }
+}"###,
+        expected_output: "s\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00316",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    String x = "s";
+    System.out.println(new P<Integer, CharSequence>(1, x).a);
+  }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00320",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    String x = "s";
+    G<CharSequence> g = of(x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "s\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00324",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    String x = "s";
+    List<CharSequence> l = new ArrayList<>(); l.add(x); System.out.println(l);
+  }
+}"###,
+        expected_output: "[s]\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00346",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static String x = "s";
+  public static void main(String[] args) {
+    G<CharSequence> g = new G<>(); both(g, x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "s\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00352",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    var g = new G<CharSequence>(x); System.out.println(g.get());
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00362",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    new G<CharSequence>().set(x);
+  }
+}"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue316_c2_00363",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    F<CharSequence> f = y -> System.out.println(y); f.a(x);
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00376",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static CharSequence x = "c";
+  public static void main(String[] args) {
+    G<CharSequence> g = new G<>(x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00380",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static CharSequence x = "c";
+  public static void main(String[] args) {
+    System.out.println(new S<CharSequence>(x).get());
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00392",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static CharSequence x = "c";
+  public static void main(String[] args) {
+    P<CharSequence, CharSequence> p = new P<>(x, x); p.put(x, x); System.out.println(p.a);
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00709",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    G<Number> g = new G<>(); g.v = x; System.out.println(g.v);
+  }
+}"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00716",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    System.out.println(new P<Integer, Number>(1, x).a);
+  }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00720",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    G<Number> g = of(x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00727",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    var g = new G<Number>(x); System.out.println(g.get());
+  }
+}"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00728",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    System.out.println(new R<Number>(x));
+  }
+}"###,
+        expected_output: "R[v=5]\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00735",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    G<Number> g = new G<>(); g.all(x, x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00737",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    new G<Number>().set(x);
+  }
+}"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue316_c2_00741",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    System.out.println(new P<Integer, Number>(1, x).a);
+  }
+}"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00746",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    G<Number> g = new G<>(); both(g, x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00749",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    List<Number> l = new ArrayList<>(); l.add(x); System.out.println(l);
+  }
+}"###,
+        expected_output: "[5]\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00751",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Integer x = 6;
+    G<Number> g = new G<>(x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00760",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Integer x = 6;
+    G<Number> g = new G<>(); g.all(x, x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00777",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Integer x = 6;
+  public static void main(String[] args) {
+    var g = new G<Number>(x); System.out.println(g.get());
+  }
+}"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00781",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Integer x = 6;
+  public static void main(String[] args) {
+    G<Number> g = new G<>(); g.set(x); System.out.println(g.get());
+  }
+}"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_00785",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Integer x = 6;
+  public static void main(String[] args) {
+    G<Number> g = new G<>(); g.all(x, x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_01252",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    var g = new G<Object>(x); System.out.println(g.get());
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_01253",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    System.out.println(new R<Object>(x));
+  }
+}"###,
+        expected_output: "R[v=c]\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_01257",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    G<Object> g = new S<>(null); g.set(x); System.out.println(g.v);
+  }
+}"###,
+        expected_output: "c\n",
+    },
+    PositiveCase {
+        name: "issue316_c2_01305",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    System.out.println(new S<Object>(x).get());
+  }
+}"###,
+        expected_output: "5\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -68007,6 +70065,1749 @@ import java.util.function.*;
 import java.util.stream.*;
 class A { Map<String, Integer> m = new HashMap<>(); static Set<Integer> s = new HashSet<>(); }
 void main() { Object a = new A().m.clone(); Object b = A.s.clone(); }"###,
+    },
+    NegativeCase {
+        name: "issue316_cast_and_clone_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v;
+void set(T t) { v = t;
+} T get() { return v;
+} static <U> G<U> of(U u) { G<U> g = new G<>();
+g.set(u);
+return g;
+} boolean same(T... t) { return t.length > 0;
+} } class S extends G<CharSequence> { S(CharSequence c) { set(c);
+} }
+void main() { CharSequence c = "hi";
+G<CharSequence> g = new G<>();
+g.set(c);
+g.set("s");
+g.v = c;
+IO.println(g.get());
+G<CharSequence> h = G.of(c);
+IO.println(h.get());
+IO.println(new S(c).get());
+IO.println(g.same(c, c));
+G<Number> n = new G<>();
+Number m = 4;
+n.set(m);
+n.v = m;
+IO.println(n.get());
+IO.println(G.<CharSequence>of(c).get());
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+CharSequence c = "hi";
+void main() { String s = c; }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+CharSequence c = "hi";
+void main() { Integer s = (Integer) c; int z = (String) c; }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+CharSequence c = "hi";
+void main() { String s = (CharSequence) c; }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+void main() { CharSequence c = "hi"; new G<String>(c); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+void main() { CharSequence c = "hi"; G<String> g = new G<>(c); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+void main() { Number c = 1; new G<Integer>(c); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record R<T>(T v) { }
+void main() { CharSequence c = "hi"; new R<String>(c); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { void set(T t) { } }
+void main() { CharSequence c = "hi"; new G<String>().set(c); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+void main() { new G<Number>("a"); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+void main() { new G<CharSequence>(1); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Math.ceilDivExact(1.5, 2); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int x = Math.ceilDivExact(7L, 2L); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Integer.parseUnsignedInt(1, 16); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { Number n = 1; }
+void main() { Integer i = new A().n; }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G(T v) { this.v = v; } void set(T t) { } }
+void main() { CharSequence c = "hi";
+G<CharSequence> a = new G<>("x");
+G<String> b = new G<>("x");
+b.set(c);
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v; G(T v) { this.v = v; } void set(T t) { } }
+void main() { CharSequence c = "hi";
+G<String> b = new G<>("x");
+G<CharSequence> a = new G<>("x");
+String s = a.v;
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface F<T> { void a(T t); }
+void main() { CharSequence c = "hi"; F<String> f = x -> {}; f.a(c); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T get() { return null; } }
+void main() { G<CharSequence> g = new G<>(); String s = g.get(); }"###,
+    },
+    NegativeCase {
+        name: "issue316_invalid_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { void s(T... t) { } }
+void main() { CharSequence c = "hi"; new G<String>().s(c); }"###,
+    },
+    NegativeCase {
+        name: "issue316_inherited_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T v;
+G(T v) { this.v = v;
+} G<T> with(T t) { v = t;
+return this;
+} static <T> G<T> of(T t) { return new G<>(t);
+} }
+void main() { CharSequence c = "c";
+G<CharSequence> g = new G<>(new G<>("in").v);
+g.with(c).with("z");
+IO.println(g.v);
+G<Object> o = new G<>(new G<>(5));
+IO.println(o.v instanceof G);
+G<G<CharSequence>> n = new G<>(new G<>(c));
+IO.println(n.v.v);
+n.with(new G<>(c)).v.with(c);
+G<? super String> w = new G<>("w");
+w.with("e");
+G<? extends CharSequence> e = new G<>(c);
+IO.println(e.v);
+G<Number> m = new G<>(5);
+m.with(2.5);
+IO.println(m.v);
+G<Integer> i = new G<>(5);
+i.with('a' - 1);
+IO.println(i.v);
+G<Double> d = new G<>(1.0);
+d.with(2 * 1.5);
+G<Comparable<String>> q = new G<>("q");
+q.with("r");
+IO.println(q.v);
+G<Runnable> r = new G<>(() -> IO.println("run"));
+r.v.run();
+r.with(() -> IO.println("run2")).v.run();
+G<int[]> a = new G<>(new int[]{1});
+a.with(new int[]{2});
+IO.println(a.v[0]);
+G<String> nn = new G<>(null);
+nn.with(null);
+IO.println(nn.v);
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_inherited_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T> { T v; void set(T t) { v = t; } } class C<T, U> extends A<U> { }
+void main() { CharSequence x = "x"; C<Integer, String> c = new C<>(); c.set(x); }"###,
+    },
+    NegativeCase {
+        name: "issue316_inherited_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T> { T v; void set(T t) { v = t; } } class C<T> extends A<T> { }
+void main() { CharSequence x = "x"; C<String> c = new C<>(); c.set(x); }"###,
+    },
+    NegativeCase {
+        name: "issue316_inherited_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A<T> { T v; void set(T t) { v = t; } } class C<T> extends A<Number> { }
+void main() { C<String> c = new C<>(); c.set("a"); }"###,
+    },
+    NegativeCase {
+        name: "issue316_inherited_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface I<T> { void a(T t); } interface J<U> extends I<U> { }
+void main() { J<String> j = y -> IO.println(y); CharSequence c = "c"; j.a(c); }"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00090",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class A { String v = "s"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    A a = new A();
+    f((Number) a.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00091",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class A { String v = "s"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    A a = new A();
+    g((Number) a.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00094",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class A { String v = "s"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    A a = new A();
+    System.out.println(h((Number) a.v));
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00149",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static String v = "s";
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    f(args.length == 0 ? (Number) v : null);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00188",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(String v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("s");
+    String x = (CharSequence) r.v(); System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00201",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(String v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("s");
+    var x = (Number) r.v(); f(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00203",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(String v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R("s");
+    f(args.length == 0 ? (Number) r.v() : null);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00257",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static String v() { return "s"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    f(args.length == 0 ? (Number) v() : null);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00259",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static String v() { return "s"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    Number[] l = {(Number) v()}; f(l[0]);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00311",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    String[] v = {"s"};
+    f(args.length == 0 ? (Number) v[0] : null);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00423",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    CharSequence v = "c";
+    f((Integer) v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00427",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    CharSequence v = "c";
+    System.out.println(h((Integer) v));
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00693",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    CharSequence[] v = {"c"};
+    f((Integer) v[0]);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00699",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    CharSequence[] v = {"c"};
+    List<Integer> l = List.of((Integer) v[0]); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_00746",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    List<CharSequence> v = new ArrayList<>(); v.add("c");
+    String x = (Number) v.get(0); System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01124",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    List<Number> v = new ArrayList<>(); v.add(5);
+    String x = (Number) v.get(0); System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01154",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Integer v = 6;
+    CharSequence x = (CharSequence) v; f(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01155",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Integer v = 6;
+    var x = (CharSequence) v; f(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01158",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Integer v = 6;
+    List<CharSequence> l = List.of((CharSequence) v); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01159",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Integer v = 6;
+    CharSequence[] l = {(CharSequence) v}; f(l[0]);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01160",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Integer v = 6;
+    String x = (CharSequence) v; System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01178",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Integer v = 6;
+    String x = (Number) v; System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01260",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer v = 6;
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    f((CharSequence) v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01261",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer v = 6;
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    g((CharSequence) v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01263",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Integer v = 6;
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    var x = (CharSequence) v; f(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01318",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  record R(Integer v) { }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    R r = new R(6);
+    System.out.println(h((CharSequence) r.v()));
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01484",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    List<Integer> v = new ArrayList<>(); v.add(6);
+    String x = (CharSequence) v.get(0); System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01772",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static Object v() { return "o"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    
+    String x = (Number) v(); System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_01970",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class A { Comparable<String> v = "k"; }
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    A a = new A();
+    String x = (CharSequence) a.v; System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c1_02204",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  
+  static void f(String a) { System.out.println("S");
+  } static void f(CharSequence a) { System.out.println("C");
+  } static void f(Number a) { System.out.println("N");
+  } static void f(Object a) { System.out.println("O");
+  } static void f(Integer a) { System.out.println("I");
+  }
+  static void g(String... a) { System.out.println("S");
+  } static void g(CharSequence... a) { System.out.println("C");
+  } static void g(Object... a) { System.out.println("O");
+  }
+  static <T> T h(T t) { return t; }
+  public static void main(String[] args) {
+    Comparable<String>[] v = {"k"};
+    String x = (Number) v[0]; System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00100",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    System.out.println(new G<String>(x).v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00117",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    P<String, String> p = new P<>(x, x); p.put(x, x); System.out.println(p.a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00119",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    System.out.println(new B<String>(x).v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00417",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    P<CharSequence, CharSequence> p = new P<>(x, x); p.put(x, x); System.out.println(p.a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00436",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    G<CharSequence> g = new G<>(); g.two("a", x); System.out.println(g.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00443",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Number x = 5;
+  public static void main(String[] args) {
+    P<String, CharSequence> p = new P<>("a", x); p.put("b", x); System.out.println(p.a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00512",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Object x = "o";
+    new G<CharSequence>().set(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00527",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Object x = "o";
+  public static void main(String[] args) {
+    var g = new G<CharSequence>(x); System.out.println(g.get());
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00541",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Object x = "o";
+  public static void main(String[] args) {
+    System.out.println(new P<Integer, CharSequence>(1, x).a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00542",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Object x = "o";
+  public static void main(String[] args) {
+    P<CharSequence, CharSequence> p = new P<>(x, x); p.put(x, x); System.out.println(p.a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00548",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Object x = "o";
+  public static void main(String[] args) {
+    G<CharSequence> g = new G<>(x);
+    CharSequence y = g.v;
+    CharSequence z = g.get();
+    System.out.println("" + y + z);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00585",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Comparable<String> x = "k";
+  public static void main(String[] args) {
+    G<CharSequence> g = new G<>(); g.all(x, x); System.out.println(g.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00586",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Comparable<String> x = "k";
+  public static void main(String[] args) {
+    G<CharSequence> g = new G<>(); g.two("a", x); System.out.println(g.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00602",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    String x = "s";
+    var g = new G<Number>(x); System.out.println(g.get());
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00628",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static String x = "s";
+  public static void main(String[] args) {
+    System.out.println(new R<Number>(x));
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00632",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static String x = "s";
+  public static void main(String[] args) {
+    G<Number> g = new S<>(null); g.set(x); System.out.println(g.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00641",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static String x = "s";
+  public static void main(String[] args) {
+    System.out.println(new P<Integer, Number>(1, x).a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00669",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    System.out.println(new B<Number>(x).v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00681",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static CharSequence x = "c";
+  public static void main(String[] args) {
+    G<Number> g = new G<>(); g.set(x); System.out.println(g.get());
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00685",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static CharSequence x = "c";
+  public static void main(String[] args) {
+    G<Number> g = new G<>(); g.all(x, x); System.out.println(g.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00693",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static CharSequence x = "c";
+  public static void main(String[] args) {
+    P<String, Number> p = new P<>("a", x); p.put("b", x); System.out.println(p.a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00804",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Object x = "o";
+    R<Number> r = new R<>(x); System.out.println(r.v());
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00841",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Object x = "o";
+  public static void main(String[] args) {
+    System.out.println(new P<Integer, Number>(1, x).a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00858",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Comparable<String> x = "k";
+    S<Number> g = new S<>(null); g.set(x); System.out.println(g.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00881",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  static Comparable<String> x = "k";
+  public static void main(String[] args) {
+    G<Number> g = new G<>(); g.set(x); System.out.println(g.get());
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00950",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    System.out.println(new G<Integer>(x).v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00954",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    R<Integer> r = new R<>(x); System.out.println(r.v());
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_00967",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    CharSequence x = "c";
+    P<Integer, Integer> p = new P<>(x, x); p.put(x, x); System.out.println(p.a);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_01008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    S<Integer> g = new S<>(null); g.set(x); System.out.println(g.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue316_c2_01602",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class Main {
+  static class G<T> { T v;
+  G() { } G(T v) { this.v = v;
+  } void set(T t) { v = t;
+  } T get() { return v;
+  } void all(T... t) { v = t[0];
+  } void two(String s, T t) { v = t;
+  } }
+  record R<T>(T v) { }  static class S<T> extends G<T> { S(T t) { super(t);
+  } }  interface F<T> { void a(T t);
+  }  static class P<A, B> { A a;
+  P(A a, B b) { this.a = a;
+  } void put(A a, B b) { this.a = a;
+  } }
+  static class B<T extends CharSequence> { T v; B(T v) { this.v = v; } }
+  static <U> G<U> of(U u) { return new G<>(u); }  static <U> void both(G<U> g, U u) { g.set(u); }
+  public static void main(String[] args) {
+    Number x = 5;
+    var g = new G<Comparable<String>>(x); System.out.println(g.get());
+  }
+}"###,
     },
 ];
 

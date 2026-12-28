@@ -1753,8 +1753,17 @@ pub(crate) fn dispatch_util(
             _ => Value::Null,
         })),
         "Collection::clone" => match args.first() {
-            Some(Value::Map(rc)) => Some(Ok(Value::Map(Rc::new(RefCell::new(rc.borrow().clone()))))),
-            Some(Value::Set(rc)) => Some(Ok(Value::Set(Rc::new(RefCell::new(rc.borrow().clone()))))),
+            Some(Value::Map(rc)) => Some(Ok(Value::Map(Rc::new(RefCell::new(rc.borrow().duplicate()))))),
+            Some(Value::Set(rc)) => Some(Ok(Value::Set(Rc::new(RefCell::new(rc.borrow().duplicate()))))),
+            Some(Value::List(rc)) => {
+                let copy = Rc::new(crate::value::Fields::new(rc.borrow().clone()));
+                copy.set_list_class(rc.list_class());
+                if let Some(kind @ (ListMutability::Stack | ListMutability::Deque)) = vm.list_kind(rc) {
+                    vm.mark_list_mutability(&copy, kind);
+                }
+                Some(Ok(Value::List(copy)))
+            }
+            Some(null @ Value::Null) => vm.reject_null(null, "clone", line).err().map(Err),
             _ => None,
         },
         "Map::putAll" => {
