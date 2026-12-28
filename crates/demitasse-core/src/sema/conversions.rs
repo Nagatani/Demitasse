@@ -96,6 +96,9 @@ impl Analyzer {
             self.check_array_value(value, source, ty, self.shade_of(written), context);
         }
         self.check_shade_value(value, source, self.shade_of(written), context);
+        if let Some(compared) = self.compared_type(written).filter(|&c| !Self::fits_compared(value.ty, c)) {
+            self.report_compared(value.ty, compared, source.span, context);
+        }
         self.check_char_sequence(value, source, ty, self.shade_of(written), context);
         self.check_type_param_value(value, source, ty, context);
         let TypeAnn::Named(name) = &written.base else { return };
@@ -200,6 +203,10 @@ impl Analyzer {
         let is_number = self.shade_of(&TypeRef::scalar(target_ty.clone())) == Shade::Number;
         if value.ty == Type::String && is_number && self.arg_shade(value, Some(source)) != Shade::CharSequence {
             self.error("String 型の値を Number 型にキャストすることはできません", span);
+            return;
+        }
+        if is_number && matches!(value.ty, Type::Char | Type::Boolean) {
+            self.error(format!("{} 型の値を Number 型にキャストすることはできません", self.format_type(value.ty)), span);
             return;
         }
         if value.ty == Type::Object && target_ty.is_primitive() {

@@ -23,6 +23,8 @@ pub fn java_hash_code(v: &Value) -> i32 {
         }
         Value::Str(s) => string_hash(s),
         Value::Array(rc) => identity_hash(rc),
+        // `ArrayDeque` は、`hashCode()` と `equals()` を定義していない
+        Value::List(rc) if rc.is_deque() => identity_hash(rc),
         Value::List(rc) => {
             let mut h: i32 = 1;
             for el in rc.borrow().iter() {

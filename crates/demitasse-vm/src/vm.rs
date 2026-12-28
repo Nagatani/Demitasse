@@ -364,7 +364,7 @@ impl Vm {
     /// スタックの上から `below` 個下の値が、`ArrayDeque` か（添字の `remove` がない）
     fn is_deque_at(&self, below: usize) -> bool {
         let value = self.stack.len().checked_sub(below + 1).and_then(|i| self.stack.get(i));
-        matches!(value, Some(Value::List(rc)) if rc.list_kind.get() == Some(ListMutability::Deque))
+        matches!(value, Some(Value::List(rc)) if rc.is_deque())
     }
 
     pub(crate) fn is_stack(&self, rc: &Rc<crate::value::Fields>) -> bool {
@@ -7556,7 +7556,7 @@ fn parse_radix(text: Option<&str>, radix: i32) -> Result<i64, String> {
     }
 }
 
-fn not_a_number(text: &str, radix: i32) -> String {
+pub(crate) fn not_a_number(text: &str, radix: i32) -> String {
     let suffix = if radix == 10 { String::new() } else { format!(" under radix {radix}") };
     format!("For input string: \"{text}\"{suffix}")
 }

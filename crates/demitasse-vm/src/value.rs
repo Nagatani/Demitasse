@@ -123,6 +123,11 @@ impl Fields {
         self.list_class.get()
     }
 
+    /// `ArrayDeque` か。`LinkedList` は含まない
+    pub(crate) fn is_deque(&self) -> bool {
+        self.list_kind.get() == Some(crate::vm::ListMutability::Deque)
+    }
+
     pub(crate) fn set_list_class(&self, class: ListClass) {
         self.list_class.set(class);
     }

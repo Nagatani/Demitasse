@@ -670,7 +670,12 @@ impl Analyzer {
     }
 
     /// 使う側から型が決まらない switch 式の、値の型を覚えておく
-    pub(super) fn note_arm_type(&mut self, value: &TypedExpr) {
+    pub(super) fn note_arm_type(&mut self, value: &TypedExpr, source: &Expr) {
+        let shade = self.arg_shade(value, Some(source));
+        let compared = self.arg_compared(value, Some(source));
+        if let Some(shades) = self.arm_shades.last_mut() {
+            shades.push((value.ty, shade, compared));
+        }
         if let Some(Some(types)) = self.arm_types.last_mut() {
             let fits_char = matches!(value.kind, TypedExprKind::IntLit(n) if (0..=65535).contains(&n));
             types.push(ArmType { ty: value.ty, fits_char });

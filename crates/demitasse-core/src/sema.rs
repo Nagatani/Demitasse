@@ -812,6 +812,16 @@ pub struct Analyzer {
     /// `Number` や `Object` と書いて宣言したフィールドの、書かれた型
     field_shades: HashMap<(u16, String), Shade>,
     global_shades: HashMap<u16, Shade>,
+    /// `CharSequence[]` や `Number[]` と書いた、フィールド・戻り値の型
+    named_arrays: HashMap<overloads::ArrayPlace, TypeRef>,
+    /// `Comparable<Integer>` の引数の、型引数
+    compared_params: HashMap<(u16, usize), Type>,
+    /// `<T extends Comparable<T>> void f(T t)` の引数の、`T` の上限
+    param_bounds: HashMap<(u16, usize), String>,
+    /// 解析中の switch 式の、それぞれの値の型
+    arm_shades: Vec<Vec<(Type, Shade, Option<Type>)>>,
+    /// switch 式の場所と、全体の型
+    switch_shades: HashMap<Span, (Shade, Option<Type>)>,
     /// 標準のコレクションを継承したクラスの、中身を作る式
     backing_inits: HashMap<u16, ExprKind>,
     /// `int` など、基本型で宣言した仮引数（可変長引数を含む）
@@ -942,6 +952,11 @@ impl Analyzer {
             return_shades: HashMap::new(),
             field_shades: HashMap::new(),
             global_shades: HashMap::new(),
+            named_arrays: HashMap::new(),
+            compared_params: HashMap::new(),
+            param_bounds: HashMap::new(),
+            arm_shades: Vec::new(),
+            switch_shades: HashMap::new(),
             backing_inits: HashMap::new(),
             primitive_params: HashSet::new(),
             boxed_globals: HashSet::new(),
@@ -1222,6 +1237,7 @@ impl Analyzer {
                 }
             }
             self.note_invariant_params(func_id, &method.params, None);
+            self.note_param_bounds(func_id, &method.params, &method.type_params);
             self.note_return_width(func_id, &method.return_type);
             if self.is_read_only_span(method.span) {
                 self.read_only_funcs.insert(func_id);
@@ -1460,6 +1476,7 @@ impl Analyzer {
                     let width = if is_constant { 0 } else { int_width(&f.ty) };
                     self.field_widths.insert((i as u16, f.name.clone()), width);
                     self.field_shades.insert((i as u16, f.name.clone()), self.shade_of(&f.ty));
+                    self.note_named_array(overloads::ArrayPlace::Field(i as u16, f.name.clone()), &f.ty);
                     own_fields_all[i].push((f.name.clone(), fty, bits, is_boxed, is_final, f.init.is_some()));
                 }
             }
@@ -1476,6 +1493,7 @@ impl Analyzer {
                     ptypes.push(self.resolve_type_ref(&p.ty, p.span, false, false));
                 }
                 self.note_invariant_params(mid, &m.params, Some((i as u16, &m.type_params)));
+                self.note_param_bounds(mid, &m.params, &m.type_params);
                 self.note_return_width(mid, &m.return_type);
                 if self.is_read_only_span(m.span) {
                     self.read_only_funcs.insert(mid);
@@ -2043,6 +2061,7 @@ impl Analyzer {
             self.operators.insert(closures::OperatorPlace::Method(func_id));
         }
         self.return_shades.insert(func_id, self.shade_of(ty));
+        self.note_named_array(overloads::ArrayPlace::Return(func_id), ty);
         if let Some(widths) = self.func_widths.get_mut(&func_id) {
             widths.0 = int_width(ty);
         }
@@ -2055,6 +2074,7 @@ impl Analyzer {
         }
         let width = int_width(ty);
         self.global_shades.insert(slot, self.shade_of(ty));
+        self.note_named_array(overloads::ArrayPlace::Static(slot), ty);
         self.global_widths.insert(slot, if is_final && width == 32 { 0 } else { width });
     }
 
@@ -2569,7 +2589,7 @@ impl Analyzer {
             StmtKind::Yield(expr) => {
                 let expected = self.yield_types.last().copied().flatten();
                 let te = self.analyze_expr_with_expected(expr, expected);
-                self.note_arm_type(&te);
+                self.note_arm_type(&te, expr);
                 let te = match expected {
                     Some(ty) => self.coerce_arm(te, ty, expr.span),
                     None => te,
@@ -3073,6 +3093,9 @@ impl Analyzer {
                     lv.is_boxed = true;
                 }
                 self.note_loop_item(name, ty);
+                if ty.base == TypeAnn::Var {
+                    self.note_var_item(name, item_ty, &ti, iterable);
+                }
                 self.loop_depth += 1;
                 let tb = Box::new(self.analyze_stmt(body));
                 self.loop_depth -= 1;
@@ -3824,7 +3847,8 @@ impl Analyzer {
                     self.check_related(ti.ty, target, expr.span);
                 }
                 let written = TypeRef::scalar(target_ty.clone());
-                if matches!(ti.ty, Type::Object | Type::Any) && self.is_object_like_ref(&written) {
+                let is_text_as_number = ti.ty == Type::String && self.shade_of(&written) == Shade::Number;
+                if (matches!(ti.ty, Type::Object | Type::Any) || is_text_as_number) && self.is_object_like_ref(&written) {
                     let tag = self.type_ref_to_tag(&written, target, expr.span);
                     return TypedExpr { kind: TypedExprKind::CheckCast { expr: Box::new(ti), tag }, ty: target, line };
                 }
@@ -5834,6 +5858,7 @@ impl Analyzer {
                 self.null_arms.push(false);
                 self.yield_types.push(expected);
                 self.arm_types.push(expected.is_none().then(Vec::new));
+                self.arm_shades.push(Vec::new());
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
                 let mut seen_case_keys = std::collections::HashSet::new();
@@ -5967,7 +5992,7 @@ impl Analyzer {
                         SwitchExprBody::Expr(e) => {
                             let known = self.yield_types.last().copied().flatten();
                             let te = self.analyze_expr_with_expected(e, known);
-                            self.note_arm_type(&te);
+                            self.note_arm_type(&te, e);
                             let te = match known {
                                 Some(ty) => self.coerce_arm(te, ty, e.span),
                                 None => te,
@@ -6010,6 +6035,8 @@ impl Analyzer {
                 let has_null = self.null_arms.pop().unwrap_or_default();
                 let result_ty = self.yield_types.pop().flatten().unwrap_or(Type::Error);
                 let arm_types = self.arm_types.pop().flatten().unwrap_or_default();
+                let arm_shades = self.arm_shades.pop().unwrap_or_default();
+                self.switch_shades.insert(expr.span, self.common_shade(arm_shades));
                 if let (Some(common), Some(scopes)) = (self.common_arm_type(&arm_types), scopes) {
                     // 最初の値の型に合わせられないので、全体の型を決めてから、もう一度解析する
                     self.diagnostics.truncate(before.0);
