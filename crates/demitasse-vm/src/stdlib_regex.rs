@@ -136,7 +136,11 @@ pub(crate) fn dispatch_regex(
                 let Some(&Some((start, end))) = groups.first() else { continue };
                 let replacement = try_vm!(vm.call_closure_sync(func, vec![matcher_value(&st)], line));
                 out.extend(&chars[pos..start]);
-                out.push_str(&expand_replacement(&pattern, &vm.format_value(&replacement), &chars, &groups));
+                let text = vm.format_value(&replacement);
+                match expand_replacement(&pattern, &text, &chars, &groups) {
+                    Ok(text) => out.push_str(&text),
+                    failed => return Some(replaced(vm, failed, line)),
+                }
                 pos = end;
             }
             out.extend(&chars[pos..]);
@@ -269,7 +273,9 @@ pub(crate) fn dispatch_regex(
             if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
                 let repl = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
                 let st = rc.borrow();
-                return Some(Ok(Value::str(regex_replace_all(&st.pattern, st.flags, &st.input, &repl))));
+                let result = regex_replace_all(&st.pattern, st.flags, &st.input, &repl);
+                drop(st);
+                return Some(replaced(vm, result, line));
             }
             Some(Ok(Value::str(String::new())))
         }
@@ -277,7 +283,9 @@ pub(crate) fn dispatch_regex(
             if let Some(Value::Native(NativeValue::Matcher(rc))) = args.first() {
                 let repl = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
                 let st = rc.borrow();
-                return Some(Ok(Value::str(regex_replace_first(&st.pattern, st.flags, &st.input, &repl))));
+                let result = regex_replace_first(&st.pattern, st.flags, &st.input, &repl);
+                drop(st);
+                return Some(replaced(vm, result, line));
             }
             Some(Ok(Value::str(String::new())))
         }
@@ -314,13 +322,21 @@ pub(crate) fn dispatch_regex(
             let input = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
             let repl = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::str(regex_replace_all(&pat, 0, &input, &repl))))
+            let result = regex_replace_all(&pat, 0, &input, &repl);
+            if result.as_ref() == Ok(&input) {
+                return args.first().cloned().map(Ok);
+            }
+            Some(replaced(vm, result, line))
         }
         "String::replaceFirst" => {
             let input = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let pat = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
             let repl = args.get(2).map(|v| vm.format_value(v)).unwrap_or_default();
-            Some(Ok(Value::str(regex_replace_first(&pat, 0, &input, &repl))))
+            let result = regex_replace_first(&pat, 0, &input, &repl);
+            if result.as_ref() == Ok(&input) {
+                return args.first().cloned().map(Ok);
+            }
+            Some(replaced(vm, result, line))
         }
 
         _ => None,
@@ -1412,37 +1428,81 @@ fn match_results(st: &MatcherState, limit: usize) -> Vec<MatcherState> {
     found
 }
 
-fn expand_replacement(pat: &str, repl: &str, chars: &[char], groups: &[Option<(usize, usize)>]) -> String {
+/// 置き換える文字列の書き方の間違い（例外のクラスとメッセージ）
+type BadReplacement = (&'static str, String);
+
+fn expand_replacement(pat: &str, repl: &str, chars: &[char], groups: &[Option<(usize, usize)>]) -> Result<String, BadReplacement> {
+    let illegal = |message: &str| ("IllegalArgumentException", message.to_string());
     let mut out = String::new();
+    let group = |out: &mut String, idx: usize| {
+        if let Some(Some((s, e))) = groups.get(idx) {
+            out.extend(&chars[*s..*e]);
+        }
+    };
     let rchars: Vec<char> = repl.chars().collect();
     let mut i = 0;
     while i < rchars.len() {
-        if rchars[i] == '$' && i + 1 < rchars.len() && rchars[i + 1].is_ascii_digit() {
-            let idx = (rchars[i + 1] as u8 - b'0') as usize;
-            if let Some(Some((s, e))) = groups.get(idx) {
-                for &c in &chars[*s..*e] {
-                    out.push(c);
+        let next = rchars.get(i + 1).copied();
+        match (rchars[i], next) {
+            ('\\', None) => return Err(illegal("character to be escaped is missing")),
+            ('\\', Some(c)) => {
+                out.push(c);
+                i += 2;
+            }
+            ('$', None) => return Err(illegal("Illegal group reference: group index is missing")),
+            ('$', Some('{')) => {
+                let name: String = rchars[i + 2..].iter().take_while(|c| c.is_ascii_alphanumeric()).collect();
+                i += name.len() + 3;
+                if name.is_empty() {
+                    return Err(illegal("named capturing group has 0 length name"));
                 }
+                if rchars.get(i - 1) != Some(&'}') {
+                    return Err(illegal("named capturing group is missing trailing '}'"));
+                }
+                if name.starts_with(|c: char| c.is_ascii_digit()) {
+                    return Err(illegal(&format!("capturing group name {{{name}}} starts with digit character")));
+                }
+                let Some(idx) = group_index(pat, &name) else {
+                    return Err(illegal(&format!("No group with name {{{name}}}")));
+                };
+                group(&mut out, idx);
             }
-            i += 2;
-        } else if rchars[i] == '$' && rchars.get(i + 1) == Some(&'{') {
-            let name: String = rchars[i + 2..].iter().take_while(|&&c| c != '}').collect();
-            i += name.chars().count() + 3;
-            if let Some(Some((s, e))) = group_index(pat, &name).and_then(|idx| groups.get(idx)) {
-                out.extend(&chars[*s..*e]);
+            ('$', Some(c)) => {
+                let Some(first) = c.to_digit(10) else { return Err(illegal("Illegal group reference")) };
+                let mut idx = first as usize;
+                if idx >= groups.len() {
+                    return Err(("IndexOutOfBoundsException", format!("No group {idx}")));
+                }
+                i += 2;
+                // `$12` は、12番のグループがなければ、1番と `2`
+                while let Some(d) = rchars.get(i).and_then(|c| c.to_digit(10)) {
+                    let longer = idx * 10 + d as usize;
+                    if longer >= groups.len() {
+                        break;
+                    }
+                    idx = longer;
+                    i += 1;
+                }
+                group(&mut out, idx);
             }
-        } else if rchars[i] == '\\' && i + 1 < rchars.len() {
-            out.push(rchars[i + 1]);
-            i += 2;
-        } else {
-            out.push(rchars[i]);
-            i += 1;
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
         }
     }
-    out
+    Ok(out)
 }
 
-fn regex_replace_all(pat: &str, flags: i32, input: &str, repl: &str) -> String {
+/// 置き換えた結果。書き方の間違いなら、例外を発生させる
+fn replaced(vm: &mut Vm, result: Result<String, BadReplacement>, line: u32) -> Result<Value, VmOutcome> {
+    match result {
+        Ok(text) => Ok(Value::str(text)),
+        Err((class, message)) => vm.raise_exception(class, message, line).map_or(Ok(Value::Null), Err),
+    }
+}
+
+fn regex_replace_all(pat: &str, flags: i32, input: &str, repl: &str) -> Result<String, BadReplacement> {
     let chars: Vec<char> = input.chars().collect();
     let mut out = String::new();
     let (mut pos, mut copied) = (0, 0);
@@ -1450,24 +1510,24 @@ fn regex_replace_all(pat: &str, flags: i32, input: &str, repl: &str) -> String {
         let Some(groups) = regex_find_after(pat, flags, input, pos, copied) else { break };
         let (s, e) = groups[0].unwrap();
         out.extend(&chars[copied..s]);
-        out.push_str(&expand_replacement(pat, repl, &chars, &groups));
+        out.push_str(&expand_replacement(pat, repl, &chars, &groups)?);
         copied = e;
         pos = if e == s { e + 1 } else { e };
     }
     out.extend(&chars[copied..]);
-    out
+    Ok(out)
 }
 
-fn regex_replace_first(pat: &str, flags: i32, input: &str, repl: &str) -> String {
+fn regex_replace_first(pat: &str, flags: i32, input: &str, repl: &str) -> Result<String, BadReplacement> {
     let chars: Vec<char> = input.chars().collect();
     if let Some(groups) = regex_find_from(pat, flags, input, 0) {
         let (s, e) = groups[0].unwrap();
         let mut out: String = chars[..s].iter().collect();
-        out.push_str(&expand_replacement(pat, repl, &chars, &groups));
+        out.push_str(&expand_replacement(pat, repl, &chars, &groups)?);
         out.extend(chars[e..].iter());
-        out
+        Ok(out)
     } else {
-        input.to_string()
+        Ok(input.to_string())
     }
 }
 

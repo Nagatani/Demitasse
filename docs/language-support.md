@@ -73,8 +73,8 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - **`main` からの `main(args)` の呼び出し**: クラス名を付けて、`Main.main(args)` と書けば使えます
 - **`Writer`・`OutputStream` などを継承したクラスの自作**
 - **日本語の古い文字コード**: `Shift_JIS`, `MS932`, `EUC-JP`, `ISO-2022-JP` など。指定すると `UnsupportedEncodingException` などの例外になります（使えるのは `UTF-8`, `US-ASCII`, `ISO-8859-1`, `UTF-16`, `UTF-16BE`, `UTF-16LE`）
-- **`Object`・`CharSequence` 型の変数に入れた `StringBuilder` の扱い**: `instanceof StringBuilder`、`(StringBuilder) obj`、`CharSequence cs = new StringBuilder()`
-- **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `Runtime`, `Character.getName` など。`Runnable` などの標準の関数型インターフェースの変数に対する `getClass` と、`instanceof Runnable` のような検査
+- **`CharSequence` 型の変数への `StringBuilder` の代入**: `CharSequence cs = new StringBuilder()`
+- **使う機会の少ない標準ライブラリ**: `Spliterator` / `StreamSupport`, `Runtime`, `Character.getName` など。`Runnable` などの標準の関数型インターフェースの変数に対する `getClass` と、`instanceof IntStream`
 
 ---
 
@@ -94,10 +94,11 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `Integer` などを入れた変数やフィールドに、`if` やループの中で代入し直したあとの `==` | 同じオブジェクトかもしれないときは、値で比べます。`if (t == null) t = new T(v); v == t.v` や、`x = a` のあとのループの中の `a = 1000` では、JDK で `false` になるときも `true` になることがあります。`x = a; a = 1000; x == a` のように順に実行されるときは、JDK と同じ `false` です |
 | ラムダ式の引数や、`Supplier` などの戻り値の `Integer` を `==` で比べたとき | 値で比べます。`BiPredicate<Integer, Integer> p = (x, y) -> x == y; p.test(1000, 1000)` は、JDK では `false` ですが `true` になります |
 | `Short`・`Byte` と、`Integer` を入れた `Object`・`Number` を `==` で比べたとき | 値で比べます。`Short a = 1; Object b = 1; a == b` は、JDK では `false` ですが `true` になります |
+| `Function` の値への `instanceof UnaryOperator` | 同じ形の関数型インターフェースは区別しないので、`true` になります |
 | `enum` の初期化 | 初めて使うときではなく、プログラムの最初に行います。`enum` のコンストラクタや `static { … }` の中で表示すると、JDK より早く表示されます |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
-| `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示します |
-| `Short`・`Byte` の `getClass()` と `%x`・`%o` | リストの要素や `Object` 型の変数に入れた値では、`Integer` として扱います（`String.format("%x", b)` のように、`byte`・`short` の変数を直接渡したときは JDK と同じです） |
+| `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示し、`StringBuilder` の値への `instanceof StringBuffer` も `true` になります |
+| `Short`・`Byte` の `getClass()` と `%x`・`%o` | リストの要素や `Object` 型の変数に入れた値では、`Integer` として扱います。`(Integer) obj` や `instanceof Integer` も、`Byte`・`Short` の値で成功します（`String.format("%x", b)` のように、`byte`・`short` の変数を直接渡したときは JDK と同じです） |
 | 標準ライブラリの内部のクラスの `getClass()` | `Map.of(1, 2)` の `Map1` や `Collections.emptyList()` の `EmptyList` などは JDK と同じ名前です。イテレーター、`Map.entry`・`Map` の要素、`headMap` や `reversed` の結果、`Collections.synchronizedList` などは、`Iterator`・`Entry`・`TreeMap`・`ArrayList` のように、元の型の名前になります |
 | `NullPointerException` の `getMessage()` | `Cannot invoke "String.length()" because "<local1>" is null` のように、JDK と同じ文になります。ただし、`finally` の中の変数の番号や、使う機会の少ないクラスのメソッドでは、番号が違ったり、`because` より後ろがなかったりすることがあります |
 | `printStackTrace()` | 例外の名前とメッセージだけを表示します |
@@ -127,12 +128,18 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - 夏時間に対応しています。夏時間などの決まりが今と違う古い年（ニューヨークは2006年以前など）では、`UnsupportedOperationException` になります
 - `ZoneId.systemDefault()` は、いつも `Asia/Tokyo` です。`LocalDate.now()`・`LocalDateTime.now()` は UTC の日時を返すので、日本時間が必要なら `ZonedDateTime.now().toLocalDateTime()` を使ってください
 
+### `javac` では通るが、Demitasse ではエラーになるもの
+
+- `if (1 > 2)` や、`final boolean DEBUG = false;` の `if (DEBUG)` の中で、まだ代入していない変数を使うこと（`if (false)` の中では使えます）
+
 ### `javac` ではエラーになるが、Demitasse では通るもの
 
 - 同じ型パラメータに、合わない型の値を渡すこと（`<T> void f(T a, List<T> b)` に、`String` と `List<Integer>` の変数を渡すなど）
 - `java`・`javax` で始まらない、存在しないパッケージの `import`（`import jave.util.List;`）。一緒に渡すほかのファイルのパッケージと、区別できないためです
 - `StringBuilder` 型の変数への `StringBuffer` の代入
+- `DoubleStream` か `Stream<Double>` かが分からないところの、`map(d -> (int) d)`。`Double` は、JDK では `int` にキャストできません（`list.stream()` や、`Function<Double, Integer>` の変数では、JDK と同じくエラーになります）
 - 必ず例外を投げて終わる初期化ブロック（`{ throw new IllegalStateException(); }`）
+- `f(int)` と `f(Object)` があるときの、`f(true ? Collections.max(list) : 0)` のような、標準ライブラリの結果と `int` を並べた `?:`（JDK では、どちらを呼ぶか決められないのでエラーになります）
 - 引数の型が決まらない `println` の呼び出しのうち、`switch` 式の中や、`"abc".transform(s -> s + "d")` の結果を直接渡したもの。`println(list.stream().collect(Collectors.toCollection(TreeSet::new)))` や、`println(apply(3, x -> x + 1))`（`<T, R> R apply(T t, Function<T, R> f)`）は、JDK と同じくエラーになります
 
 ### 入力待ち

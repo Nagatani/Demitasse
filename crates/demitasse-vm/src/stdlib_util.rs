@@ -83,6 +83,12 @@ fn tree_range(
         _ if args.len() >= 5 => (args.get(1), flag(2, true), args.get(3), flag(4, false)),
         _ => (args.get(1), true, args.get(2), false),
     };
+    if let (Some(from), Some(to)) = (from, to) {
+        if vm.compare_with(comparator, from, to, line)?.is_gt() {
+            let message = "fromKey > toKey".to_string();
+            return vm.raise_exception("IllegalArgumentException", message, line).map_or(Ok(0..0), Err);
+        }
+    }
     let start = match from {
         None => 0,
         Some(v) => {
@@ -538,12 +544,17 @@ pub(crate) fn dispatch_util(
         }
         "Collections::swap" => {
             if let Some(Value::List(rc)) = args.first() {
-                let i = args.get(1).and_then(|v| v.as_int()).unwrap_or(0) as usize;
-                let j = args.get(2).and_then(|v| v.as_int()).unwrap_or(0) as usize;
-                let mut v = rc.borrow_mut();
-                if i < v.len() && j < v.len() {
-                    v.swap(i, j);
+                let (i, j) = (args.get(1)?.as_int()?, args.get(2)?.as_int()?);
+                let len = rc.borrow().len();
+                let is_outside = |i: &i32| usize::try_from(*i).map_or(true, |i| i >= len);
+                if let Some(index) = [i, j].into_iter().find(is_outside) {
+                    let message = format!("Index {index} out of bounds for length {len}");
+                    return Some(vm.raise_exception("IndexOutOfBoundsException", message, line).map_or(Ok(Value::Null), Err));
                 }
+                if let Err(outcome) = vm.check_list_element_edit(rc, line) {
+                    return Some(outcome.map_or(Ok(Value::Null), Err));
+                }
+                rc.borrow_mut().swap(i as usize, j as usize);
             }
             Some(Ok(Value::Null))
         }
@@ -657,11 +668,7 @@ pub(crate) fn dispatch_util(
         "Collections::binarySearch" => {
             let items = extract_collection(args.first());
             let key = args.get(1).unwrap_or(&Value::Null);
-            let idx = match items.binary_search_by(|x| compare_sortable_values(x, key)) {
-                Ok(i) => i as i32,
-                Err(ins) => -(ins as i32) - 1,
-            };
-            Some(Ok(Value::Int(idx)))
+            Some(Ok(Value::Int(binary_search(&items, key))))
         }
         "Collections::singletonMap" => {
             let entry = (args.first().cloned().unwrap_or(Value::Null), args.get(1).cloned().unwrap_or(Value::Null));
@@ -726,7 +733,11 @@ pub(crate) fn dispatch_util(
 
         // ===== java.util.Arrays extras =====
         "Arrays::copyOf" => {
-            let new_len = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+            let new_len = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            if new_len < 0 {
+                return Some(vm.raise_exception("NegativeArraySizeException", new_len.to_string(), line).map_or(Ok(Value::Null), Err));
+            }
+            let new_len = new_len as usize;
             if let Some(Value::Array(rc)) = args.first() {
                 let src = rc.borrow();
                 let mut out = Vec::with_capacity(new_len);
@@ -742,10 +753,35 @@ pub(crate) fn dispatch_util(
             }
             Some(Ok(Value::new_array(Vec::new())))
         }
-        "Arrays::copyOfRange" => {
-            let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
-            let to = args.get(2).and_then(|v| v.as_int()).unwrap_or(0).max(0) as usize;
+        // `Arrays::streamRange` は、`Arrays.stream(array, from, to)` に渡す部分
+        "Arrays::copyOfRange" | "Arrays::streamRange" => {
+            let from = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+            let to = args.get(2).and_then(|v| v.as_int()).unwrap_or(0);
             if let Some(Value::Array(rc)) = args.first() {
+                let len = rc.borrow().len() as i32;
+                let kind = if vm.class_name_of(&args[0]).contains('L') { "object array" } else { "int" };
+                let failure = match name {
+                    "Arrays::streamRange" if from > to => {
+                        Some(("ArrayIndexOutOfBoundsException", format!("origin({from}) > fence({to})")))
+                    }
+                    "Arrays::streamRange" if from < 0 || to > len => {
+                        let index = if from < 0 { from } else { to };
+                        Some(("ArrayIndexOutOfBoundsException", format!("Array index out of range: {index}")))
+                    }
+                    _ if from > to => Some(("IllegalArgumentException", format!("{from} > {to}"))),
+                    _ if from < 0 => Some((
+                        "ArrayIndexOutOfBoundsException",
+                        format!("arraycopy: source index {from} out of bounds for {kind}[{len}]"),
+                    )),
+                    _ if from > len => {
+                        Some(("ArrayIndexOutOfBoundsException", format!("arraycopy: length {} is negative", len - from)))
+                    }
+                    _ => None,
+                };
+                if let Some((class, message)) = failure {
+                    return Some(vm.raise_exception(class, message, line).map_or(Ok(Value::Null), Err));
+                }
+                let (from, to) = (from as usize, to as usize);
                 let src = rc.borrow();
                 let new_len = to.saturating_sub(from);
                 let fill = empty_element(rc);
@@ -937,12 +973,7 @@ pub(crate) fn dispatch_util(
         "Arrays::binarySearch" => {
             let key = args.get(1).unwrap_or(&Value::Null);
             if let Some(Value::Array(rc)) = args.first() {
-                let arr = rc.borrow();
-                let idx = match arr.binary_search_by(|x| compare_sortable_values(x, key)) {
-                    Ok(i) => i as i32,
-                    Err(ins) => -(ins as i32) - 1,
-                };
-                return Some(Ok(Value::Int(idx)));
+                return Some(Ok(Value::Int(binary_search(&rc.borrow(), key))));
             }
             Some(Ok(Value::Int(-1)))
         }
@@ -989,6 +1020,7 @@ pub(crate) fn dispatch_util(
                         index: 0,
                         can_remove: false,
                         source_set: None,
+                        queue: None,
                         expected_mod_count: 0,
                     }),
                 )))));
@@ -1472,6 +1504,7 @@ pub(crate) fn dispatch_util(
                     index: 0,
                     can_remove: false,
                     source_set: None,
+                    queue: None,
                     expected_mod_count: 0,
                 };
                 return Some(Ok(Value::Native(NativeValue::Iterator(Rc::new(RefCell::new(state))))));
@@ -1531,7 +1564,7 @@ pub(crate) fn dispatch_util(
                     Value::List(rc) => items.extend(rc.borrow().iter().cloned()),
                     Value::Set(rc) => items.extend(rc.borrow().to_vec()),
                     Value::Native(NativeValue::PriorityQueue(rc)) => {
-                        items.extend(rc.borrow().items.iter().cloned());
+                        items.extend(rc.borrow().items.borrow().iter().cloned());
                         comparator = rc.borrow().comparator.clone();
                     }
                     _ => {}
@@ -1542,7 +1575,7 @@ pub(crate) fn dispatch_util(
                 try_vm!(heap_sift_down(vm, &mut items, comp.as_ref(), i, line));
             }
             Some(Ok(Value::Native(NativeValue::PriorityQueue(Rc::new(RefCell::new(
-                crate::value::PriorityQueueState { items, comparator },
+                crate::value::PriorityQueueState { items: Rc::new(crate::value::Fields::new(items)), comparator },
             ))))))
         }
         "PriorityQueue::add" | "PriorityQueue::offer" => {
@@ -1565,16 +1598,16 @@ pub(crate) fn dispatch_util(
         }
         "PriorityQueue::poll" => {
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
-                if rc.borrow().items.is_empty() {
+                if rc.borrow().items.borrow().is_empty() {
                     return Some(Ok(Value::Null));
                 }
-                return Some(heap_remove(vm, rc, 0, line));
+                return Some(heap_remove(vm, rc, 0, line).map(|(removed, _)| removed));
             }
             Some(Ok(Value::Null))
         }
         "PriorityQueue::peek" => {
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
-                return Some(Ok(rc.borrow().items.first().cloned().unwrap_or(Value::Null)));
+                return Some(Ok(rc.borrow().items.borrow().first().cloned().unwrap_or(Value::Null)));
             }
             Some(Ok(Value::Null))
         }
@@ -1582,8 +1615,9 @@ pub(crate) fn dispatch_util(
             let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() else {
                 return Some(Ok(Value::Null));
             };
-            if let Some(v) = rc.borrow().items.first() {
-                return Some(Ok(v.clone()));
+            let first = rc.borrow().items.borrow().first().cloned();
+            if let Some(v) = first {
+                return Some(Ok(v));
             }
             let outcome = vm.raise_exception_jdk(
                 "NoSuchElementException",
@@ -1596,7 +1630,7 @@ pub(crate) fn dispatch_util(
         "PriorityQueue::remove" => {
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
                 if args.len() == 1 {
-                    if rc.borrow().items.is_empty() {
+                    if rc.borrow().items.borrow().is_empty() {
                         if let Some(o) = vm.raise_exception_jdk(
                             "NoSuchElementException",
                             None,
@@ -1607,10 +1641,10 @@ pub(crate) fn dispatch_util(
                         }
                         return Some(Ok(Value::Null));
                     }
-                    return Some(heap_remove(vm, rc, 0, line));
+                    return Some(heap_remove(vm, rc, 0, line).map(|(removed, _)| removed));
                 } else {
                     let target = args.get(1).unwrap_or(&Value::Null);
-                    let items = rc.borrow().items.clone();
+                    let items = rc.borrow().items.borrow().clone();
                     let pos = try_vm!(vm.position_of(&items, target, line));
                     if let Some(pos) = pos {
                         try_vm!(heap_remove(vm, rc, pos, line));
@@ -1623,21 +1657,23 @@ pub(crate) fn dispatch_util(
         }
         "PriorityQueue::size" => {
             let len = match args.first() {
-                Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.len() as i32,
+                Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.borrow().len() as i32,
                 _ => 0,
             };
             Some(Ok(Value::Int(len)))
         }
         "PriorityQueue::isEmpty" => {
             let empty = match args.first() {
-                Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.is_empty(),
+                Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.borrow().is_empty(),
                 _ => true,
             };
             Some(Ok(Value::Bool(empty)))
         }
         "PriorityQueue::clear" => {
             if let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() {
-                rc.borrow_mut().items.clear();
+                let items = rc.borrow().items.clone();
+                items.borrow_mut().clear();
+                vm.note_structural_change(&items);
             }
             Some(Ok(Value::Null))
         }
@@ -1645,12 +1681,39 @@ pub(crate) fn dispatch_util(
             let target = args.get(1).unwrap_or(&Value::Null);
             let found = match args.first() {
                 Some(Value::Native(NativeValue::PriorityQueue(rc))) => {
-                    let items = rc.borrow().items.clone();
+                    let items = rc.borrow().items.borrow().clone();
                     try_vm!(vm.position_of(&items, target, line)).is_some()
                 }
                 _ => false,
             };
             Some(Ok(Value::Bool(found)))
+        }
+        "PriorityQueue::removeIf" | "PriorityQueue::removeAll" | "PriorityQueue::retainAll" => {
+            let Some(Value::Native(NativeValue::PriorityQueue(rc))) = args.first() else { return None };
+            let items = vm.remember_items(rc.borrow().items.borrow().clone());
+            let before = items.len();
+            let kept = if let ("PriorityQueue::removeIf", Some(Value::Closure(pred))) = (name, args.get(1)) {
+                let mut kept = Vec::new();
+                for item in items {
+                    if !matches!(try_vm!(vm.call_closure_sync(pred, vec![item.clone()], line)), Value::Bool(true)) {
+                        kept.push(item);
+                    }
+                }
+                kept
+            } else {
+                let other = extract_collection(args.get(1));
+                try_vm!(vm.filter_contained(items, &other, name == "PriorityQueue::retainAll", line))
+            };
+            let is_changed = kept.len() != before;
+            if is_changed {
+                let mut kept = kept;
+                let comp = rc.borrow().comparator.clone().map(Value::Closure);
+                for i in (0..kept.len() / 2).rev() {
+                    try_vm!(heap_sift_down(vm, &mut kept, comp.as_ref(), i, line));
+                }
+                replace_heap(vm, rc, kept);
+            }
+            Some(Ok(Value::Bool(is_changed)))
         }
         "Map::copyOf" => {
             if let Some(Value::Map(rc)) = args.first() {
@@ -2028,6 +2091,7 @@ pub(crate) fn dispatch_util(
                         index: 0,
                         can_remove: false,
                         source_set: None,
+                        queue: None,
                         expected_mod_count: vm.current_list_mod_count(rc),
                     }),
                 )))));
@@ -2043,6 +2107,7 @@ pub(crate) fn dispatch_util(
                         index: 0,
                         can_remove: false,
                         source_set: Some(rc.clone()),
+                        queue: None,
                         expected_mod_count: rc.borrow().current_mod_count(),
                     }),
                 )))));
@@ -2058,6 +2123,7 @@ pub(crate) fn dispatch_util(
                         index: start.min(rc.borrow().len()),
                         can_remove: false,
                         source_set: None,
+                        queue: None,
                         expected_mod_count: vm.current_list_mod_count(rc),
                     }),
                 )))));
@@ -2086,7 +2152,9 @@ pub(crate) fn dispatch_util(
                 let st = it.borrow();
                 let len = st.backing.borrow().len();
                 // 要素が減って行き過ぎたときも `true` にし、next() で例外にする（`ArrayList` と同じ）
-                return Some(Ok(Value::Bool(st.index != len)));
+                let has_forgotten = st.queue.as_ref().is_some_and(|q| !q.forgotten.is_empty());
+                let has_next = if st.queue.is_some() { st.index < len } else { st.index != len };
+                return Some(Ok(Value::Bool(has_next || has_forgotten)));
             }
             Some(Ok(Value::Bool(false)))
         }
@@ -2177,6 +2245,15 @@ pub(crate) fn dispatch_util(
                 try_vm!(vm.check_iterator(it, line));
                 let mut st = it.borrow_mut();
                 let item = st.backing.borrow().get(st.index).cloned();
+                if let Some(cursor) = &mut st.queue {
+                    cursor.taken = None;
+                    if item.is_none() && !cursor.forgotten.is_empty() {
+                        let forgotten = cursor.forgotten.remove(0);
+                        cursor.taken = Some(forgotten.clone());
+                        st.can_remove = true;
+                        return Some(Ok(forgotten));
+                    }
+                }
                 if let Some(v) = item {
                     st.index += 1;
                     st.can_remove = true;
@@ -2209,6 +2286,31 @@ pub(crate) fn dispatch_util(
                 }
                 drop(st);
                 try_vm!(vm.check_iterator(it, line));
+                let cursor = it.borrow().queue.clone();
+                if let Some(cursor) = cursor {
+                    let index = it.borrow().index;
+                    let at = match &cursor.taken {
+                        Some(taken) => {
+                            let items = cursor.queue.borrow().items.borrow().clone();
+                            try_vm!(vm.position_of(&items, taken, line))
+                        }
+                        None => index.checked_sub(1),
+                    };
+                    let Some(at) = at else { return Some(Ok(Value::Null)) };
+                    let (_, moved) = try_vm!(heap_remove(vm, &cursor.queue, at, line));
+                    let mut st = it.borrow_mut();
+                    st.can_remove = false;
+                    match moved {
+                        _ if cursor.taken.is_some() => {}
+                        Some(moved) => {
+                            if let Some(cursor) = &mut st.queue {
+                                cursor.forgotten.push(moved);
+                            }
+                        }
+                        None => st.index -= 1,
+                    }
+                    return Some(Ok(Value::Null));
+                }
                 let mut st = it.borrow_mut();
                 if st.index > 0 {
                     st.index -= 1;
@@ -2226,6 +2328,17 @@ pub(crate) fn dispatch_util(
                 }
             }
             Some(Ok(Value::Null))
+        }
+        "List::removeLastOccurrence" => {
+            let Some(Value::List(rc)) = args.first() else { return None };
+            let mut items = rc.borrow().clone();
+            items.reverse();
+            let found = try_vm!(vm.position_of(&items, args.get(1)?, line));
+            if let Some(i) = found {
+                rc.borrow_mut().remove(items.len() - 1 - i);
+                vm.note_structural_change(rc);
+            }
+            Some(Ok(Value::Bool(found.is_some())))
         }
         "List::removeAll" => {
             let mut changed = false;
@@ -2592,11 +2705,26 @@ fn random_method(
     })
 }
 
+/// JDK と同じ順に調べる。並んでいない配列や、同じ値が並ぶ配列でも、同じ結果になる
+fn binary_search(items: &[Value], key: &Value) -> i32 {
+    let (mut low, mut high) = (0, items.len());
+    while low < high {
+        // JDK の `high` は、範囲に含まれる最後の位置
+        let mid = (low + high - 1) / 2;
+        match compare_sortable_values(&items[mid], key) {
+            std::cmp::Ordering::Less => low = mid + 1,
+            std::cmp::Ordering::Greater => high = mid,
+            std::cmp::Ordering::Equal => return mid as i32,
+        }
+    }
+    -(low as i32) - 1
+}
+
 fn extract_collection(v: Option<&Value>) -> Vec<Value> {
     match v {
         Some(Value::List(rc)) | Some(Value::Array(rc)) => rc.borrow().clone(),
         Some(Value::Set(rc)) => rc.borrow().to_vec(),
-        Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.clone(),
+        Some(Value::Native(NativeValue::PriorityQueue(rc))) => rc.borrow().items.borrow().clone(),
         _ => Vec::new(),
     }
 }
@@ -2652,7 +2780,7 @@ type Queue = RefCell<crate::value::PriorityQueueState>;
 
 // PriorityQueue の二分ヒープ。表示や反復の順序も一致するように、JDK と同じ手順で並べ替える
 
-fn heap_sift_up(vm: &mut Vm, items: &mut [Value], comp: Option<&Value>, mut k: usize, line: u32) -> Result<(), VmOutcome> {
+fn heap_sift_up(vm: &mut Vm, items: &mut [Value], comp: Option<&Value>, mut k: usize, line: u32) -> Result<usize, VmOutcome> {
     while k > 0 {
         let parent = (k - 1) / 2;
         if vm.compare_with(comp, &items[k], &items[parent], line)?.is_ge() {
@@ -2661,7 +2789,7 @@ fn heap_sift_up(vm: &mut Vm, items: &mut [Value], comp: Option<&Value>, mut k: u
         items.swap(k, parent);
         k = parent;
     }
-    Ok(())
+    Ok(k)
 }
 
 /// 最後に落ち着いた位置を返す
@@ -2682,23 +2810,34 @@ fn heap_sift_down(vm: &mut Vm, items: &mut [Value], comp: Option<&Value>, mut k:
 
 fn heap_add(vm: &mut Vm, queue: &Queue, value: Value, line: u32) -> Result<(), VmOutcome> {
     let comp = queue.borrow().comparator.clone().map(Value::Closure);
-    let mut items = queue.borrow().items.clone();
+    let mut items = queue.borrow().items.borrow().clone();
     items.push(value);
     let last = items.len() - 1;
     heap_sift_up(vm, &mut items, comp.as_ref(), last, line)?;
-    queue.borrow_mut().items = items;
+    replace_heap(vm, queue, items);
     Ok(())
 }
 
-fn heap_remove(vm: &mut Vm, queue: &Queue, i: usize, line: u32) -> Result<Value, VmOutcome> {
+fn replace_heap(vm: &mut Vm, queue: &Queue, items: Vec<Value>) {
+    let shared = queue.borrow().items.clone();
+    *shared.borrow_mut() = items;
+    vm.note_structural_change(&shared);
+}
+
+/// 取り除いた要素と、並べ直すときに `i` より前へ動いた要素
+fn heap_remove(vm: &mut Vm, queue: &Queue, i: usize, line: u32) -> Result<(Value, Option<Value>), VmOutcome> {
     let comp = queue.borrow().comparator.clone().map(Value::Closure);
-    let mut items = queue.borrow().items.clone();
+    let mut items = queue.borrow().items.borrow().clone();
     let removed = items.swap_remove(i);
+    let mut moved = None;
     if i < items.len() && heap_sift_down(vm, &mut items, comp.as_ref(), i, line)? == i {
-        heap_sift_up(vm, &mut items, comp.as_ref(), i, line)?;
+        let last = items[i].clone();
+        if heap_sift_up(vm, &mut items, comp.as_ref(), i, line)? != i {
+            moved = Some(last);
+        }
     }
-    queue.borrow_mut().items = items;
-    Ok(removed)
+    replace_heap(vm, queue, items);
+    Ok((removed, moved))
 }
 
 fn deep_hash(vm: &mut Vm, value: &Value, line: u32) -> Result<i32, VmOutcome> {

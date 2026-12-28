@@ -40,7 +40,7 @@ fn open_value(program: &BytecodeProgram, value: &Value) -> Option<(String, Frame
     let items: Vec<Value> = match value {
         Value::List(rc) => rc.borrow().clone(),
         Value::Set(rc) => rc.borrow().to_vec(),
-        Value::Native(NativeValue::PriorityQueue(queue)) => queue.borrow().items.clone(),
+        Value::Native(NativeValue::PriorityQueue(queue)) => queue.borrow().items.borrow().clone(),
         Value::Map(rc) => {
             (open, frame.close, frame.is_pairs) = ("{".to_string(), "}", true);
             pairs(rc.borrow().entries())

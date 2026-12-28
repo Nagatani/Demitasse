@@ -34,7 +34,9 @@ impl Analyzer {
             }
             ("Arrays", "stream", [_, _, _]) => {
                 let part = static_call(class, "copyOfRange", args.to_vec(), span);
-                Some(self.analyze_expr(&static_call(class, name, vec![part], span)))
+                let mut stream = self.analyze_expr(&static_call(class, name, vec![part], span));
+                mark_stream_range(&mut stream);
+                Some(stream)
             }
             ("Arrays", "sort", [array, from, to, order @ ..]) if order.len() <= 1 => {
                 let array = self.analyze_expr(array);
@@ -441,4 +443,13 @@ pub(super) fn character_type(name: &str) -> Option<i32> {
         "INITIAL_QUOTE_PUNCTUATION", "FINAL_QUOTE_PUNCTUATION",
     ];
     NAMES.iter().position(|n| *n == name).map(|i| i as i32)
+}
+
+/// `Arrays.stream(array, from, to)` の範囲の検査は、`copyOfRange` と違う
+fn mark_stream_range(expr: &mut TypedExpr) {
+    match &mut expr.kind {
+        TypedExprKind::CallNative { name, .. } if name == "Arrays::copyOfRange" => *name = "Arrays::streamRange".to_string(),
+        TypedExprKind::CallNative { args, .. } | TypedExprKind::CallBuiltin { args, .. } => args.iter_mut().for_each(mark_stream_range),
+        _ => {}
+    }
 }

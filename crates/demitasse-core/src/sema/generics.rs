@@ -393,8 +393,15 @@ impl Analyzer {
     /// 仮想呼び出しの表で使う名前。オーバーライドの対応が取れるように、型引数を消す。
     /// `g(int)` と `g(Integer)` は、別のメソッドとして扱う
     pub(super) fn method_key(&self, name: &str, params: &[Type], func_id: u16) -> String {
+        let shade_name = |i: usize| self.param_shade(func_id, i).name(self.reference_params.contains(&(func_id, i)));
         let show = |(i, &p): (usize, &Type)| match self.erase(p) {
-            p if self.reference_params.contains(&(func_id, i)) => {
+            p if shade_name(i).is_some() || self.reference_params.contains(&(func_id, i)) => {
+                if let Some(name) = shade_name(i) {
+                    return name.to_string();
+                }
+                if let overloads::Shade::Boxes(_) = self.param_shade(func_id, i) {
+                    return format!("boxed {}", p.display_name());
+                }
                 ElemType::from_type(p).map_or_else(|| p.display_name(), ElemType::boxed_display_name)
             }
             p => p.display_name(),

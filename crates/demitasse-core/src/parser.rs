@@ -4757,18 +4757,20 @@ impl Parser {
                 let (fields, mut methods) = self.parse_anon_body()?;
                 require_overrides(is_diamond, &mut methods);
                 // フィールドや補助メソッドを持つものは、ラムダにはできない
-                if !fields.is_empty() || methods.len() != 1 {
-                    let name = match base {
-                        TypeAnn::Runnable => "Runnable",
-                        TypeAnn::Comparator => "Comparator",
-                        TypeAnn::Predicate => "Predicate",
-                        TypeAnn::Function => "Function",
-                        TypeAnn::BiFunction => "BiFunction",
-                        TypeAnn::UnaryOperator => "UnaryOperator",
-                        TypeAnn::BinaryOperator => "BinaryOperator",
-                        TypeAnn::Consumer => "Consumer",
-                        _ => "Supplier",
-                    };
+                let name = match base {
+                    TypeAnn::Runnable => "Runnable",
+                    TypeAnn::Comparator => "Comparator",
+                    TypeAnn::Predicate => "Predicate",
+                    TypeAnn::Function => "Function",
+                    TypeAnn::BiFunction => "BiFunction",
+                    TypeAnn::UnaryOperator => "UnaryOperator",
+                    TypeAnn::BinaryOperator => "BinaryOperator",
+                    TypeAnn::Consumer => "Consumer",
+                    _ => "Supplier",
+                };
+                // 名前の違うメソッドだけなら、抽象メソッドが残る
+                let implements = |m: &MethodDecl| crate::functional::method_of(name) == Some((m.name.as_str(), m.params.len()));
+                if !fields.is_empty() || methods.len() != 1 || !implements(&methods[0]) {
                     return Some(self.push_anon_class(name, Vec::new(), Vec::new(), fields, methods, start));
                 }
                 let end = self.prev_span();
@@ -5532,6 +5534,10 @@ impl Parser {
             TokenKind::Ident(_) => {
                 // Support `(Type) expr` and `(Type<...>) expr`
                 let mut k = 2usize;
+                // `(Map.Entry<String, Integer>) o`
+                while self.peek_kind_at(k) == &TokenKind::Dot && matches!(self.peek_kind_at(k + 1), TokenKind::Ident(_)) {
+                    k += 2;
+                }
                 if self.peek_kind_at(k) == &TokenKind::Lt {
                     let mut depth = 0usize;
                     while k < 32 {
@@ -5572,7 +5578,11 @@ impl Parser {
                         | TokenKind::StringLit(_)
                         | TokenKind::IntLit(_)
                         | TokenKind::DoubleLit(_)
+                        | TokenKind::LongLit(_)
+                        | TokenKind::FloatLit(_)
                         | TokenKind::CharLit(_)
+                        | TokenKind::Bang
+                        | TokenKind::Tilde
                         | TokenKind::KwTrue
                         | TokenKind::KwFalse
                 )
@@ -6639,6 +6649,10 @@ fn join_fallthrough(arms: &mut [SwitchExprArm]) {
 fn always_leaves(stmt: &Stmt) -> bool {
     match &stmt.kind {
         StmtKind::Yield(_) | StmtKind::Throw(_) => true,
+        StmtKind::TryCatch { try_body, catches, finally_body } => {
+            let leaves = |body: &[Stmt]| body.last().is_some_and(always_leaves);
+            finally_body.as_ref().is_some_and(|f| leaves(f)) || (leaves(try_body) && catches.iter().all(|c| leaves(&c.body)))
+        }
         StmtKind::Block(stmts) => stmts.last().is_some_and(always_leaves),
         StmtKind::If { then_branch, else_branch: Some(e), .. } => always_leaves(then_branch) && always_leaves(e),
         _ => false,

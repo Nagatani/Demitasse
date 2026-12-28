@@ -118,7 +118,7 @@ fn hashtable_order<'a>(entries: Vec<(&'a Value, &'a Value)>) -> Vec<(&'a Value, 
 
 /// `n` 個の要素をまとめて入れるときに、JDK が用意する表の大きさ
 pub fn capacity_for(n: usize) -> usize {
-    (n as f32 / 0.75 + 1.0) as usize
+    (n * 4).div_ceil(3)
 }
 
 #[inline]

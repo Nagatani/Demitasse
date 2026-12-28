@@ -429,6 +429,16 @@ void main() {
     title: "標準ライブラリ",
     features: [
       {
+        id: "sb-object",
+        status: "ok",
+        title: "Object に入れた StringBuilder",
+        code: String.raw`void main() {
+    Object o = new StringBuilder("a");
+    if (o instanceof StringBuilder sb) IO.println(sb.append("b"));
+}
+`,
+      },
+      {
         id: "string-f",
         status: "ok",
         title: "String",
@@ -1151,16 +1161,6 @@ void main() {
         title: "getStackTrace",
         code: String.raw`void main() {
     IO.println(new Exception().getStackTrace().length > 0);
-}
-`,
-      },
-      {
-        id: "ng-sb-object",
-        status: "ng",
-        title: "Object に入れた StringBuilder",
-        code: String.raw`void main() {
-    Object o = new StringBuilder("a");
-    if (o instanceof StringBuilder sb) IO.println(sb.append("b"));
 }
 `,
       },

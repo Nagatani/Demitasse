@@ -207,7 +207,7 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::hasNextInt" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let st = rc.borrow();
-                let ok = peek_token(&st).is_some_and(|t| t.parse::<i32>().is_ok());
+                let ok = peek_token(&st).is_some_and(|t| scanner_number(&t).parse::<i32>().is_ok());
                 return Some(Ok(Value::Bool(ok)));
             }
             Some(Ok(Value::Bool(false)))
@@ -215,12 +215,12 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::nextInt" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
-                let old_pos = st.pos;
                 if let Some(tok) = next_token(&mut st) {
-                    if let Ok(n) = tok.parse::<i32>() {
+                    if let Ok(n) = scanner_number(&tok).parse::<i32>() {
                         return Some(Ok(Value::Int(n)));
                     }
-                    st.pos = old_pos;
+                    // 手前の空白は、読み飛ばしたままになる
+                    st.pos -= tok.len();
                     drop(st);
                     // 整数だが範囲外なら、JDK のメッセージには入力が入る
                     let is_integer = tok.trim_start_matches(['+', '-']).bytes().all(|b| b.is_ascii_digit());
@@ -240,7 +240,7 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::hasNextLong" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let st = rc.borrow();
-                let ok = peek_token(&st).is_some_and(|t| t.parse::<i64>().is_ok());
+                let ok = peek_token(&st).is_some_and(|t| scanner_number(&t).parse::<i64>().is_ok());
                 return Some(Ok(Value::Bool(ok)));
             }
             Some(Ok(Value::Bool(false)))
@@ -248,12 +248,12 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::nextLong" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
-                let old_pos = st.pos;
                 if let Some(tok) = next_token(&mut st) {
-                    if let Ok(n) = tok.parse::<i64>() {
+                    if let Ok(n) = scanner_number(&tok).parse::<i64>() {
                         return Some(Ok(Value::Long(n)));
                     }
-                    st.pos = old_pos;
+                    // 手前の空白は、読み飛ばしたままになる
+                    st.pos -= tok.len();
                     drop(st);
                     if let Some(o) = vm.raise_exception_jdk("InputMismatchException", None, format!("long 整数として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
@@ -270,7 +270,7 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::hasNextFloat" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let st = rc.borrow();
-                let ok = peek_token(&st).is_some_and(|t| t.parse::<f32>().is_ok());
+                let ok = peek_token(&st).is_some_and(|t| scanner_number(&t).parse::<f32>().is_ok());
                 return Some(Ok(Value::Bool(ok)));
             }
             Some(Ok(Value::Bool(false)))
@@ -278,12 +278,12 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::nextFloat" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
-                let old_pos = st.pos;
                 if let Some(tok) = next_token(&mut st) {
-                    if let Ok(f) = tok.parse::<f32>() {
+                    if let Ok(f) = scanner_number(&tok).parse::<f32>() {
                         return Some(Ok(Value::Float(f)));
                     }
-                    st.pos = old_pos;
+                    // 手前の空白は、読み飛ばしたままになる
+                    st.pos -= tok.len();
                     drop(st);
                     if let Some(o) = vm.raise_exception_jdk("InputMismatchException", None, format!("float として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
@@ -300,7 +300,7 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::hasNextDouble" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let st = rc.borrow();
-                let ok = peek_token(&st).is_some_and(|t| t.parse::<f64>().is_ok());
+                let ok = peek_token(&st).is_some_and(|t| scanner_number(&t).parse::<f64>().is_ok());
                 return Some(Ok(Value::Bool(ok)));
             }
             Some(Ok(Value::Bool(false)))
@@ -308,12 +308,12 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::nextDouble" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
-                let old_pos = st.pos;
                 if let Some(tok) = next_token(&mut st) {
-                    if let Ok(d) = tok.parse::<f64>() {
+                    if let Ok(d) = scanner_number(&tok).parse::<f64>() {
                         return Some(Ok(Value::Double(d)));
                     }
-                    st.pos = old_pos;
+                    // 手前の空白は、読み飛ばしたままになる
+                    st.pos -= tok.len();
                     drop(st);
                     if let Some(o) = vm.raise_exception_jdk("InputMismatchException", None, format!("実数として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
@@ -339,7 +339,6 @@ pub(crate) fn dispatch_util_extra(
         "Scanner::nextBoolean" => {
             if let Some(Value::Native(NativeValue::Scanner(rc))) = args.first() {
                 let mut st = rc.borrow_mut();
-                let old_pos = st.pos;
                 if let Some(tok) = next_token(&mut st) {
                     if tok.eq_ignore_ascii_case("true") {
                         return Some(Ok(Value::Bool(true)));
@@ -347,7 +346,8 @@ pub(crate) fn dispatch_util_extra(
                     if tok.eq_ignore_ascii_case("false") {
                         return Some(Ok(Value::Bool(false)));
                     }
-                    st.pos = old_pos;
+                    // 手前の空白は、読み飛ばしたままになる
+                    st.pos -= tok.len();
                     drop(st);
                     if let Some(o) = vm.raise_exception_jdk("InputMismatchException", None, format!("真偽値として読み込めません: '{}'", tok), line) {
                         return Some(Err(o));
@@ -913,6 +913,23 @@ fn next_token(st: &mut ScannerState) -> Option<String> {
     let (token, end) = token_at(st);
     st.pos = end;
     token
+}
+
+/// `1,000` のような桁区切りと全角の数字も、数として読む
+fn scanner_number(token: &str) -> std::borrow::Cow<'_, str> {
+    let token = crate::vm::ascii_digits(token);
+    if !token.contains(',') {
+        return token;
+    }
+    let digits = token.trim_start_matches(['+', '-']);
+    let whole = &digits[..digits.find('.').unwrap_or(digits.len())];
+    let mut groups = whole.split(',');
+    let first = groups.next().unwrap_or_default();
+    let is_digits = |g: &str| g.bytes().all(|b| b.is_ascii_digit());
+    let is_grouped = (1..=3).contains(&first.len()) && !first.starts_with('0') && is_digits(first)
+        && groups.all(|g| g.len() == 3 && is_digits(g));
+    let has_extra = digits[whole.len()..].contains(',');
+    if is_grouped && !has_extra { token.replace(',', "").into() } else { token }
 }
 
 /// 次の値と、その終わりの位置

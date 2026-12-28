@@ -35,6 +35,28 @@ pub fn method_of(interface: &str) -> Option<(&'static str, usize)> {
     })
 }
 
+/// 関数型インターフェースの型の番号。`IntPredicate` と `Predicate` などは区別しない
+pub fn kind_of(ty: Type) -> Option<u8> {
+    Some(match ty {
+        Type::Runnable => 0,
+        Type::Supplier(_) => 1,
+        Type::Consumer(_) => 2,
+        Type::BiConsumer(..) => 3,
+        Type::Predicate(_) => 4,
+        Type::Function(..) => 5,
+        Type::BiFunction(..) => 6,
+        Type::Comparator(_) => 7,
+        _ => return None,
+    })
+}
+
+/// `kind_of` の番号の、インターフェースの名前
+pub fn kind_name(kind: u8) -> &'static str {
+    const NAMES: [&str; 8] =
+        ["Runnable", "Supplier", "Consumer", "BiConsumer", "Predicate", "Function", "BiFunction", "Comparator"];
+    NAMES.get(usize::from(kind)).copied().unwrap_or("Object")
+}
+
 /// 標準ライブラリの型の、型パラメータの数。分からない型は `None`
 pub fn type_param_count(name: &str) -> Option<usize> {
     Some(match name {
