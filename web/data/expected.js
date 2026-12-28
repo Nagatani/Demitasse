@@ -146,6 +146,11 @@ export const EXPECTED = {
     "output": "false\nnull\nfalse\n",
     "error": ""
   },
+  "sb-object": {
+    "status": "finished",
+    "output": "ab\n",
+    "error": ""
+  },
   "string-f": {
     "status": "finished",
     "output": "hell0, w0rldfalse\n4 -1 418\n",
@@ -420,11 +425,6 @@ export const EXPECTED = {
   "ng-stacktrace": {
     "status": "finished",
     "output": "true\n",
-    "error": ""
-  },
-  "ng-sb-object": {
-    "status": "finished",
-    "output": "ab\n",
     "error": ""
   },
   "ng-abstractlist": {

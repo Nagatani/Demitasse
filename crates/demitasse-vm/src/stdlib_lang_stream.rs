@@ -257,7 +257,7 @@ pub(crate) fn dispatch_lang_stream(
             let c = arg_char(args.first());
             Some(Ok(Value::Bool(c.is_alphabetic() || crate::value::decimal_digit(c).is_some())))
         },
-        "Character::isWhitespace" => Some(Ok(Value::Bool(arg_char(args.first()).is_whitespace()))),
+        "Character::isWhitespace" => Some(Ok(Value::Bool(crate::vm::is_java_space(arg_char(args.first()))))),
         "Character::isUpperCase" => Some(Ok(Value::Bool(arg_char(args.first()).is_uppercase()))),
         "Character::isLowerCase" => Some(Ok(Value::Bool(arg_char(args.first()).is_lowercase()))),
         "Character::toUpperCase" => {
@@ -649,6 +649,9 @@ pub(crate) fn dispatch_lang_stream(
         "String::concat" => {
             let a = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let b = args.get(1).map(|v| vm.format_value(v)).unwrap_or_default();
+            if b.is_empty() {
+                return args.first().cloned().map(Ok);
+            }
             Some(Ok(Value::str(format!("{}{}", a, b))))
         }
         "String::chars" => {
@@ -1000,7 +1003,7 @@ pub(crate) fn dispatch_lang_stream(
             }
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10) as u32;
-            match i64::from_str_radix(s.trim(), radix) {
+            match i64::from_str_radix(&crate::vm::ascii_digits(&s), radix) {
                 Ok(n) => Some(Ok(Value::Long(n))),
                 Err(_) => Some(match vm.raise_exception_jdk(
                     "NumberFormatException",

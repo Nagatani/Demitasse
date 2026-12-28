@@ -167,7 +167,7 @@ impl CondAssigns {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.seen.is_empty()
+        self.seen.is_empty() && self.when_true.is_some() && self.when_false.is_some()
     }
 }
 
@@ -252,6 +252,12 @@ impl Analyzer {
     ) {
         self.restore_initialized(after);
         let names = if outcome { &assigns.when_true } else { &assigns.when_false };
+        // `if (false)` の中のように、来ることがないところでは、どの変数も代入済みとみなす（JLS 16）
+        if names.is_none() {
+            for var in self.scopes.iter_mut().flat_map(|s| s.values_mut()).filter(|v| !v.is_final) {
+                var.initialized = true;
+            }
+        }
         for name in &assigns.seen {
             let found = self.scopes.iter_mut().enumerate().rev().find_map(|(i, s)| Some((i, s.get_mut(name)?)));
             let Some((i, var)) = found else { continue };
@@ -295,6 +301,8 @@ pub(super) fn const_int_with(expr: &TypedExpr, lookup: &dyn Fn(&TypedExpr) -> Op
         TypedExprKind::IntToByte(e) => Some(i32::from(value(e)? as i8)),
         TypedExprKind::IntToShort(e) => Some(i32::from(value(e)? as i16)),
         TypedExprKind::ConvertNum { expr: e, to: Type::Int, from: Type::Char } => value(e),
+        // `(int) 3L`・`(int) 2.9`
+        TypedExprKind::ConvertNum { expr: e, to: Type::Int, .. } | TypedExprKind::DoubleToInt(e) => literal_to_int(e),
         TypedExprKind::Unary { op: UnaryOp::Neg, operand } if expr.ty == Type::Int => Some(value(operand)?.wrapping_neg()),
         TypedExprKind::Unary { op: UnaryOp::BitNot, operand } if expr.ty == Type::Int => Some(!value(operand)?),
         TypedExprKind::Binary { op, left, right } if expr.ty == Type::Int => {
@@ -319,6 +327,22 @@ pub(super) fn const_int_with(expr: &TypedExpr, lookup: &dyn Fn(&TypedExpr) -> Op
             _ => None,
         },
         _ => lookup(expr),
+    }
+}
+
+/// `int` 以外の数のリテラルを `int` にキャストした値
+fn literal_to_int(expr: &TypedExpr) -> Option<i32> {
+    match &expr.kind {
+        TypedExprKind::LongLit(n) => Some(*n as i32),
+        TypedExprKind::FloatLit(n) => Some(*n as i32),
+        TypedExprKind::DoubleLit(n) => Some(*n as i32),
+        TypedExprKind::Unary { op: UnaryOp::Neg, operand } => match &operand.kind {
+            TypedExprKind::LongLit(n) => Some(n.wrapping_neg() as i32),
+            TypedExprKind::FloatLit(n) => Some(-*n as i32),
+            TypedExprKind::DoubleLit(n) => Some(-*n as i32),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -634,6 +658,17 @@ impl Analyzer {
         }
     }
 
+    /// `switch` 式の値を、全体の型に合わせる。`Integer` などになるところには `null` も書ける
+    pub(super) fn coerce_arm(&mut self, value: TypedExpr, ty: Type, span: Span) -> TypedExpr {
+        if value.ty == Type::Null && is_value_type(ty) {
+            if let Some(has_null) = self.null_arms.last_mut() {
+                *has_null = true;
+            }
+            return TypedExpr { ty, ..value };
+        }
+        self.coerce_for_assignment(value, ty, span, "switch 式の値")
+    }
+
     /// 使う側から型が決まらない switch 式の、値の型を覚えておく
     pub(super) fn note_arm_type(&mut self, value: &TypedExpr) {
         if let Some(Some(types)) = self.arm_types.last_mut() {
@@ -645,6 +680,12 @@ impl Analyzer {
     /// 値の型が最初の値の型に合わせられない switch 式の、全体の型（JLS 15.28.1）。合わせられれば None
     pub(super) fn common_arm_type(&self, arms: &[ArmType]) -> Option<Type> {
         let first = arms.first()?.ty;
+        let values: Vec<ArmType> = arms.iter().filter(|a| a.ty != Type::Null).copied().collect();
+        if values.len() < arms.len() && !values.is_empty() && values.iter().all(|a| is_value_type(a.ty)) {
+            // `null` があれば、ラッパー型の値になる
+            let common = self.common_arm_type(&values).unwrap_or(values[0].ty);
+            return Some(common).filter(|&ty| ty != first);
+        }
         if arms.iter().any(|a| matches!(a.ty, Type::Error | Type::Void)) {
             return None;
         }
@@ -727,7 +768,12 @@ impl Analyzer {
         self.static_owners(cid)
             .into_iter()
             .filter(|&c| c == cid || !self.classes[c as usize].is_interface)
-            .find_map(|c| self.classes[c as usize].static_methods.get(name).cloned())
+            .find_map(|c| {
+                let mut found = self.classes[c as usize].static_methods.get(name)?.clone();
+                // private メソッドは継承されない
+                found.retain(|m| c == cid || m.access != Access::Private);
+                Some(found).filter(|f| !f.is_empty())
+            })
     }
 
     pub(super) fn static_owners(&self, cid: u16) -> Vec<u16> {

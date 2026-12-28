@@ -160,6 +160,8 @@ pub enum Constant {
 pub enum TypeTag {
     String,
     Int,
+    Byte,
+    Short,
     Long,
     Float,
     Double,
@@ -180,6 +182,13 @@ pub enum TypeTag {
     Number,
     Comparable,
     CharSequence,
+    StringBuilder,
+    Stream,
+    /// 列挙型と record の、どれか
+    Enum,
+    Record,
+    /// 標準の関数型インターフェース（`functional::kind_of` の番号）
+    Functional(u8),
 }
 
 /// 配列の型。`int[][]` なら、`int` と 2
@@ -455,6 +464,8 @@ pub struct ClassMeta {
     pub super_exception: Option<String>,
     /// `ArrayList` などを継承したクラスなら、中身のコレクションを持つフィールドの番号
     pub collection_field: Option<u16>,
+    /// 実装している標準の関数型インターフェース（`functional::kind_of` の番号）と、そのメソッド
+    pub functional: Vec<(u8, String)>,
 }
 
 /// コンパイル済みプログラム全体
@@ -464,6 +475,8 @@ pub struct BytecodeProgram {
     pub functions: Vec<FunctionChunk>,
     pub classes: Vec<ClassMeta>,
     pub global_count: u16,
+    /// ラムダ式の関数の番号ごとの、関数型インターフェース（`functional::kind_of` の番号）
+    pub closure_kinds: std::collections::HashMap<u16, u8>,
     pub primitive_globals: Vec<(u16, ElemType)>,
     pub global_owner_class: Vec<Option<u16>>,
     pub init_function: Option<u16>,

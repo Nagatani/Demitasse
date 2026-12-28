@@ -59,7 +59,7 @@ fn holds_elements(ty: Type) -> bool {
 }
 
 /// `size` や `indexOf` のような `int` ではなく、入れておいた要素を返すメソッドか
-fn returns_element(method: &str) -> bool {
+pub(super) fn returns_element(method: &str) -> bool {
     let prefixes = ["get", "peek", "poll", "remove", "first", "last", "orElse", "compute", "floor", "ceiling", "higher", "lower"];
     let names = [
         "pop", "push", "element", "next", "previous", "max", "min", "merge",
@@ -386,6 +386,12 @@ impl Analyzer {
 
     /// 拡張 for 文の変数には、いつも要素が入っている
     pub(super) fn note_loop_item(&mut self, name: &str, ty: &TypeRef) {
+        if self.is_object_like_ref(ty) {
+            if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
+                v.written = Some(self.written_types.len() as u32);
+                self.written_types.push(ty.clone());
+            }
+        }
         if ty.dims > 0 || !(ty.base.is_boxed_primitive() || self.is_open_type(ty)) {
             return;
         }
@@ -1013,6 +1019,7 @@ impl Analyzer {
         if arg.ty == Type::Null {
             return arg;
         }
+        self.check_arg_shade(&arg, func_id, index, span, context);
         let is_boxed = !self.primitive_params.contains(&(func_id, index));
         // `int...` は両方に入っているので、要素が基本型かどうかも見る
         if is_boxed && self.reference_params.contains(&(func_id, index)) && self.rejects_primitive(&arg, param, span, context) {

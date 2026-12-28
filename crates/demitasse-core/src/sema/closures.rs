@@ -138,6 +138,7 @@ pub(super) struct BodyEnv {
     thrown_exceptions: Vec<Vec<String>>,
     returns_boxed: bool,
     return_width: u8,
+    return_ref: Option<TypeRef>,
 }
 
 pub(super) struct AnonFrame {
@@ -225,6 +226,7 @@ impl Analyzer {
         swap(&mut self.thrown_exceptions, &mut env.thrown_exceptions);
         swap(&mut self.returns_boxed, &mut env.returns_boxed);
         swap(&mut self.return_width, &mut env.return_width);
+        swap(&mut self.return_ref, &mut env.return_ref);
     }
 
     pub(super) fn register_anon_class(&mut self, cid: u16, decl: &ClassDecl, methods: Vec<ClassMethodInfo>) {
@@ -251,7 +253,7 @@ impl Analyzer {
                 spans.insert(0, span);
             }
             let types: Vec<Type> = typed.iter().map(|a| a.ty).collect();
-            let Some(ctor) = self.resolve_ctor_overload(&ctors, &types, &self.boxed_args(&typed, args)) else {
+            let Some(ctor) = self.resolve_ctor_overload(&ctors, &types, &self.arg_kinds(&typed, args)) else {
                 self.error(format!("引数に一致するコンストラクタ '{}' が見つかりません", base_name), span);
                 return error_typed_expr(line);
             };
@@ -377,6 +379,7 @@ impl Analyzer {
                 id: info.func_id,
                 params: info.params.clone(),
                 param_boxed: vec![false; info.params.len()],
+                param_shades: Vec::new(),
                 enclosing_class: Some(cls.name.clone()),
                 is_varargs: info.is_varargs,
                 return_type: info.return_type,
@@ -677,6 +680,18 @@ impl Analyzer {
             }
         }
         None
+    }
+
+    /// クラスが実装している標準の関数型インターフェースの番号と、実装メソッドのキー
+    pub(super) fn functional_types_of(&self, cid: u16) -> Vec<(u8, String)> {
+        let interfaces = self.ancestors(cid).into_iter().flat_map(|c| &self.classes[c as usize].builtin_interfaces);
+        let method = |iface: &String| {
+            let (name, arity) = functional::method_of(iface)?;
+            let kind = functional::kind_of(functional::resolve(iface, &[])?)?;
+            let m = self.classes[cid as usize].methods.get(name)?.iter().find(|m| m.params.len() == arity)?;
+            Some((kind, m.key.clone()))
+        };
+        interfaces.filter_map(method).collect()
     }
 
     /// クラスのインスタンスを、`target` の関数型インターフェースの値に変換する

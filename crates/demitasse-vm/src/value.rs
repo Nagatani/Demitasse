@@ -49,6 +49,12 @@ pub struct Fields {
     array_type: Cell<Option<ArrayType>>,
     /// `getClass()` で見える、リストのクラス
     list_class: Cell<ListClass>,
+    /// 変更できるかなど、リストの種類。普通のリストなら `None`
+    pub(crate) list_kind: Cell<Option<crate::vm::ListMutability>>,
+    /// 要素の数が変わった回数。たどっている途中の変更を見つけるために使う
+    pub(crate) mod_count: Cell<u32>,
+    /// `Set` をたどるために写したリストの、元の `Set`
+    pub(crate) backing_set: std::cell::OnceCell<Rc<RefCell<crate::hash_table::JavaHashSet>>>,
 }
 
 /// `ArrayList` として扱うが、JDK では別のクラスのリスト
@@ -103,7 +109,14 @@ thread_local! {
 
 impl Fields {
     pub fn new(values: Vec<Value>) -> Self {
-        Self { values: RefCell::new(values), array_type: Cell::new(None), list_class: Cell::default() }
+        Self {
+            values: RefCell::new(values),
+            array_type: Cell::new(None),
+            list_class: Cell::default(),
+            list_kind: Cell::new(None),
+            mod_count: Cell::new(0),
+            backing_set: std::cell::OnceCell::new(),
+        }
     }
 
     pub(crate) fn list_class(&self) -> ListClass {
@@ -370,13 +383,25 @@ pub struct IteratorState {
     pub can_remove: bool,
     /// Set を走査しているとき、remove() で要素を取り除く先
     pub source_set: Option<Rc<RefCell<crate::hash_table::JavaHashSet>>>,
+    /// PriorityQueue を走査しているとき
+    pub queue: Option<QueueCursor>,
     /// 作ったときの、たどっているコレクションの変更回数
     pub expected_mod_count: u64,
 }
 
+/// PriorityQueue をたどるときの状態。`remove()` で並べ直したときに、もうたどった場所へ動いた要素は、最後に取り出す
+#[derive(Debug, Clone)]
+pub struct QueueCursor {
+    pub queue: Rc<RefCell<PriorityQueueState>>,
+    pub forgotten: Vec<Value>,
+    /// 直前の `next()` が `forgotten` から取り出した要素
+    pub taken: Option<Value>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PriorityQueueState {
-    pub items: Vec<Value>,
+    /// `List` として扱うときにも、写さずに同じものを使う
+    pub items: Rc<Fields>,
     pub comparator: Option<Rc<ClosureValue>>,
 }
 
@@ -735,7 +760,7 @@ impl NativeValue {
             NativeValue::Iterator(_) => "Iterator".to_string(),
             NativeValue::PriorityQueue(rc) => {
                 let items = &rc.borrow().items;
-                let parts: Vec<String> = items.iter().map(|v| v.to_java_string()).collect();
+                let parts: Vec<String> = items.borrow().iter().map(|v| v.to_java_string()).collect();
                 format!("[{}]", parts.join(", "))
             }
             NativeValue::StringTokenizer(_) => "StringTokenizer".to_string(),

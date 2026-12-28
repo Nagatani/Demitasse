@@ -42,7 +42,9 @@ struct LoopContext {
     is_block: bool,
 }
 
+/// 中にいる `try`。途中で抜けるときは、有効な catch を外して `finally` を実行する
 struct FinallyContext {
+    /// `finally` の中身。なければ空
     stmts: Vec<TypedStmt>,
     loop_depth_at_entry: usize,
     active_handlers: u8,
@@ -147,6 +149,7 @@ impl Compiler {
             functions,
             classes: program.classes.clone(),
             global_count: program.global_count,
+            closure_kinds: program.closure_kinds.clone(),
             primitive_globals: program.primitive_globals.clone(),
             global_owner_class: program.global_owner_class.clone(),
             init_function: program.init_function,
@@ -376,6 +379,7 @@ impl Compiler {
                 unboxes_item,
                 iterable,
                 is_list,
+                is_queue,
                 iter_slot,
                 idx_slot,
                 mod_slot,
@@ -401,7 +405,8 @@ impl Compiler {
                 self.emit(OpCode::LoadLocal(*iter_slot), line);
                 if *is_list {
                     self.emit(OpCode::CallBuiltin(BuiltinId::ListSize, 1), line);
-                    self.emit(OpCode::Ne, line);
+                    // `PriorityQueue` は、要素が減って行き過ぎたら終わる
+                    self.emit(if *is_queue { OpCode::LtInt } else { OpCode::Ne }, line);
                 } else {
                     self.emit(OpCode::ArrayLen, line);
                     self.note_copied_array(first_local);
@@ -546,13 +551,11 @@ impl Compiler {
                     enter_jumps[i] = self.emit_jump(OpCode::EnterTry(type_idx, 0), line);
                 }
 
-                if let Some(fb) = finally_body {
-                    self.finally_stack.push(FinallyContext {
-                        stmts: fb.clone(),
-                        loop_depth_at_entry: self.loops.len(),
-                        active_handlers: catches.len() as u8 + 1,
-                    });
-                }
+                self.finally_stack.push(FinallyContext {
+                    stmts: finally_body.clone().unwrap_or_default(),
+                    loop_depth_at_entry: self.loops.len(),
+                    active_handlers: catches.len() as u8 + u8::from(finally_body.is_some()),
+                });
 
                 self.compile_stmts_in_scope(try_body);
 
@@ -566,10 +569,8 @@ impl Compiler {
                     end_jumps.push(self.emit_jump(OpCode::Jump(0), line));
                 }
 
-                if finally_body.is_some() {
-                    if let Some(top) = self.finally_stack.last_mut() {
-                        top.active_handlers = 1;
-                    }
+                if let Some(top) = self.finally_stack.last_mut() {
+                    top.active_handlers = u8::from(finally_body.is_some());
                 }
 
                 for (i, c) in catches.iter().enumerate() {
@@ -595,9 +596,7 @@ impl Compiler {
                     self.patch_jump(ej);
                 }
 
-                if finally_body.is_some() {
-                    self.finally_stack.pop();
-                }
+                self.finally_stack.pop();
 
                 if let (Some(fb), Some(f_jump)) = (finally_body, finally_ex_jump) {
                     // Normal completion path: pop outer finally Throwable handler, run finally, jump past rethrow
@@ -651,26 +650,7 @@ impl Compiler {
                     self.loops.iter().rposition(|c| !c.is_block)
                 };
                 if let Some(t_idx) = target_idx {
-                    // Run any finally blocks entered inside the target loop before jumping out
-                    let to_run: Vec<(Vec<TypedStmt>, u8)> = self
-                        .finally_stack
-                        .iter()
-                        .rev()
-                        .take_while(|f| f.loop_depth_at_entry > t_idx)
-                        .map(|f| (f.stmts.clone(), f.active_handlers))
-                        .collect();
-                    if !to_run.is_empty() {
-                        let saved_len = self.finally_stack.len();
-                        let remaining = saved_len - to_run.len();
-                        let popped = self.finally_stack.split_off(remaining);
-                        for (stmts, handlers) in to_run {
-                            if handlers > 0 {
-                                self.emit(OpCode::LeaveTry(handlers), line);
-                            }
-                            self.compile_stmts_in_scope(&stmts);
-                        }
-                        self.finally_stack.extend(popped);
-                    }
+                    self.leave_tries_inside(t_idx, line);
                     let j = self.emit_jump(OpCode::Jump(0), line);
                     self.loops[t_idx].break_jumps.push(j);
                 }
@@ -684,25 +664,7 @@ impl Compiler {
                     self.loops.iter().rposition(|c| !c.is_switch)
                 };
                 if let Some(loop_idx) = loop_idx {
-                    let to_run: Vec<(Vec<TypedStmt>, u8)> = self
-                        .finally_stack
-                        .iter()
-                        .rev()
-                        .take_while(|f| f.loop_depth_at_entry > loop_idx)
-                        .map(|f| (f.stmts.clone(), f.active_handlers))
-                        .collect();
-                    if !to_run.is_empty() {
-                        let saved_len = self.finally_stack.len();
-                        let remaining = saved_len - to_run.len();
-                        let popped = self.finally_stack.split_off(remaining);
-                        for (stmts, handlers) in to_run {
-                            if handlers > 0 {
-                                self.emit(OpCode::LeaveTry(handlers), line);
-                            }
-                            self.compile_stmts_in_scope(&stmts);
-                        }
-                        self.finally_stack.extend(popped);
-                    }
+                    self.leave_tries_inside(loop_idx, line);
                     if let Some(target) = self.loops[loop_idx].continue_target {
                         self.emit_loop(target, line);
                     } else {
@@ -712,7 +674,7 @@ impl Compiler {
                 }
             }
             TypedStmtKind::Return(expr_opt) => {
-                if !self.finally_stack.is_empty() {
+                if self.finally_stack.iter().any(|f| !f.stmts.is_empty()) {
                     let saved_local = self.skip_locals(0);
                     let ret_slot = expr_opt.as_ref().map(|expr| {
                         self.skip_locals(1);
@@ -721,14 +683,7 @@ impl Compiler {
                         self.emit(OpCode::StoreLocal(slot), line);
                         slot
                     });
-                    let popped = std::mem::take(&mut self.finally_stack);
-                    for ctx in popped.iter().rev() {
-                        if ctx.active_handlers > 0 {
-                            self.emit(OpCode::LeaveTry(ctx.active_handlers), line);
-                        }
-                        self.compile_stmts_in_scope(&ctx.stmts);
-                    }
-                    self.finally_stack = popped;
+                    self.leave_tries(0, line);
                     self.release_locals(saved_local);
                     if let Some(slot) = ret_slot {
                         self.emit(OpCode::LoadLocal(slot), line);
@@ -744,13 +699,46 @@ impl Compiler {
                 }
             }
             TypedStmtKind::Yield(expr) => {
-                self.compile_expr(expr);
-                let j = self.emit_jump(OpCode::Jump(0), line);
-                if let Some(ctx) = self.loops.iter_mut().rev().find(|c| c.is_switch_expr) {
-                    ctx.break_jumps.push(j);
+                let Some(target) = self.loops.iter().rposition(|c| c.is_switch_expr) else { return };
+                if self.finally_stack.iter().any(|f| f.loop_depth_at_entry > target && !f.stmts.is_empty()) {
+                    let saved_local = self.skip_locals(0);
+                    self.skip_locals(1);
+                    self.compile_expr(expr);
+                    let slot = self.alloc_temp_slot();
+                    self.emit(OpCode::StoreLocal(slot), line);
+                    self.leave_tries_inside(target, line);
+                    self.release_locals(saved_local);
+                    self.emit(OpCode::LoadLocal(slot), line);
+                } else {
+                    self.compile_expr(expr);
+                    self.leave_tries_inside(target, line);
                 }
+                let j = self.emit_jump(OpCode::Jump(0), line);
+                self.loops[target].break_jumps.push(j);
             }
         }
+    }
+
+    /// `self.loops[target]` の中で始まった `try` を、内側から順に抜ける
+    fn leave_tries_inside(&mut self, target: usize, line: u32) {
+        let keep = self.finally_stack.iter().rposition(|f| f.loop_depth_at_entry <= target).map_or(0, |i| i + 1);
+        self.leave_tries(keep, line);
+    }
+
+    /// 外側の `keep` 個を残して、`try` を抜ける。`finally` は、その `try` の外にある文として実行する
+    fn leave_tries(&mut self, keep: usize, line: u32) {
+        let mut left = Vec::new();
+        while self.finally_stack.len() > keep {
+            let Some(ctx) = self.finally_stack.pop() else { break };
+            if ctx.active_handlers > 0 {
+                self.emit(OpCode::LeaveTry(ctx.active_handlers), line);
+            }
+            let inner_loops = self.loops.split_off(ctx.loop_depth_at_entry);
+            self.compile_stmts_in_scope(&ctx.stmts);
+            self.loops.extend(inner_loops);
+            left.push(ctx);
+        }
+        self.finally_stack.extend(left.into_iter().rev());
     }
 
     fn compile_expr(&mut self, expr: &TypedExpr) {
@@ -835,7 +823,7 @@ impl Compiler {
                     self.emit(OpCode::StoreLocal(*slot), line);
                 }
                 self.emit(OpCode::InstanceOf(*tag), line);
-                if let (TypeTag::CharSequence, Some(slot)) = (tag, binding_slot) {
+                if let (TypeTag::CharSequence | TypeTag::Functional(_), Some(slot)) = (tag, binding_slot) {
                     let no_match = self.emit_jump(OpCode::JumpIfFalse(0), line);
                     self.bind_pattern(*slot, *slot, *tag, line);
                     self.emit(OpCode::PushTrue, line);
@@ -1132,6 +1120,11 @@ impl Compiler {
                 self.emit(OpCode::ArraySet, line);
                 self.note_array(target, true);
             }
+            TypedExprKind::Discard(first, then) => {
+                self.compile_expr(first);
+                self.emit(OpCode::Pop, line);
+                self.compile_expr(then);
+            }
             TypedExprKind::ArrayLen(target) => {
                 self.compile_expr(target);
                 self.emit(OpCode::ArrayLen, line);
@@ -1382,6 +1375,9 @@ impl Compiler {
         self.emit(OpCode::LoadLocal(from), line);
         if tag == TypeTag::CharSequence {
             self.emit(OpCode::ToString, line);
+        } else if let TypeTag::Functional(_) = tag {
+            // `Runnable` を実装したオブジェクトを、関数として呼べる値にする
+            self.emit(OpCode::CheckCast(tag), line);
         }
         self.emit(OpCode::StoreLocal(to), line);
     }

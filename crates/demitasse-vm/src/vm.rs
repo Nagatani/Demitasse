@@ -172,15 +172,12 @@ pub struct Vm {
     interned_constants: Vec<Value>,
     /// トップレベルのメソッドの `this`
     compact_this: Option<Value>,
-    list_mutability: HashMap<usize, ListMutability>,
-    list_mod_count: HashMap<usize, u64>,
     /// ビューになっているリスト
     pub(crate) list_views: HashMap<usize, Rc<crate::views::ListView>>,
     /// `list_views` がこの数になったら、使われなくなったものを捨てる
     pub(crate) list_views_limit: usize,
     /// ビューの元になっているリストの版。変更するたびに増える
     pub(crate) list_versions: HashMap<usize, u64>,
-    list_backing_set: HashMap<usize, Rc<RefCell<crate::hash_table::JavaHashSet>>>,
     initialized_classes: Vec<bool>,
     /// 実行中の `call_closure_sync` を呼んだ時点の、フレームの深さ
     sync_bases: Vec<usize>,
@@ -310,12 +307,9 @@ impl Vm {
             intern_pool,
             interned_constants,
             compact_this: None,
-            list_mutability: HashMap::new(),
-            list_mod_count: HashMap::new(),
             list_views: HashMap::new(),
             list_views_limit: 64,
             list_versions: HashMap::new(),
-            list_backing_set: HashMap::new(),
             initialized_classes: vec![false; class_count],
             sync_bases: Vec::new(),
             unwinding: false,
@@ -328,16 +322,12 @@ impl Vm {
 
     /// `subList` や `reversed` の結果が変更できるかどうかは、元のリストと同じ
     pub(crate) fn copy_list_mutability(&mut self, source: &Rc<crate::value::Fields>, view: &Rc<crate::value::Fields>) {
-        let mutability = self.list_mutability.get(&(Rc::as_ptr(source) as usize)).copied();
-        self.mark_list_mutable(view);
-        if let Some(m) = mutability {
-            self.list_mutability.insert(Rc::as_ptr(view) as usize, m);
-        }
+        view.list_kind.set(source.list_kind.get());
     }
 
     /// 要素の数が変わったことを、反復中の検査のために数える
     pub(crate) fn note_structural_change(&mut self, rc: &Rc<crate::value::Fields>) {
-        *self.list_mod_count.entry(Rc::as_ptr(rc) as usize).or_insert(0) += 1;
+        rc.mod_count.set(rc.mod_count.get().wrapping_add(1));
     }
 
     fn ensure_class_initialized(&mut self, cid: u16, line: u32) -> Option<VmOutcome> {
@@ -364,18 +354,21 @@ impl Vm {
     }
 
     pub(crate) fn mark_list_mutable(&mut self, rc: &Rc<crate::value::Fields>) {
-        let ptr = Rc::as_ptr(rc) as usize;
-        self.list_mutability.remove(&ptr);
-        self.list_mod_count.remove(&ptr);
-        self.list_backing_set.remove(&ptr);
+        rc.list_kind.set(None);
     }
 
     pub(crate) fn list_kind(&self, rc: &Rc<crate::value::Fields>) -> Option<ListMutability> {
-        self.list_mutability.get(&(Rc::as_ptr(rc) as usize)).copied()
+        rc.list_kind.get()
+    }
+
+    /// スタックの上から `below` 個下の値が、`ArrayDeque` か（添字の `remove` がない）
+    fn is_deque_at(&self, below: usize) -> bool {
+        let value = self.stack.len().checked_sub(below + 1).and_then(|i| self.stack.get(i));
+        matches!(value, Some(Value::List(rc)) if rc.list_kind.get() == Some(ListMutability::Deque))
     }
 
     pub(crate) fn is_stack(&self, rc: &Rc<crate::value::Fields>) -> bool {
-        self.list_mutability.get(&(Rc::as_ptr(rc) as usize)) == Some(&ListMutability::Stack)
+        rc.list_kind.get() == Some(ListMutability::Stack)
     }
 
     fn iterator_mod_count(&self, state: &crate::value::IteratorState) -> u64 {
@@ -411,11 +404,10 @@ impl Vm {
     }
 
     pub(crate) fn current_list_mod_count(&self, rc: &Rc<crate::value::Fields>) -> u64 {
-        let ptr = Rc::as_ptr(rc) as usize;
-        if let Some(set) = self.list_backing_set.get(&ptr) {
-            return set.borrow().current_mod_count();
+        match rc.backing_set.get() {
+            Some(set) => set.borrow().current_mod_count(),
+            None => u64::from(rc.mod_count.get()),
         }
-        self.list_mod_count.get(&ptr).copied().unwrap_or(0)
     }
 
     pub(crate) fn mark_list_mutability(
@@ -423,8 +415,7 @@ impl Vm {
         rc: &Rc<crate::value::Fields>,
         m: ListMutability,
     ) {
-        let ptr = Rc::as_ptr(rc) as usize;
-        self.list_mutability.insert(ptr, m);
+        rc.list_kind.set(Some(m));
     }
 
     pub(crate) fn check_list_resizable(
@@ -432,11 +423,7 @@ impl Vm {
         rc: &Rc<crate::value::Fields>,
         line: u32,
     ) -> Result<(), Option<VmOutcome>> {
-        let ptr = Rc::as_ptr(rc) as usize;
-        if self
-            .list_mutability
-            .get(&ptr)
-            .is_some_and(|m| m.is_immutable() || *m == ListMutability::FixedSize)
+        if rc.list_kind.get().is_some_and(|m| m.is_immutable() || m == ListMutability::FixedSize)
         {
             return Err(self.raise_exception_jdk(
                 "UnsupportedOperationException",
@@ -464,8 +451,7 @@ impl Vm {
         rc: &Rc<crate::value::Fields>,
         line: u32,
     ) -> Result<(), Option<VmOutcome>> {
-        let ptr = Rc::as_ptr(rc) as usize;
-        if self.list_mutability.get(&ptr).is_some_and(|m| m.is_immutable()) {
+        if rc.list_kind.get().is_some_and(|m| m.is_immutable()) {
             return Err(self.raise_exception_jdk(
                 "UnsupportedOperationException",
                 None,
@@ -2131,6 +2117,11 @@ impl Vm {
                         line,
                     );
                 }
+                if let TypeTag::Functional(kind) = tag {
+                    if let (Some(function), Some(top)) = (self.functional_method(&val, kind), self.stack.last_mut()) {
+                        *top = function;
+                    }
+                }
             }
             OpCode::InitClass(cid) => {
                 if let Some(err) = self.ensure_class_initialized(cid, line) {
@@ -2812,19 +2803,21 @@ impl Vm {
                 BuiltinId::ListAdd => "PriorityQueue::add",
                 BuiltinId::ListRemove | BuiltinId::ListRemoveValue => "PriorityQueue::remove",
                 BuiltinId::ListClear => "PriorityQueue::clear",
+                BuiltinId::ListRemoveIf => "PriorityQueue::removeIf",
                 _ => "",
             };
             if !method.is_empty() {
                 let args: Vec<Value> = self.stack.drain(self.stack.len() - argc as usize..).collect();
+                let handlers = self.handlers.len();
                 match self.exec_native(method, &args, line) {
-                    Ok(_) if builtin == BuiltinId::ListClear => {}
+                    Ok(_) if builtin == BuiltinId::ListClear || self.handlers.len() != handlers => {}
                     Ok(v) => self.stack.push(v),
                     Err(outcome) => return Some(outcome),
                 }
                 return None;
             }
             if let Some(slot) = receiver.and_then(|i| self.stack.get_mut(i)) {
-                *slot = Value::new_list(rc.borrow().items.clone());
+                *slot = Value::List(rc.borrow().items.clone());
             }
         }
         // `Collection` 型の変数の中身が Set のとき
@@ -2931,7 +2924,7 @@ impl Vm {
             BuiltinId::IntegerParseInt => {
                 let val = self.stack.pop().unwrap_or(Value::Null);
                 match val {
-                    Value::Str(s) => match s.parse::<i32>() {
+                    Value::Str(s) => match ascii_digits(&s).parse::<i32>() {
                         Ok(n) => {
                             self.stack.push(Value::Int(n));
                             None
@@ -3103,27 +3096,27 @@ impl Vm {
                 None
             }
             BuiltinId::StrToUpperCase => {
-                let s = match self.pop_non_null_string(line, "toUpperCase") {
+                let s = match self.pop_text(line, "toUpperCase") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                self.stack.push(Value::str(s.to_uppercase()));
+                self.push_text(&s, s.to_uppercase());
                 None
             }
             BuiltinId::StrToLowerCase => {
-                let s = match self.pop_non_null_string(line, "toLowerCase") {
+                let s = match self.pop_text(line, "toLowerCase") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                self.stack.push(Value::str(s.to_lowercase()));
+                self.push_text(&s, s.to_lowercase());
                 None
             }
             BuiltinId::StrTrim => {
-                let s = match self.pop_non_null_string(line, "trim") {
+                let s = match self.pop_text(line, "trim") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                self.stack.push(Value::str(s.trim().to_string()));
+                self.push_text(&s, s.trim_matches(|c| c <= ' ').to_string());
                 None
             }
             BuiltinId::StrCharAt => {
@@ -3147,7 +3140,7 @@ impl Vm {
             }
             BuiltinId::StrSubstring1 => {
                 let begin = self.pop_int();
-                let s = match self.pop_non_null_string(line, "substring") {
+                let s = match self.pop_text(line, "substring") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
@@ -3161,13 +3154,13 @@ impl Vm {
                     );
                 }
                 let sub = utf16_substring(&s, begin as usize, ulen).unwrap_or_default();
-                self.stack.push(Value::str(sub));
+                self.push_text(&s, sub);
                 None
             }
             BuiltinId::StrSubstring2 => {
                 let end = self.pop_int();
                 let begin = self.pop_int();
-                let s = match self.pop_non_null_string(line, "substring") {
+                let s = match self.pop_text(line, "substring") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
@@ -3184,7 +3177,7 @@ impl Vm {
                     );
                 }
                 let sub = utf16_substring(&s, begin as usize, end as usize).unwrap_or_default();
-                self.stack.push(Value::str(sub));
+                self.push_text(&s, sub);
                 None
             }
             BuiltinId::StrEquals => {
@@ -3241,11 +3234,11 @@ impl Vm {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                let s = match self.pop_non_null_string(line, "replace") {
+                let s = match self.pop_text(line, "replace") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                self.stack.push(Value::str(s.replace(&target, &replacement)));
+                self.push_text(&s, s.replace(&target, &replacement));
                 None
             }
             BuiltinId::StrSplit => {
@@ -3288,27 +3281,27 @@ impl Vm {
                 }
             }
             BuiltinId::StrStrip => {
-                let s = match self.pop_non_null_string(line, "strip") {
+                let s = match self.pop_text(line, "strip") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                self.stack.push(Value::str(s.trim().to_string()));
+                self.push_text(&s, s.trim_matches(is_java_space).to_string());
                 None
             }
             BuiltinId::StrStripLeading => {
-                let s = match self.pop_non_null_string(line, "stripLeading") {
+                let s = match self.pop_text(line, "stripLeading") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                self.stack.push(Value::str(s.trim_start().to_string()));
+                self.push_text(&s, s.trim_start_matches(is_java_space).to_string());
                 None
             }
             BuiltinId::StrStripTrailing => {
-                let s = match self.pop_non_null_string(line, "stripTrailing") {
+                let s = match self.pop_text(line, "stripTrailing") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
-                self.stack.push(Value::str(s.trim_end().to_string()));
+                self.push_text(&s, s.trim_end_matches(is_java_space).to_string());
                 None
             }
             BuiltinId::StrIsBlank => {
@@ -3345,7 +3338,7 @@ impl Vm {
             }
             BuiltinId::StrRepeat => {
                 let count = self.pop_int();
-                let s = match self.pop_non_null_string(line, "repeat") {
+                let s = match self.pop_text(line, "repeat") {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
@@ -3357,7 +3350,7 @@ impl Vm {
                         line,
                     );
                 }
-                self.stack.push(Value::str(s.repeat((count as usize).min(100_000))));
+                self.push_text(&s, s.repeat((count as usize).min(100_000)));
                 None
             }
             BuiltinId::ListNew => {
@@ -3376,7 +3369,7 @@ impl Vm {
                     }
                     Value::List(rc) => rc.borrow().clone(),
                     Value::Set(rc) => rc.borrow().to_vec(),
-                    Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.clone(),
+                    Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.borrow().clone(),
                     _ => {
                         return self.raise_exception_jdk(
                             "NullPointerException",
@@ -3443,7 +3436,7 @@ impl Vm {
                 if idx < 0 || (idx as usize) >= borrow.len() {
                     let len = borrow.len();
                     drop(borrow);
-                    let (ex_type, message) = match self.list_mutability.get(&(Rc::as_ptr(&list) as usize)) {
+                    let (ex_type, message) = match list.list_kind.get() {
                         Some(ListMutability::ListOf) if (1..=2).contains(&len) => {
                             ("IndexOutOfBoundsException", format!("Index: {idx} Size: {len}"))
                         }
@@ -3490,6 +3483,7 @@ impl Vm {
                 self.stack.push(old);
                 None
             }
+            BuiltinId::ListRemove if self.is_deque_at(1) => return self.exec_builtin(BuiltinId::ListRemoveValue, argc, line),
             BuiltinId::ListRemove => {
                 let idx = self.pop_int();
                 let list = match self.pop_non_null_list(line, "remove") {
@@ -3637,7 +3631,7 @@ impl Vm {
                     },
                     Value::List(rc) => rc.borrow().clone(),
                     Value::Set(rc) => rc.borrow().to_vec(),
-                    Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.clone(),
+                    Value::Native(crate::value::NativeValue::PriorityQueue(rc)) => rc.borrow().items.borrow().clone(),
                     _ => {
                         return self.raise_exception_jdk(
                             "NullPointerException",
@@ -3767,8 +3761,7 @@ impl Vm {
                 let cloned = set.borrow().to_vec();
                 let list = Value::new_list(cloned);
                 if let Value::List(ref rc) = list {
-                    self.mark_list_mutable(rc);
-                    self.list_backing_set.insert(Rc::as_ptr(rc) as usize, set);
+                    let _ = rc.backing_set.set(set);
                 }
                 self.stack.push(list);
                 None
@@ -4848,15 +4841,20 @@ impl Vm {
         if let (Some(Value::Native(crate::value::NativeValue::PriorityQueue(rc))), Some(op)) =
             (args.first(), name.strip_prefix("List::"))
         {
-            if matches!(op, "offer" | "poll" | "peek" | "addAll") {
+            if matches!(op, "offer" | "poll" | "peek" | "addAll" | "removeAll" | "retainAll") {
                 return self.exec_native(&format!("PriorityQueue::{}", op), args, line);
             }
             if op == "removeFirst" {
                 return self.exec_native("PriorityQueue::remove", args, line);
             }
             let mut as_list = args.to_vec();
-            as_list[0] = Value::new_list(rc.borrow().items.clone());
-            return self.exec_native(name, &as_list, line);
+            as_list[0] = Value::List(rc.borrow().items.clone());
+            let result = self.exec_native(name, &as_list, line)?;
+            if let ("iterator", Value::Native(crate::value::NativeValue::Iterator(it))) = (op, &result) {
+                let cursor = crate::value::QueueCursor { queue: rc.clone(), forgotten: Vec::new(), taken: None };
+                it.borrow_mut().queue = Some(cursor);
+            }
+            return Ok(result);
         }
         if let (Some(Value::Set(_)), Some(op)) = (args.first(), name.strip_prefix("List::")) {
             if matches!(op, "addAll" | "removeAll" | "retainAll" | "containsAll" | "iterator") {
@@ -5080,7 +5078,7 @@ impl Vm {
                 }
                 return Ok(Value::Int(0));
             }
-            return match i32::from_str_radix(&s, radix) {
+            return match i32::from_str_radix(&ascii_digits(&s), radix) {
                 Ok(n) => Ok(Value::Int(n)),
                 Err(_) => {
                     if let Some(o) = self.raise_exception_jdk(
@@ -5106,7 +5104,7 @@ impl Vm {
                 _ => String::new(),
             };
             let radix = args.get(1).and_then(|v| v.as_int()).unwrap_or(10).clamp(2, 36) as u32;
-            return match i64::from_str_radix(&s, radix) {
+            return match i64::from_str_radix(&ascii_digits(&s), radix) {
                 Ok(n) => Ok(Value::Long(n)),
                 Err(_) => {
                     if let Some(o) = self.raise_exception_jdk(
@@ -6174,8 +6172,17 @@ impl Vm {
     }
 
     fn pop_non_null_string(&mut self, line: u32, ctx: &str) -> Result<String, Option<VmOutcome>> {
+        self.pop_text(line, ctx).map(|s| (*s).clone())
+    }
+
+    /// `original` と同じ内容なら、JDK と同じように、新しい文字列を作らずに返す
+    fn push_text(&mut self, original: &Rc<String>, result: String) {
+        self.stack.push(if **original == result { Value::Str(original.clone()) } else { Value::str(result) });
+    }
+
+    fn pop_text(&mut self, line: u32, ctx: &str) -> Result<Rc<String>, Option<VmOutcome>> {
         match self.stack.pop().unwrap_or(Value::Null) {
-            Value::Str(s) => Ok((*s).clone()),
+            Value::Str(s) => Ok(s),
             _ => Err(self.raise_exception_jdk(
                 "NullPointerException",
                 Some(match ctx.split_once(" の") {
@@ -6251,6 +6258,22 @@ impl Vm {
         false
     }
 
+    /// ラムダ式やメソッド参照の、関数型インターフェースの番号。分からなければ `None`
+    fn closure_kind(&self, closure: &ClosureValue) -> Option<u8> {
+        match closure {
+            ClosureValue::Function { func_id, .. } => self.program.closure_kinds.get(func_id).copied(),
+            _ => None,
+        }
+    }
+
+    /// `kind` の関数型インターフェースを実装したオブジェクトを、関数として呼べる値にする
+    fn functional_method(&self, val: &Value, kind: u8) -> Option<Value> {
+        let Value::Object { class_id, .. } = val else { return None };
+        let (_, key) = self.program.classes.get(*class_id as usize)?.functional.iter().find(|(k, _)| *k == kind)?;
+        let func_id = self.find_vtable_method(*class_id, key)?;
+        Some(Value::Closure(Rc::new(ClosureValue::Method { receiver: val.clone(), func_id })))
+    }
+
     fn value_matches_tag(&self, val: &Value, tag: TypeTag, allow_null: bool) -> bool {
         if matches!(val, Value::Null) {
             return allow_null;
@@ -6272,6 +6295,25 @@ impl Vm {
                 _ => false,
             },
             TypeTag::CharSequence => matches!(val, Value::Str(_) | Value::StringBuilder(_)),
+            TypeTag::StringBuilder => matches!(val, Value::StringBuilder(_)),
+            TypeTag::Stream => matches!(val, Value::Stream(_) | Value::LazyStream(_)),
+            TypeTag::Enum | TypeTag::Record => match val {
+                Value::Object { class_id, .. } => {
+                    let classes = &self.program.classes;
+                    let parents = std::iter::successors(classes.get(*class_id as usize), |c| classes.get(c.parent? as usize));
+                    parents.take(64).any(|c| if tag == TypeTag::Enum { c.is_enum } else { c.is_record })
+                }
+                Value::Native(n) => tag == TypeTag::Enum && matches!(n.builtin_class(), BuiltinClass::DayOfWeek | BuiltinClass::Month),
+                _ => false,
+            },
+            TypeTag::Functional(kind) => match val {
+                Value::Closure(closure) => match self.closure_kind(closure) {
+                    Some(found) => found == kind,
+                    None => true,
+                },
+                Value::Object { .. } => self.functional_method(val, kind).is_some(),
+                _ => false,
+            },
             TypeTag::Comparable => match val {
                 Value::Array(_) | Value::List(_) | Value::Set(_) | Value::Map(_) | Value::Optional(_) => false,
                 Value::Object { class_id, .. } => {
@@ -6282,6 +6324,9 @@ impl Vm {
             },
             TypeTag::String => matches!(val, Value::Str(_)),
             TypeTag::Int => matches!(val, Value::Int(_)),
+            // `Byte` と `Integer` の値は区別していないので、範囲だけを調べる
+            TypeTag::Byte => matches!(val, Value::Int(n) if i8::try_from(*n).is_ok()),
+            TypeTag::Short => matches!(val, Value::Int(n) if i16::try_from(*n).is_ok()),
             TypeTag::Long => matches!(val, Value::Long(_)),
             TypeTag::Float => matches!(val, Value::Float(_)),
             TypeTag::Double => matches!(val, Value::Double(_)),
@@ -6302,7 +6347,14 @@ impl Vm {
             TypeTag::Optional => matches!(val, Value::Optional(_)),
             TypeTag::Class(target_cid) => match val {
                 Value::Object { class_id, .. } => self.is_subclass_of(*class_id, target_cid),
-                _ => false,
+                // `Iterator` と `Iterable` は、クラスとして用意してある
+                _ => match self.program.classes.get(target_cid as usize).map(|c| c.jvm_name.as_str()) {
+                    Some("Main$Iterator") => matches!(val, Value::Native(NativeValue::Iterator(_))),
+                    Some("Main$Iterable") => {
+                        matches!(val, Value::List(_) | Value::Set(_) | Value::Native(NativeValue::PriorityQueue(_)))
+                    }
+                    _ => false,
+                },
             },
             TypeTag::Exception(idx) => self.is_throwable_of(val, exceptions::BUILTIN_EXCEPTIONS[idx as usize].name),
             // `DecimalFormat` は `NumberFormat` でもある
@@ -6332,7 +6384,7 @@ impl Vm {
             Value::Char(_) => lib("Character"),
             Value::StringBuilder(_) => lib("StringBuilder"),
             Value::Optional(_) => lib("Optional"),
-            Value::List(rc) => match self.list_mutability.get(&(Rc::as_ptr(rc) as usize)) {
+            Value::List(rc) => match rc.list_kind.get() {
                 Some(ListMutability::Stack) => lib("Stack"),
                 Some(ListMutability::Deque) => lib("ArrayDeque"),
                 Some(ListMutability::ListOf) if rc.borrow().len() <= 2 && !rc.borrow().is_empty() => {
@@ -6414,6 +6466,8 @@ impl Vm {
             }
             TypeTag::String => qualified_name("String"),
             TypeTag::Int => qualified_name("Integer"),
+            TypeTag::Byte => qualified_name("Byte"),
+            TypeTag::Short => qualified_name("Short"),
             TypeTag::Long => qualified_name("Long"),
             TypeTag::Float => qualified_name("Float"),
             TypeTag::Double => qualified_name("Double"),
@@ -6428,6 +6482,11 @@ impl Vm {
             TypeTag::Number => qualified_name("Number"),
             TypeTag::Comparable => qualified_name("Comparable"),
             TypeTag::CharSequence => qualified_name("CharSequence"),
+            TypeTag::StringBuilder => qualified_name("StringBuilder"),
+            TypeTag::Stream => "java.util.stream.Stream".to_string(),
+            TypeTag::Enum => "java.lang.Enum".to_string(),
+            TypeTag::Record => "java.lang.Record".to_string(),
+            TypeTag::Functional(kind) => qualified_name(demitasse_core::functional::kind_name(kind)),
         };
         const BASE: &str = "in module java.base of loader 'bootstrap'";
         const APP: &str = "in unnamed module of loader 'app'";
@@ -7837,7 +7896,7 @@ where
                             s.insert(0, ' ');
                         }
                     }
-                    if comma_group && d.is_finite() { insert_thousands_commas(&s) } else { s }
+                    if comma_group && d.is_finite() && !s.contains(['e', 'E']) { insert_thousands_commas(&s) } else { s }
                 }
                 Value::Float(f) => {
                     let d = *f as f64;
@@ -7857,7 +7916,7 @@ where
                             s.insert(0, ' ');
                         }
                     }
-                    if comma_group && d.is_finite() { insert_thousands_commas(&s) } else { s }
+                    if comma_group && d.is_finite() && !s.contains(['e', 'E']) { insert_thousands_commas(&s) } else { s }
                 }
                 other => {
                     return Err((
@@ -7983,6 +8042,16 @@ where
                 } else if spec == 'H' { format!("{:X}", h) } else { format!("{:x}", h) }
             }
             _ => unreachable!(),
+        };
+        let raw = match (val, precision) {
+            // `%.2f` に `null` を渡すと、文字列として2文字まで表示する
+            (Value::Null, Some(p)) if matches!(spec, 'f' | 'e' | 'E' | 'g' | 'G') => raw.chars().take(p).collect(),
+            // `%#.0f` は、小数点を必ず付ける
+            (_, Some(0)) if alternate && matches!(spec, 'f' | 'e' | 'E') && raw.contains(|c: char| c.is_ascii_digit()) => {
+                let at = raw.find(['e', 'E']).unwrap_or(raw.len());
+                format!("{}.{}", &raw[..at], &raw[at..])
+            }
+            _ => raw,
         };
         let raw = match raw.strip_prefix('-') {
             Some(digits) if parenthesize && matches!(spec, 'd' | 'f' | 'e' | 'E' | 'g' | 'G') => format!("({digits})"),
@@ -8320,6 +8389,23 @@ fn compare_native_values(a: &crate::value::NativeValue, b: &crate::value::Native
             .or_else(|| crate::stdlib_time::compare_temporals(a, b))
             .unwrap_or(std::cmp::Ordering::Equal),
     }
+}
+
+/// `Character.isWhitespace` と同じ（改行しない空白は含まない）
+pub(crate) fn is_java_space(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}') || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
+}
+
+/// `parseInt` などでは、全角の数字も使える
+pub(crate) fn ascii_digits(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() {
+        return s.into();
+    }
+    let half = |c: char| match c {
+        '０'..='９' => char::from(b'0' + (c as u32 - '０' as u32) as u8),
+        c => c,
+    };
+    s.chars().map(half).collect::<String>().into()
 }
 
 pub(crate) fn compare_sortable_values(a: &Value, b: &Value) -> std::cmp::Ordering {

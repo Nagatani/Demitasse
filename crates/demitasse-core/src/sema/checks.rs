@@ -106,9 +106,12 @@ impl Analyzer {
             self.check_erased_override(cls);
             for m in &cls.methods {
                 self.check_throws(&m.throws, m.span);
+                self.check_thrown_names(&m.throws, &[&m.type_params, &cls.type_params, &cls.outer_type_params], m.span);
+                self.check_object_method(m);
             }
             for c in &cls.constructors {
                 self.check_throws(&c.throws, c.span);
+                self.check_thrown_names(&c.throws, &[&cls.type_params, &cls.outer_type_params], c.span);
             }
             if is_anon_class_name(&cls.name) || cls.name.contains(crate::ast::INTERSECTION) {
                 continue;
@@ -134,10 +137,10 @@ impl Analyzer {
         }
         for m in program.methods.iter().filter(|m| m.enclosing_class.is_none()) {
             self.check_throws(&m.throws, m.span);
+            self.check_thrown_names(&m.throws, &[&m.type_params], m.span);
         }
     }
 
-    /// `throws` に書けるのは例外だけ
     /// メソッドの `throws` に書かれた検査例外が、処理されているか。
     /// `throws E` の E は、引数や、レシーバーの型引数から決める
     pub(super) fn check_call_throws(
@@ -197,6 +200,21 @@ impl Analyzer {
         })
     }
 
+    /// `throws` に書いた型が、どこにもない
+    fn check_thrown_names(&mut self, throws: &[String], type_params: &[&Vec<(String, Option<String>)>], span: Span) {
+        for name in throws {
+            let is_param = type_params.iter().any(|ps| ps.iter().any(|(p, _)| p == name));
+            let is_known = is_param
+                || self.class_name_to_id.contains_key(name)
+                || is_builtin_exception_name(name)
+                || crate::imports::is_jdk_type(name);
+            if !is_known {
+                self.error(format!("未定義の型 '{name}' です"), span);
+            }
+        }
+    }
+
+    /// `throws` に書けるのは例外だけ
     fn check_throws(&mut self, throws: &[String], span: Span) {
         for name in throws {
             let is_other_class = match self.class_name_to_id.get(name) {
@@ -570,6 +588,7 @@ impl Analyzer {
                 generic_arg0: None,
                 is_primitive: false,
                 is_declared_object: false,
+                is_queue: false,
                 written: None,
                 array_kind: None,
                 maybe_assigned: false,
@@ -650,6 +669,7 @@ impl Analyzer {
                 _ => self.int_width_of(target),
             },
             TypedExprKind::UnboxCheck(e) => self.int_width_of(e),
+            TypedExprKind::Discard(_, e) => self.int_width_of(e),
             TypedExprKind::CompoundAssign { narrow_bits, .. } => if *narrow_bits == 0 { 0 } else { *narrow_bits },
             TypedExprKind::IntToByte(_) => 8,
             TypedExprKind::IntToShort(_) => 16,
@@ -897,6 +917,10 @@ impl Analyzer {
                 }
             }
             (Type::Class(_), t) | (t, Type::Class(_)) => is_value(t),
+            (a, b) if is_value(a) != is_value(b) => {
+                let other = if is_value(a) { b } else { a };
+                functional::kind_of(other).is_some() || matches!(other, Type::StringBuilder | Type::MapEntry(..) | Type::Stream(_))
+            }
             (a, b) => is_value(a) && is_value(b) && a != b,
         }
     }
@@ -925,27 +949,6 @@ impl Analyzer {
         }
         let is_number = |t: Type| t.is_numeric() || t == Type::Char;
         is_number(value.ty) && is_number(target) && value.ty != target && is_plain(value)
-    }
-
-    /// `Double d = 1;` のように、別の基本型からラッパー型へは変換できない
-    pub(super) fn check_boxing(&mut self, value: &TypedExpr, target: Type, span: Span) {
-        fn is_plain(e: &TypedExpr) -> bool {
-            match &e.kind {
-                TypedExprKind::IntLit(_) | TypedExprKind::LongLit(_) | TypedExprKind::LocalGet(_) => true,
-                TypedExprKind::Unary { operand, .. } => is_plain(operand),
-                TypedExprKind::Binary { left, right, .. } => is_plain(left) && is_plain(right),
-                _ => false,
-            }
-        }
-        let is_widening = value.ty.is_numeric() && matches!(target, Type::Long | Type::Float | Type::Double);
-        if is_widening && value.ty != target && is_plain(value) {
-            let (from, wrapper) = (self.format_type(value.ty), ElemType::from_type(target));
-            let wrapper = wrapper.map_or_else(String::new, |e| e.boxed_display_name());
-            self.error(
-                format!("{from} 型の値を {wrapper} 型の変数に直接代入することはできません（{target} 型の値が必要です）"),
-                span,
-            );
-        }
     }
 
     /// `List<Animal>` の引数に `List<Dog>` の変数を渡していないか
@@ -988,6 +991,8 @@ impl Analyzer {
         let widths = params.iter().map(|p| if p.ty.dims == 0 { int_width(&p.ty) } else { 0 }).collect();
         self.func_widths.insert(func_id, (0, widths));
         for (i, p) in params.iter().enumerate() {
+            let shade = self.shade_of(&p.ty);
+            self.param_shades.insert((func_id, i), shade);
             if p.ty.base.is_primitive() && p.ty.dims == u8::from(p.is_varargs) {
                 self.primitive_params.insert((func_id, i));
             }
@@ -1028,22 +1033,51 @@ impl Analyzer {
         true
     }
 
+    pub(super) fn mark_queue(&mut self, name: &str) {
+        if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
+            v.is_queue = true;
+        }
+    }
+
+    /// `Deque`・`Queue` と書いて宣言した変数やフィールドか
+    pub(super) fn is_queue(&self, value: &TypedExpr) -> bool {
+        match &value.kind {
+            TypedExprKind::LocalGet(slot) => self.scopes.iter().flat_map(|s| s.values()).any(|v| v.slot == *slot && v.is_queue),
+            TypedExprKind::GlobalGet(slot) => self.queue_globals.contains(slot),
+            TypedExprKind::GetField { target, field_idx } => {
+                let Type::Class(cid) = target.ty else { return false };
+                let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx);
+                field.is_some_and(|f| self.field_classes.get(&(f.owner, f.name.clone())).is_some_and(|n| is_queue_name(n)))
+            }
+            _ => false,
+        }
+    }
+
     /// 仮引数を宣言する
     pub(super) fn declare_param(&mut self, p: &Param, ty: Type) -> u16 {
         let slot = self.declare_var(&p.name, ty, p.is_final, true, p.span);
         self.mark_primitive(&p.name, &p.ty);
+        if p.ty.dims == 0 && is_queue_name(&p.type_name) {
+            self.mark_queue(&p.name);
+        }
         slot
+    }
+
+    /// `List<Number>` のように、要素が `Object` と区別できない型か
+    fn holds_numbers(&self, ty: &TypeRef) -> bool {
+        ty.type_args.last().is_some_and(|a| matches!(a, TypeAnn::Named(n) if self.is_object_like(n)))
     }
 
     /// `int` などの基本型として宣言した変数に印を付ける
     pub(super) fn mark_primitive(&mut self, name: &str, ty: &TypeRef) {
         let is_open = self.is_open_type(ty);
         let is_open_array = ty.dims > 0 && self.is_open_type(&TypeRef { dims: 0, ..ty.clone() });
+        let holds_numbers = self.holds_numbers(ty);
         let group = is_open.then(|| self.alloc_boxed_group());
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
             v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
-            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_open || is_open_array {
+            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_open || is_open_array || holds_numbers {
                 v.written = Some(self.written_types.len() as u32);
                 self.written_types.push(ty.clone());
             }
@@ -1126,7 +1160,7 @@ impl Analyzer {
     }
 
     /// ラッパー型ではない、基本型の値か
-    fn is_plain_value(&self, value: &TypedExpr) -> bool {
+    pub(super) fn is_plain_value(&self, value: &TypedExpr) -> bool {
         if !value.ty.is_numeric() && !matches!(value.ty, Type::Char | Type::Boolean) {
             return false;
         }

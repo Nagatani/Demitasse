@@ -36,6 +36,13 @@ fn member_error(package: &str, ty: &str, is_static: bool) -> Option<String> {
     (!is_known).then(|| format!("'{owner}' に、{kind} '{member}' は存在しません"))
 }
 
+/// JDK のどこかのパッケージにある型の名前か。`java.sql` などの、型の一覧がないパッケージの例外も含める
+pub(crate) fn is_jdk_type(name: &str) -> bool {
+    const OTHERS: [&str; 6] =
+        ["SQLException", "NamingException", "ParserConfigurationException", "SAXException", "TransformerException", "ScriptException"];
+    OTHERS.contains(&name) || packages().any(|(p, types)| p != "MODULES" && types.split(' ').any(|t| t == name))
+}
+
 fn packages() -> impl Iterator<Item = (&'static str, &'static str)> {
     JDK_TYPES.lines().map(|l| l.split_once(' ').unwrap_or((l, "")))
 }
