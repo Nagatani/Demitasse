@@ -678,6 +678,8 @@ pub struct Analyzer {
     call_expected: Option<Type>,
     /// 箱に入れたり出したりすると、同じくらい合うメソッドが2つ以上ある
     is_boxing_ambiguous: std::cell::Cell<bool>,
+    /// 可変長引数のメソッドが2つ以上当てはまり、どれを呼ぶか決まらなかったか
+    is_varargs_ambiguous: std::cell::Cell<bool>,
     current_class: Option<u16>,
     current_nest_host: Option<String>,
     /// `current_class` を使わずに解析している、`main` などの static メソッドが書かれているクラスの名前
@@ -799,6 +801,8 @@ pub struct Analyzer {
     closure_kinds: HashMap<u16, u8>,
     /// `Type` では区別しない、仮引数の型の違い（`byte` と `int`、`Number` と `Object` など）
     param_shades: HashMap<(u16, usize), overloads::Shade>,
+    /// `Object...` を受け取るメソッド
+    object_varargs: HashSet<u16>,
     return_shades: HashMap<u16, overloads::Shade>,
     /// `Number` や `Object` と書いて宣言したフィールドの、書かれた型
     field_shades: HashMap<(u16, String), Shade>,
@@ -854,6 +858,7 @@ impl Analyzer {
             multi_bound_params: Vec::new(),
             call_expected: None,
             is_boxing_ambiguous: std::cell::Cell::new(false),
+            is_varargs_ambiguous: std::cell::Cell::new(false),
             current_class: None,
             current_nest_host: None,
             method_owner: None,
@@ -926,6 +931,7 @@ impl Analyzer {
             queue_globals: HashSet::new(),
             closure_kinds: HashMap::new(),
             param_shades: HashMap::new(),
+            object_varargs: HashSet::new(),
             return_shades: HashMap::new(),
             field_shades: HashMap::new(),
             global_shades: HashMap::new(),
@@ -3606,6 +3612,9 @@ impl Analyzer {
         if self.is_boxing_ambiguous.take() {
             self.error("引数に合うメソッドが2つ以上あり、どれを呼ぶのか決められません（int と Integer の組み合わせを見直してください）", span);
         }
+        if self.is_varargs_ambiguous.take() {
+            self.error("可変長引数（...）のメソッドが2つ以上当てはまり、どれを呼ぶのか決められません（メソッドの名前か、引数の型を変えてください）", span);
+        }
     }
 
     fn analyze_expr_inner(&mut self, expr: &Expr, expected: Option<Type>) -> TypedExpr {
@@ -5252,6 +5261,7 @@ impl Analyzer {
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                     }
                 };
+                self.check_ambiguous(args, expr.span);
                 let mut call_args = vec![TypedExpr {
                     kind: TypedExprKind::LocalGet(0),
                     ty: Type::Class(cid),
@@ -5291,6 +5301,7 @@ impl Analyzer {
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Void, line };
                     }
                 };
+                self.check_ambiguous(args, expr.span);
                 self.ctor_calls.insert(self.current_ctor, (matched.func_id, expr.span));
                 let mut call_args = vec![TypedExpr {
                     kind: TypedExprKind::LocalGet(0),

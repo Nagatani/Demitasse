@@ -323,17 +323,35 @@ impl Analyzer {
             })
             .collect();
         let count = args.len().max(1);
-        let best = fitting.iter().copied().find(|&m| {
-            let (mid, mine, _) = signature(m);
-            fitting.iter().copied().all(|n| {
-                let (nid, theirs, _) = signature(n);
-                (0..count.max(mine.len()).max(theirs.len())).all(|i| self.fits_param(nth(mid, mine, i), nth(nid, theirs, i), false, true))
-            })
-        });
-        if best.is_none() && fitting.len() > 1 {
-            let is_value = |t: &Type| boxing::is_value_type(*t) || matches!(t, Type::Array(e, 1) if boxing::is_value_type(e.to_type()));
-            self.is_boxing_ambiguous.set(fitting.iter().all(|&c| signature(c).1.iter().all(is_value)));
+        let is_specific = |m: &'a T, n: &'a T| {
+            let ((mid, mine, _), (nid, theirs, _)) = (signature(m), signature(n));
+            (0..count.max(mine.len()).max(theirs.len())).all(|i| self.fits_param(nth(mid, mine, i), nth(nid, theirs, i), false, true))
+        };
+        // `f(String, String...)` と `f(String...)` のように、引数の数だけが違い、どちらが具体的とも言えないもの
+        let is_tied = |m: &'a T, n: &'a T| {
+            let ((mid, mine, _), (nid, theirs, _)) = (signature(m), signature(n));
+            mine.len() != theirs.len()
+                && (0..count.max(mine.len()).max(theirs.len())).all(|i| {
+                    let (a, b) = (nth(mid, mine, i), nth(nid, theirs, i));
+                    let is_known = |id: u16, params: &[Type], g: Given| {
+                        g.ty != Type::Object || g.kind.shade == Shade::Object || (i + 1 >= params.len() && self.object_varargs.contains(&id))
+                    };
+                    let is_same_shade = a.ty == Type::Object || a.kind.shade == b.kind.shade;
+                    a.ty == b.ty && a.kind.is_boxed == b.kind.is_boxed && is_same_shade && is_known(mid, mine, a) && is_known(nid, theirs, b)
+                })
+        };
+        // 型がはっきりしていれば、確かに渡せるものだけから選ぶ
+        let sure: Vec<&T> = candidates.iter().filter(|&c| fits_varargs(c)).collect();
+        let is_all_clear = !is_open && args.iter().all(|&a| is_clear(a) && a != Type::Any);
+        if is_all_clear {
+            let has_best = sure.iter().any(|&m| sure.iter().all(|&n| is_specific(m, n) && !is_tied(m, n)));
+            let is_ambiguous = sure.len() > 1 && !has_best && sure.iter().all(|&c| signature(c).1.iter().all(|&p| is_clear(p)));
+            self.is_varargs_ambiguous.set(is_ambiguous);
         }
+        let fitting = if is_all_clear && !sure.is_empty() { sure } else { fitting };
+        // `f(T, T...)` と `f(List<T>, T...)` では、型パラメータでないほうを選ぶ
+        let type_params = |&m: &&'a T| signature(m).1.iter().filter(|&&p| p == Type::Any).count();
+        let best = fitting.iter().copied().filter(|&m| fitting.iter().all(|&n| is_specific(m, n))).min_by_key(type_params);
         best.or(fitting.first().copied())
     }
 
@@ -549,6 +567,11 @@ impl Analyzer {
 }
 
 /// `Number` に入れられる型か
+/// オーバーロードを選ぶときに、型の違いがはっきり分かるか（ラムダ式を受け取る型は、式の中身しだいで変わる）
+fn is_clear(ty: Type) -> bool {
+    !is_functional_interface(ty) && ty != Type::Error
+}
+
 fn is_number(ty: Type) -> bool {
     let is_builtin = |b: BuiltinClass| matches!(b.display_name(), "BigDecimal" | "BigInteger");
     (ty.is_numeric() && ty != Type::Char) || matches!(ty, Type::Builtin(b) if is_builtin(b))

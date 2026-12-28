@@ -1036,6 +1036,9 @@ impl Analyzer {
         for (i, p) in params.iter().enumerate() {
             let shade = self.shade_of(&p.ty);
             self.param_shades.insert((func_id, i), shade);
+            if p.is_varargs && p.ty.dims == 1 && matches!(p.ty.base, TypeAnn::Object) {
+                self.object_varargs.insert(func_id);
+            }
             if p.ty.base.is_primitive() && p.ty.dims == u8::from(p.is_varargs) {
                 self.primitive_params.insert((func_id, i));
             }
