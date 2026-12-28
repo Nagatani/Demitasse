@@ -97,6 +97,7 @@ pub(crate) fn dispatch_math(
             };
             match bd_divide(&a, &b, target_scale, mode) {
                 Ok(v) => Some(Ok(v)),
+                Err(message) if message == ROUNDING_NECESSARY => Some(Err(rounding_necessary(vm, line))),
                 Err(msg) => {
                     if let Some(o) = vm.raise_exception_jdk(
                         "ArithmeticException",
@@ -224,8 +225,11 @@ pub(crate) fn dispatch_math(
             let new_scale = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
             let mode = match args.get(2) {
                 Some(Value::Native(NativeValue::RoundingMode(m))) => m.as_str(),
-                _ => "HALF_UP",
+                _ => "UNNECESSARY",
             };
+            if mode == "UNNECESSARY" && loses_digits(&a.0, a.1, new_scale) {
+                return Some(Err(rounding_necessary(vm, line)));
+            }
             let (d, neg) = bd_rescale(&a.0, a.1, a.2, new_scale, mode);
             Some(Ok(Value::Native(NativeValue::BigDecimal {
                 digits: d,
@@ -609,6 +613,12 @@ fn with_math_context(vm: &mut Vm, name: &str, args: &[Value], line: u32) -> Opti
         "round" => rest.first().cloned().map(Ok)?,
         _ => dispatch_math(vm, name, rest, line)?,
     };
+    if let (Ok(value), "UNNECESSARY") = (&exact, mode.as_str()) {
+        let dropped = extract_bd(value).filter(|v| precision > 0 && v.0.len() > precision);
+        if dropped.is_some_and(|v| loses_digits(&v.0, 0, precision as i32 - v.0.len() as i32)) {
+            return Some(Err(rounding_necessary(vm, line)));
+        }
+    }
     Some(exact.map(|value| match extract_bd(&value) {
         Some(value) => big_decimal(round_to_precision(value, precision, &mode)),
         None => value,
@@ -1026,6 +1036,20 @@ fn bi_cmp(a: &(String, bool), b: &(String, bool)) -> Ordering {
     }
 }
 
+const ROUNDING_NECESSARY: &str = "Rounding necessary";
+
+/// `RoundingMode.UNNECESSARY` なのに、丸めが必要なとき
+fn rounding_necessary(vm: &mut Vm, line: u32) -> VmOutcome {
+    let message = "丸めが必要です。RoundingMode を指定してください（ArithmeticException）".to_string();
+    vm.raise_and_stop("ArithmeticException", Some(ROUNDING_NECESSARY.to_string()), message, line)
+}
+
+/// 小数点以下を `new_scale` 桁にすると、0 でない桁を捨てることになるか
+fn loses_digits(digits: &str, scale: i32, new_scale: i32) -> bool {
+    let dropped = usize::try_from(i64::from(scale) - i64::from(new_scale)).unwrap_or(0).min(digits.len());
+    digits.as_bytes()[digits.len() - dropped..].iter().any(|d| *d != b'0')
+}
+
 fn bd_rescale(digits: &str, scale: i32, negative: bool, new_scale: i32, mode: &str) -> (String, bool) {
     if new_scale == scale {
         return (digits.to_string(), negative && digits != "0");
@@ -1099,6 +1123,9 @@ fn bd_divide(
             // Append non-zero sentinel digit so HALF_DOWN / HALF_EVEN / UP see exact remainder
             let mut s = q;
             s.push('1');
+            if mode == "UNNECESSARY" {
+                return Err(ROUNDING_NECESSARY.to_string());
+            }
             let (d, n) = bd_rescale(&s, sc + extra + 1, neg, sc, mode);
             return Ok(Value::Native(NativeValue::BigDecimal {
                 digits: d,
@@ -1106,6 +1133,9 @@ fn bd_divide(
                 negative: n,
             }));
         } else {
+            if mode == "UNNECESSARY" && loses_digits(&q, sc + extra, sc) {
+                return Err(ROUNDING_NECESSARY.to_string());
+            }
             let (d, n) = bd_rescale(&q, sc + extra, neg, sc, mode);
             return Ok(Value::Native(NativeValue::BigDecimal {
                 digits: d,

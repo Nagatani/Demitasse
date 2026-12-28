@@ -16,6 +16,7 @@ mod boxing;
 mod assign;
 mod checks;
 mod declared;
+mod extra_calls;
 mod collections;
 mod conversions;
 mod generics;
@@ -557,8 +558,8 @@ struct LocalVar {
     is_primitive: bool,
     /// `Object` 型と書いて宣言した
     is_declared_object: bool,
-    /// `Deque`・`Queue`・`ArrayDeque` と書いて宣言した
-    is_queue: bool,
+    /// `Deque`・`Queue`・`ArrayDeque` か、`Stack` と書いて宣言した
+    declared_as: DeclaredAs,
     /// 型パラメータを使えるところで宣言した変数なら、書かれている型の `written_types` での番号
     written: Option<u32>,
     /// 配列なら、`int[]` と `Integer[]` のどちらで宣言したか
@@ -796,7 +797,7 @@ pub struct Analyzer {
     /// 基本型でない仮引数（関数番号, 何番目か）
     reference_params: HashSet<(u16, usize)>,
     /// `Deque`・`Queue` と書いて宣言した static フィールドなど
-    queue_globals: HashSet<u16>,
+    declared_kinds: HashMap<u16, DeclaredAs>,
     /// ラムダ式の関数の番号ごとの、関数型インターフェースの番号
     closure_kinds: HashMap<u16, u8>,
     /// `Type` では区別しない、仮引数の型の違い（`byte` と `int`、`Number` と `Object` など）
@@ -928,7 +929,7 @@ impl Analyzer {
             ctor_of: None,
             invariant_params: HashSet::new(),
             reference_params: HashSet::new(),
-            queue_globals: HashSet::new(),
+            declared_kinds: HashMap::new(),
             closure_kinds: HashMap::new(),
             param_shades: HashMap::new(),
             element_shades: HashMap::new(),
@@ -1297,9 +1298,7 @@ impl Analyzer {
             let owner = if g.is_static { "Main" } else { "this" };
             let shown = format!("{owner}.{}", g.name);
             let declared = self.declared_name(g.span);
-            if declared.as_deref().is_some_and(is_queue_name) {
-                self.queue_globals.insert(slot);
-            }
+            self.declared_kinds.insert(slot, DeclaredAs::of_type(declared.as_deref(), &g.ty));
             self.global_labels.insert(slot, GlobalLabel { shown, is_instance: !g.is_static, declared });
             if let Some(kind) = ArrayKind::of(&g.ty) {
                 self.global_arrays.insert(slot, kind);
@@ -1382,9 +1381,7 @@ impl Analyzer {
                     self.note_global_width(slot, &f.ty, f.is_final);
                     let shown = format!("{}.{}", self.classes[i].jvm_name, f.name);
                     let declared = self.declared_name(f.span);
-                    if declared.as_deref().is_some_and(is_queue_name) {
-                        self.queue_globals.insert(slot);
-                    }
+                    self.declared_kinds.insert(slot, DeclaredAs::of_type(declared.as_deref(), &f.ty));
                     self.global_labels.insert(slot, GlobalLabel { shown, is_instance: false, declared });
                     if self.is_read_only_span(f.span) {
                         self.read_only_globals.insert(slot);
@@ -2738,10 +2735,12 @@ impl Analyzer {
                 }
                 self.mark_primitive(name, ty);
                 let declared = self.declared_name(stmt.span);
-                let is_new_queue = matches!(init, Some(Expr { kind: ExprKind::NewList { deque: true, .. }, .. }));
-                if declared.as_deref().is_some_and(is_queue_name) || (ty.base == TypeAnn::Var && is_new_queue) {
-                    self.mark_queue(name);
-                }
+                let inferred = match init {
+                    Some(Expr { kind: ExprKind::NewList { deque: true, .. }, .. }) => DeclaredAs::Queue,
+                    Some(Expr { kind: ExprKind::NewList { stack: true, .. }, .. }) => DeclaredAs::Stack,
+                    _ => DeclaredAs::Other,
+                };
+                self.mark_declared(name, if ty.base == TypeAnn::Var { inferred } else { DeclaredAs::of_type(declared.as_deref(), ty) });
                 if let Some(value) = &typed_init {
                     self.check_declared_lambda(ty, value);
                 }
@@ -3209,7 +3208,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                     is_declared_object: false,
-                    is_queue: false,
+                    declared_as: DeclaredAs::Other,
                     written: None,
                     array_kind: None,
                                             maybe_assigned: false,
@@ -4135,7 +4134,7 @@ impl Analyzer {
                                     generic_arg0: None,
                                     is_primitive: false,
                     is_declared_object: false,
-                    is_queue: false,
+                    declared_as: DeclaredAs::Other,
                     written: None,
                     array_kind: None,
                                     maybe_assigned: false,
@@ -5914,7 +5913,7 @@ impl Analyzer {
                                             generic_arg0: None,
                                             is_primitive: false,
                     is_declared_object: false,
-                    is_queue: false,
+                    declared_as: DeclaredAs::Other,
                     written: None,
                     array_kind: None,
                                             maybe_assigned: false,
@@ -8059,8 +8058,12 @@ impl Analyzer {
             }
             let tt = self.analyze_expr(target_expr);
             let tt = self.as_receiver(tt, name, args.len());
+            let is_sequenced = matches!(tt.ty, Type::Map(..)) && self.declared_as(&tt).has_method(name);
             // `Vector` の古いメソッドは、List の同じ働きのものとして扱う
             let name = match name {
+                "sequencedKeySet" if is_sequenced => "keySet",
+                "sequencedValues" if is_sequenced => "values",
+                "sequencedEntrySet" if is_sequenced => "entrySet",
                 _ if !matches!(tt.ty, Type::List(_)) => name,
                 "addElement" => "add",
                 "elementAt" => "get",
@@ -8070,6 +8073,9 @@ impl Analyzer {
                 _ => name,
             };
             self.check_read_only(target_expr, &tt, name, args, span);
+            if let Some(call) = self.analyze_extra_call(&tt, target_expr, name, args, span) {
+                return call;
+            }
             if let Some(call) = self.analyze_library_instance(&tt, name, args, span) {
                 return call;
             }
@@ -9836,7 +9842,7 @@ impl Analyzer {
                 }
                 let mut arg = typed_args.into_iter().next().unwrap();
                 // `Deque` と `Queue` には、番号で消す `remove` がない
-                let is_queue = self.is_queue(&receiver);
+                let is_queue = self.declared_as(&receiver) == DeclaredAs::Queue;
                 // `char` は、`int` に広げて番号として使う
                 if arg.ty == Type::Char && !is_queue && !self.is_wrapper_object(&arg, &raw_args[0]) {
                     arg = TypedExpr { line: arg.line, ty: Type::Int, kind: TypedExprKind::CharToInt(Box::new(arg)) };
@@ -9966,6 +9972,8 @@ impl Analyzer {
                 }
             }
             "addFirst" | "push" => {
+                // `Stack.push` だけが、入れた値を返す
+                let ty = if name == "push" && self.declared_as(&receiver) == DeclaredAs::Stack { elem_ty } else { Type::Void };
                 let mut call_args = vec![receiver];
                 for (a, raw) in typed_args.into_iter().zip(raw_args) {
                     call_args.push(self.coerce_element(a, elem_ty, raw.span, &format!("{name} の引数")));
@@ -9975,7 +9983,7 @@ impl Analyzer {
                         name: format!("List::{}", name),
                         args: call_args,
                     },
-                    ty: Type::Void,
+                    ty,
                     line,
                 }
             }
@@ -14047,7 +14055,7 @@ impl Analyzer {
                     generic_arg0: None,
                     is_primitive: false,
                     is_declared_object: false,
-                    is_queue: false,
+                    declared_as: DeclaredAs::Other,
                     written: None,
                     array_kind: None,
                     maybe_assigned: false,
@@ -15200,6 +15208,15 @@ impl Analyzer {
                     .unwrap_or(ElemType::Object);
                 Type::List(e)
             }
+            ("Collections", "unmodifiableCollection") => {
+                let (native, elem) = match typed_args.first().map(|a| a.ty) {
+                    Some(Type::Set(e)) => ("Collections::unmodifiableSet", e),
+                    Some(Type::List(e) | Type::Collection(e)) => ("Collections::unmodifiableList", e),
+                    _ => ("Collections::unmodifiableList", ElemType::Object),
+                };
+                let kind = TypedExprKind::CallNative { name: native.to_string(), args: typed_args };
+                return TypedExpr { kind, ty: Type::Collection(elem), line };
+            }
             ("Collections", "unmodifiableList" | "unmodifiableSet" | "unmodifiableMap") => {
                 typed_args.first().map(|a| a.ty).unwrap_or(Type::Object)
             }
@@ -15947,7 +15964,7 @@ impl Analyzer {
                                 generic_arg0: None,
                                 is_primitive: false,
                     is_declared_object: false,
-                    is_queue: false,
+                    declared_as: DeclaredAs::Other,
                     written: None,
                     array_kind: None,
                                 maybe_assigned: false,
@@ -16162,8 +16179,52 @@ fn fits_object_array(from: Type, to: Type) -> bool {
 }
 
 /// 番号で要素を消す `remove(int)` がない型か
-fn is_queue_name(name: &str) -> bool {
-    matches!(name, "Deque" | "Queue" | "ArrayDeque")
+/// 同じ `Type` として扱うクラスのうち、宣言に書かれた名前で、使えるメソッドや動きが変わるもの
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeclaredAs {
+    Queue,
+    Stack,
+    /// `Map` か `Set`
+    PlainInterface,
+    /// `HashMap` か `HashSet`
+    Hash,
+    /// `LinkedHashMap` か `LinkedHashSet`
+    Linked,
+    /// `SortedMap`・`NavigableSet` など
+    SortedInterface,
+    Other,
+}
+
+impl DeclaredAs {
+    fn of(declared: Option<&str>) -> Self {
+        match declared {
+            Some("Deque" | "Queue" | "ArrayDeque") => Self::Queue,
+            Some("Stack") => Self::Stack,
+            Some("Map" | "Set") => Self::PlainInterface,
+            Some("HashMap" | "HashSet") => Self::Hash,
+            Some("LinkedHashMap" | "LinkedHashSet") => Self::Linked,
+            Some("SortedMap" | "NavigableMap" | "SortedSet" | "NavigableSet") => Self::SortedInterface,
+            _ => Self::Other,
+        }
+    }
+
+    /// `Map` と `Set` は `declared_types` に入っていないので、型で見分ける
+    fn of_type(declared: Option<&str>, ty: &TypeRef) -> Self {
+        match (&ty.base, declared) {
+            (TypeAnn::Map | TypeAnn::Set, None) if ty.dims == 0 => Self::PlainInterface,
+            _ => Self::of(declared),
+        }
+    }
+
+    /// `Map`・`Set` のメソッドのうち、クラスによって使えないものを、使えるか
+    fn has_method(self, name: &str) -> bool {
+        match name {
+            "clone" => !matches!(self, Self::PlainInterface | Self::SortedInterface),
+            "comparator" => !matches!(self, Self::PlainInterface | Self::Hash | Self::Linked),
+            "sequencedKeySet" | "sequencedValues" | "sequencedEntrySet" => !matches!(self, Self::PlainInterface | Self::Hash),
+            _ => true,
+        }
+    }
 }
 
 /// ソースに書かれたとおりのクラス名（同名のクラスに付けた `#番号` や `#$外側の名前` を除く）
@@ -16227,8 +16288,14 @@ fn small_static_signature(class_name: &str, method: &str, arg_count: usize) -> O
         ("Integer", "rotateLeft" | "rotateRight") => (INTS, Int),
         ("Integer", "decode") => (&[String], Int),
         ("Integer", "compareUnsigned" | "divideUnsigned" | "remainderUnsigned") => (INTS, Int),
+        ("Long", "toBinaryString" | "toHexString" | "toOctalString") => (&[Long], String),
+        ("Double", "toHexString") => (&[Double], String),
         ("Long", "compareUnsigned") => (&[Long, Long], Int),
         ("Long", "divideUnsigned" | "remainderUnsigned") => (&[Long, Long], Long),
+        ("Double", "doubleToLongBits" | "doubleToRawLongBits") => (&[Double], Long),
+        ("Double", "longBitsToDouble") => (&[Long], Double),
+        ("Float", "floatToIntBits" | "floatToRawIntBits") => (&[Float], Int),
+        ("Float", "intBitsToFloat") => (INT, Float),
         ("Math", "fma") => (&[Double, Double, Double], Double),
         ("Long", "reverse" | "reverseBytes" | "highestOneBit" | "lowestOneBit") => (&[Long], Long),
         ("Long", "rotateLeft" | "rotateRight") => (&[Long, Int], Long),

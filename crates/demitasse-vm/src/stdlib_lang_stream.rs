@@ -1104,6 +1104,10 @@ pub(crate) fn dispatch_lang_stream(
         }
         "Integer::rotateLeft" => Some(Ok(Value::Int(arg_i32(args.first()).rotate_left(arg_i32(args.get(1)) as u32 & 31)))),
         "Integer::rotateRight" => Some(Ok(Value::Int(arg_i32(args.first()).rotate_right(arg_i32(args.get(1)) as u32 & 31)))),
+        "Long::toBinaryString" => Some(Ok(Value::str(format!("{:b}", arg_i64(args.first()))))),
+        "Long::toHexString" => Some(Ok(Value::str(format!("{:x}", arg_i64(args.first()))))),
+        "Long::toOctalString" => Some(Ok(Value::str(format!("{:o}", arg_i64(args.first()))))),
+        "Double::toHexString" => Some(Ok(Value::str(crate::vm::double_to_hex(number_f64(args.first()))))),
         "Long::reverse" => Some(Ok(Value::Long(arg_i64(args.first()).reverse_bits()))),
         "Long::reverseBytes" => Some(Ok(Value::Long(arg_i64(args.first()).swap_bytes()))),
         "Long::highestOneBit" => {
@@ -1207,6 +1211,17 @@ pub(crate) fn dispatch_lang_stream(
             let n = if name.ends_with("divideUnsigned") { a / b } else { a % b };
             Some(Ok(if is_int { Value::Int(n as i32) } else { Value::Long(n as i64) }))
         }
+        "Double::doubleToRawLongBits" => Some(Ok(Value::Long(number_f64(args.first()).to_bits() as i64))),
+        "Double::doubleToLongBits" => {
+            let d = number_f64(args.first());
+            Some(Ok(Value::Long(if d.is_nan() { 0x7ff8_0000_0000_0000 } else { d.to_bits() as i64 })))
+        }
+        "Double::longBitsToDouble" => Some(Ok(Value::Double(f64::from_bits(arg_i64(args.first()) as u64)))),
+        "Float::floatToIntBits" | "Float::floatToRawIntBits" => {
+            let f = number_f64(args.first()) as f32;
+            Some(Ok(Value::Int(if f.is_nan() { 0x7fc0_0000 } else { f.to_bits() as i32 })))
+        }
+        "Float::intBitsToFloat" => Some(Ok(Value::Float(f32::from_bits(arg_i32(args.first()) as u32)))),
         "Math::fma" => {
             let [a, b, c] = [0, 1, 2].map(|i| args.get(i).and_then(|v| v.as_double()).unwrap_or(0.0));
             Some(Ok(Value::Double(a.mul_add(b, c))))

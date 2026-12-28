@@ -327,7 +327,7 @@ impl Vm {
                         [Value::Array(items)] => items.borrow().clone(),
                         rest => rest.to_vec(),
                     };
-                    let values = self.printf_args(&values, line)?;
+                    let values = self.printf_args(&format, &values, line)?;
                     match crate::vm::format_java_printf(&format, &values, &self.locale, |v| self.format_value(v)) {
                         Ok(text) => text.into_bytes(),
                         Err((partial, class, message)) => {

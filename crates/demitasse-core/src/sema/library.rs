@@ -217,6 +217,9 @@ impl Analyzer {
         let of = Type::Builtin;
         let line = span.line;
         let bc = match receiver.ty {
+            Type::Builtin(BuiltinClass::PriorityQueue) if (name, args.len()) == ("comparator", 0) => {
+                return Some(native("Collection::comparator", vec![receiver.clone()], Type::Comparator(ElemType::Object), line));
+            }
             Type::Builtin(bc) => bc,
             Type::String => {
                 let (params, ty): (&[Type], Type) = match (name, args.len()) {
@@ -232,6 +235,13 @@ impl Analyzer {
                     _ => return None,
                 };
                 return Some(self.native_with(format!("String::{name}"), vec![receiver.clone()], args, params, ty, span));
+            }
+            Type::Map(..) | Type::Set(_) if args.is_empty() && !self.declared_as(receiver).has_method(name) => return None,
+            Type::Map(e, _) | Type::Set(e) if (name, args.len()) == ("comparator", 0) => {
+                return Some(native("Collection::comparator", vec![receiver.clone()], Type::Comparator(e), line));
+            }
+            Type::Map(..) | Type::Set(_) if (name, args.len()) == ("clone", 0) => {
+                return Some(native("Collection::clone", vec![receiver.clone()], Type::Object, line));
             }
             Type::List(elem) => {
                 return match (name, args.len()) {
