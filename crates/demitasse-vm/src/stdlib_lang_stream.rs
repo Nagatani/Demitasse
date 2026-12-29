@@ -467,7 +467,7 @@ pub(crate) fn dispatch_lang_stream(
                     Some(Ok(Value::Double(0.0)))
                 }
             },
-            _ => Some(Ok(Value::Double(0.0))),
+            _ => Some(raise_null_text(vm, ("length", "in"), "double 型の小数", line).map_or(Ok(Value::Double(0.0)), Err)),
         },
         "Double::toString" => Some(Ok(Value::str(args.first().map(|v| vm.format_value(v)).unwrap_or_default()))),
         "Double::isNaN" => Some(Ok(Value::Bool(number_f64(args.first()).is_nan()))),
@@ -1021,6 +1021,9 @@ pub(crate) fn dispatch_lang_stream(
             if let Some(Value::Float(f)) = args.first() {
                 return Some(Ok(Value::Float(*f)));
             }
+            if matches!(args.first(), None | Some(Value::Null)) {
+                return Some(raise_null_text(vm, ("length", "in"), "float 型の小数", line).map_or(Ok(Value::Float(0.0)), Err));
+            }
             let s = args.first().map(|v| vm.format_value(v)).unwrap_or_default();
             // 10進数は、`double` を通さずに読む（2回丸めないため）
             let direct = s.trim().trim_end_matches(['f', 'F', 'd', 'D']).parse::<f32>().ok();
@@ -1158,6 +1161,9 @@ pub(crate) fn dispatch_lang_stream(
             })
         }
         "Integer::decode" => {
+            if matches!(args.first(), None | Some(Value::Null)) {
+                return Some(raise_null_text(vm, ("isEmpty", "nm"), "int 型の整数", line).map_or(Ok(Value::Null), Err));
+            }
             let text = args.first().map(|v| v.to_java_string()).unwrap_or_default();
             let (sign, digits) = match text.strip_prefix('-') {
                 Some(rest) => (-1, rest),
@@ -1176,6 +1182,8 @@ pub(crate) fn dispatch_lang_stream(
             }
             let shown = if text.is_empty() {
                 "Zero length string".to_string()
+            } else if digits.starts_with(['-', '+']) {
+                "Sign character in wrong position".to_string()
             } else {
                 let suffix = if radix == 10 { String::new() } else { format!(" under radix {radix}") };
                 format!("For input string: \"{}{digits}\"{suffix}", if sign < 0 { "-" } else { "" })
@@ -1373,4 +1381,14 @@ impl Vm {
             None => Ok(Value::Int(0)),
         }
     }
+}
+
+/// `Double.valueOf(null)` など、文字列の引数が `null` のときの例外。`call` は、JDK が最初に呼ぶメソッドと、その変数の名前
+fn raise_null_text(vm: &mut Vm, call: (&str, &str), target: &str, line: u32) -> Option<VmOutcome> {
+    vm.raise_exception_jdk(
+        "NullPointerException",
+        Some(format!("Cannot invoke \"String.{}()\" because \"{}\" is null", call.0, call.1)),
+        format!("null を {target}に変換できません（NullPointerException）"),
+        line,
+    )
 }

@@ -68,6 +68,11 @@ impl GenericDecl {
         self.fields.iter().find(|(n, _)| n == name).map(|f| &f.1)
     }
 
+    /// メソッド `func_id` の、型パラメータと、書かれた戻り値の型
+    pub(super) fn written_return(&self, func_id: u16) -> Option<(&[(String, Option<String>)], &TypeRef)> {
+        self.methods.iter().find(|m| m.0 == func_id).map(|m| (m.1.as_slice(), &m.3))
+    }
+
     /// メソッド `func_id` を宣言したクラスなら、型パラメータ `name` の位置と上限
     pub(super) fn type_param_of(&self, func_id: u16, name: &str) -> Option<(usize, Option<String>)> {
         self.methods.iter().find(|m| m.0 == func_id)?;

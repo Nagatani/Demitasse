@@ -579,6 +579,7 @@ struct LocalVar {
 struct StaticInit {
     slot: u16,
     ty: Type,
+    written: TypeRef,
     init: Option<Expr>,
     span: Span,
     name: String,
@@ -587,7 +588,7 @@ struct StaticInit {
 
 impl StaticInit {
     fn new(slot: u16, ty: Type, f: &FieldDecl) -> Self {
-        Self { slot, ty, init: f.init.clone(), span: f.span, name: f.name.clone(), is_static: f.is_static }
+        Self { slot, ty, written: f.ty.clone(), init: f.init.clone(), span: f.span, name: f.name.clone(), is_static: f.is_static }
     }
 }
 
@@ -812,16 +813,16 @@ pub struct Analyzer {
     /// `Number` や `Object` と書いて宣言したフィールドの、書かれた型
     field_shades: HashMap<(u16, String), Shade>,
     global_shades: HashMap<u16, Shade>,
-    /// `CharSequence[]` や `Number[]` と書いた、フィールド・戻り値の型
-    named_arrays: HashMap<overloads::ArrayPlace, TypeRef>,
+    /// `Number[]`・`List<Number>`・`Comparable<String>` などと書いた、フィールド・戻り値の型
+    written_places: HashMap<overloads::WrittenPlace, TypeRef>,
     /// `Comparable<Integer>` の引数の、型引数
     compared_params: HashMap<(u16, usize), Type>,
     /// `<T extends Comparable<T>> void f(T t)` の引数の、`T` の上限
     param_bounds: HashMap<(u16, usize), String>,
     /// 解析中の switch 式の、それぞれの値の型
-    arm_shades: Vec<Vec<(Type, Shade, Option<Type>)>>,
-    /// switch 式の場所と、全体の型
-    switch_shades: HashMap<Span, (Shade, Option<Type>)>,
+    open_arms: Vec<Vec<overloads::ArmValue>>,
+    /// switch 式の場所と、それぞれの値の型
+    switch_arms: HashMap<Span, Vec<overloads::ArmValue>>,
     /// 標準のコレクションを継承したクラスの、中身を作る式
     backing_inits: HashMap<u16, ExprKind>,
     /// `int` など、基本型で宣言した仮引数（可変長引数を含む）
@@ -952,11 +953,11 @@ impl Analyzer {
             return_shades: HashMap::new(),
             field_shades: HashMap::new(),
             global_shades: HashMap::new(),
-            named_arrays: HashMap::new(),
+            written_places: HashMap::new(),
             compared_params: HashMap::new(),
             param_bounds: HashMap::new(),
-            arm_shades: Vec::new(),
-            switch_shades: HashMap::new(),
+            open_arms: Vec::new(),
+            switch_arms: HashMap::new(),
             backing_inits: HashMap::new(),
             primitive_params: HashSet::new(),
             boxed_globals: HashSet::new(),
@@ -1238,7 +1239,7 @@ impl Analyzer {
             }
             self.note_invariant_params(func_id, &method.params, None);
             self.note_param_bounds(func_id, &method.params, &method.type_params);
-            self.note_return_width(func_id, &method.return_type);
+            self.note_return_width(func_id, &method.return_type, &method.type_params);
             if self.is_read_only_span(method.span) {
                 self.read_only_funcs.insert(func_id);
             }
@@ -1444,7 +1445,7 @@ impl Analyzer {
                         constant_inits.push(StaticInit::new(slot, fty, f));
                         constant_owners.insert(slot, i as u16);
                     } else {
-                        global_owner_class.push(Some(i as u16).filter(|_| !cls.is_enum));
+                        global_owner_class.push(Some(i as u16));
                         // 初期化子のないフィールドは、初めから 0 や null になっている
                         class_static_inits[i].extend(f.init.is_some().then(|| StaticInit::new(slot, fty, f)));
                     }
@@ -1476,7 +1477,7 @@ impl Analyzer {
                     let width = if is_constant { 0 } else { int_width(&f.ty) };
                     self.field_widths.insert((i as u16, f.name.clone()), width);
                     self.field_shades.insert((i as u16, f.name.clone()), self.shade_of(&f.ty));
-                    self.note_named_array(overloads::ArrayPlace::Field(i as u16, f.name.clone()), &f.ty);
+                    self.note_written_place(overloads::WrittenPlace::Field(i as u16, f.name.clone()), &f.ty);
                     own_fields_all[i].push((f.name.clone(), fty, bits, is_boxed, is_final, f.init.is_some()));
                 }
             }
@@ -1494,7 +1495,7 @@ impl Analyzer {
                 }
                 self.note_invariant_params(mid, &m.params, Some((i as u16, &m.type_params)));
                 self.note_param_bounds(mid, &m.params, &m.type_params);
-                self.note_return_width(mid, &m.return_type);
+                self.note_return_width(mid, &m.return_type, &m.type_params);
                 if self.is_read_only_span(m.span) {
                     self.read_only_funcs.insert(mid);
                 }
@@ -1875,11 +1876,10 @@ impl Analyzer {
         self.check_ctor_cycles();
 
         // 5. Build <clinit> function if any global/static fields or static initializer blocks exist
-        // 定数、クラスを書かない形式の static フィールド、enum、static でないフィールドの順
+        // 定数、クラスを書かない形式の static フィールド、static でないフィールドの順
         let (static_globals, instance_globals): (Vec<_>, Vec<_>) = global_init_list.into_iter().partition(|g| g.is_static);
-        let enums: Vec<u16> = (0u16..).zip(&program.classes).filter(|(_, c)| c.is_enum).map(|(i, _)| i).collect();
         let has_globals = [&constant_inits, &static_globals, &instance_globals].iter().any(|l| !l.is_empty());
-        let init_function = if has_globals || !enums.is_empty() || !program.static_inits.is_empty() {
+        let init_function = if has_globals || !program.static_inits.is_empty() {
             let init_id = typed_functions.len() as u16;
             self.next_func_id = init_id + 1;
             self.scopes.clear();
@@ -1903,10 +1903,6 @@ impl Analyzer {
             for g in &static_globals {
                 self.later_fields = declared::LaterFields::of_global(&program.globals, &g.name, true);
                 init_body.push(self.analyze_static_field(g));
-            }
-            for &i in &enums {
-                let inits = std::mem::take(&mut class_static_inits[i as usize]);
-                init_body.extend(self.analyze_static_inits(i, &program.classes[i as usize], &inits));
             }
             self.in_static_method = false;
             for g in &instance_globals {
@@ -1942,7 +1938,7 @@ impl Analyzer {
         let mut class_clinit_ids: Vec<Option<u16>> = vec![None; program.classes.len()];
         for (i, cls) in program.classes.iter().enumerate() {
             let static_fields = std::mem::take(&mut class_static_inits[i]);
-            if cls.is_enum || (static_fields.is_empty() && cls.static_inits.is_empty()) {
+            if static_fields.is_empty() && cls.static_inits.is_empty() {
                 continue;
             }
             let clinit_id = typed_functions.len() as u16;
@@ -2053,7 +2049,7 @@ impl Analyzer {
         }
     }
 
-    fn note_return_width(&mut self, func_id: u16, ty: &TypeRef) {
+    fn note_return_width(&mut self, func_id: u16, ty: &TypeRef, type_params: &[(String, Option<String>)]) {
         if let Some(kind) = ArrayKind::of(ty) {
             self.func_arrays.insert(func_id, kind);
         }
@@ -2061,7 +2057,10 @@ impl Analyzer {
             self.operators.insert(closures::OperatorPlace::Method(func_id));
         }
         self.return_shades.insert(func_id, self.shade_of(ty));
-        self.note_named_array(overloads::ArrayPlace::Return(func_id), ty);
+        // `<T> List<T> f()` の `T` は、呼び出しごとに決まる
+        if !overloads::mentions_any(ty, type_params) {
+            self.note_written_place(overloads::WrittenPlace::Return(func_id), ty);
+        }
         if let Some(widths) = self.func_widths.get_mut(&func_id) {
             widths.0 = int_width(ty);
         }
@@ -2074,7 +2073,7 @@ impl Analyzer {
         }
         let width = int_width(ty);
         self.global_shades.insert(slot, self.shade_of(ty));
-        self.note_named_array(overloads::ArrayPlace::Static(slot), ty);
+        self.note_written_place(overloads::WrittenPlace::Static(slot), ty);
         self.global_widths.insert(slot, if is_final && width == 32 { 0 } else { width });
     }
 
@@ -2805,7 +2804,7 @@ impl Analyzer {
                     }
                 }
                 let is_wrapper_var = ty.base == TypeAnn::Var
-                    && typed_init.as_ref().zip(init.as_ref()).is_some_and(|(e, source)| self.is_wrapper_object(e, source));
+                    && typed_init.as_ref().zip(init.as_ref()).is_some_and(|(e, source)| self.is_wrapper_init(e, source));
                 if ty.base.is_boxed_primitive() && ty.dims == 0 {
                     let group = self.alloc_boxed_group();
                     if let Some(init) = &typed_init {
@@ -3088,11 +3087,11 @@ impl Analyzer {
                     lv.int_width = item_width;
                     lv.narrow_bits = if item_ty == Type::Int && item_width < 32 { item_width } else { 0 };
                 }
-                let is_boxed_item = ty.dims == 0 && (ty.base.is_boxed_primitive() || (ty.base == TypeAnn::Var && is_list));
+                let is_boxed_item = ty.dims == 0 && (ty.base.is_boxed_primitive() || (ty.base == TypeAnn::Var && (is_list || self.is_boxed_item(&ti))));
                 if let Some(lv) = self.scopes.last_mut().and_then(|s| s.get_mut(name)).filter(|_| is_boxed_item) {
                     lv.is_boxed = true;
                 }
-                self.note_loop_item(name, ty);
+                self.note_loop_item(name, ty, is_boxed_item);
                 if ty.base == TypeAnn::Var {
                     self.note_var_item(name, item_ty, &ti, iterable);
                 }
@@ -5858,7 +5857,7 @@ impl Analyzer {
                 self.null_arms.push(false);
                 self.yield_types.push(expected);
                 self.arm_types.push(expected.is_none().then(Vec::new));
-                self.arm_shades.push(Vec::new());
+                self.open_arms.push(Vec::new());
                 let mut typed_arms = Vec::with_capacity(arms.len());
                 let mut has_default = false;
                 let mut seen_case_keys = std::collections::HashSet::new();
@@ -6035,8 +6034,8 @@ impl Analyzer {
                 let has_null = self.null_arms.pop().unwrap_or_default();
                 let result_ty = self.yield_types.pop().flatten().unwrap_or(Type::Error);
                 let arm_types = self.arm_types.pop().flatten().unwrap_or_default();
-                let arm_shades = self.arm_shades.pop().unwrap_or_default();
-                self.switch_shades.insert(expr.span, self.common_shade(arm_shades));
+                let arm_values = self.open_arms.pop().unwrap_or_default();
+                self.switch_arms.insert(expr.span, arm_values);
                 if let (Some(common), Some(scopes)) = (self.common_arm_type(&arm_types), scopes) {
                     // 最初の値の型に合わせられないので、全体の型を決めてから、もう一度解析する
                     self.diagnostics.truncate(before.0);
@@ -6214,7 +6213,10 @@ impl Analyzer {
                     typed_elems.push(te);
                 }
                 let array_type = match elem_ty {
-                    Some(written) => self.written_array_type(&written.base, arr_ty),
+                    Some(written) => {
+                        self.check_literal_values(&typed_elems, elements, written, "配列要素");
+                        self.written_array_type(&written.base, arr_ty)
+                    }
                     None => self.array_type(arr_ty, kind, width),
                 };
                 Self::tag_array(TypedExpr { kind: TypedExprKind::BuildArray(typed_elems), ty: arr_ty, line }, array_type)
@@ -6270,6 +6272,10 @@ impl Analyzer {
                 }
                 if self.array_kind(&tt) == Some(ArrayKind::Boxed) {
                     self.check_boxing(&tv, value, elem_ty, self.int_width_of(&tt), "配列要素への代入");
+                }
+                if let Some(array) = self.declared_ref(&tt, Some(target)).filter(|t| t.dims > 0) {
+                    let written = TypeRef { dims: array.dims - 1, ..array };
+                    self.check_written_value(&tv, value, &written, "配列要素への代入");
                 }
                 let coerced = self.coerce_declared(tv, elem_ty, self.array_kind(&tt) != Some(ArrayKind::Primitive), value.span, "配列要素への代入");
                 TypedExpr {
@@ -6375,7 +6381,9 @@ impl Analyzer {
         let key = (field.owner, field.name.clone());
         let width = self.field_widths.get(&key).copied().unwrap_or(0);
         let shade = self.field_shades.get(&key).copied().unwrap_or_default();
-        self.check_shade_value(value, source, shade, &format!("フィールド '{}'", field.name));
+        let context = format!("フィールド '{}'", field.name);
+        self.check_shade_value(value, source, shade, &context);
+        self.check_place_compared(value, source, &overloads::WrittenPlace::Field(key.0, key.1.clone()), &context);
         self.check_place_value(value, source, field.ty, field.is_boxed, self.field_arrays.get(&key).copied(), width, &field.name);
     }
 
@@ -6384,7 +6392,9 @@ impl Analyzer {
         let is_boxed = self.boxed_globals.contains(&field.slot);
         let name = self.global_labels.get(&field.slot).map_or_else(String::new, |l| l.shown.clone());
         let shade = self.global_shades.get(&field.slot).copied().unwrap_or_default();
-        self.check_shade_value(value, source, shade, &format!("フィールド '{name}'"));
+        let context = format!("フィールド '{name}'");
+        self.check_shade_value(value, source, shade, &context);
+        self.check_place_compared(value, source, &overloads::WrittenPlace::Static(field.slot), &context);
         self.check_place_value(value, source, field.ty, is_boxed, self.global_arrays.get(&field.slot).copied(), width, &name);
     }
 
@@ -8466,7 +8476,13 @@ impl Analyzer {
                 }
             }
             if let Type::Builtin(bc) = tt.ty {
-                return self.analyze_builtin_instance_method(tt, bc, name, args, span);
+                let call = self.analyze_builtin_instance_method(tt, bc, name, args, span);
+                if let (BuiltinClass::PriorityQueue, TypedExprKind::CallNative { args: typed, .. }) = (bc, &call.kind) {
+                    if typed.len() == args.len() + 1 {
+                        self.check_element_args((&typed[0], target_expr), name, &typed[1..], args);
+                    }
+                }
+                return call;
             }
             if let (Type::List(elem) | Type::Set(elem), "toArray") = (tt.ty, name) {
                 return self.analyze_to_array(tt, elem, args, span);
@@ -8532,7 +8548,9 @@ impl Analyzer {
                 if takes_value {
                     let key = self.analyze_expr_with_expected(&args[0], Some(k.to_type()));
                     let value = self.analyze_expr_with_expected(&args[1], Some(v.to_type()));
-                    return self.analyze_map_method(tt, k, v, name, vec![key, value], args, span);
+                    let typed_args = vec![key, value];
+                    self.check_element_args((&tt, target_expr), name, &typed_args, args);
+                    return self.analyze_map_method(tt, k, v, name, typed_args, args, span);
                 }
                 if name == "forEach" && args.len() == 1 {
                     let consumer = self.analyze_expr_with_expected(&args[0], Some(Type::BiConsumer(k, v)));
@@ -8619,6 +8637,7 @@ impl Analyzer {
                             }
                         })
                         .collect();
+                    self.check_element_args((&tt, target_expr), name, &typed_args, args);
                     return self.analyze_list_method(tt, elem, name, typed_args, args, span);
                 }
             }
@@ -8681,6 +8700,7 @@ impl Analyzer {
                 return self.analyze_map_method(tt, k, v, name, Vec::new(), args, span);
             }
             let typed_args: Vec<TypedExpr> = args.iter().map(|a| self.analyze_expr(a)).collect();
+            self.check_element_args((&tt, target_expr), name, &typed_args, args);
             if matches!(tt.ty, Type::Exception(_)) && typed_args.is_empty() {
                 if let Some(call) = self.throwable_method_call(&tt, name, false) {
                     return call;

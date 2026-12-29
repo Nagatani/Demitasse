@@ -775,6 +775,7 @@ impl NativeValue {
     pub fn equals(&self, other: &NativeValue) -> bool {
         match (self, other) {
             (NativeValue::Random(a), NativeValue::Random(b)) => Rc::ptr_eq(a, b),
+            (NativeValue::PriorityQueue(a), NativeValue::PriorityQueue(b)) => Rc::ptr_eq(a, b),
             (NativeValue::Uuid(a), NativeValue::Uuid(b)) => a == b,
             (NativeValue::StringJoiner(a), NativeValue::StringJoiner(b)) => Rc::ptr_eq(a, b),
             (NativeValue::Output(a), NativeValue::Output(b)) => Rc::ptr_eq(a, b),

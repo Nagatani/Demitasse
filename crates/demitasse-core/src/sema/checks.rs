@@ -1138,9 +1138,19 @@ impl Analyzer {
         slot
     }
 
-    /// `List<Number>`・`List<CharSequence>` のように、要素が `Object`・`String` と区別できない型か
-    fn holds_numbers(&self, ty: &TypeRef) -> bool {
-        ty.type_args.last().is_some_and(|a| matches!(a, TypeAnn::Named(n) if n == "CharSequence" || self.is_object_like(n)))
+    /// `List<Number>`・`List<CharSequence>`・`String[]` のように、中身が `Object`・`String` と区別できない型か
+    pub(super) fn holds_numbers(&self, ty: &TypeRef) -> bool {
+        ty.type_args.iter().any(|a| self.is_hidden(a)) || (ty.dims > 0 && self.is_hidden(&ty.base))
+    }
+
+    fn is_hidden(&self, ty: &TypeAnn) -> bool {
+        match ty {
+            TypeAnn::String => true,
+            TypeAnn::Named(n) => n == "CharSequence" || self.is_object_like(n),
+            TypeAnn::Parameterized(base, args) => self.is_hidden(base) || args.iter().any(|a| self.is_hidden(a)),
+            TypeAnn::Array(base, _) => self.is_hidden(base),
+            _ => false,
+        }
     }
 
     /// `int` などの基本型として宣言した変数に印を付ける
@@ -1148,15 +1158,12 @@ impl Analyzer {
         let is_open = self.is_open_type(ty);
         let is_open_array = ty.dims > 0 && self.is_open_type(&TypeRef { dims: 0, ..ty.clone() });
         let holds_numbers = self.holds_numbers(ty);
-        // `G<String>` に `CharSequence` の値を渡していないか調べるのに使う
-        let is_instance = ty.type_args.contains(&TypeAnn::String)
-            && matches!(&ty.base, TypeAnn::Named(n) if self.class_name_to_id.contains_key(n));
         let is_char_sequence = self.shade_of(&TypeRef { dims: 0, ..ty.clone() }) == overloads::Shade::CharSequence;
         let group = is_open.then(|| self.alloc_boxed_group());
         if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
             v.int_width = int_width(ty);
             v.is_declared_object = ty.dims == 0 && ty.base == TypeAnn::Object;
-            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_open || is_open_array || holds_numbers || is_char_sequence || is_instance {
+            if self.active_type_params.iter().any(|f| !f.is_empty()) || super::closures::is_primitive_operator(ty) || is_open || is_open_array || holds_numbers || is_char_sequence {
                 v.written = Some(self.written_types.len() as u32);
                 self.written_types.push(ty.clone());
             }

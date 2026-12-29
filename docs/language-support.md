@@ -95,9 +95,8 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | ラムダ式の引数や、`Supplier` などの戻り値の `Integer` を `==` で比べたとき | 値で比べます。`BiPredicate<Integer, Integer> p = (x, y) -> x == y; p.test(1000, 1000)` は、JDK では `false` ですが `true` になります |
 | `Short`・`Byte` と、`Integer` を入れた `Object`・`Number` を `==` で比べたとき | 値で比べます。`Short a = 1; Object b = 1; a == b` は、JDK では `false` ですが `true` になります |
 | `Function` の値への `instanceof UnaryOperator` | 同じ形の関数型インターフェースは区別しないので、`true` になります |
-| `<T extends Number> void f(T a)` と `void f(Object a)` があるときの `f(1)` | JDK では `f(T)` が呼ばれますが、`f(Object)` が呼ばれます |
 | 可変長引数のメソッドのオーバーロードのうち、まれな形 | `f(Function<A, B> g, int... a)` と `f(BiFunction<A, B, C> g, int... a)` のように、ラムダ式を受け取る型だけが違うものは、JDK では動きますが、エラーになることがあります。`<T> void f(T a, T... b)` と `<T> void f(T... a)` があるときの `f("a", "b")` は、JDK ではあいまいでエラーになりますが、動きます |
-| `enum` の初期化 | 初めて使うときではなく、プログラムの最初に行います。`enum` のコンストラクタや `static { … }` の中で表示すると、JDK より早く表示されます |
+| クラスや `enum` の `static` の初期化の中で起きた例外 | `ExceptionInInitializerError` に包まず、起きた例外のまま投げます |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示し、`StringBuilder` の値への `instanceof StringBuffer` も `true` になります |
 | `Short`・`Byte` の `getClass()` と `%x`・`%o` | リストの要素や `Object` 型の変数に入れた値では、`Integer` として扱います。`(Integer) obj` や `instanceof Integer` も、`Byte`・`Short` の値で成功します（`String.format("%x", b)` のように、`byte`・`short` の変数を直接渡したときは JDK と同じです） |
@@ -139,7 +138,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - 同じ型パラメータに、合わない型の値を渡すこと（`<T> void f(T a, List<T> b)` に、`String` と `List<Integer>` の変数を渡すなど）
 - `java`・`javax` で始まらない、存在しないパッケージの `import`（`import jave.util.List;`）。一緒に渡すほかのファイルのパッケージと、区別できないためです
 - `StringBuilder` 型の変数への `StringBuffer` の代入
-- `Number[] a = {1, "s"}` や、`List<Number>` への `add("s")` のように、配列やコレクションの要素に `Number` でない値を入れること（`Number` 型の変数・フィールド・引数・戻り値では、JDK と同じくエラーになります）
+- `List<Number> a = new ArrayList<>(List.of("s"))` や `numbers.addAll(texts)` のように、要素の型が合わないコレクションから、中身をまとめて入れること（`add`・`put` などで1つずつ入れるときや、`Number[] a = {1, "s"}` は、JDK と同じくエラーになります）
 - `DoubleStream` か `Stream<Double>` かが分からないところの、`map(d -> (int) d)`。`Double` は、JDK では `int` にキャストできません（`list.stream()` や、`Function<Double, Integer>` の変数では、JDK と同じくエラーになります）
 - 必ず例外を投げて終わる初期化ブロック（`{ throw new IllegalStateException(); }`）
 - `f(int)` と `f(Object)` があるときの、`f(true ? Collections.max(list) : 0)` のような、標準ライブラリの結果と `int` を並べた `?:`（JDK では、どちらを呼ぶか決められないのでエラーになります）

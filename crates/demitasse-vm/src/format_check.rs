@@ -255,10 +255,19 @@ fn parse_hex(text: &str) -> Option<f64> {
     Some(scale(scale(value, half), exponent.clamp(-4000, 4000) - half))
 }
 
+/// `1.2.3` のように、数字のあとに2つ目の小数点があるか。`1.2e3.4` や `1x.2.3` は、その前の文字で止まる
+fn has_two_points(text: &str) -> bool {
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
+    let radix = if hex.is_some() { 16 } else { 10 };
+    hex.unwrap_or(text).chars().take_while(|&c| c == '.' || c.is_digit(radix)).filter(|&c| c == '.').count() > 1
+}
+
 /// `parse_double` で読めなかったときの、JDK のメッセージ
 pub(crate) fn double_error(text: &str) -> String {
     match text.trim_matches(|c| c <= ' ') {
         "" => "empty String".to_string(),
+        shown if has_two_points(shown) => "multiple points".to_string(),
         shown => format!("For input string: \"{shown}\""),
     }
 }
