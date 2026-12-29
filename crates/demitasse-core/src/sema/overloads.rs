@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// `Integer` と `Double` など、違う種類の数を同じ型引数に渡したときの型。Java のコードには書けない
+const NUMBER_COMPARABLE: &str = "Number & Comparable";
+
 /// `Type` では区別しない型の違い
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Shade {
@@ -12,6 +15,8 @@ pub(super) enum Shade {
     Width(u8),
     Object,
     Number,
+    /// `Integer` と `Double` の両方を受けられる、`Number & Comparable`
+    NumberComparable,
     Comparable,
     CharSequence,
     /// `int[]` など。整数なら幅も
@@ -40,7 +45,7 @@ impl Shade {
             Self::Boxes(8) => "Byte[]",
             Self::Boxes(16) => "Short[]",
             Self::Boxes(32) => "Integer[]",
-            Self::Number => "Number",
+            Self::Number | Self::NumberComparable => "Number",
             Self::Comparable => "Comparable",
             Self::CharSequence => "CharSequence",
             Self::Primitives(8) => "byte[]",
@@ -51,7 +56,12 @@ impl Shade {
 
     /// `Type` では `Object` や `String` と同じになる型か
     pub(super) fn is_named(self) -> bool {
-        matches!(self, Self::Number | Self::Comparable | Self::CharSequence)
+        matches!(self, Self::Number | Self::NumberComparable | Self::Comparable | Self::CharSequence)
+    }
+
+    /// `Type` では `Object` になる値の、`Number` の仲間か
+    pub(super) fn is_number(self) -> bool {
+        matches!(self, Self::Number | Self::NumberComparable)
     }
 }
 
@@ -118,6 +128,22 @@ fn flatten(ty: TypeRef) -> TypeRef {
     }
 }
 
+/// 違う種類の値に共通の型を決めるときに見る、型の性質
+#[derive(Debug, Clone, Copy, Default)]
+struct Traits {
+    /// `Number` の仲間
+    is_number: bool,
+    /// `Comparable` を実装している
+    is_comparable: bool,
+    /// `CharSequence` の仲間
+    is_text: bool,
+    /// `List` など
+    is_container: bool,
+    is_array: bool,
+    /// 自作のクラス
+    class: Option<u16>,
+}
+
 /// 型パラメータに当てはまりそうな型
 #[derive(Default)]
 struct Found {
@@ -127,6 +153,21 @@ struct Found {
     lower: Vec<TypeAnn>,
     /// 型の分からない引数があった
     is_open: bool,
+}
+
+/// 可変長引数にまとめた値を、書かれた引数と1つずつ対応させる
+fn unpack_varargs<'a>(args: &'a [TypedExpr], params: &[TypeRef], sources: &[Expr]) -> (Vec<&'a TypedExpr>, Vec<TypeRef>) {
+    let as_is = || (args.iter().collect(), params.to_vec());
+    let (Some((last, fixed)), Some((rest, _))) = (args.split_last(), params.split_last()) else { return as_is() };
+    let array = if let TypedExprKind::TagArray { array, .. } = &last.kind { array } else { last };
+    let TypedExprKind::BuildArray(values) = &array.kind else { return as_is() };
+    let is_written = matches!(sources.last().map(|s| &s.kind), Some(ExprKind::NewArray { .. } | ExprKind::ArrayLiteral { .. }));
+    if args.len() != params.len() || fixed.len() + values.len() != sources.len() || (is_written && values.len() == 1) {
+        return as_is();
+    }
+    let element = TypeRef { dims: rest.dims.saturating_sub(1), ..rest.clone() };
+    let params = params[..fixed.len()].iter().cloned().chain(values.iter().map(|_| element.clone())).collect();
+    (fixed.iter().chain(values).collect(), params)
 }
 
 /// `Type` を、型引数の中に書ける形にする
@@ -188,6 +229,7 @@ impl Analyzer {
             _ if ty.dims > 0 => Shade::References,
             _ if width > 0 => Shade::Width(width),
             TypeAnn::Object => Shade::Object,
+            TypeAnn::Named(n) if n == NUMBER_COMPARABLE => Shade::NumberComparable,
             TypeAnn::Named(n) if self.is_object_like(n) => match n.as_str() {
                 "Number" => Shade::Number,
                 "Comparable" => Shade::Comparable,
@@ -315,7 +357,7 @@ impl Analyzer {
             Shade::Object
         } else if has(Shade::CharSequence) && all(&|ty, _| ty == Type::String) {
             Shade::CharSequence
-        } else if has(Shade::Number) && all(&|ty, shade| shade == Shade::Number || self.fits_number(ty)) {
+        } else if (has(Shade::Number) || has(Shade::NumberComparable)) && all(&|ty, shade| shade.is_number() || self.fits_number(ty)) {
             Shade::Number
         } else if has(Shade::Comparable) && all(&|ty, shade| shade == Shade::Comparable || is_ordered(ty, shade)) {
             Shade::Comparable
@@ -458,7 +500,8 @@ impl Analyzer {
         sources: &[Expr],
         ret: &TypeRef,
     ) -> Option<Vec<TypeAnn>> {
-        // 可変長引数などで、引数の数が変わったものは調べない
+        // 外側のオブジェクトなどで、引数の数が変わったものは調べない
+        let (args, params) = unpack_varargs(args, params, sources);
         if args.len() != sources.len() || params.len() != sources.len() {
             return None;
         }
@@ -470,8 +513,10 @@ impl Analyzer {
                 continue;
             }
             let mut found = Found::default();
-            for ((p, arg), source) in params.iter().zip(args).zip(sources).filter(|((p, _), _)| mentions_any(p, own)) {
+            for ((p, arg), source) in params.iter().zip(args.iter().copied()).zip(sources).filter(|((p, _), _)| mentions_any(p, own)) {
                 match self.value_ref(arg, source) {
+                    // `null` は、型引数を決めるときに見ない
+                    None if arg.ty == Type::Null || matches!(source.kind, ExprKind::NullLit) => {}
                     Some(ty) => self.match_ref(p, &ty, &param.0, true, &mut found),
                     None => found.is_open = true,
                 }
@@ -483,14 +528,124 @@ impl Analyzer {
 
     /// 見つかった型から、型引数を1つに決める
     fn settle(&self, found: &Found) -> Option<TypeAnn> {
-        let is_wide = |ty: &TypeAnn| matches!(self.shade_of(&TypeRef::scalar(ty.clone())), Shade::Object | Shade::Number | Shade::CharSequence | Shade::Comparable);
+        let is_wide = |ty: &TypeAnn| {
+            let shade = self.shade_of(&TypeRef::scalar(ty.clone()));
+            shade == Shade::Object || shade.is_named()
+        };
         let (first, rest) = match found.exact.split_first() {
             Some((first, rest)) => (first, rest),
             None if found.is_open => return None,
-            None => found.lower.split_first()?,
+            None => return self.join(&found.lower),
         };
         let agrees = rest.iter().all(|ty| ty == first) && (found.exact.is_empty() || is_wide(first) || found.lower.iter().all(|ty| ty == first));
         agrees.then(|| first.clone())
+    }
+
+    /// 同じ型引数に渡した値の型 `types` をすべて受けられる型（JLS 4.10.4）。1つに決められなければ `None`
+    fn join(&self, types: &[TypeAnn]) -> Option<TypeAnn> {
+        let first = types.first()?;
+        if types.iter().all(|ty| ty == first) {
+            return Some(first.clone());
+        }
+        if types.contains(&TypeAnn::Object) {
+            return Some(TypeAnn::Object);
+        }
+        let traits = types.iter().map(|ty| self.traits_of(ty)).collect::<Option<Vec<Traits>>>()?;
+        let is_shared = |has: fn(&Traits) -> bool| traits.iter().all(has);
+        let name = match (is_shared(|t| t.is_number), is_shared(|t| t.is_comparable), is_shared(|t| t.is_text)) {
+            _ if is_shared(|t| t.class.is_some()) => {
+                return self.common_class(&traits.iter().filter_map(|t| t.class).collect::<Vec<u16>>());
+            }
+            (true, true, _) => NUMBER_COMPARABLE,
+            (true, false, _) => "Number",
+            (_, _, true) => "CharSequence",
+            (_, true, _) => "Comparable",
+            // `List` と `Set` などには、ほかにも共通の型がある
+            _ if is_shared(|t| t.is_container) || is_shared(|t| t.is_array) => return None,
+            _ => return Some(TypeAnn::Object),
+        };
+        Some(TypeAnn::Named(name.to_string()))
+    }
+
+    /// 型引数に当てはめる型の性質。分からなければ `None`
+    fn traits_of(&self, ty: &TypeAnn) -> Option<Traits> {
+        let shade = self.shade_of(&TypeRef::scalar(ty.clone()));
+        let base = if let TypeAnn::Parameterized(base, _) = ty { base } else { ty };
+        let class = match base {
+            TypeAnn::Named(n) => self.class_name_to_id.get(n).copied(),
+            _ => None,
+        };
+        let known = Traits { class, ..Traits::default() };
+        Some(match base {
+            TypeAnn::BoxedChar | TypeAnn::BoxedBoolean => Traits { is_comparable: true, ..known },
+            _ if base.is_boxed_primitive() => Traits { is_number: true, is_comparable: true, ..known },
+            TypeAnn::String | TypeAnn::StringBuilder => Traits { is_comparable: true, is_text: true, ..known },
+            TypeAnn::Array(..) => Traits { is_array: true, ..known },
+            TypeAnn::List | TypeAnn::Set | TypeAnn::Map | TypeAnn::Collection | TypeAnn::Optional => Traits { is_container: true, ..known },
+            TypeAnn::Named(n) if class.is_none() && matches!(n.as_str(), "BigDecimal" | "BigInteger") => {
+                Traits { is_number: true, is_comparable: true, ..known }
+            }
+            _ => match (class, shade) {
+                (Some(c), _) => {
+                    let ty = Type::Class(c);
+                    Traits { is_number: self.fits_number(ty), is_comparable: self.may_be_comparable(ty), ..known }
+                }
+                (None, Shade::Number) => Traits { is_number: true, ..known },
+                (None, Shade::NumberComparable) => Traits { is_number: true, is_comparable: true, ..known },
+                (None, Shade::Comparable) => Traits { is_comparable: true, ..known },
+                (None, Shade::CharSequence) => Traits { is_text: true, ..known },
+                _ => return None,
+            },
+        })
+    }
+
+    /// `classes` に共通の親のうち、ほかの共通の親を継承していないもの
+    pub(super) fn nearest_common(&self, classes: &[u16]) -> Vec<u16> {
+        let Some(&first) = classes.first() else { return Vec::new() };
+        let shared: Vec<u16> = self.static_owners(first).into_iter().filter(|&s| classes.iter().all(|&c| self.is_subclass(c, s))).collect();
+        shared.iter().copied().filter(|&s| !shared.iter().any(|&t| t != s && self.is_subclass(t, s))).collect()
+    }
+
+    /// 自作のクラスをすべて受けられる型。`Shape` と `Comparable` の両方のように、1つに決まらなければ `None`
+    fn common_class(&self, classes: &[u16]) -> Option<TypeAnn> {
+        if classes.iter().any(|&c| self.is_generic(c)) {
+            return None;
+        }
+        let nearest = self.nearest_common(classes);
+        if classes.iter().all(|&c| self.may_be_comparable(Type::Class(c))) {
+            return nearest.is_empty().then(|| TypeAnn::Named("Comparable".to_string()));
+        }
+        match nearest.as_slice() {
+            [] if classes.iter().all(|&c| !self.is_throwable_type(Type::Class(c))) => Some(TypeAnn::Object),
+            [only] if !self.is_generic(*only) => Some(TypeAnn::Named(self.classes[*only as usize].name.clone())),
+            _ => None,
+        }
+    }
+
+    /// `List.of(n)` や `Arrays.asList(1, n)` の、要素の型
+    pub(super) fn listed_args(&self, value: &TypedExpr, source: &Expr) -> Option<Vec<TypeAnn>> {
+        let ExprKind::MethodCall { target: Some(target), name, args: sources } = &source.kind else { return None };
+        let ExprKind::Ident(class) = &target.kind else { return None };
+        let values = match &value.kind {
+            TypedExprKind::BuildList(values) | TypedExprKind::BuildSet(values) | TypedExprKind::BuildMap(values) => values,
+            TypedExprKind::CallNative { name, args } if name == "Arrays::asList" => args,
+            TypedExprKind::CallBuiltin { builtin: BuiltinId::OptOf | BuiltinId::OptOfNullable, args } => args,
+            _ => return None,
+        };
+        let is_map = (class.as_str(), name.as_str()) == ("Map", "of");
+        let is_listing = is_map || matches!((class.as_str(), name.as_str()), ("List" | "Set" | "Optional", "of") | ("Optional", "ofNullable") | ("Arrays", "asList"));
+        // 配列を1つだけ渡すと、その要素を並べたものになる
+        if !is_listing || values.len() != sources.len() || (values.len() == 1 && values[0].ty.is_array()) {
+            return None;
+        }
+        // `Map.of` なら、キーと値が交互に並んでいる
+        let count = if is_map { 2 } else { 1 };
+        let element = |first: usize| {
+            let places = values.iter().zip(sources).skip(first).step_by(count).filter(|(v, _)| v.ty != Type::Null);
+            let types: Option<Vec<TypeAnn>> = places.map(|(v, s)| self.value_ref(v, s).map(|ty| as_type_arg(flatten(ty)))).collect();
+            self.join(&types?)
+        };
+        (0..count).map(element).collect()
     }
 
     /// 引数の型 `param` に出てくる `name` に、渡した値の型 `given` のどこが当てはまるか
@@ -541,6 +696,7 @@ impl Analyzer {
         let base = match (value.ty, shade) {
             (Type::Object | Type::Any, Shade::Object) => TypeAnn::Object,
             (Type::Object | Type::Any, Shade::Number) => TypeAnn::Named("Number".to_string()),
+            (Type::Object | Type::Any, Shade::NumberComparable) => TypeAnn::Named(NUMBER_COMPARABLE.to_string()),
             (Type::Object | Type::Any, Shade::Comparable) => TypeAnn::Named("Comparable".to_string()),
             (Type::String, Shade::CharSequence) => TypeAnn::Named("CharSequence".to_string()),
             (Type::Int, Shade::Width(8)) => TypeAnn::BoxedByte,
@@ -555,6 +711,14 @@ impl Analyzer {
                     _ => TypeAnn::Collection,
                 };
                 return (!type_args.is_empty()).then(|| TypeRef { base, dims: 0, type_args });
+            }
+            (Type::Array(_, dims), _) => {
+                let base = match &source.kind {
+                    ExprKind::NewArray { elem_ty, .. } => elem_ty.clone(),
+                    ExprKind::ArrayLiteral { elem_ty: Some(ty), .. } => ty.base.clone(),
+                    _ => return None,
+                };
+                return Some(TypeRef { base, dims, type_args: Vec::new() });
             }
             (ty, _) => self.type_name_of(ty)?,
         };
@@ -572,6 +736,8 @@ impl Analyzer {
             Type::Char => TypeAnn::BoxedChar,
             Type::Boolean => TypeAnn::BoxedBoolean,
             Type::String => TypeAnn::String,
+            Type::StringBuilder => TypeAnn::StringBuilder,
+            Type::Builtin(b) if matches!(b.display_name(), "BigDecimal" | "BigInteger") => TypeAnn::Named(b.display_name().to_string()),
             Type::Class(cid) => TypeAnn::Named(self.classes[self.origin(cid) as usize].name.clone()),
             _ => return None,
         })
@@ -591,13 +757,19 @@ impl Analyzer {
 
     /// `orElse(numbers, 2)` のように、`Type` では `int` に見えても、書かれた型引数では `Number` になる呼び出しの型を直す
     pub(super) fn widen_result(&self, call: TypedExpr, source: &Expr) -> TypedExpr {
-        let is_narrow = boxing::is_value_type(call.ty) || matches!(call.ty, Type::Char | Type::Class(_) | Type::String);
+        // `head(new Dog(), new Cat())` は、`Animal` を返す
+        if call.ty == Type::Any && self.generic_calls.contains_key(&source.span) {
+            let class = self.returned_ref(&call, Some(source)).filter(|t| t.dims == 0 && t.type_args.is_empty());
+            let class = class.and_then(|t| if let TypeAnn::Named(n) = t.base { self.class_name_to_id.get(&n).copied() } else { None });
+            return class.filter(|&c| !self.is_generic(c)).map_or(call.clone(), |c| TypedExpr { ty: Type::Class(c), ..call });
+        }
+        let is_narrow = !matches!(call.ty, Type::Any | Type::Object | Type::Void | Type::Error);
         if !is_narrow || !self.generic_calls.contains_key(&source.span) {
             return call;
         }
         let shade = self.returned_ref(&call, Some(source)).map_or(Shade::Unknown, |t| self.value_shade(&t));
         match shade {
-            Shade::Object | Shade::Number | Shade::Comparable => TypedExpr { ty: Type::Any, ..call },
+            Shade::Object | Shade::Number | Shade::NumberComparable | Shade::Comparable => TypedExpr { ty: Type::Any, ..call },
             _ => call,
         }
     }
@@ -641,7 +813,7 @@ impl Analyzer {
             _ => self.collection_type_args(items, source).first().map(|a| TypeRef::scalar(a.clone())),
         };
         // `List<List<Number>>` の要素から取り出した値も、区別できるようにしておく
-        let is_useful = |e: &TypeRef| self.shade_of(&TypeRef::scalar(e.base.clone())).is_named() || self.is_type_param(e) || self.holds_numbers(e);
+        let is_useful = |e: &TypeRef| (ty == Type::Any && e.dims == 0 && e.base == TypeAnn::Object) || self.shade_of(&TypeRef::scalar(e.base.clone())).is_named() || self.is_type_param(e) || self.holds_numbers(e);
         let Some(element) = element.map(flatten).filter(is_useful) else { return };
         if matches!(ty, Type::Any | Type::MapEntry(..) | Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Object | Type::String | Type::Array(..)) {
             self.note_written(name, element);
@@ -706,6 +878,7 @@ impl Analyzer {
         }
         let ty = match self.arg_shade(value, source) {
             Shade::Number if matches!(value.ty, Type::Object | Type::Any) => "Number",
+            Shade::NumberComparable if matches!(value.ty, Type::Object | Type::Any) => NUMBER_COMPARABLE,
             Shade::Comparable if matches!(value.ty, Type::Object | Type::Any) => "Comparable",
             Shade::Object if value.ty == Type::Any => {
                 return self.note_written(name, TypeRef::scalar(TypeAnn::Object));
@@ -810,8 +983,15 @@ impl Analyzer {
         kinds: &[ArgKind],
     ) -> Option<&'a T> {
         // `Map<String, Number>` の `get` の値は、型が決まっていなくても、参照型と分かる
-        let is_known = |i: usize| matches!(kinds.get(i).map(|k| k.shade), Some(Shade::Object | Shade::Number | Shade::Comparable));
-        let args: Vec<Type> = args.iter().enumerate().map(|(i, &ty)| if ty == Type::Any && is_known(i) { Type::Object } else { ty }).collect();
+        let is_known = |i: usize| matches!(kinds.get(i).map(|k| k.shade), Some(Shade::Object | Shade::Number | Shade::NumberComparable | Shade::Comparable));
+        let is_text = |i: usize| kinds.get(i).is_some_and(|k| k.shade == Shade::CharSequence);
+        let known_type = |(i, &ty): (usize, &Type)| match ty {
+            Type::Any if is_known(i) => Type::Object,
+            // `CharSequence` は、`Type` では `String` と同じ
+            Type::Any if is_text(i) => Type::String,
+            _ => ty,
+        };
+        let args: Vec<Type> = args.iter().enumerate().map(known_type).collect();
         let args = args.as_slice();
         let given = |i: usize| Given { ty: args[i], kind: kinds.get(i).copied().unwrap_or_default() };
         let param = |id: u16, params: &[Type], i: usize| Given {
@@ -846,7 +1026,7 @@ impl Analyzer {
             let id = signature(c).0;
             (0..args.len()).all(|i| match self.param_bounds.get(&(id, i)) {
                 // `Comparable<String>` の値は、`T extends Comparable<T>` には合わない
-                Some(bound) if matches!(args[i], Type::Object) => bound == "Object" || (bound == "Number" && given(i).kind.shade == Shade::Number),
+                Some(bound) if matches!(args[i], Type::Object) => bound == "Object" || (bound == "Number" && given(i).kind.shade.is_number()),
                 Some(bound) if given(i).kind.shade == Shade::CharSequence => bound == "CharSequence" || bound == "Object",
                 // 値の型が混ざった switch 式
                 Some(bound) if bound == "Comparable" && boxing::is_value_type(args[i]) && kinds.get(i).is_some_and(|k| k.compared.is_none()) => false,
@@ -996,11 +1176,11 @@ impl Analyzer {
         match (param.kind.shade, arg.ty) {
             (Shade::Width(w), Type::Int) => width(arg) <= w,
             (Shade::Width(w), Type::Char) => w == 32,
-            (Shade::Number, Type::Object) => arg.kind.shade == Shade::Number,
+            (Shade::Number, Type::Object) => arg.kind.shade.is_number(),
             (Shade::Number, ty) => self.fits_number(ty),
             (Shade::Comparable, Type::Object) => {
                 let is_same = arg.kind.compared.is_none() || param.kind.compared.is_none() || arg.kind.compared == param.kind.compared;
-                arg.kind.shade == Shade::Comparable && is_same
+                matches!(arg.kind.shade, Shade::Comparable | Shade::NumberComparable) && is_same
             }
             (Shade::Comparable, ty) if param.kind.compared.is_some_and(|c| !Self::fits_compared(ty, c)) => false,
             (Shade::Comparable, Type::String) => arg.kind.shade != Shade::CharSequence,

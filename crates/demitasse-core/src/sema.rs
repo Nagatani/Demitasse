@@ -18,6 +18,7 @@ mod checks;
 mod declared;
 mod extra_calls;
 mod collections;
+mod constants;
 mod conversions;
 mod generics;
 mod library;
@@ -743,6 +744,8 @@ pub struct Analyzer {
     /// 定数式で初期化した final 変数の、文字列表現
     constants: Vec<String>,
     static_constants: HashMap<u16, String>,
+    /// 定数式で初期化した static フィールド
+    constant_slots: HashSet<u16>,
     /// 宣言した整数型の幅（`int_width`）。関数は（戻り値, 引数）
     func_widths: HashMap<u16, (u8, Vec<u8>)>,
     field_widths: HashMap<(u16, String), u8>,
@@ -915,6 +918,7 @@ impl Analyzer {
             operators: HashSet::new(),
             constants: Vec::new(),
             static_constants: HashMap::new(),
+            constant_slots: HashSet::new(),
             func_widths: HashMap::new(),
             field_widths: HashMap::new(),
             global_widths: HashMap::new(),
@@ -1308,6 +1312,7 @@ impl Analyzer {
         let mut global_owner_class: Vec<Option<u16>> = Vec::new();
         let mut constant_inits = Vec::new();
         let mut constant_owners: HashMap<u16, u16> = HashMap::new();
+        let constants = constants::Finder::find(program, &self.class_name_to_id);
         let mut class_static_inits: Vec<Vec<StaticInit>> = vec![Vec::new(); program.classes.len()];
         for (n, g) in program.globals.iter().enumerate() {
             if program.globals[..n].iter().any(|o| o.name == g.name) {
@@ -1389,8 +1394,7 @@ impl Analyzer {
                 own_fields_all[i].push(("__cause".to_string(), Type::THROWABLE, 0, false, false, false));
                 own_fields_all[i].push(("__suppressed".to_string(), Type::List(ElemType::Object), 0, false, false, false));
             }
-            let mut constant_names: Vec<String> = Vec::new();
-            for f in &cls.fields {
+            for (index, f) in cls.fields.iter().enumerate() {
                 let fty = self.resolve_type_ref(&f.ty, f.span, false, false);
                 if f.is_static {
                     if matches!(&f.ty.base, TypeAnn::Named(n) if cls.type_params.iter().any(|(p, _)| p == n)) {
@@ -1435,14 +1439,13 @@ impl Analyzer {
                     if f.is_final && f.init.is_none() {
                         self.blank_statics.insert(slot, (i as u16, false));
                     }
-                    let is_constant = f.is_final
-                        && is_constant_type
-                        && f.init.as_ref().is_some_and(|e| is_constant_expr(e, &constant_names));
-                    if is_constant {
+                    if constants.is_constant(i, index) {
+                        self.constant_slots.insert(slot);
+                    }
+                    if let Some(order) = constants.order_of(i, index) {
                         // 定数を読むだけでは、クラスの static 初期化は動かない（JLS 12.4.1）
-                        constant_names.push(f.name.clone());
                         global_owner_class.push(None);
-                        constant_inits.push(StaticInit::new(slot, fty, f));
+                        constant_inits.push((order, StaticInit::new(slot, fty, f)));
                         constant_owners.insert(slot, i as u16);
                     } else {
                         global_owner_class.push(Some(i as u16));
@@ -1674,6 +1677,11 @@ impl Analyzer {
                     entry.push(minfo);
                 }
             }
+            // `HashMap` から取り出す順番は毎回違うので、宣言した順に並べる
+            for methods in grouped_methods.values_mut() {
+                methods.sort_by_key(|m| m.func_id);
+            }
+            vtable_entries.sort();
             self.classes[i].fields = flat_fields;
             self.classes[i].methods = grouped_methods;
             self.classes[i].vtable_entries = vtable_entries;
@@ -1878,7 +1886,12 @@ impl Analyzer {
         // 5. Build <clinit> function if any global/static fields or static initializer blocks exist
         // 定数、クラスを書かない形式の static フィールド、static でないフィールドの順
         let (static_globals, instance_globals): (Vec<_>, Vec<_>) = global_init_list.into_iter().partition(|g| g.is_static);
-        let has_globals = [&constant_inits, &static_globals, &instance_globals].iter().any(|l| !l.is_empty());
+        // ほかの定数を使う定数は、使うものよりあとに初期化する
+        constant_inits.sort_by_key(|&(order, _)| order);
+        let constant_inits: Vec<StaticInit> = constant_inits.into_iter().map(|(_, init)| init).collect();
+        let is_early = |g: &StaticInit| program.globals.iter().any(|f| f.name == g.name && constants::is_global_constant(f));
+        let (early_globals, static_globals): (Vec<_>, Vec<_>) = static_globals.into_iter().partition(is_early);
+        let has_globals = [&early_globals, &constant_inits, &static_globals, &instance_globals].iter().any(|l| !l.is_empty());
         let init_function = if has_globals || !program.static_inits.is_empty() {
             let init_id = typed_functions.len() as u16;
             self.next_func_id = init_id + 1;
@@ -1889,6 +1902,9 @@ impl Analyzer {
             self.push_scope();
             let mut init_body = Vec::new();
             self.in_static_method = true;
+            for g in &early_globals {
+                init_body.push(self.analyze_static_field(g));
+            }
             for constant in &constant_inits {
                 let cid = constant_owners[&constant.slot];
                 let fields = &program.classes[cid as usize].fields;
@@ -3775,6 +3791,7 @@ impl Analyzer {
                         line,
                     }
                 } else if let Some(gvar) = self.lookup_global_or_static_field(name) {
+                    self.check_enum_static(gvar.slot, name, expr.span);
                     TypedExpr {
                         kind: TypedExprKind::GlobalGet(gvar.slot),
                         ty: gvar.ty,
@@ -4331,6 +4348,7 @@ impl Analyzer {
                         );
                     }
                     if let Some(gvar) = self.lookup_global_or_static_field(name) {
+                        self.check_enum_static(gvar.slot, name, expr.span);
                         if gvar.is_final {
                             self.error(
                                 format!("final 変数 '{}' の値は変更できません", name),
@@ -4437,6 +4455,7 @@ impl Analyzer {
                             };
                         }
                         if let Some(gvar) = self.lookup_global_or_static_field(name) {
+                            self.check_enum_static(gvar.slot, name, expr.span);
                             if gvar.is_final && !(*op == AssignOp::Assign && self.assigns_blank_static(gvar.slot)) {
                                 self.error(
                                     format!("final 変数 '{}' に再代入することはできません", name),
@@ -5203,7 +5222,7 @@ impl Analyzer {
                 }
                 if let Some((q, gvar)) = self.static_place(target, name) {
                     if let Some(cid) = self.class_of_path(target) {
-                        self.check_static_access(cid, name, expr.span);
+                        self.check_static_write(cid, name, expr.span);
                     }
                     return self.analyze_static_assign(&q, name, gvar, value, expr.span);
                 }
@@ -5217,7 +5236,7 @@ impl Analyzer {
                 };
                 if let (Type::Class(cid), None) = (tt.ty, field_ty) {
                     if let Some((q, gvar)) = self.static_field_of(cid, name) {
-                        self.check_static_access(cid, name, expr.span);
+                        self.check_static_write(cid, name, expr.span);
                         let assigned = self.analyze_static_assign(&q, name, gvar, value, expr.span);
                         return after_target(tt, assigned);
                     }
@@ -16497,33 +16516,6 @@ fn unify_numeric(left: TypedExpr, right: TypedExpr) -> (Type, TypedExpr, TypedEx
 
 /// `IntStream` / `LongStream` / `DoubleStream` に当たる式なら true。
 /// 型の上では `Stream<Integer>` などと区別しないため、式の形から判断する
-/// コンパイル時に決まる定数式か（JLS 15.29）。`names` は、同じクラスで先に宣言した定数
-fn is_constant_expr(expr: &Expr, names: &[String]) -> bool {
-    let is_constant = |e: &Expr| is_constant_expr(e, names);
-    match &expr.kind {
-        ExprKind::IntLit(_)
-        | ExprKind::LongLit(_)
-        | ExprKind::FloatLit(_)
-        | ExprKind::DoubleLit(_)
-        | ExprKind::CharLit(_)
-        | ExprKind::BoolLit(_)
-        | ExprKind::StringLit(_) => true,
-        ExprKind::Ident(name) => names.contains(name),
-        ExprKind::Unary { operand, .. } => is_constant(operand),
-        // 0 で割る式は定数ではない
-        ExprKind::Binary { op: BinaryOp::Div | BinaryOp::Mod, left, right } => {
-            is_constant(left) && matches!(right.kind, ExprKind::IntLit(1..) | ExprKind::DoubleLit(_))
-        }
-        ExprKind::Binary { left, right, .. } => is_constant(left) && is_constant(right),
-        ExprKind::Ternary { cond, then_expr, else_expr } => {
-            is_constant(cond) && is_constant(then_expr) && is_constant(else_expr)
-        }
-        ExprKind::Cast { target_ty, expr } => {
-            (target_ty.is_primitive() || matches!(target_ty, TypeAnn::String)) && is_constant(expr)
-        }
-        _ => false,
-    }
-}
 
 /// ラムダ式の引数が、必ずラッパー型などの参照型になる関数型インターフェースか
 fn is_wrapper_function(ty: &TypeAnn) -> bool {

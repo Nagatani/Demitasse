@@ -2483,7 +2483,9 @@ pub(crate) fn dispatch_util(
             _ => Some(Ok(Value::Int(0))),
         },
         "Dynamic::length" => match args.first() {
-            Some(Value::Str(s)) => Some(Ok(Value::Int(s.chars().count() as i32))),
+            Some(text @ (Value::Str(_) | Value::StringBuilder(_))) => {
+                Some(Ok(Value::Int(vm.format_value(text).encode_utf16().count() as i32)))
+            }
             Some(Value::Array(rc)) => Some(Ok(Value::Int(rc.borrow().len() as i32))),
             _ => Some(Ok(Value::Int(0))),
         },
