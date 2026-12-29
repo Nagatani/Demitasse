@@ -68,9 +68,14 @@ impl GenericDecl {
         self.fields.iter().find(|(n, _)| n == name).map(|f| &f.1)
     }
 
-    /// メソッド `func_id` の、型パラメータと、書かれた戻り値の型
-    pub(super) fn written_return(&self, func_id: u16) -> Option<(&[(String, Option<String>)], &TypeRef)> {
-        self.methods.iter().find(|m| m.0 == func_id).map(|m| (m.1.as_slice(), &m.3))
+    /// メソッド `func_id` の、型パラメータと、書かれた引数と戻り値の型
+    pub(super) fn written_return(&self, func_id: u16) -> Option<(&[(String, Option<String>)], &[TypeRef], &TypeRef)> {
+        self.methods.iter().find(|m| m.0 == func_id).map(|m| (m.1.as_slice(), m.2.as_slice(), &m.3))
+    }
+
+    /// `index` 番目のコンストラクタの、書かれた引数の型
+    pub(super) fn ctor_params(&self, index: usize) -> Option<Vec<TypeRef>> {
+        Some(self.ctors.get(index)?.iter().map(|p| p.ty.clone()).collect())
     }
 
     /// メソッド `func_id` を宣言したクラスなら、型パラメータ `name` の位置と上限

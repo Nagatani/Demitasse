@@ -58,7 +58,7 @@ pub struct Parser {
     /// 直前に読んだ型は、`List<? extends Number>` や `List<?>` のように、要素を追加できない
     type_is_read_only: bool,
     read_only_vars: Vec<Span>,
-    typed_calls: Vec<Span>,
+    typed_calls: Vec<(Span, Vec<TypeAnn>)>,
     declared_types: Vec<(Span, String)>,
     /// 最後に読んだ型の、書かれているとおりの名前
     last_type_name: String,
@@ -1392,6 +1392,7 @@ impl Parser {
         let mut user_ctors = Vec::new();
         let mut private_fields = Vec::new();
         let mut static_inits = Vec::new();
+        let mut instance_inits = Vec::new();
         let mut methods = Vec::new();
         while self.has_more_members() {
             let start_pos = self.pos;
@@ -1404,6 +1405,8 @@ impl Parser {
                 // `anon_classes` に追加済み
             } else if is_static && self.peek_kind() == &TokenKind::LBrace {
                 static_inits.extend(self.parse_initializer(fields.len()));
+            } else if self.peek_kind() == &TokenKind::LBrace {
+                instance_inits.extend(self.parse_initializer(fields.len()));
             } else if matches!(self.peek_kind(), TokenKind::Ident(n) if n == &enum_name)
                 && self.peek_kind_at(1) == &TokenKind::LParen
             {
@@ -1867,7 +1870,7 @@ impl Parser {
             methods,
             private_fields,
             static_inits,
-            instance_inits: Vec::new(),
+            instance_inits,
             enclosing_class: None,
             outer_type_params: Vec::new(),
             span: start.merge(name_span),
@@ -4324,8 +4327,8 @@ impl Parser {
                         let args = self.parse_arg_list()?;
                         let end_span = self.prev_span();
                         let span = expr.span.merge(end_span);
-                        if explicit_type.is_some() {
-                            self.typed_calls.push(span);
+                        if let Some(type_args) = &explicit_type {
+                            self.typed_calls.push((span, type_args.clone()));
                         }
                         let empty_type = match (&expr.kind, explicit_type) {
                             (ExprKind::Ident(owner), Some(type_args)) => {

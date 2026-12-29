@@ -1138,14 +1138,14 @@ impl Analyzer {
         slot
     }
 
-    /// `List<Number>`・`List<CharSequence>`・`String[]` のように、中身が `Object`・`String` と区別できない型か
+    /// `List<Number>`・`List<Object>`・`String[]` のように、`Type` だけでは中身の型が決まらない型か
     pub(super) fn holds_numbers(&self, ty: &TypeRef) -> bool {
         ty.type_args.iter().any(|a| self.is_hidden(a)) || (ty.dims > 0 && self.is_hidden(&ty.base))
     }
 
     fn is_hidden(&self, ty: &TypeAnn) -> bool {
         match ty {
-            TypeAnn::String => true,
+            TypeAnn::String | TypeAnn::Object => true,
             TypeAnn::Named(n) => n == "CharSequence" || self.is_object_like(n),
             TypeAnn::Parameterized(base, args) => self.is_hidden(base) || args.iter().any(|a| self.is_hidden(a)),
             TypeAnn::Array(base, _) => self.is_hidden(base),

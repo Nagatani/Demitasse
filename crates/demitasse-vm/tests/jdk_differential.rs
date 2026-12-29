@@ -52210,6 +52210,2856 @@ class Main {
 }"###,
         expected_output: "O\n",
     },
+    PositiveCase {
+        name: "issue325_enum_and_inference_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; private int k; { k = 5; } int k() { return k; } }
+void main() { System.out.println(E.A.k()); }"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B(2);
+final int v;
+int w = 3;
+{ System.out.println("blk " + w + name());
+w = 9;
+} E(int v) { this.v = v;
+System.out.println("ctor " + w);
+} { w += 2;
+} static { System.out.println("st");
+} static int z = 4;
+}
+void main() { System.out.println(E.B.v + E.B.w + E.z); }"###,
+        expected_output: "blk 3A\nctor 11\nblk 3B\nctor 11\nst\n17\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T first(List<T> l) { return l.get(0);
+} static String f(String x) { return "S";
+} static String f(Number x) { return "N";
+}
+void main() { List<Number> l = new ArrayList<>(List.of(1)); System.out.println(f(first(l))); }"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T first(List<T> l) { return l.get(0);
+} static String f(Object x) { return "O";
+} static String f(int x) { return "i";
+}
+void main() { List<Object> l = new ArrayList<>(List.of("a")); System.out.println(f(first(l))); }"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T first(List<T> l) { return l.get(0);
+} static String f(Object x) { return "O";
+} static String f(String x) { return "S";
+}
+void main() { List<Object> l = new ArrayList<>(List.of("a")); System.out.println(f(first(l))); }"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T first(List<T> l) { return l.get(0);
+} static String f(Number x) { return "N";
+} static String f(Integer x) { return "I";
+}
+void main() { List<Number> l = new ArrayList<>(List.of(1)); System.out.println(f(first(l))); }"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class An { } static String g(An x) { return "A"; } static String g(Object x) { return "O"; }
+void main() { Function<Integer, Number> q = x -> x; System.out.println(g(q.apply(1))); }"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; E() { System.out.println("init " + name()); } }
+void main() { Map<E, Integer> m = new EnumMap<>(E.class); System.out.println("made"); m.put(E.A, 1); }"###,
+        expected_output: "init A\ninit B\nmade\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; E() { System.out.println("init " + name()); } }
+void main() { Set<E> m = EnumSet.noneOf(E.class);
+System.out.println("made");
+m.add(E.A);
+System.out.println(m);
+}"###,
+        expected_output: "init A\ninit B\nmade\n[A]\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; E() { System.out.println("init " + name()); } }
+void main() { Set<E> m = EnumSet.allOf(E.class); System.out.println("made"); System.out.println(m); }"###,
+        expected_output: "init A\ninit B\nmade\n[A, B]\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; E() { System.out.println("init " + name()); } }
+void main() { Class<E> c = E.class;
+System.out.println("lit");
+System.out.println(c.getSimpleName());
+EnumMap<E, String> m = new EnumMap<E, String>(c);
+System.out.println("made");
+}"###,
+        expected_output: "lit\nE\ninit A\ninit B\nmade\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+E() { System.out.println("init " + name());
+} } static Map<E, Integer> m = new EnumMap<>(E.class);
+void main() { System.out.println("made"); m.put(E.A, 1); System.out.println(m); }"###,
+        expected_output: "init A\ninit B\nmade\n{A=1}\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; E() { System.out.println("init " + name()); } }
+void main() { Map<E, Integer> m = new HashMap<>(); System.out.println("made"); m.put(E.A, 1); }"###,
+        expected_output: "made\ninit A\ninit B\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+E() { System.out.println("init " + name());
+} } static class H { final EnumMap<E, Integer> m = new EnumMap<>(E.class);
+}
+void main() { System.out.println("s"); new H(); System.out.println("made"); new H(); }"###,
+        expected_output: "s\ninit A\ninit B\nmade\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; E() { System.out.println("init " + name()); } }
+void main() { Map<E, List<String>> m = Stream.of("a").collect(Collectors.groupingBy(s -> E.A, () -> new EnumMap<>(E.class), Collectors.toList()));
+System.out.println(m);
+}"###,
+        expected_output: "init A\ninit B\n{A=[a]}\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class An { } static class D extends An { } static <T> T id(T t) { return t;
+} static <T> T pick(T a, T b) { return a;
+} static <K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} static <T extends Number> T n(List<T> l) { return l.get(0);
+} static <T> T orElse(Optional<T> o, T d) { return o.orElse(d);
+} static String g(An x) { return "A";
+} static String g(D x) { return "D";
+} static String g(Object x) { return "O";
+} static String g(Number x) { return "N";
+} static String g(Integer x) { return "I";
+} static String g(String x) { return "S";
+} static String g(CharSequence x) { return "C";
+}
+void main() { Map<String, Number> m = new HashMap<>(Map.of("a", 1));
+System.out.println(g(val(m)));
+Map<String, CharSequence> c = new HashMap<>(Map.of("a", "b"));
+System.out.println(g(val(c)));
+An a = new D();
+System.out.println(g(id(a)) + g(id(new D())) + g(pick(a, new D())));
+List<Number> l = new ArrayList<>(List.of(1));
+System.out.println(g(n(l)) + g(n(List.of(1))));
+Optional<Number> o = Optional.of(1);
+System.out.println(g(o.get()) + g(o.orElse(2)) + g(orElse(o, 2)));
+List<List<Number>> ll = new ArrayList<>();
+ll.add(l);
+System.out.println(g(id(ll.get(0)).get(0)) + g(id(l).get(0)));
+}"###,
+        expected_output: "N\nC\nADA\nNI\nNNN\nNN\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class An { } static String g(An x) { return "A";
+} static String g(Object x) { return "O";
+} static String g(Number x) { return "N";
+} static String g(Integer x) { return "I";
+} static String g(String x) { return "S";
+} static String g(CharSequence x) { return "C";
+}
+void main() { Supplier<Number> s = () -> 1;
+Function<Integer, CharSequence> c = x -> "a";
+BiFunction<Integer, Integer, Object> b = (x, y) -> x + y;
+UnaryOperator<Number> u = x -> x;
+BinaryOperator<CharSequence> w = (x, y) -> x;
+Function<Integer, Integer> i = x -> x;
+Supplier<An> n = () -> new An();
+Supplier<Object> z = () -> new An();
+System.out.println(g(s.get()) + g(c.apply(1)) + g(b.apply(1, 2)) + g(u.apply(1)) + g(w.apply("a", "b")) + g(i.apply(3)) + g(n.get()) + g(z.get()));
+}"###,
+        expected_output: "NCONCIAO\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} } static <T> Box<T> wrap(T t) { return new Box<>(t);
+} static String g(Object x) { return "O";
+} static String g(Number x) { return "N";
+} static String g(Integer x) { return "I";
+} static String g(String x) { return "S";
+} static String g(CharSequence x) { return "C";
+}
+void main() { Number n = 1;
+CharSequence c = "a";
+System.out.println(g(new Box<>(n).get()) + g(new Box<CharSequence>("a").get()) + g(wrap(n).get()) + g(wrap(c).get()) + g(Box.of(n).get()) + g(Box.of(1).get()) + g(Box.of("a").get()) + g(new Box<Object>(1).get()) + g(Box.<Number>of(1).get()));
+var b = new Box<Number>(1);
+System.out.println(g(b.get()) + g(b.v));
+var d = wrap(c);
+System.out.println(g(d.get()) + g(new Box<>(1).map(x -> "a").get()));
+}"###,
+        expected_output: "NCNCNISON\nNN\nCS\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Op { ADD { int k;
+{ k = 7;
+} int v() { return k;
+} }, SUB { int v() { return 1;
+} };
+int base;
+{ base = 2;
+} abstract int v();
+}
+void main() { System.out.println(Op.ADD.v() + Op.SUB.v() + Op.ADD.base); }"###,
+        expected_output: "10\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A("x") { { t = t + "!";
+} }, B("y");
+String t = name() + ordinal();
+final String u;
+{ u = t + toString();
+} E(String s) { t += s;
+} }
+void main() { for (E e : E.values()) System.out.println(e.t + " " + e.u); }"###,
+        expected_output: "A0x! A0A\nB1y B1B\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B; int v = ordinal() + 10; int w; { w = v * 2; } E() { this(5); w++; } E(int k) { w += k; } }
+void main() { System.out.println(E.A.w + " " + E.B.w); }"###,
+        expected_output: "21 28\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Color { RED, GREEN;
+private static final Map<String, Color> M = new HashMap<>();
+static { for (Color c : values()) M.put(c.name().toLowerCase(), c);
+} private final List<String> names = new ArrayList<>();
+{ names.add(name());
+names.add("" + ordinal());
+} static Color of(String s) { return M.get(s);
+} List<String> names() { return names;
+} }
+void main() { System.out.println(Color.of("red").names() + "" + Color.of("green").names()); }"###,
+        expected_output: "[RED, 0][GREEN, 1]\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T or(Optional<T> o, T d) { return o.isPresent() ? o.get() : d;
+} static <T> T pick(List<? extends T> l, T d) { return l.isEmpty() ? d : l.get(0);
+} static <T> void fill(List<? super T> l, T v) { l.add(v);
+} static <T> T same(T a) { return a;
+}
+void main() { Optional<Number> o = Optional.of(2.5);
+System.out.println(or(o, 2));
+Number n = or(o, 3);
+System.out.println(n.intValue() + n.doubleValue());
+int i = or(Optional.of(4), 5);
+int j = i / or(Optional.of(3), 5);
+System.out.println(i + j);
+List<Integer> l = new ArrayList<>(List.of(7));
+Number p = pick(l, 2.5);
+System.out.println(p);
+int q = pick(l, 3) + 1;
+System.out.println(q);
+List<Object> z = new ArrayList<>();
+fill(z, 1);
+fill(z, "a");
+System.out.println(z);
+int w = same(5) / 2;
+double d = same(5) / 2;
+System.out.println(w + " " + d);
+String s = same("a") + same(1) + same('c');
+System.out.println(s);
+char c = same('x');
+c++;
+System.out.println(c);
+long g = same(5L) * 2;
+System.out.println(g + same(1) + same(2));
+if (same(true)) System.out.println(same(1000) == 1000);
+}"###,
+        expected_output: "2.5\n4.5\n5\n7\n8\n[1, a]\n2 2.0\na1c\ny\n13\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Node<T> { T v;
+Node<T> next;
+Node(T v) { this.v = v;
+} Node(T v, Node<T> n) { this.v = v;
+next = n;
+} T val() { return v;
+} }
+void main() { var a = new Node<>(5);
+int x = a.val() + 1;
+var b = new Node<>("s", new Node<>("t"));
+String t = b.next.val();
+System.out.println(x + t + b.val().length());
+var c = new Node<Object>(1);
+Object o = c.val();
+c.v = "z";
+System.out.println(o + "" + c.v);
+var d = new Node<Integer>(3);
+int y = d.val() * 2;
+int z = new Node<Integer>(4).val() + 1;
+int w = new Node<>(4).val() + 1;
+System.out.println(y + z + w);
+String q = new Node<String>("k").val().toUpperCase();
+System.out.println(q);
+var e = new Node<List<Integer>>(List.of(1, 2));
+int k = e.val().get(1);
+for (int i : new Node<List<Integer>>(List.of(3)).val()) k += i;
+System.out.println(k);
+double m = new Node<Double>(2.0).val() / 4;
+System.out.println(m);
+Number nn = new Node<Number>(3).val();
+System.out.println(nn);
+}"###,
+        expected_output: "6t1\n1z\n16\nK\n5\n0.5\n3\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class An { } static String g(An x) { return "A"; } static String g(Object x) { return "O"; }
+void main() { List<Object> l = new ArrayList<>();
+l.add("a");
+Map<String, Object> m = new HashMap<>();
+m.put("k", 1);
+System.out.println(g(l.get(0)) + g(m.get("k")) + g(new An()));
+for (Object o : l) System.out.println(g(o));
+for (var o : l) System.out.println(g(o));
+var x = l.get(0);
+System.out.println(g(x));
+Object[] a = {1};
+System.out.println(g(a[0]));
+List<Object[]> p = new ArrayList<>();
+p.add(new Object[]{"q"});
+System.out.println(g(p.get(0)) + g(p.get(0)[0]));
+}"###,
+        expected_output: "OOA\nO\nO\nO\nO\nOO\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+E() { System.out.println("init");
+} } static void f(Class<E> c) { System.out.println("f");
+EnumMap<E, Integer> m = new EnumMap<>(c);
+System.out.println(m.size());
+}
+void main() { f(E.class);
+var s = EnumSet.noneOf(E.class);
+s.add(E.B);
+s.add(E.A);
+System.out.println(s);
+for (E e : s) System.out.println(e.ordinal());
+EnumMap<E, Integer> q = new EnumMap<>(E.class);
+q.put(E.B, 1);
+EnumMap<E, Integer> r = new EnumMap<>(q);
+r.put(E.A, 2);
+System.out.println(q + "" + r);
+Set<E> k = EnumSet.copyOf(s);
+System.out.println(k.equals(s));
+}"###,
+        expected_output: "f\ninit\ninit\n0\n[A, B]\n0\n1\n{B=1}{A=2, B=1}\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1); E(int x) { System.out.println(10 / (x - 1)); } }
+void main() { try { new EnumMap<E, Integer>(E.class);
+} catch (Throwable t) { System.out.println("caught");
+} }"###,
+        expected_output: "caught\n",
+    },
+    PositiveCase {
+        name: "issue325_enum_and_inference_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { System.out.println(new int[1].getClass().isArray() + " " + "a".getClass().isArray() + " " + new String[0][0].getClass().isArray());
+Object o = new int[2];
+Class<?> c = o.getClass();
+System.out.println(c.isArray());
+}
+
+void main() { c0(); }"###,
+        expected_output: "true false true\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue325_other_forms_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { Class<?> c = int[].class;
+System.out.println(c.isArray());
+System.out.println(Integer.valueOf(1).getClass().isArray() + " " + String.class.isArray() + " " + new Object[0].getClass().isArray() + " " + new int[2][2].getClass().isArray() + new int[2][2][0].getClass().isArray());
+}
+
+void main() { c0(); }"###,
+        expected_output: "true\nfalse false true truetrue\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(first(l))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(int x) { return "int"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(or(o, x))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00068",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00092",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(wrap(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00101",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Integer x) { return "Integer"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(wrap(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00114",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Integer x) { return "Integer"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(q.apply(1))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00143",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(val(m))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00148",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(val(m))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00165",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(double x) { return "double"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+Number[] a = new Number[] { x };
+System.out.println(f(last(a))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00176",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(copy(l).get(0))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00252",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(this.<Number>same(1))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00267",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(cond ? first(l) : x)); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00291",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(vb.get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00343",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(first(copy(l)))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00367",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00385",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Comparable x) { return "Comparable"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(first(l))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00437",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Comparable x) { return "Comparable"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<Object>("a").get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00477",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(double x) { return "double"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(wrap(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00499",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(s.get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00532",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object";
+} String f(Number x) { return "Number";
+} String f(Integer x) { return "Integer";
+} String f(String x) { return "String";
+} String f(An x) { return "An";
+}
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(val(m))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00534",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+Object[] a = new Object[] { x };
+System.out.println(f(last(a))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00538",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+Object[] a = new Object[] { x };
+System.out.println(f(last(a))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00673",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Integer x) { return "Integer"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(vb.get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00717",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(int x) { return "int"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(first(copy(l)))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00722",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(first(copy(l)))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00805",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object";
+} String f(Number x) { return "Number";
+} String f(Integer x) { return "Integer";
+} String f(String x) { return "String";
+} String f(An x) { return "An";
+}
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+
+System.out.println(f(or(o, "b"))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00820",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00896",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object";
+} String f(Number x) { return "Number";
+} String f(Integer x) { return "Integer";
+} String f(String x) { return "String";
+} String f(An x) { return "An";
+}
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+
+System.out.println(f(m2.apply(1, 2))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_00914",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+CharSequence[] a = new CharSequence[] { x };
+System.out.println(f(last(a))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "CharSequence\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_01096",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+
+System.out.println(f(first(copy(l)))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "CharSequence\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_01104",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object";
+} String f(Number x) { return "Number";
+} String f(Integer x) { return "Integer";
+} String f(String x) { return "String";
+} String f(An x) { return "An";
+}
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+
+System.out.println(f(first(copy(l)))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_01195",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object";
+} String f(Number x) { return "Number";
+} String f(Integer x) { return "Integer";
+} String f(String x) { return "String";
+} String f(An x) { return "An";
+}
+void run() { boolean cond = true;
+Integer x = 2;
+List<Integer> l = new ArrayList<>();
+l.add(x);
+Optional<Integer> o = Optional.of(x);
+Box<Integer> b = new Box<>(x);
+var vb = new Box<Integer>(x);
+Function<Integer, Integer> q = i -> x;
+Supplier<Integer> s = () -> x;
+BiFunction<Integer, Integer, Integer> m2 = (i, j) -> x;
+Map<String, Integer> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Integer> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<Integer>(2).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Integer\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_01245",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Integer x) { return "Integer"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Integer x = 2;
+List<Integer> l = new ArrayList<>();
+l.add(x);
+Optional<Integer> o = Optional.of(x);
+Box<Integer> b = new Box<>(x);
+var vb = new Box<Integer>(x);
+Function<Integer, Integer> q = i -> x;
+Supplier<Integer> s = () -> x;
+BiFunction<Integer, Integer, Integer> m2 = (i, j) -> x;
+Map<String, Integer> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Integer> p = new Pair<>(1, x);
+
+System.out.println(f(q.apply(1))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Integer\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_01523",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(int x) { return "int"; }
+void run() { boolean cond = true;
+String x = "c";
+List<String> l = new ArrayList<>();
+l.add(x);
+Optional<String> o = Optional.of(x);
+Box<String> b = new Box<>(x);
+var vb = new Box<String>(x);
+Function<Integer, String> q = i -> x;
+Supplier<String> s = () -> x;
+BiFunction<Integer, Integer, String> m2 = (i, j) -> x;
+Map<String, String> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, String> p = new Pair<>(1, x);
+
+System.out.println(f(same(x))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_01593",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+String x = "c";
+List<String> l = new ArrayList<>();
+l.add(x);
+Optional<String> o = Optional.of(x);
+Box<String> b = new Box<>(x);
+var vb = new Box<String>(x);
+Function<Integer, String> q = i -> x;
+Supplier<String> s = () -> x;
+BiFunction<Integer, Integer, String> m2 = (i, j) -> x;
+Map<String, String> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, String> p = new Pair<>(1, x);
+
+System.out.println(f(b.get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_01886",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+An x = new Dn();
+List<An> l = new ArrayList<>();
+l.add(x);
+Optional<An> o = Optional.of(x);
+Box<An> b = new Box<>(x);
+var vb = new Box<An>(x);
+Function<Integer, An> q = i -> x;
+Supplier<An> s = () -> x;
+BiFunction<Integer, Integer, An> m2 = (i, j) -> x;
+Map<String, An> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, An> p = new Pair<>(1, x);
+
+System.out.println(f(first(l))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_02211",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+An x = new Dn();
+List<An> l = new ArrayList<>();
+l.add(x);
+Optional<An> o = Optional.of(x);
+Box<An> b = new Box<>(x);
+var vb = new Box<An>(x);
+Function<Integer, An> q = i -> x;
+Supplier<An> s = () -> x;
+BiFunction<Integer, Integer, An> m2 = (i, j) -> x;
+Map<String, An> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, An> p = new Pair<>(1, x);
+
+System.out.println(f(same(same(x)))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_02297",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(double x) { return "double"; }
+void run() { boolean cond = true;
+Dn x = new Dn();
+List<Dn> l = new ArrayList<>();
+l.add(x);
+Optional<Dn> o = Optional.of(x);
+Box<Dn> b = new Box<>(x);
+var vb = new Box<Dn>(x);
+Function<Integer, Dn> q = i -> x;
+Supplier<Dn> s = () -> x;
+BiFunction<Integer, Integer, Dn> m2 = (i, j) -> x;
+Map<String, Dn> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Dn> p = new Pair<>(1, x);
+
+System.out.println(f(or(o, x))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_03086",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_03148",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(int x) { return "int"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(m2.apply(1, 2))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_03161",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(int x) { return "int"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(val(m))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_03169",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Integer x) { return "Integer"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(val(m))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_03173",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Object x) { return "Object"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+Comparable<String>[] a = new Comparable[] { x };
+System.out.println(f(last(a))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_03385",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue325_c6_03387",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Object x) { return "Object"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+        expected_output: "Object\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -79747,6 +82597,2114 @@ class Main {
   public static void main(String[] a) {
     System.out.println(D);
   }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_other_forms_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A; { int q = "a"; } }
+void main() { System.out.println(1); }"###,
+    },
+    NegativeCase {
+        name: "issue325_other_forms_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A; { return; } }
+void main() { System.out.println(1); }"###,
+    },
+    NegativeCase {
+        name: "issue325_other_forms_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A; final int k; { } }
+void main() { System.out.println(E.A.k); }"###,
+    },
+    NegativeCase {
+        name: "issue325_other_forms_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A; final int k; { k = 1; } E() { k = 2; } }
+void main() { System.out.println(E.A.k); }"###,
+    },
+    NegativeCase {
+        name: "issue325_other_forms_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Repo<K, V> { Map<K, V> m = new LinkedHashMap<>();
+V get(K k) { return m.get(k);
+} void put(K k, V v) { m.put(k, v);
+} <R> R with(K k, Function<V, R> f) { return f.apply(m.get(k));
+} } static <A, B> B second(A a, B b) { return b;
+} static <T> T last(T[] a) { return a[a.length - 1];
+} static <T extends Comparable<T>> T max(List<T> l) { T b = l.get(0);
+for (T x : l) if (x.compareTo(b) > 0) b = x;
+return b;
+} static <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} static String f(Object x) { return "O";
+} static String f(Number x) { return "N";
+} static String f(Integer x) { return "I";
+} static String f(String x) { return "S";
+} static String f(double x) { return "d";
+} static String f(int x) { return "i";
+}
+void main() { Repo<String, Object> r = new Repo<>();
+r.put("a", 1);
+r.put("b", "s");
+System.out.println(f(r.get("a")) + f(r.get("b")) + f(r.with("a", x -> x)) + f(second(1, "a")) + f(second("a", 1)) + f(second("a", 2.5)) + f(last(new Integer[]{1})) + f(last(new Number[]{1})) + f(last(new Object[]{"a"})) + f(last(new String[]{"a"})) + f(max(List.of(1, 2))) + f(max(List.of("a"))) + f(copy(new ArrayList<Number>(List.of(1))).get(0)) + f(copy(List.of(1)).get(0)));
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_other_forms_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T first(List<T> l) { return l.get(0); } static void g(Integer x) { System.out.println("I"); }
+void main() { List<Number> l = new ArrayList<>(List.of(1)); g(first(l)); }"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(first(l))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00050",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(or(o, 1))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00069",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00095",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(wrap(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00108",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(q.apply(1))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00134",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(m2.apply(1, 2))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00149",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Dn x) { return "Dn"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(val(m))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00160",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+Number[] a = new Number[] { x };
+System.out.println(f(last(a))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00258",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(this.<Number>same(1))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00344",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Dn x) { return "Dn"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(first(copy(l)))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00370",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Dn x) { return "Dn"; }
+void run() { boolean cond = true;
+Number x = 1;
+List<Number> l = new ArrayList<>();
+l.add(x);
+Optional<Number> o = Optional.of(x);
+Box<Number> b = new Box<>(x);
+var vb = new Box<Number>(x);
+Function<Integer, Number> q = i -> x;
+Supplier<Number> s = () -> x;
+BiFunction<Integer, Integer, Number> m2 = (i, j) -> x;
+Map<String, Number> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Number> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00393",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(same(x))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00419",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(or(o, "a"))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00432",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<Object>("a").get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00433",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<Object>("a").get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00442",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00446",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00474",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Dn x) { return "Dn"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(wrap(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00498",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(s.get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00500",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Dn x) { return "Dn"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(s.get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00507",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(m2.apply(1, 2))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00546",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(copy(l).get(0))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00601",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(p.getB())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00611",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(p.swap().getA())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00705",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Object x = "a";
+List<Object> l = new ArrayList<>();
+l.add(x);
+Optional<Object> o = Optional.of(x);
+Box<Object> b = new Box<>(x);
+var vb = new Box<Object>(x);
+Function<Integer, Object> q = i -> x;
+Supplier<Object> s = () -> x;
+BiFunction<Integer, Integer, Object> m2 = (i, j) -> x;
+Map<String, Object> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Object> p = new Pair<>(1, x);
+
+System.out.println(f(same(same(x)))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00848",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+
+System.out.println(f(wrap(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_00926",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+
+System.out.println(f(copy(l).get(0))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_01121",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+CharSequence x = "b";
+List<CharSequence> l = new ArrayList<>();
+l.add(x);
+Optional<CharSequence> o = Optional.of(x);
+Box<CharSequence> b = new Box<>(x);
+var vb = new Box<CharSequence>(x);
+Function<Integer, CharSequence> q = i -> x;
+Supplier<CharSequence> s = () -> x;
+BiFunction<Integer, Integer, CharSequence> m2 = (i, j) -> x;
+Map<String, CharSequence> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, CharSequence> p = new Pair<>(1, x);
+
+System.out.println(f(new Box<>(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(first(l))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03111",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(wrap(x).get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03120",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(q.apply(1))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03124",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(q.apply(1))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03165",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Dn x) { return "Dn"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(val(m))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03172",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+Comparable<String>[] a = new Comparable[] { x };
+System.out.println(f(last(a))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03228",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(CharSequence x) { return "CharSequence"; } String f(String x) { return "String"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(Box.<Comparable<String>>of("d").get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03266",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(this.<Comparable<String>>same("d"))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03279",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(cond ? first(l) : x)); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03289",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(Number x) { return "Number"; } String f(Integer x) { return "Integer"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(second(1, x))); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03308",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(An x) { return "An"; } String f(Dn x) { return "Dn"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(vb.get())); }
+static void main(String[] a) { new Main().run(); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue325_c6_03331",
+        source: r###"import java.util.*;
+import java.util.function.*;
+class An { }
+class Dn extends An { }
+class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} <R> Box<R> map(Function<T, R> f) { return new Box<>(f.apply(v));
+} static <T> Box<T> of(T v) { return new Box<>(v);
+} }
+class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getA() { return a;
+} B getB() { return b;
+} Pair<B, A> swap() { return new Pair<>(b, a);
+} }
+class Main {
+<T> T first(List<T> l) { return l.get(0);
+} <T> T same(T x) { return x;
+} <T> T or(Optional<T> o, T d) { return o.orElse(d);
+} <T> Box<T> wrap(T x) { return new Box<>(x);
+}
+<K, V> V val(Map<K, V> m) { return m.values().iterator().next();
+} <T> T last(T[] a) { return a[a.length - 1];
+} <T> List<T> copy(List<T> l) { return new ArrayList<>(l);
+} <T> T pick(T a, T b) { return a;
+} <A, B> B second(A a, B b) { return b;
+}
+String f(String x) { return "String"; } String f(Number x) { return "Number"; }
+void run() { boolean cond = true;
+Comparable<String> x = "d";
+List<Comparable<String>> l = new ArrayList<>();
+l.add(x);
+Optional<Comparable<String>> o = Optional.of(x);
+Box<Comparable<String>> b = new Box<>(x);
+var vb = new Box<Comparable<String>>(x);
+Function<Integer, Comparable<String>> q = i -> x;
+Supplier<Comparable<String>> s = () -> x;
+BiFunction<Integer, Integer, Comparable<String>> m2 = (i, j) -> x;
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("k", x);
+Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
+
+System.out.println(f(m.get("k"))); }
+static void main(String[] a) { new Main().run(); }
 }"###,
     },
 ];

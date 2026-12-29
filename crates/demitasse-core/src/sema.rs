@@ -715,7 +715,7 @@ pub struct Analyzer {
     ctor_call_span: Option<Span>,
     /// 型パラメータを持つ自作のメソッドの呼び出しと、その宣言
     generic_calls: HashMap<Span, Rc<GenericSig>>,
-    typed_calls: HashSet<Span>,
+    typed_calls: HashMap<Span, Vec<TypeAnn>>,
     /// `this(...)`・`super(...)` を呼び終わっていないコンストラクタのクラス
     prologue_of: Option<u16>,
     /// null の引数で、どのオーバーロードを呼ぶか決まらなかった
@@ -898,7 +898,7 @@ impl Analyzer {
             current_ctor: 0,
             ctor_call_span: None,
             generic_calls: HashMap::new(),
-            typed_calls: HashSet::new(),
+            typed_calls: HashMap::new(),
             prologue_of: None,
             is_ambiguous: std::cell::Cell::new(false),
             labels: Vec::new(),
@@ -985,7 +985,7 @@ impl Analyzer {
         self.local_classes = program.local_classes.iter().cloned().collect();
         self.declared_types =
             program.declared_types.iter().map(|(s, name)| ((s.start, s.line, s.column), name.clone())).collect();
-        self.typed_calls = program.typed_calls.iter().copied().collect();
+        self.typed_calls = program.typed_calls.iter().cloned().collect();
         self.read_only_vars = program.read_only_vars.iter().map(|s| (s.start, s.line, s.column)).collect();
         reset_tables();
         // 0. Register class names first so types can reference any class in any order
@@ -2261,9 +2261,10 @@ impl Analyzer {
         if let Some(ctor) = ctor_opt {
             let mut stmts_iter = ctor.body.iter().peekable();
             // 内部クラス用に合成した `this.__outer = __outer` は、親のコンストラクタより先に行う
-            if let Some(s) = stmts_iter.next_if(|s| {
+            // `enum` の名前と番号も、フィールドの初期化や初期化ブロックから使えるように、先に入れる
+            while let Some(s) = stmts_iter.next_if(|s| {
                 matches!(&s.kind, StmtKind::ExprStmt(Expr { kind: ExprKind::FieldAssign { name, .. }, .. })
-                    if name == "__outer")
+                    if matches!(name.as_str(), "__outer" | "__name" | "__ordinal"))
             }) {
                 body.push(self.analyze_stmt(s));
             }
@@ -3606,7 +3607,7 @@ impl Analyzer {
                 }
                 self.check_ambiguous(args, expr.span);
                 self.check_lambda_args(name, &call);
-                call
+                self.widen_result(call, expr)
             }
             ExprKind::Binary { op, left, right } => self.analyze_binary(*op, left, right, expr.span),
             ExprKind::Ident(name) => {
@@ -5519,7 +5520,7 @@ impl Analyzer {
                 for ex in &matched.throws {
                     self.check_thrown_exception(ex, expr.span);
                 }
-                if self.is_generic(cid) && self.origin(cid) == cid {
+                if type_args.is_empty() && self.is_generic(cid) && self.origin(cid) == cid {
                     cid = self.infer_instance(cid, matched.func_id, &arg_types, expr.span);
                 }
                 let ctx = format!("new {} の引数", class_name);
@@ -5726,6 +5727,7 @@ impl Analyzer {
                     None => Type::Error,
                 };
                 if *sorted {
+                    let enum_class = typed_init.as_ref().filter(|i| i.ty == Type::Builtin(BuiltinClass::Class)).cloned();
                     let args = typed_init.into_iter().collect();
                     let map = TypedExpr {
                         kind: TypedExprKind::CallNative {
@@ -5736,7 +5738,7 @@ impl Analyzer {
                         line,
                     };
                     if *is_enum_map {
-                        let kind = TypedExprKind::CallNative { name: "EnumMap::of".to_string(), args: vec![map] };
+                        let kind = TypedExprKind::CallNative { name: "EnumMap::of".to_string(), args: self.with_enum_init(vec![map], enum_class) };
                         TypedExpr { kind, ty, line }
                     } else {
                         map
@@ -7085,15 +7087,21 @@ impl Analyzer {
                     }
                     return set;
                 }
-                if name == "noneOf" {
-                    let elem = match expected {
-                        Some(Type::Set(e)) => e,
+                if name == "noneOf" && args.len() == 1 {
+                    let class = self.analyze_expr(&args[0]);
+                    let elem = match (expected, self.inference_type(&class)) {
+                        (Some(Type::Set(e)), _) | (_, Type::Optional(e)) => e,
                         _ => ElemType::Object,
+                    };
+                    let set = TypedExpr {
+                        kind: TypedExprKind::CallNative { name: "TreeSet::new".to_string(), args: Vec::new() },
+                        ty: Type::Set(elem),
+                        line,
                     };
                     return TypedExpr {
                         kind: TypedExprKind::CallNative {
-                            name: "TreeSet::new".to_string(),
-                            args: vec![],
+                            name: "EnumSet::noneOf".to_string(),
+                            args: self.with_enum_init(vec![set], Some(class)),
                         },
                         ty: Type::Set(elem),
                         line,
@@ -8645,7 +8653,9 @@ impl Analyzer {
                 let recv_generic_arg0 = match &tt.kind {
                     _ if !self.classes[cid as usize].type_args.is_empty() => None,
                     TypedExprKind::LocalGet(slot) => self.lookup_local_generic_arg0(*slot),
-                    TypedExprKind::NewObject { args: ctor_args, .. } => {
+                    TypedExprKind::NewObject { args: ctor_args, .. }
+                        if !matches!(&target_expr.kind, ExprKind::NewObject { type_args, .. } if !type_args.is_empty()) =>
+                    {
                         ctor_args.first().map(|a| a.ty).filter(|&t| t != Type::Object && t != Type::Null)
                     }
                     _ => None,
@@ -13450,6 +13460,15 @@ impl Analyzer {
         }
     }
 
+    /// `new EnumMap<>(E.class)` のように、作ったときに `enum` を初期化する呼び出しの引数
+    fn with_enum_init(&self, mut args: Vec<TypedExpr>, class: Option<TypedExpr>) -> Vec<TypedExpr> {
+        args.extend(class.map(|class| {
+            let line = class.line;
+            TypedExpr { kind: TypedExprKind::CallNative { name: "Class::init".to_string(), args: vec![class] }, ty: Type::Any, line }
+        }));
+        args
+    }
+
     fn class_object(&self, name: String, line: u32) -> TypedExpr {
         let name = TypedExpr { kind: TypedExprKind::StringLit(name), ty: Type::String, line };
         TypedExpr {
@@ -15659,6 +15678,7 @@ impl Analyzer {
             }
             (BuiltinClass::StringJoiner, "length") => Type::Int,
             (BuiltinClass::Class, "getName" | "getSimpleName") if args.is_empty() => Type::String,
+            (BuiltinClass::Class, "isArray") if args.is_empty() => Type::Boolean,
             (BuiltinClass::Class, "isInstance") if args.len() == 1 => Type::Boolean,
             (BuiltinClass::Class, "cast") if args.len() == 1 => Type::Any,
             (

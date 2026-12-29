@@ -118,6 +118,38 @@ fn flatten(ty: TypeRef) -> TypeRef {
     }
 }
 
+/// 型パラメータに当てはまりそうな型
+#[derive(Default)]
+struct Found {
+    /// `List<T>` に `List<Number>` を渡したときの `Number`
+    exact: Vec<TypeAnn>,
+    /// `T` に渡した値の型
+    lower: Vec<TypeAnn>,
+    /// 型の分からない引数があった
+    is_open: bool,
+}
+
+/// `Type` を、型引数の中に書ける形にする
+fn as_type_arg(ty: TypeRef) -> TypeAnn {
+    let base = match ty.base {
+        // `int[]` の要素は、箱に入らない
+        base if ty.dims > 0 => base,
+        TypeAnn::Int => TypeAnn::BoxedInt,
+        TypeAnn::Long => TypeAnn::BoxedLong,
+        TypeAnn::Double => TypeAnn::BoxedDouble,
+        TypeAnn::Float => TypeAnn::BoxedFloat,
+        TypeAnn::Short => TypeAnn::BoxedShort,
+        TypeAnn::Byte => TypeAnn::BoxedByte,
+        TypeAnn::Char => TypeAnn::BoxedChar,
+        TypeAnn::Boolean => TypeAnn::BoxedBoolean,
+        // `? super T` の値は、`Object` としてだけ取り出せる
+        TypeAnn::SuperOf(_) => TypeAnn::Object,
+        base => base,
+    };
+    let base = if ty.type_args.is_empty() { base } else { TypeAnn::Parameterized(Box::new(base), ty.type_args) };
+    if ty.dims > 0 { TypeAnn::Array(Box::new(base), ty.dims) } else { base }
+}
+
 /// `Map<K, V>` の要素の型
 pub(super) fn entry_of(args: Vec<TypeAnn>) -> TypeAnn {
     TypeAnn::Parameterized(Box::new(TypeAnn::Named("Map.Entry".to_string())), args)
@@ -226,22 +258,7 @@ impl Analyzer {
 
     /// 書かれた型から分かる、値の型
     fn written_shade(&self, value: &TypedExpr, source: Option<&Expr>) -> Shade {
-        match self.declared_ref(value, source) {
-            Some(written) => self.value_shade(&written),
-            None => source.map_or(Shade::Unknown, |s| self.passed_shade(value, s)),
-        }
-    }
-
-    /// `<U> U same(U x)` の `same(v)` のように、引数の型がそのまま戻り値の型になる呼び出しの、引数の型
-    fn passed_shade(&self, call: &TypedExpr, source: &Expr) -> Shade {
-        let (Some(id), ExprKind::MethodCall { args: sources, .. }) = (self.called_method(call), &source.kind) else { return Shade::Unknown };
-        let (TypedExprKind::CallUser { args, .. } | TypedExprKind::CallVirtual { args, .. }) = &call.kind else { return Shade::Unknown };
-        let Some(TypeAnn::Named(ret)) = self.generic_calls.get(&source.span).map(|sig| &sig.ret().base) else { return Shade::Unknown };
-        let is_passed = |i: usize| matches!(self.type_var_params.get(&(id, i)), Some((None, name)) if name == ret);
-        let hidden = args.len().saturating_sub(sources.len());
-        let mut shades = (0..sources.len()).filter(|&i| is_passed(i)).map(|i| self.arg_shade(&args[i + hidden], Some(&sources[i])));
-        let Some(first) = shades.next() else { return Shade::Unknown };
-        if shades.all(|s| s == first) { first } else { Shade::Unknown }
+        self.declared_ref(value, source).map_or(Shade::Unknown, |written| self.value_shade(&written))
     }
 
     /// 型パラメータ `T` と書いた型か
@@ -347,7 +364,8 @@ impl Analyzer {
     /// `List<Number>` の `get(0)` など、コレクションから取り出した値の、書かれた型
     fn element_ref(&self, value: &TypedExpr, source: &Expr) -> Option<TypeRef> {
         let ExprKind::MethodCall { target: Some(target), name, .. } = &source.kind else { return None };
-        if !boxing::returns_element(name) {
+        let is_applied = name == "apply" && matches!(value.kind, TypedExprKind::CallClosure { .. });
+        if !boxing::returns_element(name) && !is_applied {
             return None;
         }
         // 自作のメソッドは、宣言に書いた戻り値の型を使う
@@ -356,6 +374,7 @@ impl Analyzer {
             TypedExprKind::CallBuiltin { args, .. } | TypedExprKind::CallNative { args, .. } if !args.is_empty() => {
                 self.collection_type_args(&args[0], target)
             }
+            TypedExprKind::CallClosure { callee, .. } => self.collection_type_args(callee, target),
             _ => self.written_type_args(target),
         };
         if let ([key, _], true) = (args.as_slice(), name.ends_with("Key")) {
@@ -371,22 +390,20 @@ impl Analyzer {
     fn returned_ref(&self, call: &TypedExpr, source: Option<&Expr>) -> Option<TypeRef> {
         let id = self.called_method(call)?;
         let TypedExprKind::CallVirtual { receiver, .. } = &call.kind else {
-            return self.written_places.get(&WrittenPlace::Return(id)).cloned();
+            return self.generic_ret(id, call, source);
         };
         let Type::Class(class) = receiver.ty else { return None };
         let class = self.origin(class);
         let declared = self.ancestors(class).into_iter().find_map(|c| {
             let decl = self.generic_decls.get(&c)?;
-            decl.written_return(id).map(|(own, ret)| (c, decl, own, ret))
+            decl.written_return(id).map(|written| (c, decl, written))
         });
-        let Some((owner, decl, own, ret)) = declared else {
-            return self.written_places.get(&WrittenPlace::Return(id)).cloned();
+        let Some((owner, decl, (own, params, ret))) = declared else {
+            return self.generic_ret(id, call, source);
         };
-        if mentions_any(ret, own) {
-            return None;
-        }
-        if !mentions_any(ret, decl.type_params()) {
-            return Some(ret.clone());
+        let ret = if mentions_any(ret, own) { self.inferred_ret(own, params, ret, call, source?)? } else { ret.clone() };
+        if !mentions_any(&ret, decl.type_params()) {
+            return Some(ret);
         }
         let given = match source.map(|s| &s.kind) {
             Some(ExprKind::MethodCall { target: Some(target), .. }) if !matches!(target.kind, ExprKind::This | ExprKind::Super) => {
@@ -402,6 +419,187 @@ impl Analyzer {
         let bind = |ty: &TypeAnn| declared::substitute(ty, decl.type_params(), args.as_deref().unwrap_or_default());
         args.as_ref()?;
         Some(flatten(TypeRef { base: bind(&ret.base), type_args: ret.type_args.iter().map(bind).collect(), dims: ret.dims }))
+    }
+
+    /// 型パラメータを持つクラスのものでないメソッドが返す値の、書かれた型
+    fn generic_ret(&self, id: u16, call: &TypedExpr, source: Option<&Expr>) -> Option<TypeRef> {
+        let sig = source.and_then(|s| self.generic_calls.get(&s.span)).filter(|sig| mentions_any(sig.ret(), sig.type_params()));
+        match (sig, source) {
+            (Some(sig), Some(source)) => self.inferred_ret(sig.type_params(), sig.params(), sig.ret(), call, source),
+            _ => self.written_places.get(&WrittenPlace::Return(id)).cloned(),
+        }
+    }
+
+    /// `<T> T first(List<T> l)` の `first(numbers)` のように、引数から型引数が決まる呼び出しの、戻り値の型
+    fn inferred_ret(
+        &self,
+        type_params: &[(String, Option<String>)],
+        params: &[TypeRef],
+        ret: &TypeRef,
+        call: &TypedExpr,
+        source: &Expr,
+    ) -> Option<TypeRef> {
+        let ExprKind::MethodCall { args: sources, .. } = &source.kind else { return None };
+        let (TypedExprKind::CallUser { args, .. } | TypedExprKind::CallVirtual { args, .. }) = &call.kind else { return None };
+        let given = match self.typed_calls.get(&source.span) {
+            Some(written) if written.len() == type_params.len() => written.clone(),
+            _ => self.inferred_args(type_params, params, args, sources, ret)?,
+        };
+        let bind = |ty: &TypeAnn| declared::substitute(ty, type_params, &given);
+        Some(flatten(TypeRef { base: bind(&ret.base), type_args: ret.type_args.iter().map(bind).collect(), dims: ret.dims }))
+    }
+
+    /// `type_params` に当てはまる型を、引数の書かれた型から決める。`ret` に出てくるものが決まらなければ `None`
+    fn inferred_args(
+        &self,
+        type_params: &[(String, Option<String>)],
+        params: &[TypeRef],
+        args: &[TypedExpr],
+        sources: &[Expr],
+        ret: &TypeRef,
+    ) -> Option<Vec<TypeAnn>> {
+        // 可変長引数などで、引数の数が変わったものは調べない
+        if args.len() != sources.len() || params.len() != sources.len() {
+            return None;
+        }
+        let mut given = Vec::with_capacity(type_params.len());
+        for param in type_params {
+            let own = std::slice::from_ref(param);
+            if !mentions_any(ret, own) {
+                given.push(TypeAnn::Named(param.0.clone()));
+                continue;
+            }
+            let mut found = Found::default();
+            for ((p, arg), source) in params.iter().zip(args).zip(sources).filter(|((p, _), _)| mentions_any(p, own)) {
+                match self.value_ref(arg, source) {
+                    Some(ty) => self.match_ref(p, &ty, &param.0, true, &mut found),
+                    None => found.is_open = true,
+                }
+            }
+            given.push(self.settle(&found)?);
+        }
+        Some(given)
+    }
+
+    /// 見つかった型から、型引数を1つに決める
+    fn settle(&self, found: &Found) -> Option<TypeAnn> {
+        let is_wide = |ty: &TypeAnn| matches!(self.shade_of(&TypeRef::scalar(ty.clone())), Shade::Object | Shade::Number | Shade::CharSequence | Shade::Comparable);
+        let (first, rest) = match found.exact.split_first() {
+            Some((first, rest)) => (first, rest),
+            None if found.is_open => return None,
+            None => found.lower.split_first()?,
+        };
+        let agrees = rest.iter().all(|ty| ty == first) && (found.exact.is_empty() || is_wide(first) || found.lower.iter().all(|ty| ty == first));
+        agrees.then(|| first.clone())
+    }
+
+    /// 引数の型 `param` に出てくる `name` に、渡した値の型 `given` のどこが当てはまるか
+    fn match_ref(&self, param: &TypeRef, given: &TypeRef, name: &str, is_value: bool, found: &mut Found) {
+        let (param, given) = (flatten(param.clone()), flatten(given.clone()));
+        if matches!(&param.base, TypeAnn::Named(n) if n == name) {
+            let Some(dims) = given.dims.checked_sub(param.dims) else { return };
+            let ty = as_type_arg(TypeRef { dims, ..given });
+            let list = if is_value { &mut found.lower } else { &mut found.exact };
+            return list.push(ty);
+        }
+        let class_of = |ty: &TypeRef| match &ty.base {
+            TypeAnn::Named(n) => self.class_name_to_id.get(n).map(|&c| self.origin(c)),
+            _ => None,
+        };
+        let is_items = |ty: &TypeRef| match &ty.base {
+            TypeAnn::List | TypeAnn::Set | TypeAnn::Collection => true,
+            TypeAnn::Named(n) => matches!(n.as_str(), "Iterable" | "Queue" | "Deque" | "SortedSet" | "NavigableSet"),
+            _ => false,
+        };
+        let args = match (class_of(&param), class_of(&given)) {
+            (Some(owner), Some(class)) if owner != class => {
+                let params = self.generic_decls.get(&owner).map_or(&[][..], |d| d.type_params());
+                params.iter().filter_map(|(n, _)| self.type_arg_in(class, &given.type_args, owner, n)).collect()
+            }
+            _ if param.base == given.base || (is_items(&param) && is_items(&given)) => given.type_args.clone(),
+            _ => Vec::new(),
+        };
+        if args.len() != param.type_args.len() {
+            found.is_open = true;
+            return;
+        }
+        for (p, a) in param.type_args.iter().zip(&args) {
+            self.match_ref(&TypeRef::scalar(p.clone()), &TypeRef::scalar(a.clone()), name, false, found);
+        }
+    }
+
+    /// 値の型を、型引数として書いた形で返す。`1` なら `Integer`。分からなければ `None`
+    fn value_ref(&self, value: &TypedExpr, source: &Expr) -> Option<TypeRef> {
+        if let Some(written) = self.declared_ref(value, Some(source)).filter(|t| !matches!(t.base, TypeAnn::Var | TypeAnn::Void)) {
+            return Some(written);
+        }
+        // ジェネリックなメソッドの結果は、もう調べてある。入れ子の呼び出しで、同じものを何度も調べないようにする
+        let shade = match self.generic_calls.contains_key(&source.span) {
+            true => Shade::Unknown,
+            false => self.arg_shade(value, Some(source)),
+        };
+        let base = match (value.ty, shade) {
+            (Type::Object | Type::Any, Shade::Object) => TypeAnn::Object,
+            (Type::Object | Type::Any, Shade::Number) => TypeAnn::Named("Number".to_string()),
+            (Type::Object | Type::Any, Shade::Comparable) => TypeAnn::Named("Comparable".to_string()),
+            (Type::String, Shade::CharSequence) => TypeAnn::Named("CharSequence".to_string()),
+            (Type::Int, Shade::Width(8)) => TypeAnn::BoxedByte,
+            (Type::Int, Shade::Width(16)) => TypeAnn::BoxedShort,
+            (Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Collection(_) | Type::Optional(_), _) => {
+                let type_args = self.collection_type_args(value, source);
+                let base = match value.ty {
+                    Type::List(_) => TypeAnn::List,
+                    Type::Set(_) => TypeAnn::Set,
+                    Type::Map(..) => TypeAnn::Map,
+                    Type::Optional(_) => TypeAnn::Optional,
+                    _ => TypeAnn::Collection,
+                };
+                return (!type_args.is_empty()).then(|| TypeRef { base, dims: 0, type_args });
+            }
+            (ty, _) => self.type_name_of(ty)?,
+        };
+        let type_args = if matches!(value.ty, Type::Class(_)) { self.collection_type_args(value, source) } else { Vec::new() };
+        Some(TypeRef { base, dims: 0, type_args })
+    }
+
+    /// 型引数として書いたときの、型の名前
+    fn type_name_of(&self, ty: Type) -> Option<TypeAnn> {
+        Some(match ty {
+            Type::Int => TypeAnn::BoxedInt,
+            Type::Long => TypeAnn::BoxedLong,
+            Type::Double => TypeAnn::BoxedDouble,
+            Type::Float => TypeAnn::BoxedFloat,
+            Type::Char => TypeAnn::BoxedChar,
+            Type::Boolean => TypeAnn::BoxedBoolean,
+            Type::String => TypeAnn::String,
+            Type::Class(cid) => TypeAnn::Named(self.classes[self.origin(cid) as usize].name.clone()),
+            _ => return None,
+        })
+    }
+
+    /// `new Box<>(n)` の型引数を、コンストラクタの引数から決める
+    pub(super) fn inferred_ctor_args(&self, object: &TypedExpr, source: &Expr) -> Option<Vec<TypeAnn>> {
+        let (TypedExprKind::NewObject { class_id, ctor_func_id, args, .. }, ExprKind::NewObject { args: sources, .. }) = (&object.kind, &source.kind) else {
+            return None;
+        };
+        let decl = self.generic_decls.get(class_id)?;
+        let index = self.classes[*class_id as usize].constructors.iter().position(|c| c.func_id == *ctor_func_id)?;
+        let type_args = decl.type_params().iter().map(|(name, _)| TypeAnn::Named(name.clone())).collect();
+        let all = TypeRef { base: TypeAnn::Object, dims: 0, type_args };
+        self.inferred_args(decl.type_params(), &decl.ctor_params(index)?, args, sources, &all)
+    }
+
+    /// `orElse(numbers, 2)` のように、`Type` では `int` に見えても、書かれた型引数では `Number` になる呼び出しの型を直す
+    pub(super) fn widen_result(&self, call: TypedExpr, source: &Expr) -> TypedExpr {
+        let is_narrow = boxing::is_value_type(call.ty) || matches!(call.ty, Type::Char | Type::Class(_) | Type::String);
+        if !is_narrow || !self.generic_calls.contains_key(&source.span) {
+            return call;
+        }
+        let shade = self.returned_ref(&call, Some(source)).map_or(Shade::Unknown, |t| self.value_shade(&t));
+        match shade {
+            Shade::Object | Shade::Number | Shade::Comparable => TypedExpr { ty: Type::Any, ..call },
+            _ => call,
+        }
     }
 
     /// 書かれた型。`a.items[0]` のように、名前だけでは分からないものは、解析した式から探す
@@ -520,13 +718,14 @@ impl Analyzer {
                 }
                 return;
             }
-            _ if matches!(value.ty, Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Collection(_) | Type::MapEntry(..)) => {
+            _ if matches!(value.ty, Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Collection(_) | Type::MapEntry(..) | Type::Class(_)) => {
                 let type_args = source.map_or_else(Vec::new, |s| self.collection_type_args(value, s));
                 let base = match value.ty {
                     Type::Set(_) => TypeAnn::Set,
                     Type::Map(..) => TypeAnn::Map,
                     Type::List(_) => TypeAnn::List,
                     Type::MapEntry(..) => TypeAnn::Named("Map.Entry".to_string()),
+                    Type::Class(cid) => TypeAnn::Named(self.classes[self.origin(cid) as usize].name.clone()),
                     _ => TypeAnn::Collection,
                 };
                 if !type_args.is_empty() {
@@ -879,7 +1078,7 @@ impl Analyzer {
         let is_char_sequence = arg.ty == Type::String && needed == Shade::Comparable && self.arg_shade(arg, Some(source)) == Shade::CharSequence;
         if is_char_sequence {
             self.error(format!("型が一致しません。{context} には Comparable 型が必要ですが、CharSequence 型が渡されました"), source.span);
-        } else if arg.ty == Type::Object {
+        } else if matches!(arg.ty, Type::Object | Type::Any) {
             self.check_shade_value(arg, source, needed, context);
         }
     }
@@ -934,7 +1133,7 @@ impl Analyzer {
     fn is_undetermined(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Ternary { then_expr, else_expr, .. } => self.is_undetermined(then_expr) || self.is_undetermined(else_expr),
-            ExprKind::MethodCall { .. } if self.typed_calls.contains(&e.span) => false,
+            ExprKind::MethodCall { .. } if self.typed_calls.contains_key(&e.span) => false,
             ExprKind::MethodCall { name, args, .. } => match self.generic_calls.get(&e.span) {
                 Some(sig) => self.is_undetermined_call(sig, args),
                 None => match (name.as_str(), args.as_slice()) {
