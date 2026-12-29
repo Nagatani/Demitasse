@@ -1,22 +1,224 @@
-//! コンパイル時に値が決まる `static final` フィールド（JLS 4.12.4、15.29）
+//! コンパイル時に値が決まる `final` フィールド（JLS 4.12.4、15.29）
 
 use super::*;
 
-/// プログラムの中の定数
+/// 定数の値
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Value {
+    Int(i32),
+    Long(i64),
+    Float(f32),
+    Double(f64),
+    Char(u16),
+    Bool(bool),
+    Str(String),
+    /// 定数だが、値は計算していない（`"" + 1.5` など）
+    Unknown,
+}
+
+impl Value {
+    fn as_int(&self) -> Option<i32> {
+        match *self {
+            Self::Int(n) => Some(n),
+            Self::Char(c) => Some(i32::from(c)),
+            _ => None,
+        }
+    }
+
+    fn as_long(&self) -> Option<i64> {
+        match *self {
+            Self::Long(n) => Some(n),
+            _ => self.as_int().map(i64::from),
+        }
+    }
+
+    fn as_double(&self) -> Option<f64> {
+        match *self {
+            Self::Double(x) => Some(x),
+            Self::Float(x) => Some(f64::from(x)),
+            _ => self.as_long().map(|n| n as f64),
+        }
+    }
+
+    fn as_float(&self) -> Option<f32> {
+        match *self {
+            Self::Float(x) => Some(x),
+            Self::Double(x) => Some(x as f32),
+            _ => self.as_long().map(|n| n as f32),
+        }
+    }
+
+    /// 文字列につなげたときの表記
+    fn text(&self) -> Option<String> {
+        match self {
+            Self::Int(n) => Some(n.to_string()),
+            Self::Long(n) => Some(n.to_string()),
+            Self::Bool(b) => Some(b.to_string()),
+            Self::Char(c) => char::from_u32(u32::from(*c)).map(String::from),
+            Self::Str(s) => Some(s.clone()),
+            Self::Float(_) | Self::Double(_) | Self::Unknown => None,
+        }
+    }
+
+    /// 型 `ty` に変換した値（JLS 5.1.3）
+    fn cast(&self, ty: &TypeAnn) -> Self {
+        let is_real = matches!(self, Self::Float(_) | Self::Double(_));
+        let to_int = || match self.as_double().filter(|_| is_real) {
+            Some(x) => Some(x as i32),
+            None => self.as_long().map(|n| n as i32),
+        };
+        let found = match ty {
+            TypeAnn::Int => to_int().map(Self::Int),
+            TypeAnn::Short => to_int().map(|n| Self::Int(i32::from(n as i16))),
+            TypeAnn::Byte => to_int().map(|n| Self::Int(i32::from(n as i8))),
+            TypeAnn::Char => to_int().map(|n| Self::Char(n as u16)),
+            TypeAnn::Long if is_real => self.as_double().map(|x| Self::Long(x as i64)),
+            TypeAnn::Long => self.as_long().map(Self::Long),
+            TypeAnn::Float => self.as_float().map(Self::Float),
+            TypeAnn::Double => self.as_double().map(Self::Double),
+            _ => Some(self.clone()),
+        };
+        found.unwrap_or(Self::Unknown)
+    }
+
+    fn unary(op: UnaryOp, value: &Self) -> Self {
+        match (op, value) {
+            (UnaryOp::Not, Self::Bool(b)) => Self::Bool(!b),
+            (UnaryOp::Neg, Self::Double(x)) => Self::Double(-x),
+            (UnaryOp::Neg, Self::Float(x)) => Self::Float(-x),
+            (UnaryOp::Neg, Self::Long(n)) => Self::Long(n.wrapping_neg()),
+            (UnaryOp::BitNot, Self::Long(n)) => Self::Long(!n),
+            (UnaryOp::Pos, Self::Double(_) | Self::Float(_) | Self::Long(_)) => value.clone(),
+            _ => match (op, value.as_int()) {
+                (UnaryOp::Neg, Some(n)) => Self::Int(n.wrapping_neg()),
+                (UnaryOp::BitNot, Some(n)) => Self::Int(!n),
+                (UnaryOp::Pos, Some(n)) => Self::Int(n),
+                _ => Self::Unknown,
+            },
+        }
+    }
+
+    /// 計算の結果。整数を 0 で割るなら `None`
+    fn binary(op: BinaryOp, left: &Self, right: &Self) -> Option<Self> {
+        Some(Self::compute(op, left, right)?.unwrap_or(Self::Unknown))
+    }
+
+    /// 計算できない式なら `Some(None)`
+    fn compute(op: BinaryOp, left: &Self, right: &Self) -> Option<Option<Self>> {
+        use BinaryOp::*;
+        if let (Self::Bool(a), Self::Bool(b)) = (left, right) {
+            let found = match op {
+                And | BitAnd => a & b,
+                Or | BitOr => a | b,
+                BitXor | Ne => a ^ b,
+                Eq => a == b,
+                _ => return Some(None),
+            };
+            return Some(Some(Self::Bool(found)));
+        }
+        if matches!(left, Self::Str(_)) || matches!(right, Self::Str(_)) {
+            return Some(match (op, left.text(), right.text()) {
+                (Add, Some(a), Some(b)) => Some(Self::Str(a + &b)),
+                (Eq, Some(a), Some(b)) => Some(Self::Bool(a == b)),
+                (Ne, Some(a), Some(b)) => Some(Self::Bool(a != b)),
+                _ => None,
+            });
+        }
+        if matches!(op, Shl | Shr | Ushr) {
+            let Some(count) = right.as_long() else { return Some(None) };
+            return Some(match (left, op) {
+                (Self::Long(n), Shl) => Some(Self::Long(n << (count & 63))),
+                (Self::Long(n), Shr) => Some(Self::Long(n >> (count & 63))),
+                (Self::Long(n), _) => Some(Self::Long(((*n as u64) >> (count & 63)) as i64)),
+                _ => left.as_int().map(|n| match op {
+                    Shl => Self::Int(n << (count & 31)),
+                    Shr => Self::Int(n >> (count & 31)),
+                    _ => Self::Int(((n as u32) >> (count & 31)) as i32),
+                }),
+            });
+        }
+        if let (Some(a), Some(b)) = (left.as_int(), right.as_int()) {
+            return Some(Some(match op {
+                Add => Self::Int(a.wrapping_add(b)),
+                Sub => Self::Int(a.wrapping_sub(b)),
+                Mul => Self::Int(a.wrapping_mul(b)),
+                Div | Mod if b == 0 => return None,
+                Div => Self::Int(a.wrapping_div(b)),
+                Mod => Self::Int(a.wrapping_rem(b)),
+                BitAnd => Self::Int(a & b),
+                BitOr => Self::Int(a | b),
+                BitXor => Self::Int(a ^ b),
+                _ => return Some(Self::compare(op, &a, &b)),
+            }));
+        }
+        if let (Some(a), Some(b)) = (left.as_long(), right.as_long()) {
+            return Some(Some(match op {
+                Add => Self::Long(a.wrapping_add(b)),
+                Sub => Self::Long(a.wrapping_sub(b)),
+                Mul => Self::Long(a.wrapping_mul(b)),
+                Div | Mod if b == 0 => return None,
+                Div => Self::Long(a.wrapping_div(b)),
+                Mod => Self::Long(a.wrapping_rem(b)),
+                BitAnd => Self::Long(a & b),
+                BitOr => Self::Long(a | b),
+                BitXor => Self::Long(a ^ b),
+                _ => return Some(Self::compare(op, &a, &b)),
+            }));
+        }
+        if !matches!(left, Self::Double(_)) && !matches!(right, Self::Double(_)) {
+            let (Some(a), Some(b)) = (left.as_float(), right.as_float()) else { return Some(None) };
+            return Some(match op {
+                Add => Some(Self::Float(a + b)),
+                Sub => Some(Self::Float(a - b)),
+                Mul => Some(Self::Float(a * b)),
+                Div => Some(Self::Float(a / b)),
+                Mod => Some(Self::Float(a % b)),
+                _ => Self::compare(op, &a, &b),
+            });
+        }
+        let (Some(a), Some(b)) = (left.as_double(), right.as_double()) else { return Some(None) };
+        Some(match op {
+            Add => Some(Self::Double(a + b)),
+            Sub => Some(Self::Double(a - b)),
+            Mul => Some(Self::Double(a * b)),
+            Div => Some(Self::Double(a / b)),
+            Mod => Some(Self::Double(a % b)),
+            _ => Self::compare(op, &a, &b),
+        })
+    }
+
+    fn compare<T: PartialOrd>(op: BinaryOp, a: &T, b: &T) -> Option<Self> {
+        Some(Self::Bool(match op {
+            BinaryOp::Eq => a == b,
+            BinaryOp::Ne => a != b,
+            BinaryOp::Lt => a < b,
+            BinaryOp::Le => a <= b,
+            BinaryOp::Gt => a > b,
+            BinaryOp::Ge => a >= b,
+            _ => return None,
+        }))
+    }
+}
+
+/// フィールドの場所。クラスの番号（トップレベルなら `None`）と、宣言の番号
+type Place = (Option<usize>, usize);
+
+/// プログラムの中の定数。`static` でないものも含む
 #[derive(Default)]
 pub(super) struct Constants {
-    found: HashMap<(usize, usize), bool>,
+    /// 定数でなければ `None`
+    found: HashMap<Place, Option<Value>>,
     /// 初期化する順番
-    order: HashMap<(usize, usize), usize>,
+    order: HashMap<Place, usize>,
 }
 
 impl Constants {
-    pub(super) fn is_constant(&self, class: usize, field: usize) -> bool {
-        self.found.get(&(class, field)).is_some_and(|&c| c)
+    pub(super) fn value(&self, class: Option<usize>, field: usize) -> Option<&Value> {
+        self.found.get(&(class, field))?.as_ref()
     }
 
-    /// クラスの初期化より先に値を入れる定数なら、その順番
-    pub(super) fn order_of(&self, class: usize, field: usize) -> Option<usize> {
+    /// 定数なら、値を入れる順番
+    pub(super) fn order_of(&self, class: Option<usize>, field: usize) -> Option<usize> {
         self.order.get(&(class, field)).copied()
     }
 }
@@ -27,121 +229,166 @@ pub(super) struct Finder<'a> {
     constants: Constants,
 }
 
-/// `Integer.MAX_VALUE` や `Math.PI` など、標準クラスの定数か
-fn is_library_constant(class: &str, name: &str) -> bool {
-    match class {
-        "Math" | "StrictMath" => matches!(name, "PI" | "E" | "TAU"),
-        "Double" | "Float" if matches!(name, "NaN" | "POSITIVE_INFINITY" | "NEGATIVE_INFINITY" | "MIN_NORMAL") => true,
-        "Integer" | "Long" | "Short" | "Byte" | "Character" | "Double" | "Float" => {
-            matches!(name, "MAX_VALUE" | "MIN_VALUE" | "SIZE" | "BYTES")
-        }
-        _ => false,
+/// `Integer.MAX_VALUE` や `Math.PI` など、標準クラスの定数の値
+fn library_constant(class: &str, name: &str) -> Option<Value> {
+    let int = |min: i32, max: i32, size: i32| {
+        Some(match name {
+            "MIN_VALUE" => Value::Int(min),
+            "MAX_VALUE" => Value::Int(max),
+            "SIZE" => Value::Int(size),
+            "BYTES" => Value::Int(size / 8),
+            _ => return None,
+        })
+    };
+    match (class, name) {
+        ("Math" | "StrictMath", "PI") => Some(Value::Double(std::f64::consts::PI)),
+        ("Math" | "StrictMath", "E") => Some(Value::Double(std::f64::consts::E)),
+        ("Math" | "StrictMath", "TAU") => Some(Value::Double(std::f64::consts::TAU)),
+        ("Double", "NaN") => Some(Value::Double(f64::NAN)),
+        ("Double", "POSITIVE_INFINITY") => Some(Value::Double(f64::INFINITY)),
+        ("Double", "NEGATIVE_INFINITY") => Some(Value::Double(f64::NEG_INFINITY)),
+        ("Double", "MIN_NORMAL") => Some(Value::Double(f64::MIN_POSITIVE)),
+        ("Double", "MAX_VALUE") => Some(Value::Double(f64::MAX)),
+        ("Double", "MIN_VALUE") => Some(Value::Double(f64::from_bits(1))),
+        ("Float", "NaN") => Some(Value::Float(f32::NAN)),
+        ("Float", "POSITIVE_INFINITY") => Some(Value::Float(f32::INFINITY)),
+        ("Float", "NEGATIVE_INFINITY") => Some(Value::Float(f32::NEG_INFINITY)),
+        ("Float", "MIN_NORMAL") => Some(Value::Float(f32::MIN_POSITIVE)),
+        ("Float", "MAX_VALUE") => Some(Value::Float(f32::MAX)),
+        ("Float", "MIN_VALUE") => Some(Value::Float(f32::from_bits(1))),
+        ("Long", "MAX_VALUE") => Some(Value::Long(i64::MAX)),
+        ("Long", "MIN_VALUE") => Some(Value::Long(i64::MIN)),
+        ("Character", "MAX_VALUE") => Some(Value::Char(u16::MAX)),
+        ("Character", "MIN_VALUE") => Some(Value::Char(0)),
+        ("Integer" | "Float", _) => int(i32::MIN, i32::MAX, 32),
+        ("Long" | "Double", _) => int(0, 0, 64),
+        ("Short", _) => int(i32::from(i16::MIN), i32::from(i16::MAX), 16),
+        ("Byte", _) => int(i32::from(i8::MIN), i32::from(i8::MAX), 8),
+        ("Character", _) => int(0, 0, 16),
+        _ => None,
     }
 }
 
 impl<'a> Finder<'a> {
     pub(super) fn find(program: &'a Program, class_ids: &'a HashMap<String, u16>) -> Constants {
         let mut finder = Self { program, class_ids, constants: Constants::default() };
+        for g in 0..program.globals.len() {
+            finder.field((None, g));
+        }
         for (c, class) in program.classes.iter().enumerate() {
             for f in 0..class.fields.len() {
-                finder.field(c, f);
+                finder.field((Some(c), f));
             }
         }
         finder.constants
     }
 
-    fn field(&mut self, class: usize, index: usize) -> bool {
-        if let Some(&known) = self.constants.found.get(&(class, index)) {
-            return known;
+    fn decl(&self, (class, index): Place) -> &'a FieldDecl {
+        match class {
+            Some(c) => &self.program.classes[c].fields[index],
+            None => &self.program.globals[index],
+        }
+    }
+
+    fn field(&mut self, place: Place) -> Option<Value> {
+        if let Some(known) = self.constants.found.get(&place) {
+            return known.clone();
         }
         // `A.x = B.y`、`B.y = A.x` のように、互いに使っているものは定数ではない
-        self.constants.found.insert((class, index), false);
-        let program = self.program;
-        let field = &program.classes[class].fields[index];
-        let found = match &field.init {
-            Some(init) if field.is_static && is_constant_type(field) => self.expr(class, init),
-            _ => false,
+        self.constants.found.insert(place, None);
+        let field = self.decl(place);
+        let value = match &field.init {
+            Some(init) if is_constant_type(field) => self.expr((place.0, field.is_static), init),
+            _ => None,
         };
-        self.constants.found.insert((class, index), found);
-        if found {
+        let value = value.map(|v| v.cast(&field.ty.base));
+        self.constants.found.insert(place, value.clone());
+        if value.is_some() {
             let next = self.constants.order.len();
-            self.constants.order.insert((class, index), next);
+            self.constants.order.insert(place, next);
         }
-        found
+        value
     }
 
-    fn expr(&mut self, class: usize, expr: &Expr) -> bool {
+    /// 定数式の値。定数式でなければ `None`。`scope` は、式を書いたクラスと、`static` フィールドの初期値か
+    fn expr(&mut self, scope: (Option<usize>, bool), expr: &Expr) -> Option<Value> {
         match &expr.kind {
-            ExprKind::IntLit(_)
-            | ExprKind::LongLit(_)
-            | ExprKind::FloatLit(_)
-            | ExprKind::DoubleLit(_)
-            | ExprKind::CharLit(_)
-            | ExprKind::BoolLit(_)
-            | ExprKind::StringLit(_) => true,
-            ExprKind::Ident(name) => match self.visible(class, name) {
-                Some((c, f)) => self.field(c, f),
-                None => self.program.globals.iter().any(|g| g.name == *name && is_global_constant(g)),
-            },
+            ExprKind::IntLit(n) => Some(Value::Int(*n)),
+            ExprKind::LongLit(n) => Some(Value::Long(*n)),
+            ExprKind::FloatLit(x) => Some(Value::Float(*x)),
+            ExprKind::DoubleLit(x) => Some(Value::Double(*x)),
+            ExprKind::CharLit(c) => Some(Value::Char(*c)),
+            ExprKind::BoolLit(b) => Some(Value::Bool(*b)),
+            ExprKind::StringLit(s) => Some(Value::Str(s.clone())),
+            ExprKind::Ident(name) => {
+                let place = self.visible(scope, name)?;
+                self.field(place)
+            }
             ExprKind::FieldAccess { target, name } => {
-                let (ExprKind::Ident(owner) | ExprKind::FieldAccess { name: owner, .. }) = &target.kind else { return false };
+                let (ExprKind::Ident(owner) | ExprKind::FieldAccess { name: owner, .. }) = &target.kind else { return None };
                 match self.class_ids.get(owner) {
-                    Some(&c) => self.inherited(c as usize, name).is_some_and(|(c, f)| self.field(c, f)),
-                    None if is_library_constant(owner, name) => true,
-                    None => false,
+                    Some(&c) => {
+                        let place = self.inherited(c as usize, name)?;
+                        self.field(place)
+                    }
+                    None => library_constant(owner, name),
                 }
             }
-            ExprKind::Unary { operand, .. } => self.expr(class, operand),
-            // 0 で割る式は定数ではない
-            ExprKind::Binary { op: BinaryOp::Div | BinaryOp::Mod, left, right } if !self.is_nonzero(class, right, 0) => match left.kind {
-                ExprKind::DoubleLit(_) | ExprKind::FloatLit(_) => self.expr(class, right),
-                _ => false,
-            },
-            ExprKind::Binary { left, right, .. } => self.expr(class, left) && self.expr(class, right),
-            ExprKind::Ternary { cond, then_expr, else_expr } => [cond, then_expr, else_expr].into_iter().all(|e| self.expr(class, e)),
-            ExprKind::Cast { target_ty, expr } if target_ty.is_primitive() || *target_ty == TypeAnn::String => self.expr(class, expr),
-            _ => false,
+            ExprKind::Unary { op, operand } => self.expr(scope, operand).map(|v| Value::unary(*op, &v)),
+            // 整数を 0 で割る式は、定数ではない
+            ExprKind::Binary { op, left, right } => {
+                let (left, right) = (self.expr(scope, left)?, self.expr(scope, right)?);
+                Value::binary(*op, &left, &right)
+            }
+            ExprKind::Ternary { cond, then_expr, else_expr } => {
+                let (cond, a, b) = (self.expr(scope, cond)?, self.expr(scope, then_expr)?, self.expr(scope, else_expr)?);
+                Some(match cond {
+                    // `true ? 1 : 2.5` のように、両方の型を合わせるものは計算しない
+                    _ if std::mem::discriminant(&a) != std::mem::discriminant(&b) => Value::Unknown,
+                    Value::Bool(true) => a,
+                    Value::Bool(false) => b,
+                    _ => Value::Unknown,
+                })
+            }
+            ExprKind::Cast { target_ty, expr } if target_ty.is_primitive() || *target_ty == TypeAnn::String => {
+                self.expr(scope, expr).map(|v| v.cast(target_ty))
+            }
+            _ => None,
         }
     }
 
-    /// 0 でないと確かに分かる式か
-    fn is_nonzero(&self, class: usize, expr: &Expr, depth: u8) -> bool {
-        match &expr.kind {
-            ExprKind::IntLit(v) => *v != 0,
-            ExprKind::LongLit(v) => *v != 0,
-            ExprKind::DoubleLit(_) | ExprKind::FloatLit(_) => true,
-            ExprKind::Unary { op: UnaryOp::Neg, operand } => self.is_nonzero(class, operand, depth),
-            ExprKind::Ident(name) if depth < 16 => self.visible(class, name).is_some_and(|(c, f)| {
-                let init = self.program.classes[c].fields[f].init.as_ref();
-                init.is_some_and(|e| self.is_nonzero(c, e, depth + 1))
-            }),
-            _ => false,
-        }
+    fn is_local(&self, class: usize) -> bool {
+        let name = &self.program.classes[class].name;
+        closures::is_anon_class_name(name) || self.program.local_classes.contains(name)
     }
 
-    /// `class` の中で、名前だけで使えるフィールド。内側のクラスから順に探す
-    fn visible(&self, class: usize, name: &str) -> Option<(usize, usize)> {
-        let mut next = Some(class);
+    /// `class` の中で、名前だけで使えるフィールド。内側のクラスから順に探し、最後にトップレベルを見る
+    fn visible(&self, (class, is_static): (Option<usize>, bool), name: &str) -> Option<Place> {
+        let mut next = class;
         let mut depth = 0;
         while let Some(c) = next.filter(|_| depth < 64) {
             if let Some(found) = self.inherited(c, name) {
                 return Some(found);
             }
+            // ローカルクラスや匿名クラスの外側では、同じ名前のローカル変数かもしれない
+            if !is_static && self.is_local(c) {
+                return None;
+            }
             let outer = self.program.classes[c].enclosing_class.as_ref();
             next = outer.and_then(|o| self.class_ids.get(o)).map(|&o| o as usize);
             depth += 1;
         }
-        None
+        self.program.globals.iter().position(|g| g.name == name).map(|g| (None, g))
     }
 
     /// 継承したものも含めた、クラスのフィールド
-    fn inherited(&self, class: usize, name: &str) -> Option<(usize, usize)> {
+    fn inherited(&self, class: usize, name: &str) -> Option<Place> {
         let mut queue = vec![class];
         let mut i = 0;
         while i < queue.len() {
             let decl = &self.program.classes[queue[i]];
             if let Some(f) = decl.fields.iter().position(|f| f.name == name) {
-                return Some((queue[i], f));
+                return Some((Some(queue[i]), f));
             }
             for parent in decl.super_class.iter().chain(&decl.interfaces) {
                 if let Some(p) = self.class_ids.get(parent).map(|&p| p as usize).filter(|p| !queue.contains(p)) {
@@ -154,23 +401,48 @@ impl<'a> Finder<'a> {
     }
 }
 
-/// リテラルで初期化した、トップレベルの定数か。クラスの定数から使えるように、先に初期化する
-pub(super) fn is_global_constant(field: &FieldDecl) -> bool {
-    let is_literal = |e: &Expr| {
-        matches!(
-            e.kind,
-            ExprKind::IntLit(_)
-                | ExprKind::LongLit(_)
-                | ExprKind::FloatLit(_)
-                | ExprKind::DoubleLit(_)
-                | ExprKind::CharLit(_)
-                | ExprKind::BoolLit(_)
-                | ExprKind::StringLit(_)
-        )
-    };
-    field.is_static && is_constant_type(field) && field.init.as_ref().is_some_and(is_literal)
-}
-
 fn is_constant_type(field: &FieldDecl) -> bool {
     field.is_final && field.ty.dims == 0 && (field.ty.base.is_primitive() || field.ty.base == TypeAnn::String)
+}
+
+impl Analyzer {
+    /// 値の決まっている static フィールドを覚えておく
+    pub(super) fn note_constant(&mut self, slot: u16, value: Option<&Value>) {
+        self.constant_slots.insert(slot);
+        self.static_constants.extend(value.and_then(Value::text).map(|text| (slot, text)));
+    }
+
+    /// 定数で初期化した `final` のフィールドを、名前だけで読んだときの値。
+    /// コンストラクタで値を入れる前に読んでも、初期値になる（JLS 4.12.4）
+    pub(super) fn constant_field(&self, field: &FieldInfo, line: u32) -> Option<TypedExpr> {
+        let (value, width) = self.constant_fields.get(&(field.owner, field.name.clone()))?;
+        let kind = match value {
+            Value::Int(n) => TypedExprKind::IntLit(*n),
+            Value::Long(n) => TypedExprKind::LongLit(*n),
+            Value::Float(x) => TypedExprKind::FloatLit(*x),
+            Value::Double(x) => TypedExprKind::DoubleLit(*x),
+            Value::Char(c) => TypedExprKind::CharLit(*c),
+            Value::Bool(b) => TypedExprKind::BoolLit(*b),
+            Value::Str(s) => TypedExprKind::StringLit(s.clone()),
+            Value::Unknown => return None,
+        };
+        let literal = TypedExpr { kind, ty: field.ty, line };
+        let kind = match width {
+            8 => TypedExprKind::IntToByte(Box::new(literal)),
+            16 => TypedExprKind::IntToShort(Box::new(literal)),
+            _ => return Some(literal),
+        };
+        Some(TypedExpr { kind, ty: field.ty, line })
+    }
+
+    /// `this.max` も、初期値を読む。ただし、定数式ではない（JLS 15.29）ので、`case` などには書けないままにする
+    pub(super) fn constant_of_this(&self, field: TypedExpr) -> TypedExpr {
+        let TypedExprKind::GetField { target, field_idx } = &field.kind else { return field };
+        let Type::Class(cid) = target.ty else { return field };
+        let info = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx);
+        match info.and_then(|f| self.constant_field(f, field.line)) {
+            Some(value) => TypedExpr { ty: value.ty, line: value.line, kind: TypedExprKind::Discard(target.clone(), Box::new(value)) },
+            None => field,
+        }
+    }
 }

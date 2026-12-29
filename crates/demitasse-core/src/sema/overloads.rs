@@ -104,6 +104,10 @@ struct Given {
     kind: ArgKind,
 }
 
+fn is_lambda(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Lambda { is_class: false, .. })
+}
+
 /// 引数の型を書いていないラムダ式
 fn is_implicit_lambda(e: &Expr) -> bool {
     matches!(&e.kind, ExprKind::Lambda { param_types, is_class: false, .. }
@@ -137,9 +141,6 @@ struct Traits {
     is_comparable: bool,
     /// `CharSequence` の仲間
     is_text: bool,
-    /// `List` など
-    is_container: bool,
-    is_array: bool,
     /// 自作のクラス
     class: Option<u16>,
 }
@@ -550,6 +551,9 @@ impl Analyzer {
         if types.contains(&TypeAnn::Object) {
             return Some(TypeAnn::Object);
         }
+        if let Some(joined) = self.join_containers(types) {
+            return Some(joined);
+        }
         let traits = types.iter().map(|ty| self.traits_of(ty)).collect::<Option<Vec<Traits>>>()?;
         let is_shared = |has: fn(&Traits) -> bool| traits.iter().all(has);
         let name = match (is_shared(|t| t.is_number), is_shared(|t| t.is_comparable), is_shared(|t| t.is_text)) {
@@ -560,11 +564,45 @@ impl Analyzer {
             (true, false, _) => "Number",
             (_, _, true) => "CharSequence",
             (_, true, _) => "Comparable",
-            // `List` と `Set` などには、ほかにも共通の型がある
-            _ if is_shared(|t| t.is_container) || is_shared(|t| t.is_array) => return None,
             _ => return Some(TypeAnn::Object),
         };
         Some(TypeAnn::Named(name.to_string()))
+    }
+
+    /// `List` や配列が混ざっているときの、共通の型。どれも混ざっていなければ `None`
+    fn join_containers(&self, types: &[TypeAnn]) -> Option<TypeAnn> {
+        let split = |ty: &TypeAnn| match ty {
+            TypeAnn::Parameterized(base, args) => ((**base).clone(), args.clone()),
+            base => (base.clone(), Vec::new()),
+        };
+        let parts: Vec<(TypeAnn, Vec<TypeAnn>)> = types.iter().map(split).collect();
+        let is_items = |ty: &TypeAnn| matches!(ty, TypeAnn::List | TypeAnn::Set | TypeAnn::Collection);
+        let is_container = |ty: &TypeAnn| is_items(ty) || matches!(ty, TypeAnn::Map | TypeAnn::Optional);
+        let base = match &parts.first()?.0 {
+            // `Integer[]` と `String[]` なら `Object[]`。`int[]` の仲間は、`Object` としてだけ扱える
+            TypeAnn::Array(_, dims) => {
+                let is_same = |ty: &TypeAnn| matches!(ty, TypeAnn::Array(e, d) if d == dims && !e.is_primitive());
+                if parts.iter().all(|(ty, _)| is_same(ty)) {
+                    return Some(TypeAnn::Array(Box::new(TypeAnn::Object), *dims));
+                }
+                return Some(TypeAnn::Object);
+            }
+            base if is_container(base) && parts.iter().all(|(ty, _)| ty == base) => base.clone(),
+            _ if parts.iter().all(|(ty, _)| is_items(ty)) => TypeAnn::Collection,
+            _ => {
+                let is_plain = |ty: &TypeAnn| is_container(ty) || matches!(ty, TypeAnn::Array(..) | TypeAnn::Stream | TypeAnn::Runnable);
+                return parts.iter().any(|(ty, _)| is_plain(ty)).then_some(TypeAnn::Object);
+            }
+        };
+        // `new ArrayList<>()` のように、型引数の分からないものは、ほかの値に合わせる
+        let known: Vec<&Vec<TypeAnn>> = parts.iter().map(|(_, args)| args).filter(|a| !a.is_empty()).collect();
+        let count = known.first().map_or(0, |a| a.len());
+        if count == 0 || known.iter().any(|a| a.len() != count) {
+            return Some(base);
+        }
+        let column = |i: usize| known.iter().map(|a| a[i].clone()).collect::<Vec<TypeAnn>>();
+        let args = (0..count).map(|i| self.join(&column(i)).unwrap_or(TypeAnn::Object)).collect();
+        Some(TypeAnn::Parameterized(Box::new(base), args))
     }
 
     /// 型引数に当てはめる型の性質。分からなければ `None`
@@ -580,8 +618,6 @@ impl Analyzer {
             TypeAnn::BoxedChar | TypeAnn::BoxedBoolean => Traits { is_comparable: true, ..known },
             _ if base.is_boxed_primitive() => Traits { is_number: true, is_comparable: true, ..known },
             TypeAnn::String | TypeAnn::StringBuilder => Traits { is_comparable: true, is_text: true, ..known },
-            TypeAnn::Array(..) => Traits { is_array: true, ..known },
-            TypeAnn::List | TypeAnn::Set | TypeAnn::Map | TypeAnn::Collection | TypeAnn::Optional => Traits { is_container: true, ..known },
             TypeAnn::Named(n) if class.is_none() && matches!(n.as_str(), "BigDecimal" | "BigInteger") => {
                 Traits { is_number: true, is_comparable: true, ..known }
             }
@@ -630,10 +666,15 @@ impl Analyzer {
             TypedExprKind::BuildList(values) | TypedExprKind::BuildSet(values) | TypedExprKind::BuildMap(values) => values,
             TypedExprKind::CallNative { name, args } if name == "Arrays::asList" => args,
             TypedExprKind::CallBuiltin { builtin: BuiltinId::OptOf | BuiltinId::OptOfNullable, args } => args,
+            // `Stream.of(1, 2)` は、配列から作ったストリームにしてある
+            TypedExprKind::CallBuiltin { builtin: BuiltinId::StreamFromCollection, args } => match args.as_slice() {
+                [TypedExpr { kind: TypedExprKind::BuildArray(values), .. }] => values,
+                _ => return None,
+            },
             _ => return None,
         };
         let is_map = (class.as_str(), name.as_str()) == ("Map", "of");
-        let is_listing = is_map || matches!((class.as_str(), name.as_str()), ("List" | "Set" | "Optional", "of") | ("Optional", "ofNullable") | ("Arrays", "asList"));
+        let is_listing = is_map || matches!((class.as_str(), name.as_str()), ("List" | "Set" | "Optional" | "Stream", "of") | ("Optional", "ofNullable") | ("Arrays", "asList"));
         // 配列を1つだけ渡すと、その要素を並べたものになる
         if !is_listing || values.len() != sources.len() || (values.len() == 1 && values[0].ty.is_array()) {
             return None;
@@ -694,6 +735,10 @@ impl Analyzer {
             false => self.arg_shade(value, Some(source)),
         };
         let base = match (value.ty, shade) {
+            // `Map.of(1, 2.5, 2, 3)` の値は、`Object` に直してある
+            (Type::Object, _) if matches!(source.kind, ExprKind::IntLit(_)) => TypeAnn::BoxedInt,
+            (Type::Object, _) if matches!(source.kind, ExprKind::DoubleLit(_)) => TypeAnn::BoxedDouble,
+            (Type::Object, _) if matches!(source.kind, ExprKind::StringLit(_)) => TypeAnn::String,
             (Type::Object | Type::Any, Shade::Object) => TypeAnn::Object,
             (Type::Object | Type::Any, Shade::Number) => TypeAnn::Named("Number".to_string()),
             (Type::Object | Type::Any, Shade::NumberComparable) => TypeAnn::Named(NUMBER_COMPARABLE.to_string()),
@@ -702,7 +747,10 @@ impl Analyzer {
             (Type::Int, Shade::Width(8)) => TypeAnn::BoxedByte,
             (Type::Int, Shade::Width(16)) => TypeAnn::BoxedShort,
             (Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Collection(_) | Type::Optional(_), _) => {
-                let type_args = self.collection_type_args(value, source);
+                let mut type_args = self.collection_type_args(value, source);
+                if type_args.is_empty() {
+                    type_args = self.element_names(value.ty);
+                }
                 let base = match value.ty {
                     Type::List(_) => TypeAnn::List,
                     Type::Set(_) => TypeAnn::Set,
@@ -710,12 +758,17 @@ impl Analyzer {
                     Type::Optional(_) => TypeAnn::Optional,
                     _ => TypeAnn::Collection,
                 };
-                return (!type_args.is_empty()).then(|| TypeRef { base, dims: 0, type_args });
+                return Some(TypeRef { base, dims: 0, type_args });
             }
-            (Type::Array(_, dims), _) => {
-                let base = match &source.kind {
-                    ExprKind::NewArray { elem_ty, .. } => elem_ty.clone(),
-                    ExprKind::ArrayLiteral { elem_ty: Some(ty), .. } => ty.base.clone(),
+            (Type::Array(element, dims), shade) => {
+                let base = match (&source.kind, element) {
+                    (ExprKind::NewArray { elem_ty, .. }, _) => elem_ty.clone(),
+                    (ExprKind::ArrayLiteral { elem_ty: Some(ty), .. }, _) => ty.base.clone(),
+                    (_, ElemType::Int) if shade == Shade::Primitives(32) => TypeAnn::Int,
+                    (_, ElemType::Double) if matches!(shade, Shade::Primitives(_)) => TypeAnn::Double,
+                    (_, ElemType::Char) if matches!(shade, Shade::Primitives(_)) => TypeAnn::Char,
+                    (_, ElemType::Int) if shade == Shade::Boxes(32) => TypeAnn::BoxedInt,
+                    (_, ElemType::String | ElemType::Class(_)) => self.type_name_of(element.to_type())?,
                     _ => return None,
                 };
                 return Some(TypeRef { base, dims, type_args: Vec::new() });
@@ -724,6 +777,16 @@ impl Analyzer {
         };
         let type_args = if matches!(value.ty, Type::Class(_)) { self.collection_type_args(value, source) } else { Vec::new() };
         Some(TypeRef { base, dims: 0, type_args })
+    }
+
+    /// `Type` だけから分かる、`List<Integer>` などの型引数。分からなければ空
+    fn element_names(&self, ty: Type) -> Vec<TypeAnn> {
+        let elements = match ty {
+            Type::List(e) | Type::Set(e) | Type::Collection(e) | Type::Optional(e) => vec![e],
+            Type::Map(key, value) => vec![key, value],
+            _ => return Vec::new(),
+        };
+        elements.into_iter().map(|e| self.type_name_of(e.to_type())).collect::<Option<_>>().unwrap_or_default()
     }
 
     /// 型引数として書いたときの、型の名前
@@ -737,6 +800,7 @@ impl Analyzer {
             Type::Boolean => TypeAnn::BoxedBoolean,
             Type::String => TypeAnn::String,
             Type::StringBuilder => TypeAnn::StringBuilder,
+            Type::Runnable => TypeAnn::Runnable,
             Type::Builtin(b) if matches!(b.display_name(), "BigDecimal" | "BigInteger") => TypeAnn::Named(b.display_name().to_string()),
             Type::Class(cid) => TypeAnn::Named(self.classes[self.origin(cid) as usize].name.clone()),
             _ => return None,
@@ -757,11 +821,10 @@ impl Analyzer {
 
     /// `orElse(numbers, 2)` のように、`Type` では `int` に見えても、書かれた型引数では `Number` になる呼び出しの型を直す
     pub(super) fn widen_result(&self, call: TypedExpr, source: &Expr) -> TypedExpr {
-        // `head(new Dog(), new Cat())` は、`Animal` を返す
-        if call.ty == Type::Any && self.generic_calls.contains_key(&source.span) {
-            let class = self.returned_ref(&call, Some(source)).filter(|t| t.dims == 0 && t.type_args.is_empty());
-            let class = class.and_then(|t| if let TypeAnn::Named(n) = t.base { self.class_name_to_id.get(&n).copied() } else { None });
-            return class.filter(|&c| !self.is_generic(c)).map_or(call.clone(), |c| TypedExpr { ty: Type::Class(c), ..call });
+        // `head(new Dog(), new Cat())` は `Animal`、`head(list, set)` は `Collection` を返す
+        if call.ty == Type::Any {
+            let ty = self.returned_ref(&call, Some(source)).and_then(|t| self.joined_type(&t));
+            return ty.map_or(call.clone(), |ty| TypedExpr { ty, ..call });
         }
         let is_narrow = !matches!(call.ty, Type::Any | Type::Object | Type::Void | Type::Error);
         if !is_narrow || !self.generic_calls.contains_key(&source.span) {
@@ -771,6 +834,24 @@ impl Analyzer {
         match shade {
             Shade::Object | Shade::Number | Shade::NumberComparable | Shade::Comparable => TypedExpr { ty: Type::Any, ..call },
             _ => call,
+        }
+    }
+
+    /// `join` で決めた型の `Type`。`Any` のままでよければ `None`
+    fn joined_type(&self, ty: &TypeRef) -> Option<Type> {
+        let any = ElemType::Object;
+        match &ty.base {
+            TypeAnn::Object if ty.dims > 0 => Some(Type::Array(any, ty.dims)),
+            _ if ty.dims > 0 => None,
+            TypeAnn::List => Some(Type::List(any)),
+            TypeAnn::Set => Some(Type::Set(any)),
+            TypeAnn::Collection => Some(Type::Collection(any)),
+            TypeAnn::Map => Some(Type::Map(any, any)),
+            TypeAnn::Optional => Some(Type::Optional(any)),
+            TypeAnn::Named(n) if ty.type_args.is_empty() && self.lookup_type_param(n).is_none() => {
+                self.class_name_to_id.get(n).copied().filter(|&c| !self.is_generic(c)).map(Type::Class)
+            }
+            _ => None,
         }
     }
 
@@ -786,7 +867,17 @@ impl Analyzer {
             TypedExprKind::GetField { target, field_idx } => {
                 let Type::Class(cid) = target.ty else { return None };
                 let field = self.classes[cid as usize].fields.iter().find(|f| f.idx == *field_idx)?;
-                WrittenPlace::Field(field.owner, field.name.clone())
+                let place = WrittenPlace::Field(field.owner, field.name.clone());
+                match source.map(|s| &s.kind) {
+                    // `new Box<>(1, 2.5).value`
+                    Some(ExprKind::FieldAccess { target: object, .. }) if !self.written_places.contains_key(&place) => {
+                        let decl = self.generic_decls.get(&field.owner).filter(|_| field.owner == self.origin(cid))?;
+                        let args = self.collection_type_args(target, object);
+                        let written = decl.field_type(&field.name).filter(|_| args.len() == decl.type_params().len())?;
+                        return Some(flatten(TypeRef { base: declared::substitute(&written.base, decl.type_params(), &args), ..written.clone() }));
+                    }
+                    _ => place,
+                }
             }
             TypedExprKind::GlobalGet(slot) => WrittenPlace::Static(*slot),
             TypedExprKind::ArrayGet { target, .. } => {
@@ -812,11 +903,43 @@ impl Analyzer {
             Type::Array(..) => self.declared_ref(items, Some(source)).map(|t| TypeRef { dims: t.dims.saturating_sub(1), ..t }),
             _ => self.collection_type_args(items, source).first().map(|a| TypeRef::scalar(a.clone())),
         };
+        if let Some(element) = element {
+            self.note_item(name, ty, element);
+        }
+    }
+
+    /// 要素を受け取る変数 `name` を、`element` と書いて宣言したものとして扱う
+    pub(super) fn note_item(&mut self, name: &str, ty: Type, element: TypeRef) {
         // `List<List<Number>>` の要素から取り出した値も、区別できるようにしておく
         let is_useful = |e: &TypeRef| (ty == Type::Any && e.dims == 0 && e.base == TypeAnn::Object) || self.shade_of(&TypeRef::scalar(e.base.clone())).is_named() || self.is_type_param(e) || self.holds_numbers(e);
-        let Some(element) = element.map(flatten).filter(is_useful) else { return };
+        let Some(element) = Some(flatten(element)).filter(is_useful) else { return };
         if matches!(ty, Type::Any | Type::MapEntry(..) | Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Object | Type::String | Type::Array(..)) {
             self.note_written(name, element);
+        }
+    }
+
+    /// `numbers.forEach(n -> …)` の `n` のように、要素を受け取るラムダ式の引数の型を、書かれた型引数から決めておく
+    pub(super) fn note_lambda_items(&mut self, target: &TypedExpr, source: &Expr, name: &str, args: &[Expr]) {
+        let is_map = matches!(target.ty, Type::Map(..));
+        let is_items = matches!(target.ty, Type::List(_) | Type::Set(_) | Type::Collection(_) | Type::Stream(_) | Type::Optional(_));
+        let takes_items = matches!(
+            name,
+            "forEach" | "forEachOrdered" | "filter" | "map" | "mapToInt" | "mapToLong" | "mapToDouble" | "mapToObj" | "flatMap" | "peek"
+                | "anyMatch" | "allMatch" | "noneMatch" | "takeWhile" | "dropWhile" | "removeIf" | "replaceAll" | "ifPresent"
+                | "ifPresentOrElse" | "sort" | "sorted" | "min" | "max" | "reduce"
+        );
+        if !(is_items && takes_items || is_map && name == "forEach") || !args.iter().any(is_lambda) {
+            return;
+        }
+        let items = self.collection_type_args(target, source);
+        for lambda in args.iter().filter(|a| is_lambda(a)) {
+            let ExprKind::Lambda { params, .. } = &lambda.kind else { continue };
+            let types: Vec<TypeRef> = match items.as_slice() {
+                [element] if !is_map => params.iter().map(|_| TypeRef::scalar(element.clone())).collect(),
+                [_, _] if is_map => items.iter().cloned().map(TypeRef::scalar).collect(),
+                _ => continue,
+            };
+            self.lambda_items.insert(lambda.span, types);
         }
     }
 
@@ -1247,7 +1370,7 @@ impl Analyzer {
                 let info = &self.classes[cid as usize];
                 info.is_comparable || info.is_enum || info.name.contains(crate::ast::INTERSECTION)
             }
-            Type::Array(..) | Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Optional(_) => false,
+            Type::Array(..) | Type::List(_) | Type::Set(_) | Type::Collection(_) | Type::Map(..) | Type::Optional(_) => false,
             _ => true,
         }
     }

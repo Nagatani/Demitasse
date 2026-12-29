@@ -1711,7 +1711,13 @@ impl Compiler {
     }
 
     fn add_const(&mut self, c: Constant) -> u16 {
-        if let Some(pos) = self.constants.iter().position(|x| x == &c) {
+        // `0.0` と `-0.0` は、比べると等しくなるが、別の定数
+        let is_same = |x: &Constant| match (x, &c) {
+            (Constant::Double(a), Constant::Double(b)) => a.to_bits() == b.to_bits(),
+            (Constant::Float(a), Constant::Float(b)) => a.to_bits() == b.to_bits(),
+            _ => x == &c,
+        };
+        if let Some(pos) = self.constants.iter().position(is_same) {
             return pos as u16;
         }
         let idx = self.constants.len() as u16;

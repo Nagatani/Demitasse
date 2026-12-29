@@ -314,9 +314,11 @@ impl Analyzer {
                 var.is_some_and(|v| !v.is_final || (v.constant.is_none() && matches!(v.ty, Type::Int | Type::String)))
             }
             TypedExprKind::GlobalGet(slot) => {
-                let mut fields = self.globals.values().chain(self.classes.iter().flat_map(|c| c.static_fields.values()));
-                fields.find(|g| g.slot == *slot).is_some_and(|g| !g.is_final)
+                // 列挙定数は、`case` に書ける
+                !matches!(expr.ty, Type::Class(_)) && !self.constant_slots.contains(slot)
             }
+            // 名前だけで書いた定数なら、値に置き換えてある
+            TypedExprKind::GetField { .. } => true,
             TypedExprKind::CallUser { .. } => true,
             TypedExprKind::Binary { left, right, .. } => self.is_not_constant(left) || self.is_not_constant(right),
             TypedExprKind::Unary { operand, .. } => self.is_not_constant(operand),

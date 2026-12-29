@@ -143,23 +143,36 @@ impl Analyzer {
     pub(super) fn check_method_bounds(&mut self, g: &GenericSig, bindings: &Bindings, args: &[Type], span: Span) {
         for (name, bound) in g.type_params() {
             let (Some(bound), Some(&found)) = (bound, bindings.get(name)) else { continue };
+            // 可変長引数には、2つ以上の値を渡せる
+            let rest = g.params().last().filter(|p| p.dims > 0);
+            let places: Vec<(&TypeRef, Type)> = g.params().iter().chain(std::iter::repeat_n(rest, args.len()).flatten()).zip(args.iter().copied()).collect();
+            let is_direct = |p: &TypeRef| p.type_args.is_empty() && p.base == TypeAnn::Named(name.clone());
             // `max("a", 1)` のように、`T` に当てはまる値の型が2つ以上ある
-            let direct = || {
-                let params = g.params().iter().zip(args);
-                params.filter(|(p, _)| p.dims == 0 && p.type_args.is_empty() && p.base == TypeAnn::Named(name.clone())).map(|p| *p.1)
+            let direct: Vec<Type> = places.iter().filter(|(p, t)| is_direct(p) && (p.dims == 0 || !t.is_array())).map(|p| p.1).collect();
+            let is_value = |&t: &Type| match t {
+                Type::Char | Type::Boolean | Type::String | Type::StringBuilder => true,
+                Type::Class(cid) => self.classes[cid as usize].is_enum,
+                _ => t.is_numeric() || self.fits_number(t),
             };
-            let is_value = |t: Type| t.is_numeric() || matches!(t, Type::Char | Type::Boolean | Type::String);
             let is_mixed = bound == "Comparable"
                 && !self.has_raw_comparable
-                && direct().all(is_value)
-                && direct().any(|t| direct().next() != Some(t));
+                && direct.iter().all(is_value)
+                && direct.iter().any(|&t| direct.first() != Some(&t));
+            // 1つ目の値だけでなく、どの引数から決めた型も、上限に合わなければならない
+            let mut from_args = places.iter().filter_map(|&(p, t)| {
+                let mut own = Bindings::new();
+                self.infer_from_ref(g, p, t, &mut own);
+                own.get(name).copied()
+            });
+            let fits = |t: Type| t == Type::Any || self.fits_bound(t, bound, false);
+            let misfit = Some(found).filter(|&t| !fits(t)).or_else(|| from_args.find(|&t| !fits(t)));
             let shown = |t: Type| ElemType::from_type(t).map_or_else(|| self.format_type(t), |e| e.boxed_display_name());
             let message = if is_mixed {
-                let mut types: Vec<String> = direct().map(shown).collect();
+                let mut types: Vec<String> = direct.into_iter().map(shown).collect();
                 types.dedup();
                 format!("型パラメータ {name}（extends Comparable<{name}>）に、違う型の値（{}）は一緒に渡せません", types.join("・"))
-            } else if found != Type::Any && !self.fits_bound(found, bound, false) {
-                format!("{} 型は、型パラメータ {name} の上限（extends {bound}）に合いません", shown(found))
+            } else if let Some(ty) = misfit {
+                format!("{} 型は、型パラメータ {name} の上限（extends {bound}）に合いません", shown(ty))
             } else {
                 continue;
             };
