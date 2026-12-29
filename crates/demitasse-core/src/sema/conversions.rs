@@ -65,11 +65,11 @@ fn number_name(ty: Type, width: u8) -> String {
     }
 }
 
-fn wrapper_name(ty: Type, width: u8) -> String {
+pub(super) fn wrapper_name(ty: Type, width: u8) -> String {
     match (ty, width) {
         (Type::Int, 8) => "Byte".to_string(),
         (Type::Int, 16) => "Short".to_string(),
-        _ => ElemType::from_type(ty).map_or_else(String::new, |e| e.boxed_display_name()),
+        _ => ElemType::from_type(ty).map_or_else(|| ty.to_string(), |e| e.boxed_display_name()),
     }
 }
 
@@ -80,6 +80,15 @@ fn nullable_switch(value: &TypedExpr) -> Option<&TypedExpr> {
             matches!(expr.kind, TypedExprKind::SwitchExpr { .. }).then_some(&**expr).or_else(|| nullable_switch(expr))
         }
         _ => None,
+    }
+}
+
+/// `List<Number>` の `Number` など、書かれた型引数
+pub(super) fn type_args_of(ty: &TypeRef) -> Vec<TypeAnn> {
+    match &ty.base {
+        _ if ty.dims > 0 => Vec::new(),
+        TypeAnn::Parameterized(_, args) => args.clone(),
+        _ => ty.type_args.clone(),
     }
 }
 
@@ -96,9 +105,10 @@ impl Analyzer {
             self.check_array_value(value, source, ty, self.shade_of(written), context);
         }
         self.check_shade_value(value, source, self.shade_of(written), context);
-        if let Some(compared) = self.compared_type(written).filter(|&c| !Self::fits_compared(value.ty, c)) {
-            self.report_compared(value.ty, compared, source.span, context);
+        if let Some(compared) = self.compared_type(written) {
+            self.check_compared_value(value, source, compared, context);
         }
+        self.check_listed_values(value, source, written, context);
         self.check_char_sequence(value, source, ty, self.shade_of(written), context);
         self.check_type_param_value(value, source, ty, context);
         let TypeAnn::Named(name) = &written.base else { return };
@@ -111,25 +121,122 @@ impl Analyzer {
 
     /// `Number` や `Comparable` と書いた変数・フィールド・戻り値に、入れられない値か
     pub(super) fn check_shade_value(&mut self, value: &TypedExpr, source: &Expr, needed: Shade, context: &str) {
-        let shown = match needed {
-            Shade::Number => "Number",
-            Shade::Comparable => "Comparable",
-            _ => return,
-        };
-        let given = match value.ty {
+        if !matches!(needed, Shade::Number | Shade::Comparable) {
+            return;
+        }
+        // switch 式は、値ごとに調べる
+        if let Some(arms) = self.arms_of(source) {
+            for arm in arms {
+                self.check_shade_type(arm.ty, arm.shade, arm.span, needed, context);
+            }
+            return;
+        }
+        self.check_shade_type(value.ty, self.arg_shade(value, Some(source)), source.span, needed, context);
+    }
+
+    fn check_shade_type(&mut self, ty: Type, shade: Shade, span: Span, needed: Shade, context: &str) {
+        let shown = if needed == Shade::Number { "Number" } else { "Comparable" };
+        let given = match ty {
             Type::Error | Type::Null | Type::Void | Type::Any => return,
-            Type::Object => match self.arg_shade(value, Some(source)) {
+            Type::Object => match shade {
                 Shade::Object => "Object".to_string(),
                 Shade::Number if needed == Shade::Comparable => "Number".to_string(),
                 Shade::Comparable if needed == Shade::Number => "Comparable".to_string(),
                 _ => return,
             },
             ty if needed == Shade::Number && self.fits_number(ty) => return,
-            Type::String if needed == Shade::Comparable && self.arg_shade(value, Some(source)) == Shade::CharSequence => "CharSequence".to_string(),
+            Type::String if needed == Shade::Comparable && shade == Shade::CharSequence => "CharSequence".to_string(),
             ty if needed == Shade::Comparable && self.may_be_comparable(ty) => return,
             ty => self.format_type(ty),
         };
-        self.error(format!("型が一致しません。{context} には {shown} 型が必要ですが、{given} 型が渡されました"), source.span);
+        self.error(format!("型が一致しません。{context} には {shown} 型が必要ですが、{given} 型が渡されました"), span);
+    }
+
+    /// `Comparable<String>` に、`Integer` の値を入れていないか
+    pub(super) fn check_compared_value(&mut self, value: &TypedExpr, source: &Expr, compared: Type, context: &str) {
+        let values = match self.arms_of(source) {
+            Some(arms) => arms.iter().map(|a| (a.ty, a.compared, a.span)).collect(),
+            None => vec![(value.ty, self.arg_compared(value, Some(source)), source.span)],
+        };
+        for (ty, given, span) in values {
+            if !Self::fits_compared(ty, compared) {
+                self.report_compared(&wrapper_name(ty, 0), compared, span, context);
+            } else if let (Type::Object, Some(given)) = (ty, given.filter(|&g| g != compared)) {
+                self.report_compared(&format!("Comparable<{}>", wrapper_name(given, 0)), compared, span, context);
+            }
+        }
+    }
+
+    pub(super) fn check_place_compared(&mut self, value: &TypedExpr, source: &Expr, place: &overloads::WrittenPlace, context: &str) {
+        if let Some(compared) = self.written_places.get(place).and_then(|t| self.compared_type(t)) {
+            self.check_compared_value(value, source, compared, context);
+        }
+    }
+
+    /// `List<Number>` や `Number[]` の要素のように、`written` と書かれたところに、`value` を入れられるか
+    pub(super) fn check_written_value(&mut self, value: &TypedExpr, source: &Expr, written: &TypeRef, context: &str) {
+        if written.dims == 0 && written.base == TypeAnn::String {
+            return self.check_char_sequence(value, source, Type::String, Shade::Unknown, context);
+        }
+        if matches!(value.ty, Type::Array(..)) {
+            return;
+        }
+        self.check_shade_value(value, source, self.shade_of(written), context);
+        if let Some(compared) = self.compared_type(written) {
+            self.check_compared_value(value, source, compared, context);
+        }
+    }
+
+    /// `numbers.add("a")` のように、書かれた型引数と合わない値を、コレクションに入れていないか
+    pub(super) fn check_element_args(&mut self, target: (&TypedExpr, &Expr), name: &str, args: &[TypedExpr], sources: &[Expr]) {
+        let is_map = matches!(target.0.ty, Type::Map(..));
+        let is_queue = matches!(target.0.ty, Type::Builtin(BuiltinClass::PriorityQueue));
+        if !is_map && !is_queue && !matches!(target.0.ty, Type::List(_) | Type::Set(_) | Type::Collection(_)) {
+            return;
+        }
+        // (引数の番号, 型引数の番号)
+        let places: &[(usize, usize)] = match (name, args.len()) {
+            ("put" | "putIfAbsent" | "replace", 2) if is_map => &[(0, 0), (1, 1)],
+            ("add" | "addFirst" | "addLast" | "offer" | "offerFirst" | "offerLast" | "push", 1) if !is_map => &[(0, 0)],
+            ("add" | "set", 2) if !is_map => &[(1, 0)],
+            _ => return,
+        };
+        let written = self.collection_type_args(target.0, target.1);
+        for &(arg, param) in places {
+            if let Some(ty) = written.get(param) {
+                self.check_written_value(&args[arg], &sources[arg], &TypeRef::scalar(ty.clone()), &format!("{name} の引数"));
+            }
+        }
+    }
+
+    /// `List<Number> a = List.of(1, "a")` のように、並べた値が、書かれた型引数と合っているか
+    fn check_listed_values(&mut self, value: &TypedExpr, source: &Expr, written: &TypeRef, context: &str) {
+        let array = if let TypedExprKind::TagArray { array, .. } = &value.kind { array } else { value };
+        if let (TypedExprKind::BuildArray(values), ExprKind::ArrayLiteral { elem_ty: None, elements }) = (&array.kind, &source.kind) {
+            return self.check_literal_values(values, elements, written, context);
+        }
+        let values = match &value.kind {
+            TypedExprKind::BuildList(values) | TypedExprKind::BuildSet(values) => values,
+            TypedExprKind::CallNative { name, args } if name == "Arrays::asList" => args,
+            _ => return,
+        };
+        let ExprKind::MethodCall { name, args, .. } = &source.kind else { return };
+        let type_args = type_args_of(written);
+        if let (true, [ty]) = (matches!(name.as_str(), "of" | "asList") && values.len() == args.len(), type_args.as_slice()) {
+            for (value, source) in values.iter().zip(args) {
+                self.check_written_value(value, source, &TypeRef::scalar(ty.clone()), context);
+            }
+        }
+    }
+
+    /// `Number[] a = {1, "a"}` のように、配列の型 `written` に合わない要素がないか
+    pub(super) fn check_literal_values(&mut self, values: &[TypedExpr], sources: &[Expr], written: &TypeRef, context: &str) {
+        let Some(dims) = written.dims.checked_sub(1) else { return };
+        let element = TypeRef { dims, ..written.clone() };
+        for (value, source) in values.iter().zip(sources) {
+            self.check_written_value(value, source, &element, context);
+            self.check_listed_values(value, source, &element, context);
+        }
     }
 
     /// `CharSequence` の値を、キャストせずに `String` に入れていないか
@@ -158,16 +265,12 @@ impl Analyzer {
         for ((i, arg), source) in args.iter().enumerate().skip(hidden).zip(sources) {
             let Some((Some(owner), name)) = self.type_var_params.get(&(func_id, i)) else { continue };
             let Some(written) = self.type_arg_in(self.origin(class), type_args, *owner, name) else { continue };
-            if written == TypeAnn::String {
-                self.check_char_sequence(arg, source, Type::String, Shade::Unknown, context);
-            } else if !matches!(arg.ty, Type::Array(..)) {
-                self.check_shade_value(arg, source, self.shade_of(&TypeRef::scalar(written)), context);
-            }
+            self.check_written_value(arg, source, &TypeRef::scalar(written), context);
         }
     }
 
     /// `class C<T> extends A<List<T>>` の `C<String>` を、親の `owner`（`A<U>`）として見たときの、`name`（`U`）の型引数
-    fn type_arg_in(&self, class: u16, type_args: &[TypeAnn], owner: u16, name: &str) -> Option<TypeAnn> {
+    pub(super) fn type_arg_in(&self, class: u16, type_args: &[TypeAnn], owner: u16, name: &str) -> Option<TypeAnn> {
         let mut queue = vec![(class, type_args.to_vec())];
         let mut i = 0;
         while i < queue.len() && i < 64 {
@@ -191,10 +294,32 @@ impl Analyzer {
         if let ExprKind::NewObject { type_args, .. } = &source.kind {
             return type_args.clone();
         }
-        match self.written_type(source) {
-            Some(TypeRef { base: TypeAnn::Parameterized(_, args), dims: 0, .. }) => args,
-            Some(TypeRef { type_args, dims: 0, .. }) => type_args,
-            _ => Vec::new(),
+        self.written_type(source).as_ref().map_or_else(Vec::new, type_args_of)
+    }
+
+    /// `list` や `this.items`・`new ArrayList<Number>()` の、書かれた型引数
+    pub(super) fn collection_type_args(&self, value: &TypedExpr, source: &Expr) -> Vec<TypeAnn> {
+        let listed = |ty: &Option<TypeAnn>| ty.iter().cloned().collect();
+        match &source.kind {
+            ExprKind::NewList { elem_ty, .. } | ExprKind::NewSet { elem_ty, .. } => listed(elem_ty),
+            ExprKind::NewMap { key_ty: Some(key), val_ty: Some(val), .. } => vec![key.clone(), val.clone()],
+            ExprKind::MethodCall { target: Some(target), name, .. }
+                if matches!(name.as_str(), "values" | "keySet" | "entrySet" | "iterator" | "subList" | "reversed") && self.called_method(value).is_none() =>
+            {
+                let (TypedExprKind::CallBuiltin { args, .. } | TypedExprKind::CallNative { args, .. }) = &value.kind else { return Vec::new() };
+                let owner = args.first().map_or_else(Vec::new, |a| self.collection_type_args(a, target));
+                match (name.as_str(), owner.as_slice()) {
+                    ("keySet", [key, _]) => vec![key.clone()],
+                    ("values", [_, value]) => vec![value.clone()],
+                    ("entrySet", [_, _]) => vec![overloads::entry_of(owner)],
+                    ("iterator" | "subList" | "reversed", _) => owner,
+                    _ => Vec::new(),
+                }
+            }
+            _ => match self.written_type_args(source) {
+                args if args.is_empty() => self.declared_ref(value, Some(source)).as_ref().map_or_else(Vec::new, type_args_of),
+                args => args,
+            },
         }
     }
 

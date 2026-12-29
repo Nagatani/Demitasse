@@ -671,10 +671,15 @@ impl Analyzer {
 
     /// 使う側から型が決まらない switch 式の、値の型を覚えておく
     pub(super) fn note_arm_type(&mut self, value: &TypedExpr, source: &Expr) {
-        let shade = self.arg_shade(value, Some(source));
-        let compared = self.arg_compared(value, Some(source));
-        if let Some(shades) = self.arm_shades.last_mut() {
-            shades.push((value.ty, shade, compared));
+        let arm = overloads::ArmValue {
+            ty: value.ty,
+            shade: self.arg_shade(value, Some(source)),
+            compared: self.arg_compared(value, Some(source)),
+            is_boxed: self.is_boxed_arg(value, source),
+            span: source.span,
+        };
+        if let Some(arms) = self.open_arms.last_mut() {
+            arms.push(arm);
         }
         if let Some(Some(types)) = self.arm_types.last_mut() {
             let fits_char = matches!(value.kind, TypedExprKind::IntLit(n) if (0..=65535).contains(&n));
@@ -890,7 +895,7 @@ impl Analyzer {
 
     /// static フィールドの初期値を代入する文。`later_fields` は、使った後で空にする
     pub(super) fn analyze_static_field(&mut self, field: &StaticInit) -> TypedStmt {
-        let StaticInit { slot, ty, ref init, span, ref name, .. } = *field;
+        let StaticInit { slot, ty, ref written, ref init, span, ref name, .. } = *field;
         let value = if let Some(expr) = init {
             self.literal_kind = self.global_arrays.get(&slot).copied();
             let te = self.analyze_expr_with_expected(expr, Some(ty));
@@ -899,7 +904,9 @@ impl Analyzer {
                 let width = self.global_widths.get(&slot).copied().unwrap_or(0);
                 self.check_narrowing(&te, width, expr.span);
             }
-            self.coerce_declared(te, ty, self.boxed_globals.contains(&slot), expr.span, &format!("変数 '{name}'"))
+            let context = format!("変数 '{name}'");
+            self.check_conversion(&te, expr, written, ty, &context);
+            self.coerce_declared(te, ty, self.boxed_globals.contains(&slot), expr.span, &context)
         } else if self.boxed_globals.contains(&slot) {
             // `static Integer count;` の初期値は、0 ではなく null
             TypedExpr { kind: TypedExprKind::NullLit, ty, line: span.line }

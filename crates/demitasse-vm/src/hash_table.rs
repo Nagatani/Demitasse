@@ -72,6 +72,9 @@ fn native_hash_code(native: &NativeValue) -> Option<i32> {
         long_hash(seconds * 1_000_000_000 + i64::from(nano))
     };
     Some(match native {
+        // `equals()` を定義していないので、同じオブジェクトだけが等しい
+        NativeValue::PriorityQueue(rc) => identity_hash(rc),
+        NativeValue::StringJoiner(rc) => identity_hash(rc),
         NativeValue::BigInteger { digits, negative } => crate::stdlib_math::big_integer_hash(digits, *negative),
         NativeValue::BigDecimal { digits, scale, negative } => crate::stdlib_math::big_decimal_hash(digits, *scale, *negative),
         NativeValue::LocalDate { year, month, day } => date(*year, *month, *day),

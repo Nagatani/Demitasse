@@ -48404,6 +48404,3812 @@ class Main {
 }"###,
         expected_output: "N\n",
     },
+    PositiveCase {
+        name: "issue322_library_and_values_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String h(Object x) { return "O";
+} static String h(int x) { return "i";
+} static String h(double x) { return "d";
+}
+void main() { Integer[] a = {1};
+for (var x : a) System.out.println(h(x));
+for (Integer x : a) System.out.println(h(x));
+for (var x : List.of(1)) System.out.println(h(x));
+int[] b = {1};
+for (var x : b) System.out.println(h(x));
+}"###,
+        expected_output: "O\nO\nO\ni\n",
+    },
+    PositiveCase {
+        name: "issue322_library_and_values_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String h(Object x) { return "O";
+} static String h(int x) { return "i";
+} static String h(double x) { return "d";
+}
+void main() { boolean t = true;
+Double d = 2.5;
+var q = t ? d : d;
+System.out.println(h(q));
+var r = t ? d : 1.0;
+System.out.println(h(r));
+Integer i = 1;
+var s = t ? i : i;
+System.out.println(h(s));
+var u = t ? i : null;
+System.out.println(h(u));
+var w = t ? 1 : null;
+System.out.println(h(w));
+System.out.println(h(t ? d : d));
+}"###,
+        expected_output: "O\nd\nO\nO\nO\nO\n",
+    },
+    PositiveCase {
+        name: "issue322_library_and_values_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String h(Object x) { return "O";
+} static String h(int x) { return "i";
+} static String h(double x) { return "d";
+}
+void main() { int k = 1;
+Double d = 2.5;
+Integer i = 1;
+var q = switch (k) { case 1 -> d;
+default -> d;
+};
+System.out.println(h(q));
+var r = switch (k) { case 1 -> i;
+default -> 1;
+};
+System.out.println(h(r));
+var a = new Integer[]{1};
+for (var x : a) System.out.println(h(x));
+var y = a[0];
+System.out.println(h(y));
+System.out.println(h(a[0]));
+}"###,
+        expected_output: "O\ni\nO\nO\nO\n",
+    },
+    PositiveCase {
+        name: "issue322_library_and_values_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String h(Object x) { return "O";
+} static String h(int x) { return "i";
+} static String h(double x) { return "d";
+} static Integer[] f = {1};
+static Integer[] g() { return f;
+}
+void main() { for (var x : f) System.out.println(h(x));
+for (var x : g()) System.out.println(h(x));
+Integer[][] z = {{1}};
+for (var x : z) for (var y : x) System.out.println(h(y));
+Double[] d = {1.0};
+for (var x : d) System.out.println(h(x));
+Integer v = 3;
+var w = v;
+System.out.println(h(w));
+var m = (Integer) v;
+System.out.println(h(m));
+var n = Integer.valueOf(3);
+System.out.println(h(n));
+}"###,
+        expected_output: "O\nO\nO\nO\nO\nO\nO\n",
+    },
+    PositiveCase {
+        name: "issue322_library_and_values_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String k(Comparable<Integer> x) { return "C";
+} static String k(Object x) { return "O";
+} static Comparable<String>[] a;
+static List<Comparable<String>> l = new ArrayList<>();
+void main() { l.add("a");
+System.out.println(k(l.get(0)));
+for (Comparable<String> x : l) System.out.println(k(x));
+for (var x : l) System.out.println(k(x));
+Comparable<String> c = "a";
+var v = c;
+System.out.println(k(v));
+System.out.println(k(true ? "b" : c));
+}"###,
+        expected_output: "O\nO\nO\nO\nO\n",
+    },
+    PositiveCase {
+        name: "issue322_library_and_values_038",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String h(Object x) { return "O";
+} static String h(long x) { return "l";
+} static String h(char x) { return "c";
+} static String h(boolean x) { return "b";
+}
+void main() { Character[] a = {'x'};
+for (var x : a) System.out.println(h(x));
+Boolean[] b = {true};
+for (var x : b) System.out.println(h(x));
+Long[] l = {1L};
+for (var x : l) System.out.println(h(x));
+boolean t = a.length == 1;
+Character c = 'z';
+var q = t ? c : c;
+System.out.println(h(q));
+Boolean e = true;
+var r = t ? e : e;
+System.out.println(h(r));
+Object o = 1;
+for (var x : new Integer[]{1}) System.out.println(h(x));
+for (var x : "a b".split(" ")) System.out.println(h(x));
+}"###,
+        expected_output: "O\nO\nO\nO\nO\nO\nO\nO\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_026",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class G<T> { T v; void set(T v) { this.v = v; } }
+void main() { G<Comparable<String>> g = new G<>();
+g.set("a");
+System.out.println(g.v);
+G<Comparable<Integer>> h = new G<>();
+h.set(1);
+System.out.println(h.v);
+}"###,
+        expected_output: "a\n1\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record P(int x) implements Comparable<P> { public int compareTo(P o) { return x - o.x; } }
+void main() { List<Comparable<P>> l = new ArrayList<>(); l.add(new P(1)); System.out.println(l); }"###,
+        expected_output: "[P[x=1]]\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_033",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T id(T x) { return x; }
+void main() { List<Comparable<String>> l = new ArrayList<>();
+l.add(id("a"));
+l.add(null);
+l.add(true ? "a" : "b");
+l.contains(1);
+l.remove("a");
+l.indexOf(1);
+System.out.println(l);
+Map<String, Comparable<String>> m = new HashMap<>();
+m.put("a", "b");
+m.get(1);
+m.getOrDefault("z", "q");
+m.containsValue(1);
+System.out.println(m);
+}"###,
+        expected_output: "[null, a]\n{a=b}\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_035",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T extends Number> void fill(List<? super Integer> l, List<T> t, T x) { l.add(1); t.add(x); }
+void main() { List<Number> l = new ArrayList<>();
+fill(l, l, 5);
+List<Object> o = new ArrayList<>();
+fill(o, l, 2.5);
+o.add("a");
+o.add('c');
+System.out.println(l + " " + o);
+List<? super Number> s = o;
+s.add(1);
+System.out.println(s);
+}"###,
+        expected_output: "[1, 5, 2.5] [1, a, c]\n[1, a, c, 1]\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_037",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String f(String x) { return "S";
+} static String f(CharSequence x) { return "C";
+} static String f(Number x) { return "N";
+} static String f(Object x) { return "O";
+}
+void main() { var l = new ArrayList<>(List.of("a", "b"));
+l.add("c");
+System.out.println(f(l.get(0)));
+var s = new HashSet<String>();
+s.add("q");
+for (var x : s) System.out.println(f(x));
+var m = new HashMap<String, List<Number>>();
+m.computeIfAbsent("a", k -> new ArrayList<>()).add(1);
+System.out.println(f(m.get("a").get(0)) + m);
+for (var e : m.entrySet()) { System.out.println(f(e.getKey()) + f(e.getValue()));
+} Map<CharSequence, Number> w = new HashMap<>();
+w.put("a", 1);
+for (var e : w.entrySet()) System.out.println(f(e.getValue()));
+}"###,
+        expected_output: "S\nS\nN{a=[1]}\nSO\nN\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_048",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Number g(int k) { return switch (k) { case 1 -> 5;
+default -> 2.5f;
+};
+} static Comparable<String> h(int k) { return switch (k) { case 1 -> "a";
+default -> throw new RuntimeException("z");
+};
+} static Number q = switch (3) { case 1 -> 1;
+default -> 2L;
+};
+void main() { System.out.println(g(1) + " " + g(2) + " " + h(1) + " " + q); }"###,
+        expected_output: "5 2.5 a 2\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_053",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Shop { private List<Number> items = new ArrayList<>();
+Shop add(Number n) { items.add(n);
+this.items.add(1);
+return this;
+} List<Number> get() { return items;
+} }
+void main() { Shop s = new Shop().add(1).add(2.5);
+s.get().add(3);
+s.get().set(0, 7);
+System.out.println(s.get());
+s.items.add(0, 5L);
+System.out.println(s.items.get(0));
+}"###,
+        expected_output: "[7, 1, 2.5, 1, 3]\n5\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_055",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Box<T> { List<T> l = new ArrayList<>();
+Map<T, List<T>> m = new HashMap<>();
+void put(T t) { l.add(t);
+m.put(t, l);
+} T get() { return l.get(0);
+} } static String f(Object o) { return "O";
+} static String f(Number o) { return "N";
+}
+void main() { Box<Number> b = new Box<>();
+b.put(1);
+b.l.add(2.5);
+System.out.println(b.l + " " + f(b.l.get(0)) + f(b.get()));
+Box<String> c = new Box<>();
+c.put("a");
+c.l.add("b");
+System.out.println(c.l);
+}"###,
+        expected_output: "[1, 2.5] NN\n[a, b]\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_058",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String h(Object x) { return "O";
+} static String h(double x) { return "d";
+} static String h(boolean x) { return "b";
+} static String h(long x) { return "l";
+}
+void main() { var m = new HashMap<String, Double>();
+m.put("a", 1.5);
+var y = m.get("a");
+System.out.println(h(y));
+var s = new HashSet<String>();
+var a = s.add("a");
+System.out.println(h(a));
+var r = s.remove("a");
+System.out.println(h(r));
+var l = new ArrayList<>(List.of(1.5, 2.5));
+var g = l.remove(1.5);
+System.out.println(h(g));
+var g2 = l.remove(0);
+System.out.println(h(g2));
+var c = l.contains(1.0);
+System.out.println(h(c));
+var u = l.stream().mapToDouble(x -> x).sum();
+System.out.println(h(u));
+var n = l.stream().count();
+System.out.println(h(n));
+var v = Double.parseDouble("1");
+System.out.println(h(v));
+var w = Double.valueOf("1");
+System.out.println(h(w));
+var z = m.remove("a", 1.5);
+System.out.println(h(z));
+var o = OptionalDouble.of(1).getAsDouble();
+System.out.println(h(o));
+var p = Optional.of(1.5).get();
+System.out.println(h(p));
+}"###,
+        expected_output: "O\nb\nb\nb\nO\nb\nd\nl\nd\nO\nb\nd\nO\n",
+    },
+    PositiveCase {
+        name: "issue322_fields_and_arrays_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static int[] q = {1};
+static Integer[] w = {1};
+static Number z = 1;
+static Number[] r = {1, 2.5};
+static CharSequence c = "a";
+static String s = (String) c;
+static List<Number> l = new ArrayList<>(List.of(1));
+static Comparable<String> k = "a";
+static Double d = 1.0;
+static Object o = 'a';
+static byte b = 5;
+static Byte e = 5;
+static Character h = 97;
+static long g = 5;
+void main() { System.out.println(q[0] + w[0] + " " + z + r[1] + c + s + l + k + d + o + b + e + h + g); }"###,
+        expected_output: "2 12.5aa[1]a1.0a55a5\n",
+    },
+    PositiveCase {
+        name: "issue322_fields_and_arrays_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T extends Number> void g(T[] a, T t) { a[0] = t; }
+void main() { Integer[] a = {1};
+g(a, 5);
+System.out.println(a[0]);
+for (var x : a) for (var y : a) System.out.println(x == y);
+Integer[] b = {500, 500};
+for (var x : b) for (var y : b) System.out.println(x.equals(y));
+}"###,
+        expected_output: "5\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_values_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String f(String x) { return "S";
+} static String f(CharSequence x) { return "C";
+} static String f(Number x) { return "N";
+} static String f(Object x) { return "O";
+} static List<CharSequence> a = new ArrayList<>();
+static Map<String, CharSequence> m = new HashMap<>();
+void main() { a.add("x");
+m.put("k", "v");
+System.out.println(f(a.get(0)) + f(m.get("k")));
+for (var x : a) System.out.print(f(x));
+for (var x : m.values()) System.out.println(f(x));
+var l = new ArrayList<CharSequence>();
+l.add("z");
+System.out.println(f(l.get(0)));
+for (var x : l) System.out.println(f(x));
+var c = a.get(0);
+System.out.println(f(c));
+var p = new ArrayList<Number>();
+p.add(1);
+System.out.println(f(p.get(0)));
+var q = p;
+System.out.println(f(q.get(0)));
+var z = new HashMap<String, Number>();
+z.put("a", 1);
+System.out.println(f(z.get("a")));
+for (var x : z.keySet()) System.out.println(f(x));
+for (var x : z.values()) System.out.println(f(x));
+}"###,
+        expected_output: "CC\nCC\nC\nC\nC\nN\nN\nN\nS\nN\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_values_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String f(CharSequence x) { return "C";
+} static String f(String x) { return "S";
+} static String f(Object x) { return "O";
+}
+void main() { List<List<CharSequence>> g = new ArrayList<>();
+g.add(new ArrayList<>(List.of("a")));
+for (List<CharSequence> r : g) for (CharSequence c : r) System.out.println(f(c));
+for (var r : g) for (var c : r) System.out.println(f(c));
+CharSequence[][] h = {{"a"}};
+for (CharSequence[] r : h) for (CharSequence c : r) System.out.println(f(c));
+for (var r : h) for (var c : r) System.out.println(f(c));
+System.out.println(f(g.get(0).get(0)));
+}"###,
+        expected_output: "C\nC\nC\nC\nC\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_values_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static int sum(Collection<? extends Number> c) { int s = 0;
+for (Number n : c) s += n.intValue();
+return s;
+} static <K, V extends Comparable<V>> K best(Map<K, V> m) { K b = null;
+V bv = null;
+for (Map.Entry<K, V> e : m.entrySet()) if (bv == null || e.getValue().compareTo(bv) > 0) { b = e.getKey();
+bv = e.getValue();
+} return b;
+}
+void main() { Map<String, Integer> m = new HashMap<>();
+m.put("a", 1);
+m.put("b", 5);
+System.out.println(best(m) + sum(m.values()) + sum(List.of(1, 2.5)));
+var z = m.get("b");
+z++;
+System.out.println(z);
+Map<String, Object> o = new HashMap<>();
+o.put("n", 5);
+var y = o.get("n");
+if (y instanceof Integer i) System.out.println(i + 1);
+System.out.println((Integer) y + 1);
+var t = (Integer) o.get("n");
+System.out.println(t + 1);
+System.out.println(y.equals(5) + " " + y.hashCode() + y);
+}"###,
+        expected_output: "b63\n6\n6\n6\n6\ntrue 55\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_values_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String f(Number x) { return "N";
+} static String f(Object x) { return "O";
+} static String g(Object x) { return "O";
+} static <U> String g(U x, int n) { return "U";
+} static <U> String h(U x) { return "U";
+} static String h(String x) { return "S";
+} static class B<T extends Number> { T v;
+B(T v) { this.v = v;
+} String s() { return f(v) + g(v) + h(v) + g(v, 1);
+} } static class C<T> { T v;
+C(T v) { this.v = v;
+} String s() { return f(v) + g(v) + h(v) + g(v, 1);
+} String t(T x) { return f(x) + h(x);
+} } static class D<T extends Comparable<T>> { T v;
+D(T v) { this.v = v;
+} String s() { return f(v) + g(v) + h(v);
+} } static <T> String k(T x) { return f(x) + h(x);
+}
+void main() { System.out.println(new B<>(1).s() + new C<>("a").s() + new C<>(5).s() + new C<>("q").t("z") + new D<>(4).s() + k("a") + k(5));
+}"###,
+        expected_output: "NOUUOOUUOOUUOUOOUOUOU\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_values_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static void show(int x) { System.out.println("int " + x);
+} static void show(String x) { System.out.println("str " + x);
+} static void show(Object x) { System.out.println("obj " + x);
+} static class Box<T> { T v;
+Box(T v) { this.v = v;
+} void p() { show(v);
+show(v.toString());
+show(v.hashCode() > 0 ? 1 : 2);
+} } static <T> void all(List<T> l) { for (T x : l) show(x);
+for (var x : l) show(x);
+l.forEach(x -> show(x));
+show(l.get(0));
+}
+void main() { new Box<>(5).p();
+new Box<>("a").p();
+all(List.of(1, 2));
+all(List.of("x"));
+Map<String, Integer> m = new TreeMap<>(Map.of("a", 1));
+m.forEach((k, v) -> { show(k); show(v); });
+show(m.get("a"));
+for (var e : m.entrySet()) { show(e.getKey());
+show(e.getValue());
+} }"###,
+        expected_output: "obj 5\nstr 5\nint 1\nobj a\nstr a\nint 1\nobj 1\nobj 2\nobj 1\nobj 2\nobj 1\nobj 2\nobj 1\nobj x\nobj x\nobj x\nobj x\nstr a\nobj 1\nobj 1\nstr a\nobj 1\n",
+    },
+    PositiveCase {
+        name: "issue322_accepted_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Node<T> { T v;
+Node<T> next;
+Node(T v) { this.v = v;
+} } static class Stk<T> implements Iterable<T> { private Node<T> head;
+private int n;
+private T[] arr;
+void push(T v) { Node<T> x = new Node<>(v);
+x.next = head;
+head = x;
+n++;
+} T pop() { T v = head.v;
+head = head.next;
+n--;
+return v;
+} public Iterator<T> iterator() { return new Iterator<T>() { Node<T> c = head;
+public boolean hasNext() { return c != null;
+} public T next() { T v = c.v;
+c = c.next;
+return v;
+} };
+} }
+void main() { Stk<Number> s = new Stk<>();
+s.push(1);
+s.push(2.5);
+for (Number x : s) System.out.println(x.intValue());
+for (var x : s) System.out.println(x);
+System.out.println(s.pop());
+Stk<String> t = new Stk<>();
+t.push("a");
+for (String x : t) System.out.println(x.length());
+Stk<Comparable<String>> c = new Stk<>();
+c.push("q");
+System.out.println(c.pop());
+}"###,
+        expected_output: "2\n1\n2.5\n1\n2.5\n1\nq\n",
+    },
+    PositiveCase {
+        name: "issue322_accepted_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Cache<K, V> { private final Map<K, V> m = new HashMap<>();
+private final List<K> o = new ArrayList<>();
+V get(K k) { V v = m.get(k);
+if (v == null) return null;
+o.remove(k);
+o.add(k);
+return v;
+} void put(K k, V v) { m.put(k, v);
+o.add(k);
+if (o.size() > 2) { K x = o.remove(0);
+m.remove(x);
+} } V def(K k, V d) { var r = m.get(k);
+return r == null ? d : r;
+} }
+void main() { Cache<String, Number> c = new Cache<>();
+c.put("a", 1);
+c.put("b", 2.5);
+c.put("c", 3L);
+System.out.println(c.get("a") + " " + c.get("b") + " " + c.def("z", 9));
+Cache<Integer, String> d = new Cache<>();
+d.put(1, "x");
+System.out.println(d.get(1) + d.def(2, "q"));
+}"###,
+        expected_output: "null 2.5 9\nxq\n",
+    },
+    PositiveCase {
+        name: "issue322_accepted_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> void swap(T[] a, int i, int j) { T t = a[i];
+a[i] = a[j];
+a[j] = t;
+} static <T extends Comparable<T>> void sort(T[] a) { for (int i = 0; i < a.length; i++) for (int j = i + 1; j < a.length; j++) if (a[i].compareTo(a[j]) > 0) swap(a, i, j);
+} static <T extends Comparable<T>> T max(List<T> l) { T b = l.get(0);
+for (var x : l) if (x.compareTo(b) > 0) b = x;
+return b;
+} static double sum(List<? extends Number> l) { double s = 0;
+for (var n : l) s += n.doubleValue();
+return s;
+}
+void main() { String[] s = {"c", "a", "b"};
+sort(s);
+System.out.println(Arrays.toString(s));
+Integer[] n = {3, 1, 2};
+sort(n);
+System.out.println(Arrays.toString(n));
+System.out.println(max(List.of(3, 9, 2)) + max(List.of("a", "z")) + sum(List.of(1, 2.5)));
+}"###,
+        expected_output: "[a, b, c]\n[1, 2, 3]\n9z3.5\n",
+    },
+    PositiveCase {
+        name: "issue322_accepted_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Number[] arr = {1, 2.5};
+static final List<Number> L = List.of(1, 2.5, 3L);
+static final Map<String, Number> M = Map.of("a", 1);
+static final Comparable<String> C = "a";
+static final Object[] O = {1, "a", 'c', null};
+static final String[][] G = {{"a"}, {"b", "c"}};
+static final Set<CharSequence> S = Set.of("a");
+static final Integer[] I = {1, null};
+static final Character[] K = {'a', 98};
+static final double[] D = {1, 2.5f, 'a'};
+static final Double W = 5.0;
+static final Long Q = 5L;
+static final byte[] B = {1, 2};
+static Function<Integer, Number> fn = x -> x + 1;
+static Supplier<Comparable<String>> sp = () -> "z";
+static Runnable r = () -> System.out.println("r");
+static int[] cp = B.length > 0 ? new int[]{1} : null;
+void main() { System.out.println(arr[1] + " " + L + M + C + O[3] + G[1][1] + S + I[1] + K[1] + D[2] + W + Q + B[0] + fn.apply(1) + sp.get() + cp[0]);
+r.run();
+}"###,
+        expected_output: "2.5 [1, 2.5, 3]{a=1}anullc[a]nullb97.05.0512z1\nr\n",
+    },
+    PositiveCase {
+        name: "issue322_accepted_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Shape { double area();
+} record Sq(double s) implements Shape { public double area() { return s * s;
+} } enum Op { ADD { int f(int a) { return a + 1;
+} };
+abstract int f(int a);
+static final Map<String, Op> T = new HashMap<>();
+static { for (var o : values()) T.put(o.name(), o);
+} } static List<Shape> L = new ArrayList<>(List.of(new Sq(2)));
+static Shape S = new Sq(3);
+static Op O = Op.ADD;
+static Shape[] A = {new Sq(1), S};
+static Optional<Shape> P = Optional.of(new Sq(1));
+static int N = L.size(), M = N + 1;
+static long X = N;
+static char ch = 65;
+static short sh = 5;
+static float fl = 1;
+static final int KK = 5;
+static final byte BB = KK;
+static Integer nul = null;
+void main() { for (var s : L) System.out.println(s.area());
+System.out.println(S.area() + A[1].area() + " " + Op.T.get("ADD").f(1) + P.get().area() + M + X + ch + sh + fl + BB + nul + O);
+}"###,
+        expected_output: "4.0\n18.0 21.021A51.05nullADD\n",
+    },
+    PositiveCase {
+        name: "issue322_accepted_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class A<T extends Number> { static Number z = 1;
+T v;
+Number w = z;
+A(T v) { this.v = v;
+w = v;
+} List<T> l = new ArrayList<>();
+void f() { l.add(v);
+Number n = l.get(0);
+w = n;
+Object o = v;
+System.out.println(n.intValue() + v.intValue() + w.doubleValue() + " " + o);
+} }
+void main() { new A<>(5).f();
+new A<Double>(2.5).f();
+A<Number> x = new A<>(3L);
+x.v = 4;
+x.l.add(1.5);
+x.f();
+}"###,
+        expected_output: "15.0 5\n6.5 2.5\n6.5 4\n",
+    },
+    PositiveCase {
+        name: "issue322_accepted_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Rep<T> { Map<Integer, T> m = new TreeMap<>();
+void save(int id, T t) { m.put(id, t);
+} Optional<T> find(int id) { return Optional.ofNullable(m.get(id));
+} List<T> all() { return new ArrayList<>(m.values());
+} }
+void main() { Rep<CharSequence> r = new Rep<>();
+r.save(1, "a");
+System.out.println(r.find(1).get() + " " + r.all() + r.find(2).isPresent());
+Rep<List<Number>> q = new Rep<>();
+q.save(1, new ArrayList<>(List.of(1)));
+q.find(1).get().add(2.5);
+q.all().get(0).add(3);
+System.out.println(q.all());
+}"###,
+        expected_output: "a [a]false\n[[1, 2.5, 3]]\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Op { ADD, SUB } static Op o = Op.ADD;
+static Op[] all = Op.values();
+Op p = Op.SUB;
+static List<Op> l = List.of(Op.values());
+static Map<Op, Integer> m = new EnumMap<>(Map.of(Op.SUB, 1));
+void main() { System.out.println(o + " " + p + " " + all.length + l + m + o.compareTo(p)); }"###,
+        expected_output: "ADD SUB 2[ADD, SUB]{SUB=1}-1\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static int base = 10;
+enum E { A(base), B(base * 2);
+final int v;
+E(int v) { this.v = v;
+} } static E e = E.B;
+static int w = e.v + 1;
+void main() { System.out.println(E.A.v + " " + E.B.v + e + w); }"###,
+        expected_output: "10 20B21\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Op { ADD, SUB } static Op pick(int n) { return n > 0 ? Op.ADD : Op.SUB;
+} static Op o = pick(1);
+static final Op K = pick(-1);
+void main() { System.out.println(o + " " + K); }"###,
+        expected_output: "ADD SUB\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Op { ADD, SUB } record P(Op o) { P() { this(Op.SUB);
+} } static P p = new P();
+static P q = new P(Op.ADD);
+void main() { System.out.println(p + " " + q); }"###,
+        expected_output: "P[o=SUB] P[o=ADD]\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Color { RED, BLUE } enum Suit { H(Color.RED), S(Color.BLUE);
+final Color c;
+Suit(Color c) { this.c = c;
+} } static Suit s = Suit.S;
+static Color c = s.c;
+void main() { System.out.println(s + " " + c + " " + Suit.H.c); }"###,
+        expected_output: "S BLUE RED\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static int n = 1;
+enum A { X;
+static int k = n;
+int g() { return n;
+} } static int m = n + 1;
+static A a = A.X;
+static int z = a.g() + A.k;
+void main() { System.out.println(m + " " + z + a.ordinal()); }"###,
+        expected_output: "2 20\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum Lv { LOW(1), HIGH(5);
+private final int v;
+private static final Map<Integer, Lv> M = new HashMap<>();
+static { for (Lv l : values()) M.put(l.v, l);
+} Lv(int v) { this.v = v;
+} static Lv of(int v) { return M.get(v);
+} } static Lv lv = Lv.of(5);
+static final Lv D = Lv.valueOf("LOW");
+static Supplier<Lv> sp = () -> Lv.HIGH;
+static String t = switch (lv) { case LOW -> "l";
+case HIGH -> "h";
+};
+void main() { System.out.println(lv + " " + D + sp.get() + t); }"###,
+        expected_output: "HIGH LOWHIGHh\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Sh { Op K = Op.SUB;
+} enum Op { ADD, SUB } static class C { static Op o = Op.ADD;
+Op i = Op.SUB;
+static final Op F = Op.valueOf("ADD");
+} static Op x = C.o;
+static Op y = Sh.K;
+static C c = new C();
+void main() { System.out.println(x + " " + y + c.i + C.F); }"###,
+        expected_output: "ADD SUBSUBADD\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static int cnt = 0;
+enum E { A, B;
+E() { } } static int next() { return ++cnt;
+} static int i1 = next();
+static E e = E.values()[i1];
+static int i2 = next();
+void main() { System.out.println(e + " " + i1 + i2); }"###,
+        expected_output: "B 12\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; E() { System.out.println("c" + ordinal()); } static { System.out.println("st"); } }
+void main() { System.out.println("main");
+E e = null;
+System.out.println("x");
+System.out.println(E.B);
+System.out.println(E.valueOf("A"));
+}"###,
+        expected_output: "main\nx\nc0\nc1\nst\nB\nA\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A { void f() { System.out.println("fA" + k);
+} }, B { void f() { System.out.println("fB");
+} };
+static int k = 5;
+abstract void f();
+}
+void main() { for (E e : E.values()) e.f();
+switch (E.A) { case A -> System.out.println("sw");
+case B -> System.out.println("no");
+} EnumMap<E, Integer> m = new EnumMap<>(E.class);
+m.put(E.B, 1);
+m.put(E.A, 2);
+System.out.println(m);
+EnumSet<E> s = EnumSet.allOf(E.class);
+System.out.println(s + " " + EnumSet.noneOf(E.class) + EnumSet.complementOf(EnumSet.of(E.A)));
+}"###,
+        expected_output: "fA5\nfB\nsw\n{A=2, B=1}\n[A, B] [][B]\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B }
+void main() { EnumSet<E> s = EnumSet.range(E.A, E.B);
+System.out.println(s);
+System.out.println(Stream.of(E.values()).map(E::name).collect(Collectors.joining(",")));
+}"###,
+        expected_output: "[A, B]\nA,B\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B(2);
+static int total = 0;
+int v;
+E(int v) { this.v = v;
+} static { for (E e : values()) total += e.v;
+} static E next(E e) { return values()[(e.ordinal() + 1) % values().length];
+} E nx() { return next(this);
+} }
+void main() { System.out.println(E.total + " " + E.next(E.B) + E.A.nx() + E.A.compareTo(E.B) + E.A.getDeclaringClass());
+}"###,
+        expected_output: "3 AB-1class Main$E\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface F { int ap(int a, int b);
+} enum Op implements F { ADD("+") { public int ap(int a, int b) { return a + b;
+} }, MUL("*") { public int ap(int a, int b) { return a * b;
+} };
+final String s;
+Op(String s) { this.s = s;
+} static Optional<Op> of(String s) { return Arrays.stream(values()).filter(o -> o.s.equals(s)).findFirst();
+} }
+void main() { System.out.println(Op.of("*").get().ap(3, 4) + Op.of("-").map(o -> o.s).orElse("none"));
+F f = Op.ADD;
+System.out.println(f.ap(1, 2));
+Scanner sc = new Scanner("ADD MUL");
+while (sc.hasNext()) System.out.println(Op.valueOf(sc.next()).ap(5, 6));
+}"###,
+        expected_output: "12none\n3\n11\n30\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static final E DEF = B; static E cur = A; }
+void main() { System.out.println(E.DEF + " " + E.cur);
+E.cur = E.B;
+System.out.println(E.cur);
+Object o = E.A;
+System.out.println(o instanceof E e && e == E.A);
+record R(E e) { } System.out.println(new R(E.A).equals(new R(E.A)));
+try { E.valueOf("Z");
+} catch (IllegalArgumentException x) { System.out.println(x.getMessage().contains("Z"));
+} }"###,
+        expected_output: "B A\nB\ntrue\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum P { X(Q.M); Q q; P(Q q) { this.q = q; } } enum Q { M, N; P p() { return P.X; } }
+void main() { System.out.println(Q.M.p().q + " " + P.X.q.p()); }"###,
+        expected_output: "M X\n",
+    },
+    PositiveCase {
+        name: "issue322_enum_init_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class S1 { static { System.out.println("S1");
+} static E e = E.B;
+} enum E { A, B;
+static { System.out.println("E");
+} }
+void main() { System.out.println("m"); System.out.println(S1.e); System.out.println(E.A); }"###,
+        expected_output: "m\nS1\nE\nB\nA\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getFirst() { return a;
+} B getSecond() { return b;
+} A getA() { return a;
+} Pair<B, A> getSwap() { return new Pair<>(b, a);
+} } static String f(Number x) { return "N";
+} static String f(CharSequence x) { return "C";
+} static String f(String x) { return "S";
+} static String f(Object x) { return "O";
+}
+void main() { Pair<Object, Number> p = new Pair<>("o", 5);
+System.out.println(f(p.getFirst()) + f(p.getSecond()) + f(p.getA()) + f(p.a) + f(p.b));
+var x = p.getFirst();
+System.out.println(f(x));
+var y = p.getSecond();
+System.out.println(f(y));
+}"###,
+        expected_output: "ONOON\nO\nN\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getFirst() { return a;
+} B getSecond() { return b;
+} } static String f(Number x) { return "N";
+} static String f(Object x) { return "O";
+} static String k(Comparable<String> x) { return "P";
+} static String k(Object x) { return "O";
+}
+void main() { Pair<Number, Object> p = new Pair<>(5, "o");
+System.out.println(f(p.getFirst()) + f(p.getSecond()));
+Pair<Comparable<String>, Number> q = new Pair<>("a", 1);
+System.out.println(k(q.getFirst()) + k(q.getSecond()));
+Pair<CharSequence, String> r = new Pair<>("a", "b");
+String s = r.getSecond();
+System.out.println(s);
+String t = (String) r.getFirst();
+System.out.println(t);
+Number n = p.getFirst();
+System.out.println(n);
+}"###,
+        expected_output: "NO\nPO\nb\na\n5\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getFirst() { return a;
+} B getSecond() { return b;
+} }
+void main() { Pair<String, CharSequence> r = new Pair<>("a", "b");
+String s = r.getFirst();
+System.out.println(s);
+Pair<Number, Comparable<String>> q = new Pair<>(1, "z");
+Number n = q.getFirst();
+System.out.println(n);
+Comparable<String> c = q.getSecond();
+System.out.println(c);
+Pair<String, Object> m = new Pair<>("k", 1);
+String u = m.getFirst();
+System.out.println(u + m.getSecond());
+List<Number> l = new ArrayList<>();
+l.add(q.getFirst());
+List<String> v = new ArrayList<>();
+v.add(r.getFirst());
+System.out.println(l + "" + v);
+}"###,
+        expected_output: "a\n1\nz\nk1\n[1][a]\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Box<T> { T v;
+Box(T v) { this.v = v;
+} T get() { return v;
+} String getName() { return "n";
+} Object getRaw() { return v;
+} CharSequence getCs() { return "c";
+} <U> U getAs(U u) { return u;
+} List<T> getAll() { return List.of(v);
+} } static String f(Number x) { return "N";
+} static String f(CharSequence x) { return "C";
+} static String f(String x) { return "S";
+} static String f(Object x) { return "O";
+}
+void main() { Box<Number> b = new Box<>(1);
+System.out.println(f(b.get()) + f(b.getName()) + f(b.getRaw()) + f(b.getCs()) + f(b.getAll()) + f(b.getAll().get(0)));
+String s = b.getName();
+Box<CharSequence> c = new Box<>("q");
+String t = c.getName();
+System.out.println(s + t + f(c.get()) + f(c.getName()));
+String w = b.getAs("a");
+System.out.println(w);
+List<String> l = new ArrayList<>();
+l.add(c.getName());
+System.out.println(l);
+Map<CharSequence, String> m = new HashMap<>();
+m.put("a", "b");
+String z = m.get("a");
+System.out.println(z + f(m.get("a")));
+Map.Entry<String, CharSequence> e = Map.entry("k", "v");
+String k = e.getKey();
+System.out.println(k + f(e.getKey()) + f(e.getValue()));
+Map<String, CharSequence> g = new TreeMap<>();
+g.put("k", "v");
+for (var x : g.keySet()) { String y = x;
+System.out.println(y);
+} for (Map.Entry<String, CharSequence> x : g.entrySet()) { String y = x.getKey();
+l.add(x.getKey());
+System.out.println(y);
+} TreeMap<String, CharSequence> tm = new TreeMap<>(g);
+String fk = tm.firstKey();
+l.add(tm.lastKey());
+l.add(tm.firstEntry().getKey());
+System.out.println(fk + l + f(tm.firstKey()));
+ }"###,
+        expected_output: "NSOCON\nnnCS\na\n[n]\nbS\nkSC\nk\nk\nk[n, k, k, k]S\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Base<X> { X x;
+Base(X x) { this.x = x;
+} X getX() { return x;
+} List<X> getList() { return new ArrayList<>(List.of(x));
+} Map<String, X> getMap() { return Map.of("k", x);
+} } static class Sub<A, B> extends Base<B> { A a;
+Sub(A a, B b) { super(b);
+this.a = a;
+} A getA() { return a;
+} B both() { return getX();
+} String t() { return f(getX()) + f(this.getA()) + f(a);
+} } static class Num extends Base<Number> { Num() { super(7);
+} } static String f(Number x) { return "N";
+} static String f(CharSequence x) { return "C";
+} static String f(String x) { return "S";
+} static String f(Object x) { return "O";
+}
+void main() { Sub<String, Number> s = new Sub<>("a", 1);
+System.out.println(f(s.getX()) + f(s.getA()) + f(s.both()) + s.t() + f(s.getList().get(0)) + f(s.getMap().get("k")));
+Sub<Number, CharSequence> t = new Sub<>(1, "c");
+System.out.println(f(t.getX()) + f(t.getA()) + f(t.getList().get(0)) + f(t.getMap().get("k")));
+t.getList().add("z");
+for (var x : t.getList()) System.out.println(f(x));
+for (CharSequence x : t.getList()) System.out.println(f(x));
+System.out.println(f(new Num().getX()) + f(new Num().getList().get(0)));
+}"###,
+        expected_output: "NSNOOONN\nCNCC\nC\nC\nNN\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> List<T> mk(T x) { return new ArrayList<>(List.of(x));
+} static <T> T same(T x) { return x;
+} static class B<T> { T v;
+B(T v) { this.v = v;
+} String s() { return f(same("a")) + f(mk("b").get(0)) + f(same(v)) + f(mk(v).get(0));
+} <T> String u(T q) { return f(q) + f(mk(q).get(0));
+} } static String f(String x) { return "S";
+} static String f(Object x) { return "O";
+}
+void main() { System.out.println(new B<>(5).s() + new B<>("a").u(4));
+String z = same("q");
+System.out.println(z + f(mk("a").get(0)) + f(same("w")));
+List<String> l = mk("a");
+l.add(same("b"));
+System.out.println(l);
+}"###,
+        expected_output: "SSOOOO\nqSS\n[a, b]\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String f(String x) { return "S";
+} static String f(CharSequence x) { return "C";
+} static String f(Number x) { return "N";
+} static String f(Object x) { return "O";
+}
+void main() { Map<CharSequence, Number> m = new TreeMap<>();
+m.put("a", 1);
+for (var e : m.entrySet()) System.out.println(f(e.getKey()) + f(e.getValue()));
+for (Map.Entry<CharSequence, Number> e : m.entrySet()) System.out.println(f(e.getKey()) + f(e.getValue()));
+Iterator<Map.Entry<CharSequence, Number>> it = m.entrySet().iterator();
+while (it.hasNext()) { var e = it.next();
+System.out.println(f(e.getKey()) + f(e.getValue()));
+} TreeMap<CharSequence, Number> t = new TreeMap<>(m);
+System.out.println(f(t.firstEntry().getValue()) + f(t.firstEntry().getKey()) + f(t.lastKey()));
+var fe = t.firstEntry();
+System.out.println(f(fe.getKey()) + f(fe.getValue()));
+List<Map.Entry<String, Number>> l = new ArrayList<>();
+l.add(Map.entry("a", 2));
+System.out.println(f(l.get(0).getKey()) + f(l.get(0).getValue()));
+Map<String, List<Number>> g = new HashMap<>();
+g.put("q", new ArrayList<>(List.of(1)));
+System.out.println(f(g.get("q").get(0)));
+for (var e : g.entrySet()) for (var n : e.getValue()) System.out.println(f(n) + f(e.getKey()));
+g.get("q").add(4);
+System.out.println(g);
+}"###,
+        expected_output: "CN\nCN\nCN\nNCC\nCN\nSN\nN\nNS\n{q=[1, 4]}\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Repo<K, V> { private final Map<K, V> m = new LinkedHashMap<>();
+void put(K k, V v) { m.put(k, v);
+} V get(K k) { return m.get(k);
+} List<V> all() { return new ArrayList<>(m.values());
+} Set<K> keys() { return m.keySet();
+} Optional<V> find(K k) { return Optional.ofNullable(m.get(k));
+} V getOr(K k, V d) { return m.containsKey(k) ? m.get(k) : d;
+} }
+void main() { Repo<String, CharSequence> r = new Repo<>();
+r.put("a", "b");
+String k = r.keys().iterator().next();
+for (String s : r.keys()) System.out.println(s);
+System.out.println(k + r.get("a") + r.all() + r.find("z").isEmpty());
+List<String> l = new ArrayList<>(r.keys());
+for (var s : r.keys()) l.add(s);
+System.out.println(l);
+Repo<CharSequence, String> q = new Repo<>();
+q.put("a", "b");
+String v = q.get("a");
+l.add(q.getOr("z", "w"));
+String w = q.all().get(0);
+l.add(q.all().get(0));
+for (String s : q.all()) l.add(s);
+System.out.println(v + w + l + q.find("a").get().length());
+Repo<Number, String> n = new Repo<>();
+n.put(1, "x");
+String y = n.get(1);
+System.out.println(y);
+}"###,
+        expected_output: "a\nab[b]true\n[a, a]\nbb[a, a, w, b, b]1\nx\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_classes_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static abstract class An<T> { T v;
+An(T v) { this.v = v;
+} T get() { return v;
+} abstract T make();
+T twice() { T a = make();
+T b = get();
+var c = make();
+return c;
+} } static class Dog extends An<String> { Dog() { super("d");
+} String make() { return get() + "x";
+} String all() { String s = get();
+String t = twice();
+return s + t + super.get() + this.get();
+} } static class Cnt extends An<Integer> { Cnt() { super(3);
+} Integer make() { return get() + 1;
+} int sum() { int a = get();
+return a + make() + super.get();
+} }
+void main() { System.out.println(new Dog().all() + new Dog().get().length() + new Cnt().sum() + new Cnt().get());
+An<String> a = new Dog();
+String s = a.get();
+System.out.println(s + a.twice());
+An<? extends Number> n = new Cnt();
+System.out.println(n.get().intValue());
+}"###,
+        expected_output: "ddxdd1103\nddx\n3\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_classes_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Src<T> { T next();
+default T skip() { next();
+return next();
+} } static class Names implements Src<String> { int i;
+public String next() { return "n" + i++;
+} } static class Wrap<T, R> implements Src<R> { Src<T> s;
+Function<T, R> f;
+Wrap(Src<T> s, Function<T, R> f) { this.s = s;
+this.f = f;
+} public R next() { return f.apply(s.next());
+} }
+void main() { Src<String> s = new Names();
+String a = s.skip();
+System.out.println(a);
+Wrap<String, Integer> w = new Wrap<>(s, x -> x.length());
+int k = w.next();
+System.out.println(k + w.skip());
+Src<CharSequence> c = new Wrap<String, CharSequence>(s, x -> x + "!");
+System.out.println(c.next());
+List<String> l = new ArrayList<>();
+l.add(s.next());
+l.add(new Names().next());
+l.add(new Names().skip());
+System.out.println(l);
+}"###,
+        expected_output: "n1\n4\nn5!\n[n6, n0, n1]\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_classes_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Tree<K extends Comparable<K>, V> { class N { K k;
+V v;
+N l, r;
+N(K k, V v) { this.k = k;
+this.v = v;
+} } N root;
+void put(K k, V v) { root = put(root, k, v);
+} private N put(N n, K k, V v) { if (n == null) return new N(k, v);
+int c = k.compareTo(n.k);
+if (c < 0) n.l = put(n.l, k, v);
+else if (c > 0) n.r = put(n.r, k, v);
+else n.v = v;
+return n;
+} V get(K k) { N n = root;
+while (n != null) { int c = k.compareTo(n.k);
+if (c == 0) return n.v;
+n = c < 0 ? n.l : n.r;
+} return null;
+} List<K> keys() { List<K> o = new ArrayList<>();
+walk(root, o);
+return o;
+} void walk(N n, List<K> o) { if (n == null) return;
+walk(n.l, o);
+o.add(n.k);
+walk(n.r, o);
+} K minKey() { N n = root;
+while (n.l != null) n = n.l;
+return n.k;
+} }
+void main() { Tree<String, Number> t = new Tree<>();
+t.put("b", 1);
+t.put("a", 2.5);
+String m = t.minKey();
+Number n = t.get("b");
+System.out.println(m + n + t.keys());
+for (String k : t.keys()) System.out.println(k.toUpperCase());
+List<String> l = new ArrayList<>();
+l.add(t.minKey());
+l.add(t.keys().get(0));
+System.out.println(l);
+String q = t.root.k;
+System.out.println(q);
+Tree<String, CharSequence> u = new Tree<>();
+u.put("x", "y");
+String z = u.minKey();
+String h = u.keys().get(0);
+System.out.println(z + h + u.root.k);
+}"###,
+        expected_output: "a1[a, b]\nA\nB\n[a, a]\nb\nxxx\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_classes_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record Pr<A, B>(A first, B second) { static <A, B> Pr<A, B> of(A a, B b) { return new Pr<>(a, b);
+} Pr<B, A> swap() { return new Pr<>(second, first);
+} A getFirst() { return first;
+} }
+void main() { Pr<String, CharSequence> p = Pr.of("a", "b");
+String s = p.first();
+String t = p.getFirst();
+String u = p.swap().second();
+System.out.println(s + t + u + p.second());
+List<Pr<String, Number>> l = new ArrayList<>();
+l.add(new Pr<>("k", 1));
+l.add(Pr.of("z", 2.5));
+for (Pr<String, Number> x : l) { String k = x.first();
+Number v = x.second();
+System.out.println(k + v.intValue());
+} for (var x : l) { String k = x.first();
+String j = x.getFirst();
+System.out.println(k + j + x.second());
+} String w = l.get(0).first();
+String y = l.get(0).getFirst();
+System.out.println(w + y);
+l.sort(Comparator.comparing(Pr::first));
+Map<String, Pr<String, CharSequence>> m = new HashMap<>();
+m.put("a", p);
+String g = m.get("a").first();
+String gg = m.get("a").getFirst();
+System.out.println(g + gg);
+}"###,
+        expected_output: "aaab\nk1\nz2\nkk1\nzz2.5\nkk\naa\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_classes_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T same(T x) { return x;
+} static <T> T either(boolean c, T x, T y) { return c ? x : y;
+} static String f(String x) { return "S";
+} static String f(Number x) { return "N";
+} static String f(Object x) { return "O";
+} static class B<T> { T v;
+B(T v) { this.v = v;
+} String s() { return f(same(v)) + f(either(true, v, v)) + f(either(true, "a", "b")) + f(this.me(v));
+} T me(T x) { return x;
+} <U> U id(U u) { return u;
+} String q() { return f(id(v)) + f(id("a")) + f(id(5));
+} }
+void main() { System.out.println(new B<>(1).s() + new B<>("a").q());
+Number n = 5;
+Object o = "x";
+System.out.println(f(same(n)) + f(same(o)) + f(same("a")) + f(same(1)) + f(either(false, n, n)));
+B<Number> b = new B<>(1);
+System.out.println(f(b.me(2)) + f(b.id(n)) + f(b.id("z")) + f(b.id(b.v)));
+}"###,
+        expected_output: "OOSOOSN\nNOSNN\nNNSN\n",
+    },
+    PositiveCase {
+        name: "issue322_library_and_values_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { try { String s = null;
+try { System.out.println(Double.valueOf(s));
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c1() { try { String s = null;
+try { System.out.println(Double.parseDouble(s));
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c2() { try { String s = null;
+try { System.out.println(Float.parseFloat(s));
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c3() { try { String s = null;
+try { System.out.println(Float.valueOf(s));
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c4() { try { String s = null;
+try { System.out.println(Integer.decode(s));
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c5() { try { String s = null;
+try { System.out.println(Long.decode(s));
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c6() { try { String s = null;
+try { System.out.println(Integer.valueOf(s));
+} catch (Exception e) { System.out.println(e);
+} try { System.out.println(Long.parseLong(s));
+} catch (Exception e) { System.out.println(e);
+} try { System.out.println(Boolean.parseBoolean(s));
+System.out.println(Boolean.valueOf(s));
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c7() { try { String s = null;
+try { System.out.println(new java.math.BigDecimal(s));
+} catch (Exception e) { System.out.println(e.getClass());
+} try { System.out.println(new java.math.BigInteger(s));
+} catch (Exception e) { System.out.println(e.getClass());
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void main() { c0(); c1(); c2(); c3(); c4(); c5(); c6(); c7(); }"###,
+        expected_output: "java.lang.NullPointerException: Cannot invoke \"String.length()\" because \"in\" is null\njava.lang.NullPointerException: Cannot invoke \"String.length()\" because \"in\" is null\njava.lang.NullPointerException: Cannot invoke \"String.length()\" because \"in\" is null\njava.lang.NullPointerException: Cannot invoke \"String.length()\" because \"in\" is null\njava.lang.NullPointerException: Cannot invoke \"String.isEmpty()\" because \"nm\" is null\njava.lang.NullPointerException: Cannot invoke \"String.isEmpty()\" because \"nm\" is null\njava.lang.NumberFormatException: Cannot parse null string\njava.lang.NumberFormatException: Cannot parse null string\nfalse\nfalse\nclass java.lang.NullPointerException\nclass java.lang.NullPointerException\n",
+    },
+    PositiveCase {
+        name: "issue322_library_and_values_group1",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { PriorityQueue<Integer> p = new PriorityQueue<>(List.of(1)), q = new PriorityQueue<>(List.of(1));
+System.out.println(p.equals(p) + " " + p.equals(q) + " " + (p.hashCode() == p.hashCode()) + " " + Objects.equals(p, p));
+List<Object> l = new ArrayList<>();
+l.add(p);
+System.out.println(l.contains(p) + " " + l.contains(q) + " " + l.indexOf(p) + " " + l.remove(p) + " " + l.equals(List.of(p)));
+}
+
+void c1() { PriorityQueue<Integer> p = new PriorityQueue<>(List.of(1)), q = new PriorityQueue<>(List.of(1));
+Set<Object> s = new HashSet<>();
+s.add(p);
+s.add(q);
+s.add(p);
+System.out.println(s.size());
+Map<Object,Integer> m = new HashMap<>();
+m.put(p, 1);
+System.out.println(m.get(p) + " " + m.get(q) + " " + p.equals(List.of(1)) + " " + List.of(1).equals(p));
+Object o = p;
+System.out.println(o.equals(p) + " " + o.equals(null));
+}
+
+void c2() { int i = 1; Number n = switch (i) { case 1 -> 5; default -> 2.5; }; System.out.println(n); }
+
+void c3() { int i = 1;
+Comparable<String> c = switch (i) { case 1 -> "a";
+default -> "b";
+};
+System.out.println(c);
+Comparable<Integer> d = switch (i) { case 1 -> 1;
+default -> 2;
+};
+System.out.println(d);
+Object o = switch (i) { case 1 -> 1;
+default -> 'x';
+};
+System.out.println(o);
+}
+
+void c4() { List<Comparable<String>> l = new ArrayList<>();
+l.add("a");
+l.add(0, "b");
+l.set(0, "c");
+System.out.println(l);
+List<Comparable<Integer>> m = new ArrayList<>();
+m.add(1);
+System.out.println(m);
+List<Comparable> r = new ArrayList<>();
+r.add(1);
+r.add("a");
+System.out.println(r);
+List<Comparable<?>> w = new ArrayList<>();
+w.add(1);
+w.add("a");
+System.out.println(w);
+}
+
+void c5() { try { try { Long.parseUnsignedLong("ffffffffffffffff", 8);
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("ffffffffffffffff", 10);
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("fffffffffffffffff", 16);
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("12z");
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("-1");
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("");
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c6() { try { try { Long.parseUnsignedLong("99999999999999999999");
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("1234567890123456789z");
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("z234567890123456789012");
+} catch (Exception e) { System.out.println(e);
+} try { Integer.parseUnsignedInt("ffffffff", 8);
+} catch (Exception e) { System.out.println(e);
+} try { Integer.parseUnsignedInt("fffffffff", 16);
+} catch (Exception e) { System.out.println(e);
+} try { Integer.parseUnsignedInt("99999999999");
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("18446744073709551616");
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("777777777777777777777777", 8);
+} catch (Exception e) { System.out.println(e);
+} try { Long.parseUnsignedLong("7777777777777777777778", 8);
+} catch (Exception e) { System.out.println(e);
+} } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c7() { try { for (String s : new String[]{"--1", "-+1", "+-1", "++1", "", "-", "+", "0x", "#", "0x-1", "-0x1", "+#f", "-010", "08", "0", "-0", "abc", " 1", "99999999999", "-2147483648", "0x80000000", "-0x80000000", "1-", "0x+1", "0-1", "0xg", "-99999999999", "0X1F", "2147483648"}) { try { System.out.println(Integer.decode(s));
+} catch (Exception e) { System.out.println(s + ": " + e);
+} } } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void main() { c0(); c1(); c2(); c3(); c4(); c5(); c6(); c7(); }"###,
+        expected_output: "true false true true\ntrue false 0 true false\n2\n1 null false false\ntrue false\n5\na\n1\n1\n[c, a]\n[1]\n[1, a]\n[1, a]\njava.lang.NumberFormatException: For input string: \"ffffffffffffffff\" under radix 8\njava.lang.NumberFormatException: For input string: \"ffffffffffffffff\"\njava.lang.NumberFormatException: String value fffffffffffffffff exceeds range of unsigned long.\njava.lang.NumberFormatException: For input string: \"12z\"\njava.lang.NumberFormatException: Illegal leading minus sign on unsigned string -1.\njava.lang.NumberFormatException: For input string: \"\"\njava.lang.NumberFormatException: String value 99999999999999999999 exceeds range of unsigned long.\njava.lang.NumberFormatException: For input string: \"1234567890123456789z\"\njava.lang.NumberFormatException: For input string: \"z234567890123456789012\"\njava.lang.NumberFormatException: For input string: \"ffffffff\" under radix 8\njava.lang.NumberFormatException: String value fffffffff exceeds range of unsigned int.\njava.lang.NumberFormatException: String value 99999999999 exceeds range of unsigned int.\njava.lang.NumberFormatException: String value 18446744073709551616 exceeds range of unsigned long.\njava.lang.NumberFormatException: String value 777777777777777777777777 exceeds range of unsigned long.\njava.lang.NumberFormatException: For input string: \"7777777777777777777778\" under radix 8\n--1: java.lang.NumberFormatException: Sign character in wrong position\n-+1: java.lang.NumberFormatException: Sign character in wrong position\n+-1: java.lang.NumberFormatException: Sign character in wrong position\n++1: java.lang.NumberFormatException: Sign character in wrong position\n: java.lang.NumberFormatException: Zero length string\n-: java.lang.NumberFormatException: For input string: \"-\"\n+: java.lang.NumberFormatException: For input string: \"\"\n0x: java.lang.NumberFormatException: For input string: \"\" under radix 16\n#: java.lang.NumberFormatException: For input string: \"\" under radix 16\n0x-1: java.lang.NumberFormatException: Sign character in wrong position\n-1\n15\n-8\n08: java.lang.NumberFormatException: For input string: \"8\" under radix 8\n0\n0\nabc: java.lang.NumberFormatException: For input string: \"abc\"\n 1: java.lang.NumberFormatException: For input string: \" 1\"\n99999999999: java.lang.NumberFormatException: For input string: \"99999999999\"\n-2147483648\n0x80000000: java.lang.NumberFormatException: For input string: \"80000000\" under radix 16\n-2147483648\n1-: java.lang.NumberFormatException: For input string: \"1-\"\n0x+1: java.lang.NumberFormatException: Sign character in wrong position\n0-1: java.lang.NumberFormatException: Sign character in wrong position\n0xg: java.lang.NumberFormatException: For input string: \"g\" under radix 16\n-99999999999: java.lang.NumberFormatException: For input string: \"-99999999999\"\n31\n2147483648: java.lang.NumberFormatException: For input string: \"2147483648\"\n",
+    },
+    PositiveCase {
+        name: "issue322_library_and_values_group2",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { try { for (String s : new String[]{"--1", "-+1", "", "-", "0x", "#", "0x-1", "-0x1", "+#f", "-010", "08", "abc", " 1", "99999999999999999999", "-9223372036854775808", "0x8000000000000000", "-0x8000000000000000", "0xg"}) { try { System.out.println(Long.decode(s));
+} catch (Exception e) { System.out.println(s + ": " + e);
+} } } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c1() { try { for (String s : new String[]{"1.2.3", "1..2", ".", "..", "1.2e3.4", "1e", "1e+", "e5", "", "  ", "abc", "1.2.x", "x1.2.3", "-1.2.3", " 1.2.3 ", "1,2", "1.5f", "1.5d", "1.5x", "--1.5", "+-1", "NaN", "-Infinity", "nan", "0x1p3", "0x1.8", "1_0", "1.5ff", "1e5e5", "1.2.3e", "0..1", "1 2", "+.5", "5.", "-.", "1.e2", "1.2.", ".1.", "...1", "infinity", "-NaN", "+Infinity", "1.5L", "１", "1e400", "1e-400", "0x", "0x1", "0x1.2.3p1", "0.0.0"}) { try { System.out.println(Double.parseDouble(s));
+} catch (Exception e) { System.out.println(s + ": " + e);
+} try { System.out.println(Float.parseFloat(s));
+} catch (Exception e) { System.out.println(s + ": " + e);
+} } } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c2() { int[] a = {1};
+for (var x : a) { x += 1;
+System.out.println(x / 2.0);
+} Integer[] b = {5};
+for (var x : b) { x++;
+System.out.println(x + " " + x.equals(6) + " " + x.hashCode());
+} boolean t = true;
+Double d = 2.5;
+var q = t ? d : d;
+System.out.println(q.intValue() + " " + (q + 1));
+ }
+
+void main() { c0(); c1(); c2(); }"###,
+        expected_output: "--1: java.lang.NumberFormatException: Sign character in wrong position\n-+1: java.lang.NumberFormatException: Sign character in wrong position\n: java.lang.NumberFormatException: Zero length string\n-: java.lang.NumberFormatException: For input string: \"-\"\n0x: java.lang.NumberFormatException: For input string: \"\" under radix 16\n#: java.lang.NumberFormatException: For input string: \"\" under radix 16\n0x-1: java.lang.NumberFormatException: Sign character in wrong position\n-1\n15\n-8\n08: java.lang.NumberFormatException: For input string: \"8\" under radix 8\nabc: java.lang.NumberFormatException: For input string: \"abc\"\n 1: java.lang.NumberFormatException: For input string: \" 1\"\n99999999999999999999: java.lang.NumberFormatException: For input string: \"99999999999999999999\"\n-9223372036854775808\n0x8000000000000000: java.lang.NumberFormatException: For input string: \"8000000000000000\" under radix 16\n-9223372036854775808\n0xg: java.lang.NumberFormatException: For input string: \"g\" under radix 16\n1.2.3: java.lang.NumberFormatException: multiple points\n1.2.3: java.lang.NumberFormatException: multiple points\n1..2: java.lang.NumberFormatException: multiple points\n1..2: java.lang.NumberFormatException: multiple points\n.: java.lang.NumberFormatException: For input string: \".\"\n.: java.lang.NumberFormatException: For input string: \".\"\n..: java.lang.NumberFormatException: multiple points\n..: java.lang.NumberFormatException: multiple points\n1.2e3.4: java.lang.NumberFormatException: For input string: \"1.2e3.4\"\n1.2e3.4: java.lang.NumberFormatException: For input string: \"1.2e3.4\"\n1e: java.lang.NumberFormatException: For input string: \"1e\"\n1e: java.lang.NumberFormatException: For input string: \"1e\"\n1e+: java.lang.NumberFormatException: For input string: \"1e+\"\n1e+: java.lang.NumberFormatException: For input string: \"1e+\"\ne5: java.lang.NumberFormatException: For input string: \"e5\"\ne5: java.lang.NumberFormatException: For input string: \"e5\"\n: java.lang.NumberFormatException: empty String\n: java.lang.NumberFormatException: empty String\n  : java.lang.NumberFormatException: empty String\n  : java.lang.NumberFormatException: empty String\nabc: java.lang.NumberFormatException: For input string: \"abc\"\nabc: java.lang.NumberFormatException: For input string: \"abc\"\n1.2.x: java.lang.NumberFormatException: multiple points\n1.2.x: java.lang.NumberFormatException: multiple points\nx1.2.3: java.lang.NumberFormatException: For input string: \"x1.2.3\"\nx1.2.3: java.lang.NumberFormatException: For input string: \"x1.2.3\"\n-1.2.3: java.lang.NumberFormatException: multiple points\n-1.2.3: java.lang.NumberFormatException: multiple points\n 1.2.3 : java.lang.NumberFormatException: multiple points\n 1.2.3 : java.lang.NumberFormatException: multiple points\n1,2: java.lang.NumberFormatException: For input string: \"1,2\"\n1,2: java.lang.NumberFormatException: For input string: \"1,2\"\n1.5\n1.5\n1.5\n1.5\n1.5x: java.lang.NumberFormatException: For input string: \"1.5x\"\n1.5x: java.lang.NumberFormatException: For input string: \"1.5x\"\n--1.5: java.lang.NumberFormatException: For input string: \"--1.5\"\n--1.5: java.lang.NumberFormatException: For input string: \"--1.5\"\n+-1: java.lang.NumberFormatException: For input string: \"+-1\"\n+-1: java.lang.NumberFormatException: For input string: \"+-1\"\nNaN\nNaN\n-Infinity\n-Infinity\nnan: java.lang.NumberFormatException: For input string: \"nan\"\nnan: java.lang.NumberFormatException: For input string: \"nan\"\n8.0\n8.0\n0x1.8: java.lang.NumberFormatException: For input string: \"0x1.8\"\n0x1.8: java.lang.NumberFormatException: For input string: \"0x1.8\"\n1_0: java.lang.NumberFormatException: For input string: \"1_0\"\n1_0: java.lang.NumberFormatException: For input string: \"1_0\"\n1.5ff: java.lang.NumberFormatException: For input string: \"1.5ff\"\n1.5ff: java.lang.NumberFormatException: For input string: \"1.5ff\"\n1e5e5: java.lang.NumberFormatException: For input string: \"1e5e5\"\n1e5e5: java.lang.NumberFormatException: For input string: \"1e5e5\"\n1.2.3e: java.lang.NumberFormatException: multiple points\n1.2.3e: java.lang.NumberFormatException: multiple points\n0..1: java.lang.NumberFormatException: multiple points\n0..1: java.lang.NumberFormatException: multiple points\n1 2: java.lang.NumberFormatException: For input string: \"1 2\"\n1 2: java.lang.NumberFormatException: For input string: \"1 2\"\n0.5\n0.5\n5.0\n5.0\n-.: java.lang.NumberFormatException: For input string: \"-.\"\n-.: java.lang.NumberFormatException: For input string: \"-.\"\n100.0\n100.0\n1.2.: java.lang.NumberFormatException: multiple points\n1.2.: java.lang.NumberFormatException: multiple points\n.1.: java.lang.NumberFormatException: multiple points\n.1.: java.lang.NumberFormatException: multiple points\n...1: java.lang.NumberFormatException: multiple points\n...1: java.lang.NumberFormatException: multiple points\ninfinity: java.lang.NumberFormatException: For input string: \"infinity\"\ninfinity: java.lang.NumberFormatException: For input string: \"infinity\"\nNaN\nNaN\nInfinity\nInfinity\n1.5L: java.lang.NumberFormatException: For input string: \"1.5L\"\n1.5L: java.lang.NumberFormatException: For input string: \"1.5L\"\n１: java.lang.NumberFormatException: For input string: \"１\"\n１: java.lang.NumberFormatException: For input string: \"１\"\nInfinity\nInfinity\n0.0\n0.0\n0x: java.lang.NumberFormatException: For input string: \"0x\"\n0x: java.lang.NumberFormatException: For input string: \"0x\"\n0x1: java.lang.NumberFormatException: For input string: \"0x1\"\n0x1: java.lang.NumberFormatException: For input string: \"0x1\"\n0x1.2.3p1: java.lang.NumberFormatException: multiple points\n0x1.2.3p1: java.lang.NumberFormatException: multiple points\n0.0.0: java.lang.NumberFormatException: multiple points\n0.0.0: java.lang.NumberFormatException: multiple points\n1.0\n6 true 6\n2 3.5\n",
+    },
+    PositiveCase {
+        name: "issue322_elements_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { List<Number> l = new ArrayList<>();
+l.add(1);
+l.add(2.5);
+l.add(0, 3L);
+l.set(0, 4);
+System.out.println(l);
+Object o = 1;
+Number n = 5;
+l.add(n);
+Map<String, Number> m = new HashMap<>();
+m.put("a", 1);
+m.put("b", n);
+System.out.println(l + " " + m);
+}
+
+void c1() { List<CharSequence> l = new ArrayList<>();
+CharSequence c = "x";
+l.add(c);
+l.add("y");
+System.out.println(l);
+}
+
+void c2() { List<String> l = new ArrayList<>();
+CharSequence c = "a";
+l.add(c.toString());
+l.add((String) c);
+l.add("b" + c);
+Map<String, String> m = new HashMap<>();
+m.put((String) c, c + "");
+System.out.println(l + " " + m);
+}
+
+void c3() { List<Number> a = Arrays.asList(1, 2.5, 3L);
+Set<Number> s = Set.of(1);
+List<Number> b = List.of();
+Object o = List.of(1, "a");
+List<Object> x = List.of(1, "a", 'c');
+Collection<Number> c = List.of(1);
+List<Comparable<String>> d = List.of("a", "b");
+System.out.println(a + " " + s + b + o + x + c + d);
+}
+
+void c4() { int k = 2;
+Number n = switch (k) { case 1 -> 5;
+case 2 -> { int z = 3;
+yield z * 2.5;
+} default -> null;
+};
+System.out.println(n);
+Comparable<String> c = switch (k) { case 1 -> null;
+default -> { yield "q";
+} };
+System.out.println(c);
+Number m = k == 1 ? 1 : 2.5;
+Number w = switch (k) { case 1 -> n;
+default -> m;
+};
+System.out.println(w);
+Number u = switch (k) { case 1 -> 1;
+default -> switch (k) { case 2 -> 7L;
+default -> 2;
+};
+};
+System.out.println(u);
+}
+
+void c5() { boolean t = true;
+Double d = null;
+var q = t ? d : d;
+System.out.println(q);
+Boolean e = null;
+var r = t ? e : e;
+System.out.println(r);
+Long g = 5L;
+var h = t ? g : g;
+System.out.println(h.equals(5L) + " " + h.getClass());
+var m = new HashMap<String, Double>();
+m.put("a", 1.5);
+var z = m.get("b");
+System.out.println(z);
+var y = m.get("a");
+y += 1;
+System.out.println(y);
+var w = m.getOrDefault("q", 0.0);
+System.out.println(w * 2);
+}
+
+void c6() { try { for (String s : new String[]{"0xa.b.c", "0xg.1.2", "1a.2.3", "+1.2.3", "-0x1.2.3", "1.2.3f", "1.2f.3", "0x.1.2", "9.9.9.9", ".1.2", "0b1.1.1", "1..", "NaN..", "--1.2.3"}) { try { System.out.println(Double.parseDouble(s));
+} catch (Exception e) { System.out.println(s + ": " + e);
+} try { System.out.println(Double.valueOf(s));
+} catch (Exception e) { System.out.println(e);
+} } } catch (RuntimeException e) { IO.println(e.getClass().getName());
+} }
+
+void c7() { Map<Object, Object> m = new HashMap<>();
+StringJoiner j = new StringJoiner(",");
+m.put(j, 1);
+j.add("a");
+System.out.println(m.get(j));
+PriorityQueue<String> q = new PriorityQueue<>();
+Set<Object> s = new HashSet<>();
+s.add(q);
+q.add("z");
+System.out.println(s.contains(q) + " " + s);
+Set<List<Object>> t = new HashSet<>();
+t.add(List.of(q));
+System.out.println(t.contains(List.of(q)));
+System.out.println(Arrays.asList(q, q).equals(Arrays.asList(q, q)));
+}
+
+void main() { c0(); c1(); c2(); c3(); c4(); c5(); c6(); c7(); }"###,
+        expected_output: "[4, 1, 2.5]\n[4, 1, 2.5, 5] {a=1, b=5}\n[x, y]\n[a, a, ba] {a=a}\n[1, 2.5, 3] [1][][1, a][1, a, c][1][a, b]\n7.5\nq\n2.5\n7\nnull\nnull\ntrue class java.lang.Long\nnull\n2.5\n0.0\n0xa.b.c: java.lang.NumberFormatException: multiple points\njava.lang.NumberFormatException: multiple points\n0xg.1.2: java.lang.NumberFormatException: For input string: \"0xg.1.2\"\njava.lang.NumberFormatException: For input string: \"0xg.1.2\"\n1a.2.3: java.lang.NumberFormatException: For input string: \"1a.2.3\"\njava.lang.NumberFormatException: For input string: \"1a.2.3\"\n+1.2.3: java.lang.NumberFormatException: multiple points\njava.lang.NumberFormatException: multiple points\n-0x1.2.3: java.lang.NumberFormatException: multiple points\njava.lang.NumberFormatException: multiple points\n1.2.3f: java.lang.NumberFormatException: multiple points\njava.lang.NumberFormatException: multiple points\n1.2f.3: java.lang.NumberFormatException: For input string: \"1.2f.3\"\njava.lang.NumberFormatException: For input string: \"1.2f.3\"\n0x.1.2: java.lang.NumberFormatException: multiple points\njava.lang.NumberFormatException: multiple points\n9.9.9.9: java.lang.NumberFormatException: multiple points\njava.lang.NumberFormatException: multiple points\n.1.2: java.lang.NumberFormatException: multiple points\njava.lang.NumberFormatException: multiple points\n0b1.1.1: java.lang.NumberFormatException: For input string: \"0b1.1.1\"\njava.lang.NumberFormatException: For input string: \"0b1.1.1\"\n1..: java.lang.NumberFormatException: multiple points\njava.lang.NumberFormatException: multiple points\nNaN..: java.lang.NumberFormatException: For input string: \"NaN..\"\njava.lang.NumberFormatException: For input string: \"NaN..\"\n--1.2.3: java.lang.NumberFormatException: For input string: \"--1.2.3\"\njava.lang.NumberFormatException: For input string: \"--1.2.3\"\n1\ntrue [[z]]\ntrue\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue322_fields_and_arrays_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { Number[] a = {1, 2.5, 3L};
+a[0] = 7;
+Number n = a[1];
+a[2] = n;
+a[1] = null;
+Number[][] b = {{1}, {2.5}};
+b[0][0] = 4L;
+b[1] = a;
+Object[] o = a;
+System.out.println(a[0] + " " + a[1] + b[0][0] + b[1][2] + o[0]);
+String[] s = new String[2];
+CharSequence c = "q";
+s[0] = (String) c;
+s[1] = c.toString();
+CharSequence[] d = {c, "z"};
+d[0] = "w";
+System.out.println(s[0] + d[0]);
+Comparable<String>[] e = new Comparable[2];
+e[0] = "a";
+System.out.println(e[0]);
+Object[] p = {1, "a"};
+p[0] = "x";
+p[1] = 'c';
+System.out.println(p[0]);
+}
+
+void main() { c0(); }"###,
+        expected_output: "7 null42.57\nqw\na\nx\n",
+    },
+    PositiveCase {
+        name: "issue322_accepted_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { Map<String, List<String>> g = new TreeMap<>();
+for (String w : List.of("ab", "ac", "b")) { g.computeIfAbsent(w.substring(0, 1), k -> new ArrayList<>()).add(w);
+} for (var e : g.entrySet()) { var l = e.getValue();
+l.add("z" + l.size());
+for (var s : l) System.out.println(e.getKey() + s.toUpperCase());
+} for (var l : g.values()) { l.add("q");
+System.out.println(l.get(0).charAt(0));
+} for (var k : g.keySet()) System.out.println(k.length());
+List<String[]> rows = new ArrayList<>();
+rows.add("a,b".split(","));
+for (var r : rows) System.out.println(r[1].length() + r.length);
+String[][] t = {{"x"}};
+t[0][0] = "y" + t[0][0];
+t[0] = new String[]{"n"};
+System.out.println(t[0][0]);
+}
+
+void main() { c0(); }"###,
+        expected_output: "aAB\naAC\naZ2\nbB\nbZ1\na\nb\n1\n1\n3\nn\n",
+    },
+    PositiveCase {
+        name: "issue322_generic_returns_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { Map<String, Object> m = new TreeMap<>();
+m.put("b", 1);
+String t = m.keySet().iterator().next();
+List<String> l = new ArrayList<>();
+l.add(m.keySet().iterator().next());
+for (String k : m.keySet()) l.add(k);
+for (var e : m.entrySet()) l.add(e.getKey());
+TreeMap<String, Number> n = new TreeMap<>(Map.of("a", 1));
+l.add(n.firstKey());
+l.add(n.floorKey("z"));
+l.add(n.ceilingKey("a"));
+String h = n.higherKey("A");
+l.add(h);
+System.out.println(l + t);
+TreeMap<CharSequence, String> q = new TreeMap<>();
+q.put("a", "b");
+l.add(q.get("a"));
+l.add(q.getOrDefault("z", "y"));
+l.add(q.remove("a"));
+System.out.println(l);
+Map<Number, String> w = new HashMap<>();
+w.put(1, "x");
+w.put(2.5, "y");
+for (Number k : w.keySet()) System.out.println(k.intValue());
+List<Number> z = new ArrayList<>(w.keySet());
+z.add(w.keySet().iterator().next());
+System.out.println(z.size());
+TreeMap<Integer, Number> r = new TreeMap<>();
+r.put(1, 2);
+int fk = r.firstKey();
+Number v = r.firstEntry().getValue();
+System.out.println(fk + " " + v);
+}
+
+void main() { c0(); }"###,
+        expected_output: "[b, b, b, a, a, a, a]b\n[b, b, b, a, a, a, a, b, y, b]\n1\n2\n3\n1 2\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00092",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    var l = new ArrayList<Number>(); l.add(num); System.out.println(l);
+  }
+}"###,
+        expected_output: "[7]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00103",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E; static Number D = num; 
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    System.out.println(D);
+  }
+}"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00203",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Set<Number> l = new HashSet<>(); l.add(null); System.out.println(l);
+  }
+}"###,
+        expected_output: "[null]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00204",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Map<String, Number> l = new HashMap<>(); l.put("k", null); System.out.println(l);
+  }
+}"###,
+        expected_output: "{k=null}\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00207",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Number[] l = {null}; System.out.println(l[0]);
+  }
+}"###,
+        expected_output: "null\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00216",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    List<Number> l = new ArrayList<>(); l.add((Number) 5); System.out.println(l);
+  }
+}"###,
+        expected_output: "[5]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00219",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    F.add((Number) 5); System.out.println(F);
+  }
+}"###,
+        expected_output: "[5]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00233",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Queue<Number> l = new PriorityQueue<>(); l.offer((Number) 5);
+  }
+}"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue322_c4_00237",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    F.add(ch ? 1 : 2.5); System.out.println(F);
+  }
+}"###,
+        expected_output: "[1.0]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00241",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Map<Number, String> l = new LinkedHashMap<>(); l.putIfAbsent(ch ? 1 : 2.5, "k"); System.out.println(l);
+  }
+}"###,
+        expected_output: "{1.0=k}\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00343",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    List<Comparable<String>> l = new ArrayList<>(); l.add(0, "s"); System.out.println(l);
+  }
+}"###,
+        expected_output: "[s]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00499",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>();
+  static Comparable<String> E;
+  static Comparable<String> D = cstr;
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    System.out.println(D);
+  }
+}"###,
+        expected_output: "k\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00659",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    E = switch (n) { case 1 -> "a"; default -> { yield "b"; } }; System.out.println(E);
+  }
+}"###,
+        expected_output: "a\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00704",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    var l = new ArrayList<Comparable<Integer>>(); l.add(5); System.out.println(l);
+  }
+}"###,
+        expected_output: "[5]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_00849",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    F.add(cint); System.out.println(F);
+  }
+}"###,
+        expected_output: "[9]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_01208",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<CharSequence> F = new ArrayList<>(); static CharSequence E;  
+  static class A { List<CharSequence> g = new ArrayList<>(); CharSequence h;  }
+  public static void main(String[] a) {
+    var l = new ArrayList<CharSequence>(); l.add(str); System.out.println(l);
+  }
+}"###,
+        expected_output: "[r]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_01288",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<CharSequence> F = new ArrayList<>();
+  static CharSequence E;
+   static CharSequence[] Z = new CharSequence[1];
+  static class A { List<CharSequence> g = new ArrayList<>(); CharSequence h;  }
+  public static void main(String[] a) {
+    CharSequence[] l = Z; l[0] = ch ? "a" : "b"; System.out.println(l[0]);
+  }
+}"###,
+        expected_output: "a\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_01372",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<String> F = new ArrayList<>(); static String E;  
+  static class A { List<String> g = new ArrayList<>(); String h;  }
+  public static void main(String[] a) {
+    new A().g.add("s");
+  }
+}"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue322_c4_01374",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<String> F = new ArrayList<>(); static String E;  
+  static class A { List<String> g = new ArrayList<>(); String h;  }
+  public static void main(String[] a) {
+    Map<String, String> l = new HashMap<>(); l.put("k", "s"); System.out.println(l);
+  }
+}"###,
+        expected_output: "{k=s}\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_01558",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<String> F = new ArrayList<>(); static String E;  static String[] Z = new String[1];
+  static class A { List<String> g = new ArrayList<>(); String h;  }
+  public static void main(String[] a) {
+    String[] l = Z; l[0] = str; System.out.println(l[0]);
+  }
+}"###,
+        expected_output: "r\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_01564",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<String> F = new ArrayList<>(); static String E;  
+  static class A { List<String> g = new ArrayList<>(); String h;  }
+  public static void main(String[] a) {
+    G<String> l = new G<>(str); System.out.println(l.v);
+  }
+}"###,
+        expected_output: "r\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_01574",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<String> F = new ArrayList<>(); static String E;  
+  static class A { List<String> g = new ArrayList<>(); String h;  }
+  public static void main(String[] a) {
+    Deque<String> l = new LinkedList<>(); l.addFirst(null); System.out.println(l);
+  }
+}"###,
+        expected_output: "[null]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_01920",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Integer> F = new ArrayList<>(); static Integer E;  
+  static class A { List<Integer> g = new ArrayList<>(); Integer h;  }
+  public static void main(String[] a) {
+    A l = new A(); l.h = null; System.out.println(l.h);
+  }
+}"###,
+        expected_output: "null\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02058",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    Map<String, Object> l = new HashMap<>(); l.put("k", "s"); System.out.println(l);
+  }
+}"###,
+        expected_output: "{k=s}\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02074",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    new A().g.add(5);
+  }
+}"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue322_c4_02089",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    List<Object> l = new ArrayList<>(); l.add(0, 2.5); System.out.println(l);
+  }
+}"###,
+        expected_output: "[2.5]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02100",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    A l = new A(); l.h = 2.5; System.out.println(l.h);
+  }
+}"###,
+        expected_output: "2.5\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02106",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    List<Object> l = new ArrayList<>(); l.add('c'); System.out.println(l);
+  }
+}"###,
+        expected_output: "[c]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02109",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    F.add('c'); System.out.println(F);
+  }
+}"###,
+        expected_output: "[c]\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02152",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  static Object[] Z = new Object[1];
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    Object[] l = Z; l[0] = num; System.out.println(l[0]);
+  }
+}"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02155",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E; static Object D = num; 
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    System.out.println(D);
+  }
+}"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02176",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    G<Object> l = new G<>(obj); System.out.println(l.v);
+  }
+}"###,
+        expected_output: "o\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02351",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    E = switch (n) { case 1 -> 5; default -> "z"; }; System.out.println(E);
+  }
+}"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue322_c4_02357",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Object> F = new ArrayList<>(); static Object E;  
+  static class A { List<Object> g = new ArrayList<>(); Object h;  }
+  public static void main(String[] a) {
+    Queue<Object> l = new PriorityQueue<>(); l.offer(switch (n) { case 1 -> 5; default -> "z"; });
+  }
+}"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue322_c4_02645",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Double> F = new ArrayList<>(); static Double E;  
+  static class A { List<Double> g = new ArrayList<>(); Double h;  }
+  public static void main(String[] a) {
+    Queue<Double> l = new PriorityQueue<>(); l.offer(ch ? 1 : 2.5);
+  }
+}"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue322_c5_00092",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Integer x0 = 5; var z = a.length == 0 ? 5 : x0; Runnable r = () -> System.out.println(h(z)); r.run();
+  }
+}"###,
+        expected_output: "i\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_00516",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  static Double s0 = 2.5;
+  public static void main(String[] a) {
+     var z = s0; Runnable r = () -> System.out.println(h(z)); r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_00524",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  static class A { Double f = 2.5; Double m() { return f; } }
+  public static void main(String[] a) {
+     var z = new A().f; System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_00528",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  static class A { Double f = 2.5; Double m() { return f; } }
+  public static void main(String[] a) {
+     var z = new A().f; Runnable r = () -> System.out.println(h(z)); r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_00548",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Double x0 = 2.5; var z = a.length == 0 ? x0 : x0; System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_00560",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Double x0 = 2.5; var z = switch (a.length) { case 0 -> x0; default -> x0; }; System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_00668",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    var l = new ArrayList<Double>(); l.add(2.5); var z = l.get(0); System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_00680",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Double[] l = {2.5}; var z = l[0]; System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01000",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Long x0 = 5L; var z = x0; Runnable r = () -> System.out.println(h(z)); r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01025",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  static class A { Long f = 5L; Long m() { return f; } }
+  public static void main(String[] a) {
+     var z = new A().f; Runnable r = () -> System.out.println(j(z)); r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01049",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Long x0 = 5L; var z = a.length == 0 ? x0 : x0; Runnable r = () -> System.out.println(j(z)); r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01053",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Long x0 = 5L; System.out.println(j(switch (a.length) { case 0 -> x0; default -> x0; }));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01068",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Long x0 = 5L; var z = a.length == 0 ? x0 : null; System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01182",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Long[] l = {5L}; var z = l[0]; Runnable r = () -> System.out.println(k(z)); r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01225",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  static Long[] l() { Long[] r = {5L}; return r; }
+  public static void main(String[] a) {
+     for (var z : l()) System.out.println(j(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01441",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    List<Character> l = new ArrayList<>(); l.add('c'); for (var z : l) System.out.println(j(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01565",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Boolean x0 = true; var z = a.length == 0 ? x0 : null; System.out.println(j(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01602",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    List<Boolean> l = new ArrayList<>(); l.add(true); var z = l.get(0); System.out.println(k(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01625",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Boolean> l = new HashMap<>(); l.put("a", true); var z = l.get("a"); System.out.println(j(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01661",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    var l = new ArrayList<Boolean>(); l.add(true); var z = l.get(0); System.out.println(j(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01849",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    List<Number> l = new ArrayList<>(); l.add(5); var z = l.get(0); System.out.println(j(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01868",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Number> l = new HashMap<>(); l.put("a", 5); System.out.println(h(l.get("a")));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01872",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Number> l = new HashMap<>(); l.put("a", 5); var z = l.get("a"); System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01873",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Number> l = new HashMap<>(); l.put("a", 5); var z = l.get("a"); System.out.println(j(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01876",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Number> l = new HashMap<>();
+    l.put("a", 5);
+    var z = l.get("a");
+    Runnable r = () -> System.out.println(h(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01877",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Number> l = new HashMap<>();
+    l.put("a", 5);
+    var z = l.get("a");
+    Runnable r = () -> System.out.println(j(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_01979",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    var l = new ArrayList<Number>(); l.add(5); for (var z : l) System.out.println(f(z));
+  }
+}"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02397",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Deque<String> l = new ArrayDeque<>();
+    l.add("s");
+    var z = l.poll();
+    Runnable r = () -> System.out.println(j(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02526",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  static class A { Comparable<String> f = "k"; Comparable<String> m() { return f; } }
+  public static void main(String[] a) {
+     var z = new A().m(); Runnable r = () -> System.out.println(k(z)); r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02534",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Comparable<String> x0 = "k"; var z = a.length == 0 ? x0 : x0; System.out.println(k(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02616",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Comparable<String>> l = new HashMap<>();
+    l.put("a", "k");
+    var z = l.get("a");
+    System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02620",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Comparable<String>> l = new HashMap<>();
+    l.put("a", "k");
+    var z = l.get("a");
+    Runnable r = () -> System.out.println(h(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02684",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    var l = new ArrayList<Comparable<String>>(); l.add("k"); for (var z : l) System.out.println(h(z));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02772",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Comparable<Integer> x0 = 6;
+    var z = a.length == 0 ? x0 : null;
+    Runnable r = () -> System.out.println(h(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02818",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  static List<Comparable<Integer>> l = new ArrayList<>(); static { l.add(6); }
+  public static void main(String[] a) {
+     var z = l.get(0); System.out.println(k(z));
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02825",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Comparable<Integer>> l = new HashMap<>(); l.put("a", 6); System.out.println(j(l.get("a")));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02833",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Comparable<Integer>> l = new HashMap<>();
+    l.put("a", 6);
+    var z = l.get("a");
+    Runnable r = () -> System.out.println(j(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02842",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Comparable<Integer>> l = new HashMap<>();
+    l.put("a", 6);
+    var z = l.getOrDefault("a", 6);
+    System.out.println(k(z));
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02846",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Comparable<Integer>> l = new HashMap<>();
+    l.put("a", 6);
+    var z = l.getOrDefault("a", 6);
+    Runnable r = () -> System.out.println(k(z));
+    r.run();
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02858",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Deque<Comparable<Integer>> l = new ArrayDeque<>();
+    l.add(6);
+    var z = l.poll();
+    Runnable r = () -> System.out.println(k(z));
+    r.run();
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02882",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  static List<Comparable<Integer>> l = new ArrayList<>(); static { l.add(6); }
+  public static void main(String[] a) {
+     for (var z : l) System.out.println(k(z));
+  }
+}"###,
+        expected_output: "C\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_02975",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Object x0 = "o";
+    var z = switch (a.length) { case 0 -> x0;
+    default -> x0;
+    };
+    Runnable r = () -> System.out.println(f(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_03039",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Object> l = new HashMap<>(); l.put("a", "o"); System.out.println(f(l.get("a")));
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_03044",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Object> l = new HashMap<>();
+    l.put("a", "o");
+    var z = l.get("a");
+    Runnable r = () -> System.out.println(h(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue322_c5_03046",
+        source: r###"import java.util.*;
+class Main {
+  static String h(Object x) { return "O";
+  } static String h(int x) { return "i";
+  } static String h(double x) { return "d";
+  }
+  static String j(Object x) { return "O";
+  } static String j(long x) { return "l";
+  } static String j(char x) { return "c";
+  } static String j(boolean x) { return "b";
+  }
+  static String k(Comparable<Integer> x) { return "C"; } static String k(Object x) { return "O"; }
+  static String f(CharSequence x) { return "Q";
+  } static String f(String x) { return "S";
+  } static String f(Number x) { return "N";
+  } static String f(Object x) { return "O";
+  }
+  
+  public static void main(String[] a) {
+    Map<String, Object> l = new HashMap<>();
+    l.put("a", "o");
+    var z = l.get("a");
+    Runnable r = () -> System.out.println(k(z));
+    r.run();
+  }
+}"###,
+        expected_output: "O\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -74482,6 +78288,1464 @@ class Main {
   static String g(CharSequence... a) { return "C"; } static String g(Object... a) { return "O"; }
   public static void main(String[] a) {
      Number x = (Number) new A().v[0]; System.out.println(x);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String k(Comparable<Integer> x) { return "C";
+} static String k(Object x) { return "O";
+} static Comparable<String> c = "a";
+Comparable<String> e = "a";
+static Comparable<String> g() { return c;
+}
+void main() { boolean t = false;
+System.out.println(k(c));
+System.out.println(k(t ? "b" : c));
+System.out.println(k(t ? c : "b"));
+System.out.println(k(new Main().e));
+System.out.println(k(Main.c));
+System.out.println(k(g()));
+System.out.println(k(t ? "b" : g()));
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String k(Comparable<Integer> x) { return "C";
+} static String k(Object x) { return "O";
+} static Comparable<Integer> c = 1;
+Comparable<Integer> e = 2;
+static Comparable<Integer> g() { return c;
+}
+void main() { boolean t = false;
+System.out.println(k(c));
+System.out.println(k(t ? 1 : c));
+System.out.println(k(t ? c : 1));
+System.out.println(k(new Main().e));
+System.out.println(k(Main.c));
+System.out.println(k(g()));
+Comparable<Integer> l = 1;
+System.out.println(k(l));
+var v = c;
+System.out.println(k(v));
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int i = 1; Number n = switch (i) { case 1 -> 5; default -> 'x'; }; System.out.println(n); }"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int i = 1;
+Number n = switch (i) { case 1 -> 5;
+default -> { yield 'x';
+} };
+System.out.println(n);
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int i = 1; Number n = switch (i) { case 1 -> 5; default -> "a"; }; System.out.println(n); }"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int i = 1; Number n = switch (i) { case 1 -> 5; default -> true; }; System.out.println(n); }"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int i = 1;
+Comparable<String> c = switch (i) { case 1 -> 5;
+default -> 6;
+};
+System.out.println(c);
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_025",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int i = 1;
+Comparable<String> c = switch (i) { case 1 -> "a";
+default -> 6;
+};
+System.out.println(c);
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Comparable<String>> l = new ArrayList<>(); l.add(1); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Map<String, Comparable<String>> l = new HashMap<>(); l.put("a", 1); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Comparable<String>> l = List.of(1); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_library_and_values_031",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Comparable<Integer>> l = new ArrayList<>(); l.add("a"); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Number> l = new ArrayList<>(); l.add("a"); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Number> l = new ArrayList<>(); l.add('a'); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Number> l = new ArrayList<>(); l.add(true); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Number> l = List.of(1, "a"); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Number> l = new ArrayList<>(); Object o = 1; l.add(o); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Map<String, Number> m = new HashMap<>(); m.put("a", "b"); System.out.println(m); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Map<String, Number> m = new HashMap<>(); Object o = 1; m.put("a", o); System.out.println(m); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Set<Number> m = new HashSet<>(); m.add("b"); System.out.println(m); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Queue<Number> m = new ArrayDeque<>(); m.offer("b"); System.out.println(m); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Deque<Number> m = new ArrayDeque<>(); m.push("b"); System.out.println(m); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<String> l = new ArrayList<>(); CharSequence c = "x"; l.add(c); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Comparable<String>> l = new ArrayList<>(); l.add('a'); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Comparable<String>> l = new ArrayList<>();
+Object o = "a";
+l.add(o);
+System.out.println(l);
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Comparable<String>> l = new ArrayList<>(); l.set(0, 1); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Comparable<String>> l = new ArrayList<>(); l.add(0, 1); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Comparable<String>> l = new ArrayList<>(); l.addFirst(1); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Set<Comparable<String>> l = new TreeSet<>(); l.add(1); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Map<Comparable<String>, Integer> l = new HashMap<>(); l.put(1, 1); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Comparable<String>[] a = new Comparable[1]; a[0] = 1; System.out.println(a[0]); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Comparable<String> c = "a"; c = 1; System.out.println(c); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Comparable<String> f() { return 1; }
+void main() { System.out.println(f()); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Comparable<String> f;
+void main() { f = 1; System.out.println(f); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_025",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class G<T> { T v; void set(T v) { this.v = v; } }
+void main() { G<Comparable<String>> g = new G<>(); g.set(1); System.out.println(g.v); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static List<Comparable<String>> f = new ArrayList<>();
+void main() { f.add(1); System.out.println(f); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static List<Number> f = new ArrayList<>();
+void main() { f.add("x"); System.out.println(f); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_034",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static List<Number> f = new ArrayList<>();
+List<Number> g = new ArrayList<>();
+static Map<String, Number> m = new TreeMap<>();
+static List<Number> h() { return f;
+}
+void main() { f.add(1);
+f.add(2.5);
+f.add(f.get(0));
+Number n = 3;
+f.add(n);
+f.addAll(List.of(1, 2));
+h().add(4L);
+m.put("a", 1);
+m.put("b", f.get(0));
+m.putIfAbsent("c", n);
+m.replace("a", 2.5);
+m.replace("b", f.get(0), 9);
+m.merge("a", 1, (a, b) -> a.intValue() + b.intValue());
+System.out.println(f + " " + m);
+for (var x : f) f(x);
+var v = f.get(0);
+f(v);
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_038",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { var l = new ArrayList<Number>(); l.add("a"); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_039",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { var l = new ArrayList<String>(); CharSequence c = "a"; l.add(c); System.out.println(l); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_042",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { List<Number> a = Arrays.asList(1, "x"); System.out.println(a); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_043",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Set<Number> a = Set.of("x"); System.out.println(a); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_044",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { PriorityQueue<Number> a = new PriorityQueue<>(); a.add("x"); System.out.println(a); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_045",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number[] a = new Number[1]; a[0] = "x"; System.out.println(a[0]); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_047",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Number g(int k) { return switch (k) { case 1 -> 5; default -> 'x'; }; }
+void main() { System.out.println(g(1)); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_049",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Number q = switch (3) { case 1 -> 1; default -> "z"; };
+void main() { System.out.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_050",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static void f(Number n) { System.out.println(n); }
+void main() { int k = 1; f(switch (k) { case 1 -> 5; default -> 'x'; }); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_051",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static void f(Number n) { System.out.println(n); }
+void main() { int k = 1; f(switch (k) { case 1 -> 5; default -> "x"; }); }"###,
+    },
+    NegativeCase {
+        name: "issue322_elements_054",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Shop { private List<Number> items = new ArrayList<>(); List<Number> get() { return items; } }
+void main() { new Shop().get().add("x"); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Number q = "z";
+void main() { System.out.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Comparable<String> q = 1;
+void main() { System.out.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static List<Number> q = List.of("z");
+void main() { System.out.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class K { static Number q = "z"; Number w = "a"; }
+void main() { System.out.println(K.q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class K { static Number q = switch (2) { case 1 -> 1; default -> "z"; }; }
+void main() { System.out.println(K.q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class K { static Integer q = 5L; }
+void main() { System.out.println(K.q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Integer q = 5L;
+void main() { System.out.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Integer[] q = new int[1];
+void main() { System.out.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static CharSequence c = "a"; static String s = c;
+void main() { System.out.println(s); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number[] a = {1, "x"}; System.out.println(a[0]); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number[] a = {1, 'x'}; System.out.println(a[0]); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number[] a = new Number[]{1, "x"}; System.out.println(a[0]); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { String[] s = new String[2]; CharSequence c = "q"; s[0] = c; System.out.println(s[0]); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number[][] b = {{1}, {2.5}}; b[0][0] = "x"; System.out.println(b); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static Number[] f = new Number[1];
+void main() { f[0] = "a"; System.out.println(f[0]); }"###,
+    },
+    NegativeCase {
+        name: "issue322_fields_and_arrays_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { Number[] n = new Number[1]; }
+void main() { A a = new A(); a.n[0] = 'a'; System.out.println(a.n[0]); }"###,
+    },
+    NegativeCase {
+        name: "issue322_accepted_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static List<Integer> a = new ArrayList<>(); static Integer b = 'a';
+void main() { System.out.println(b); }"###,
+    },
+    NegativeCase {
+        name: "issue322_accepted_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static byte b = 300;
+void main() { System.out.println(b); }"###,
+    },
+    NegativeCase {
+        name: "issue322_accepted_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static double[] d = new int[1];
+void main() { System.out.println(d); }"###,
+    },
+    NegativeCase {
+        name: "issue322_enum_init_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static List<String> log = new ArrayList<>();
+enum A { X, Y;
+A() { } static { log.add("init");
+} } static { log.add("s");
+} static A a = A.Y;
+void main() { System.out.println(log + " " + a); }"###,
+    },
+    NegativeCase {
+        name: "issue322_generic_returns_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static class Pair<A, B> { A a;
+B b;
+Pair(A a, B b) { this.a = a;
+this.b = b;
+} A getFirst() { return a;
+} B getSecond() { return b;
+} }
+void main() { Pair<String, CharSequence> r = new Pair<>("a", "b");
+String s = r.getSecond();
+System.out.println(s);
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00113",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Set<Number> l = new HashSet<>(); l.add(obj); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00116",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Deque<Number> l = new LinkedList<>(); l.addFirst(obj); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00131",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Set<Number> l = new HashSet<>(); l.add(cs); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00134",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Deque<Number> l = new LinkedList<>(); l.addFirst(cs); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00161",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Queue<Number> l = new PriorityQueue<>(); l.offer(cstr);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00181",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    List<Number> l = new ArrayList<>(); l.add(0, str); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00187",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Map<Number, String> l = new LinkedHashMap<>(); l.putIfAbsent(str, "k"); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00260",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Deque<Number> l = new LinkedList<>(); l.addFirst(ch ? "a" : "b"); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00298",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  static Number[] Z = new Number[1];
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    Number[] l = Z; l[0] = switch (n) { case 1 -> 5; default -> "z"; }; System.out.println(l[0]);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00309",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Number> F = new ArrayList<>(); static Number E;  
+  static class A { List<Number> g = new ArrayList<>(); Number h;  }
+  public static void main(String[] a) {
+    F.add(switch (n) { case 1 -> "a"; default -> { yield "b"; } }); System.out.println(F);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00366",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    Map<String, Comparable<String>> l = new HashMap<>(); l.put("k", 5); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00367",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    Map<Comparable<String>, String> l = new LinkedHashMap<>(); l.putIfAbsent(5, "k"); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00375",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    List<Comparable<String>> l = Arrays.asList(5, 5); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00394",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    G<Comparable<String>> l = new G<>(2.5); System.out.println(l.v);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00411",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    List<Comparable<String>> l = Arrays.asList('c', 'c'); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00435",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    F.add(num); System.out.println(F);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00440",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    Deque<Comparable<String>> l = new LinkedList<>(); l.addFirst(num); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00512",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    Deque<Comparable<String>> l = new LinkedList<>(); l.addFirst(cint); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00558",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    List<Comparable<String>> l = new ArrayList<>(); l.add((Number) 5); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00567",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    Comparable<String>[] l = {(Number) 5}; System.out.println(l[0]);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00577",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    List<Comparable<String>> l = new ArrayList<>(); l.add(0, ch ? 1 : 2.5); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00645",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    List<Comparable<String>> l = Arrays.asList(switch (n) { case 1 -> 5; default -> "z"; }, switch (n) { case 1 -> 5; default -> "z"; });
+    System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00674",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<String>> F = new ArrayList<>(); static Comparable<String> E;  
+  static class A { List<Comparable<String>> g = new ArrayList<>(); Comparable<String> h;  }
+  public static void main(String[] a) {
+    Deque<Comparable<String>> l = new LinkedList<>();
+    l.addFirst(switch (n) { case 1 -> 5; default -> 'x'; });
+    System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00742",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    new A().g.add('c');
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00750",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    A l = new A(); l.h = 'c'; System.out.println(l.h);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00779",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    Set<Comparable<Integer>> l = new HashSet<>(); l.add(num); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00795",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    F.add(obj); System.out.println(F);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00835",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    Map<Comparable<Integer>, String> l = new LinkedHashMap<>();
+    l.putIfAbsent(cstr, "k");
+    System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00908",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    Deque<Comparable<Integer>> l = new LinkedList<>(); l.addFirst((Number) 5); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00921",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    F.add(ch ? 1 : 2.5); System.out.println(F);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00928",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>();
+  static Comparable<Integer> E;
+   static Comparable<Integer>[] Z = new Comparable[1];
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    Comparable<Integer>[] l = Z; l[0] = ch ? 1 : 2.5; System.out.println(l[0]);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00939",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    F.add(ch ? "a" : "b"); System.out.println(F);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00942",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    Map<String, Comparable<Integer>> l = new HashMap<>(); l.put("k", ch ? "a" : "b"); System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00946",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>();
+  static Comparable<Integer> E;
+   static Comparable<Integer>[] Z = new Comparable[1];
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    Comparable<Integer>[] l = Z; l[0] = ch ? "a" : "b"; System.out.println(l[0]);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00972",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    List<Comparable<Integer>> l = new ArrayList<>();
+    l.add(switch (n) { case 1 -> 5; default -> "z"; });
+    System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00976",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    new A().g.add(switch (n) { case 1 -> 5; default -> "z"; });
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00983",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    E = switch (n) { case 1 -> 5; default -> "z"; }; System.out.println(E);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_00987",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>(); static Comparable<Integer> E;  
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    List<Comparable<Integer>> l = Arrays.asList(switch (n) { case 1 -> 5; default -> "z"; }, switch (n) { case 1 -> 5; default -> "z"; });
+    System.out.println(l);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_01021",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Comparable<Integer>> F = new ArrayList<>();
+  static Comparable<Integer> E;
+  static Comparable<Integer> D = switch (n) { case 1 -> 5;
+  default -> 'x';
+  };
+  static class A { List<Comparable<Integer>> g = new ArrayList<>(); Comparable<Integer> h;  }
+  public static void main(String[] a) {
+    System.out.println(D);
+  }
+}"###,
+    },
+    NegativeCase {
+        name: "issue322_c4_02425",
+        source: r###"import java.util.*;
+class G<T> { T v; G(T v) { this.v = v; } }
+class Main {
+  static int n = 1;
+  static boolean ch = n == 1;
+  static Number num = 7;
+  static Object obj = "o";
+  static CharSequence cs = "q";
+  static Comparable<String> cstr = "k";
+  static Comparable<Integer> cint = 9;
+  static String str = "r";
+  static List<Double> F = new ArrayList<>(); static Double E; static Double D = 5; 
+  static class A { List<Double> g = new ArrayList<>(); Double h;  }
+  public static void main(String[] a) {
+    System.out.println(D);
   }
 }"###,
     },

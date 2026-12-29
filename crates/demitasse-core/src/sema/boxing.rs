@@ -385,14 +385,15 @@ impl Analyzer {
     }
 
     /// 拡張 for 文の変数には、いつも要素が入っている
-    pub(super) fn note_loop_item(&mut self, name: &str, ty: &TypeRef) {
-        if self.is_object_like_ref(ty) {
+    pub(super) fn note_loop_item(&mut self, name: &str, ty: &TypeRef, is_boxed: bool) {
+        let is_named = self.shade_of(&TypeRef { dims: 0, ..ty.clone() }).is_named();
+        if is_named || self.is_object_like_ref(ty) || self.is_type_param(ty) || self.holds_numbers(ty) {
             if let Some(v) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
                 v.written = Some(self.written_types.len() as u32);
                 self.written_types.push(ty.clone());
             }
         }
-        if ty.dims > 0 || !(ty.base.is_boxed_primitive() || self.is_open_type(ty)) {
+        if ty.dims > 0 || !(is_boxed || self.is_open_type(ty)) {
             return;
         }
         let group = self.alloc_boxed_group();
@@ -689,7 +690,8 @@ impl Analyzer {
         };
         let holds = |ty: Type| match ty {
             Type::List(e) | Type::Collection(e) | Type::Set(e) | Type::Optional(e) => e.to_type() == expr.ty,
-            _ => holds_elements(ty) && expr.ty != Type::Boolean,
+            // `map.remove(k, v)` は `boolean` を返す
+            _ => holds_elements(ty) && (expr.ty != Type::Boolean || name == "getOrDefault"),
         };
         match name.as_str() {
             "requireNonNull" | "requireNonNullElse" | "collect" => true,
