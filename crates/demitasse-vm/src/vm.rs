@@ -5320,6 +5320,12 @@ impl Vm {
             match name {
                 "Class::getName" => return Ok(Value::str(class.clone())),
                 "Class::getSimpleName" => return Ok(Value::str(simple_class_name(class))),
+                "Class::isArray" => return Ok(Value::Bool(class.starts_with('['))),
+                "Class::init" => {
+                    let index = self.program.classes.iter().position(|c| &c.jvm_name == class);
+                    let failed = index.and_then(|i| self.ensure_class_initialized(i as u16, line));
+                    return failed.map_or(Ok(Value::Null), Err);
+                }
                 "Class::isInstance" => {
                     let class = class.clone();
                     return Ok(Value::Bool(args.get(1).is_some_and(|v| self.is_instance_of_name(v, &class))));

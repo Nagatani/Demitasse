@@ -137,8 +137,8 @@ impl Analyzer {
     fn check_shade_type(&mut self, ty: Type, shade: Shade, span: Span, needed: Shade, context: &str) {
         let shown = if needed == Shade::Number { "Number" } else { "Comparable" };
         let given = match ty {
-            Type::Error | Type::Null | Type::Void | Type::Any => return,
-            Type::Object => match shade {
+            Type::Error | Type::Null | Type::Void => return,
+            Type::Object | Type::Any => match shade {
                 Shade::Object => "Object".to_string(),
                 Shade::Number if needed == Shade::Comparable => "Number".to_string(),
                 Shade::Comparable if needed == Shade::Number => "Comparable".to_string(),
@@ -301,6 +301,12 @@ impl Analyzer {
     pub(super) fn collection_type_args(&self, value: &TypedExpr, source: &Expr) -> Vec<TypeAnn> {
         let listed = |ty: &Option<TypeAnn>| ty.iter().cloned().collect();
         match &source.kind {
+            // `new ArrayList<>(numbers)`
+            ExprKind::NewList { elem_ty: None, init: Some(init), .. } | ExprKind::NewSet { elem_ty: None, init: Some(init), .. } => {
+                let (TypedExprKind::CallBuiltin { args, .. } | TypedExprKind::CallNative { args, .. }) = &value.kind else { return Vec::new() };
+                let copied = args.first().filter(|a| matches!(a.ty, Type::List(_) | Type::Set(_) | Type::Collection(_)));
+                copied.map_or_else(Vec::new, |a| self.collection_type_args(a, init))
+            }
             ExprKind::NewList { elem_ty, .. } | ExprKind::NewSet { elem_ty, .. } => listed(elem_ty),
             ExprKind::NewMap { key_ty: Some(key), val_ty: Some(val), .. } => vec![key.clone(), val.clone()],
             ExprKind::MethodCall { target: Some(target), name, .. }
@@ -316,6 +322,7 @@ impl Analyzer {
                     _ => Vec::new(),
                 }
             }
+            ExprKind::NewObject { type_args, .. } if type_args.is_empty() => self.inferred_ctor_args(value, source).unwrap_or_default(),
             _ => match self.written_type_args(source) {
                 args if args.is_empty() => self.declared_ref(value, Some(source)).as_ref().map_or_else(Vec::new, type_args_of),
                 args => args,

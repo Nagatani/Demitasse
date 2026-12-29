@@ -912,8 +912,18 @@ impl Analyzer {
             self.generic_calls.insert(span, g.clone());
         }
         let mut bindings = Bindings::new();
-        for (r, &t) in g.params.iter().zip(arg_types) {
-            self.infer_from_ref(g, r, t, &mut bindings);
+        match self.typed_calls.get(&span).filter(|t| t.len() == g.type_params.len()).cloned() {
+            // `Box.<Number>of(1)` のように、型引数を書いたとき
+            Some(written) => {
+                let given: Vec<Type> = written.iter().map(|t| self.resolve_type_arg(t, span)).collect();
+                let known = g.type_params.iter().zip(given).filter(|(_, t)| !matches!(t, Type::Any | Type::Object | Type::Error));
+                bindings.extend(known.map(|((name, _), t)| (name.clone(), t)));
+            }
+            None => {
+                for (r, &t) in g.params.iter().zip(arg_types) {
+                    self.infer_from_ref(g, r, t, &mut bindings);
+                }
+            }
         }
         self.check_method_bounds(g, &bindings, arg_types, span);
         if bindings.is_empty() || declared == Type::Void {

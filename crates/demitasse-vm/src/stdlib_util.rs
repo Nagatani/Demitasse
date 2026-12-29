@@ -1890,6 +1890,7 @@ pub(crate) fn dispatch_util(
             }
             None => Some(new_tree_set(vm, None, Vec::new(), line)),
         },
+        "EnumSet::noneOf" => args.first().cloned().map(Ok),
         "EnumSet::of" => Some(new_enum_set(vm, args.to_vec(), line)),
         // `new LinkedList<>()` など。作ったリストに、クラスの名前を付ける
         "LinkedList::of" | "Vector::of" => {
