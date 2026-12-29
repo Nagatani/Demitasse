@@ -746,6 +746,10 @@ pub struct Analyzer {
     static_constants: HashMap<u16, String>,
     /// 定数式で初期化した static フィールド
     constant_slots: HashSet<u16>,
+    /// 定数で初期化した、static でない `final` のフィールドの、値と整数の幅
+    constant_fields: HashMap<(u16, String), (constants::Value, u8)>,
+    /// `numbers.forEach(n -> …)` のように、要素を受け取るラムダ式の、引数の型
+    lambda_items: HashMap<Span, Vec<TypeRef>>,
     /// 宣言した整数型の幅（`int_width`）。関数は（戻り値, 引数）
     func_widths: HashMap<u16, (u8, Vec<u8>)>,
     field_widths: HashMap<(u16, String), u8>,
@@ -919,6 +923,8 @@ impl Analyzer {
             constants: Vec::new(),
             static_constants: HashMap::new(),
             constant_slots: HashSet::new(),
+            constant_fields: HashMap::new(),
+            lambda_items: HashMap::new(),
             func_widths: HashMap::new(),
             field_widths: HashMap::new(),
             global_widths: HashMap::new(),
@@ -1311,7 +1317,6 @@ impl Analyzer {
         let mut global_init_list: Vec<StaticInit> = Vec::new();
         let mut global_owner_class: Vec<Option<u16>> = Vec::new();
         let mut constant_inits = Vec::new();
-        let mut constant_owners: HashMap<u16, u16> = HashMap::new();
         let constants = constants::Finder::find(program, &self.class_name_to_id);
         let mut class_static_inits: Vec<Vec<StaticInit>> = vec![Vec::new(); program.classes.len()];
         for (n, g) in program.globals.iter().enumerate() {
@@ -1345,7 +1350,14 @@ impl Analyzer {
                     narrow_bits: narrow_bits_of(&g.ty),
                 },
             );
-            global_init_list.push(StaticInit::new(slot, gty, g));
+            let init = StaticInit::new(slot, gty, g);
+            match constants.order_of(None, n) {
+                Some(order) => {
+                    self.note_constant(slot, constants.value(None, n));
+                    constant_inits.push((order, None, init));
+                }
+                None => global_init_list.push(init),
+            }
         }
 
         // 2. Build class fields (inheriting parent fields first), constructors, and method vtables
@@ -1430,23 +1442,14 @@ impl Analyzer {
                             narrow_bits: narrow_bits_of(&f.ty),
                         },
                     );
-                    let is_constant_type = f.ty.dims == 0 && (f.ty.base.is_primitive() || fty == Type::String);
-                    if f.is_final && is_constant_type {
-                        if let Some(text) = f.init.as_ref().and_then(Self::literal_text) {
-                            self.static_constants.insert(slot, text);
-                        }
-                    }
                     if f.is_final && f.init.is_none() {
                         self.blank_statics.insert(slot, (i as u16, false));
                     }
-                    if constants.is_constant(i, index) {
-                        self.constant_slots.insert(slot);
-                    }
-                    if let Some(order) = constants.order_of(i, index) {
+                    if let Some(order) = constants.order_of(Some(i), index) {
+                        self.note_constant(slot, constants.value(Some(i), index));
                         // 定数を読むだけでは、クラスの static 初期化は動かない（JLS 12.4.1）
                         global_owner_class.push(None);
-                        constant_inits.push((order, StaticInit::new(slot, fty, f)));
-                        constant_owners.insert(slot, i as u16);
+                        constant_inits.push((order, Some((i as u16, index)), StaticInit::new(slot, fty, f)));
                     } else {
                         global_owner_class.push(Some(i as u16));
                         // 初期化子のないフィールドは、初めから 0 や null になっている
@@ -1455,6 +1458,9 @@ impl Analyzer {
                 } else {
                     if let Some(declared) = self.declared_name(f.span) {
                         self.field_classes.insert((i as u16, f.name.clone()), declared);
+                    }
+                    if let Some(value) = constants.value(Some(i), index) {
+                        self.constant_fields.insert((i as u16, f.name.clone()), (value.clone(), int_width(&f.ty)));
                     }
                     let is_boxed = f.ty.dims == 0 && f.ty.base.is_boxed_primitive();
                     if self.is_read_only_span(f.span) {
@@ -1476,8 +1482,7 @@ impl Analyzer {
                     }
                     let is_final = f.is_final || cls.is_record;
                     let bits = narrow_bits_of(&f.ty);
-                    let is_constant = f.is_final && f.init.is_some() && int_width(&f.ty) == 32;
-                    let width = if is_constant { 0 } else { int_width(&f.ty) };
+                    let width = if constants.value(Some(i), index).is_some() && int_width(&f.ty) == 32 { 0 } else { int_width(&f.ty) };
                     self.field_widths.insert((i as u16, f.name.clone()), width);
                     self.field_shades.insert((i as u16, f.name.clone()), self.shade_of(&f.ty));
                     self.note_written_place(overloads::WrittenPlace::Field(i as u16, f.name.clone()), &f.ty);
@@ -1887,11 +1892,8 @@ impl Analyzer {
         // 定数、クラスを書かない形式の static フィールド、static でないフィールドの順
         let (static_globals, instance_globals): (Vec<_>, Vec<_>) = global_init_list.into_iter().partition(|g| g.is_static);
         // ほかの定数を使う定数は、使うものよりあとに初期化する
-        constant_inits.sort_by_key(|&(order, _)| order);
-        let constant_inits: Vec<StaticInit> = constant_inits.into_iter().map(|(_, init)| init).collect();
-        let is_early = |g: &StaticInit| program.globals.iter().any(|f| f.name == g.name && constants::is_global_constant(f));
-        let (early_globals, static_globals): (Vec<_>, Vec<_>) = static_globals.into_iter().partition(is_early);
-        let has_globals = [&early_globals, &constant_inits, &static_globals, &instance_globals].iter().any(|l| !l.is_empty());
+        constant_inits.sort_by_key(|&(order, ..)| order);
+        let has_globals = !constant_inits.is_empty() || !static_globals.is_empty() || !instance_globals.is_empty();
         let init_function = if has_globals || !program.static_inits.is_empty() {
             let init_id = typed_functions.len() as u16;
             self.next_func_id = init_id + 1;
@@ -1901,21 +1903,19 @@ impl Analyzer {
             self.current_return_type = Type::Void;
             self.push_scope();
             let mut init_body = Vec::new();
-            self.in_static_method = true;
-            for g in &early_globals {
-                init_body.push(self.analyze_static_field(g));
-            }
-            for constant in &constant_inits {
-                let cid = constant_owners[&constant.slot];
-                let fields = &program.classes[cid as usize].fields;
-                self.current_class = Some(cid);
-                self.current_nest_host = Some(self.classes[cid as usize].nest_host.clone());
-                let index = fields.iter().position(|f| f.name == constant.name).unwrap_or(fields.len());
-                self.later_fields = declared::LaterFields::from(cid, fields, index, true);
+            for (_, owner, constant) in &constant_inits {
+                self.in_static_method = constant.is_static;
+                self.current_class = owner.map(|(cid, _)| cid);
+                self.current_nest_host = owner.map(|(cid, _)| self.classes[cid as usize].nest_host.clone());
+                self.later_fields = match *owner {
+                    Some((cid, index)) => declared::LaterFields::from(cid, &program.classes[cid as usize].fields, index, true),
+                    None => declared::LaterFields::of_global(&program.globals, &constant.name, constant.is_static),
+                };
                 init_body.push(self.analyze_static_field(constant));
             }
             self.current_class = None;
             self.current_nest_host = None;
+            self.in_static_method = true;
             for g in &static_globals {
                 self.later_fields = declared::LaterFields::of_global(&program.globals, &g.name, true);
                 init_body.push(self.analyze_static_field(g));
@@ -3635,7 +3635,8 @@ impl Analyzer {
             }
             ExprKind::FieldAccess { target, name } if matches!(target.kind, ExprKind::This) => {
                 self.check_blank_read(name, expr.span);
-                self.analyze_expr_inner(expr, expected)
+                let field = self.analyze_expr_inner(expr, expected);
+                self.constant_of_this(field)
             }
             ExprKind::NewObject { args, .. } => {
                 let object = self.analyze_expr_inner(expr, expected);
@@ -3782,6 +3783,9 @@ impl Analyzer {
                         line,
                     }
                 } else if let Some((target, finfo)) = self.resolve_implicit_field(name, expr.span) {
+                    if let Some(value) = self.constant_field(&finfo, line) {
+                        return value;
+                    }
                     TypedExpr {
                         kind: TypedExprKind::GetField {
                             target: Box::new(target),
@@ -8136,6 +8140,7 @@ impl Analyzer {
             }
             let tt = self.analyze_expr(target_expr);
             let tt = self.as_receiver(tt, name, args.len());
+            self.note_lambda_items(&tt, target_expr, name, args);
             let is_sequenced = matches!(tt.ty, Type::Map(..))
                 && (matches!(target_expr.kind, ExprKind::Cast { .. }) || self.declared_as(&tt).has_method(name));
             // `Vector` の古いメソッドは、List の同じ働きのものとして扱う
@@ -8672,11 +8677,6 @@ impl Analyzer {
                 let recv_generic_arg0 = match &tt.kind {
                     _ if !self.classes[cid as usize].type_args.is_empty() => None,
                     TypedExprKind::LocalGet(slot) => self.lookup_local_generic_arg0(*slot),
-                    TypedExprKind::NewObject { args: ctor_args, .. }
-                        if !matches!(&target_expr.kind, ExprKind::NewObject { type_args, .. } if !type_args.is_empty()) =>
-                    {
-                        ctor_args.first().map(|a| a.ty).filter(|&t| t != Type::Object && t != Type::Null)
-                    }
                     _ => None,
                 };
                 if self.classes[cid as usize].methods.contains_key(name) {
@@ -13519,16 +13519,6 @@ impl Analyzer {
         }
     }
 
-    /// `static final` の初期値が定数なら、その文字列表現
-    fn literal_text(init: &Expr) -> Option<String> {
-        match &init.kind {
-            ExprKind::StringLit(s) => Some(s.clone()),
-            ExprKind::IntLit(n) => Some(n.to_string()),
-            ExprKind::BoolLit(b) => Some(b.to_string()),
-            _ => None,
-        }
-    }
-
     /// `LinkedHashMap` を継承したクラスの `super(16, 0.75f, true)`。内部に持つ Map を作り直す
     fn reset_backing(&mut self, cid: u16, init: &Expr, access_order: Option<&Expr>, span: Span) -> TypedExpr {
         let this = Box::new(Expr { kind: ExprKind::This, span });
@@ -14476,6 +14466,12 @@ impl Analyzer {
                 if !takes_wrapper {
                     self.unsure_params.insert(pname.clone());
                 }
+            }
+        }
+
+        for (i, item) in self.lambda_items.get(&span).cloned().unwrap_or_default().into_iter().enumerate() {
+            if let (Some(name), Some(None) | None) = (params.get(i), explicit_param_types.get(i)) {
+                self.note_item(name, param_types[i], item);
             }
         }
 

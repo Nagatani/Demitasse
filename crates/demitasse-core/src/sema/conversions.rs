@@ -83,6 +83,17 @@ fn nullable_switch(value: &TypedExpr) -> Option<&TypedExpr> {
     }
 }
 
+/// `list.stream()` や `stream.filter(…)` のように、要素の型が変わらないメソッドか
+fn keeps_elements(ty: Type, name: &str) -> bool {
+    let is_same_stream = matches!(name, "stream" | "filter" | "sorted" | "distinct" | "limit" | "skip" | "peek" | "takeWhile" | "dropWhile");
+    match ty {
+        Type::Stream(_) => is_same_stream,
+        Type::Optional(_) => matches!(name, "filter" | "findFirst" | "findAny" | "min" | "max" | "or"),
+        Type::List(_) => name == "toList",
+        _ => false,
+    }
+}
+
 /// `List<Number>` の `Number` など、書かれた型引数
 pub(super) fn type_args_of(ty: &TypeRef) -> Vec<TypeAnn> {
     match &ty.base {
@@ -310,7 +321,8 @@ impl Analyzer {
             ExprKind::NewList { elem_ty, .. } | ExprKind::NewSet { elem_ty, .. } => listed(elem_ty),
             ExprKind::NewMap { key_ty: Some(key), val_ty: Some(val), .. } => vec![key.clone(), val.clone()],
             ExprKind::MethodCall { target: Some(target), name, .. }
-                if matches!(name.as_str(), "values" | "keySet" | "entrySet" | "iterator" | "subList" | "reversed") && self.called_method(value).is_none() =>
+                if (matches!(name.as_str(), "values" | "keySet" | "entrySet" | "iterator" | "subList" | "reversed") || keeps_elements(value.ty, name))
+                    && self.called_method(value).is_none() =>
             {
                 let (TypedExprKind::CallBuiltin { args, .. } | TypedExprKind::CallNative { args, .. }) = &value.kind else { return Vec::new() };
                 let owner = args.first().map_or_else(Vec::new, |a| self.collection_type_args(a, target));
@@ -318,8 +330,8 @@ impl Analyzer {
                     ("keySet", [key, _]) => vec![key.clone()],
                     ("values", [_, value]) => vec![value.clone()],
                     ("entrySet", [_, _]) => vec![overloads::entry_of(owner)],
-                    ("iterator" | "subList" | "reversed", _) => owner,
-                    _ => Vec::new(),
+                    ("values" | "keySet" | "entrySet", _) => Vec::new(),
+                    _ => owner,
                 }
             }
             ExprKind::NewObject { type_args, .. } if type_args.is_empty() => self.inferred_ctor_args(value, source).unwrap_or_default(),

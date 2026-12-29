@@ -191,13 +191,16 @@ impl Analyzer {
                 _ => !self.never_related(arg, Type::Class(b)),
             };
         }
+        let is_container = arg.is_array() || matches!(arg, Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Collection(_) | Type::Optional(_));
         match (bound, arg) {
-            ("Number", Type::Class(a)) => self.classes[a as usize].is_interface,
-            ("Number", _) => !matches!(arg, Type::String | Type::Boolean | Type::Char),
+            ("Number", Type::Class(a)) => self.classes[a as usize].is_interface || self.fits_number(arg),
+            ("Number", _) => !is_container && !matches!(arg, Type::String | Type::StringBuilder | Type::Boolean | Type::Char),
             ("Comparable", Type::Class(a)) => {
                 let info = &self.classes[self.origin(a) as usize];
                 info.is_comparable || info.is_interface || info.is_enum
             }
+            ("Comparable", _) => !is_container,
+            ("CharSequence", _) => !is_container && !boxing::is_value_type(arg) && arg != Type::Char,
             _ => true,
         }
     }
@@ -387,7 +390,7 @@ impl Analyzer {
     }
 
     /// `new Box<>("a")` の型引数を、コンストラクタの引数から求める
-    pub(super) fn infer_instance(&mut self, cid: u16, ctor_func_id: u16, arg_types: &[Type], _span: Span) -> u16 {
+    pub(super) fn infer_instance(&mut self, cid: u16, ctor_func_id: u16, arg_types: &[Type], span: Span) -> u16 {
         let Some(decl) = self.generic_decls.get(&cid).cloned() else { return cid };
         let ctor = self.classes[cid as usize].constructors.iter().position(|c| c.func_id == ctor_func_id);
         let Some(params) = ctor.and_then(|i| decl.ctors.get(i)) else { return cid };
@@ -395,6 +398,16 @@ impl Analyzer {
         let mut bindings = Bindings::new();
         for (p, &ty) in params.iter().zip(arg_types) {
             self.infer_from_ref(&sig, &p.ty, ty, &mut bindings);
+        }
+        // `Number` や `Object` の値があれば、ほかの値の型には決まらない
+        for (p, _) in params.iter().zip(arg_types).filter(|(p, t)| p.ty.dims == 0 && **t == Type::Object) {
+            if let TypeAnn::Named(name) = &p.ty.base {
+                bindings.entry(name.clone()).and_modify(|t| *t = Type::Any);
+            }
+        }
+        // 1つの型に決まるものは、`check_bounds` で調べる
+        if bindings.values().any(|&t| t == Type::Any) {
+            self.check_method_bounds(&sig, &bindings, arg_types, span);
         }
         let args = decl.type_params.iter().map(|(n, _)| bindings.get(n).copied().unwrap_or(Type::Any)).collect();
         self.instantiate(cid, args)
