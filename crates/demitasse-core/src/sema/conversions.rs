@@ -323,6 +323,9 @@ impl Analyzer {
                 }
             }
             ExprKind::NewObject { type_args, .. } if type_args.is_empty() => self.inferred_ctor_args(value, source).unwrap_or_default(),
+            ExprKind::MethodCall { .. } if matches!(value.kind, TypedExprKind::BuildList(_) | TypedExprKind::BuildSet(_) | TypedExprKind::BuildMap(_) | TypedExprKind::CallNative { .. } | TypedExprKind::CallBuiltin { .. }) => {
+                self.listed_args(value, source).unwrap_or_else(|| self.declared_ref(value, Some(source)).as_ref().map_or_else(Vec::new, type_args_of))
+            }
             _ => match self.written_type_args(source) {
                 args if args.is_empty() => self.declared_ref(value, Some(source)).as_ref().map_or_else(Vec::new, type_args_of),
                 args => args,
@@ -343,7 +346,7 @@ impl Analyzer {
         }
         if value.ty == Type::Object && target_ty.is_primitive() {
             let shown = match (self.arg_shade(value, Some(source)), target) {
-                (Shade::Number, Type::Char | Type::Boolean) => "Number",
+                (Shade::Number | Shade::NumberComparable, Type::Char | Type::Boolean) => "Number",
                 (Shade::Comparable, _) => "Comparable",
                 _ => return,
             };

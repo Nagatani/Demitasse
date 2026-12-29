@@ -923,6 +923,26 @@ impl Analyzer {
                 for (r, &t) in g.params.iter().zip(arg_types) {
                     self.infer_from_ref(g, r, t, &mut bindings);
                 }
+                // 可変長引数には、2つ以上の値を渡せる
+                if let Some(rest) = g.params.last().filter(|p| p.dims == 1 && arg_types.len() > g.params.len()) {
+                    for &t in arg_types.iter().skip(g.params.len()) {
+                        let mut merged = bindings.clone();
+                        self.infer_from_ref(g, rest, t, &mut merged);
+                        // `Animal` と `Pet` の両方のように、共通の型が1つに決まらなければ、最初の値の型を使う
+                        let is_unclear = |(name, &old): (&String, &Type)| {
+                            matches!((old, t), (Type::Class(x), Type::Class(y)) if merged.get(name) != Some(&old) && self.nearest_common(&[x, y]).len() > 1)
+                        };
+                        if !bindings.iter().any(is_unclear) {
+                            bindings = merged;
+                        }
+                    }
+                    // `Number` や `Object` の値があれば、1つ目の値の型には決まらない
+                    if let TypeAnn::Named(name) = &rest.base {
+                        if arg_types[g.params.len() - 1..].contains(&Type::Object) && bindings.contains_key(name) {
+                            bindings.insert(name.clone(), Type::Any);
+                        }
+                    }
+                }
             }
         }
         self.check_method_bounds(g, &bindings, arg_types, span);
@@ -983,6 +1003,10 @@ impl Analyzer {
                     (Some(old), new) if old == new => old,
                     (Some(Type::Class(x)), Type::Class(y)) if self.is_subclass(x, y) => ty,
                     (Some(old @ Type::Class(x)), Type::Class(y)) if self.is_subclass(y, x) => old,
+                    (Some(old @ Type::Class(_)), Type::Class(_)) => match self.common_type(old, ty, None) {
+                        common @ Type::Class(_) => common,
+                        _ => Type::Any,
+                    },
                     _ => Type::Any,
                 };
                 b.insert(n.clone(), merged);

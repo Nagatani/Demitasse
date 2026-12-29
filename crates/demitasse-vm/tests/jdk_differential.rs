@@ -55060,6 +55060,2581 @@ static void main(String[] a) { new Main().run(); }
 }"###,
         expected_output: "Object\n",
     },
+    PositiveCase {
+        name: "issue328_enum_static_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { Object o = new Object() { int z = c;
+public String toString() { return "" + c;
+} };
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { Object o = new Object() { int z = c;
+public String toString() { return "" + c;
+} };
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { m();
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { m();
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = K;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_031",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = K;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_032",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { String q = S;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_033",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { String q = S;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_046",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int c = 1;
+c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_047",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int c = 1;
+c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_050",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { switch (this) { case A -> k = 1;
+default -> k = 2;
+} } }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_051",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { switch (this) { case A -> k = 1;
+default -> k = 2;
+} } }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_052",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { class Q { int f() { return c;
+} } } }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_053",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { class Q { int f() { return c;
+} } } }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_054",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = Other.c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_055",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = Other.c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_056",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { Other.c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_057",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { Other.c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_058",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = K3;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_059",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = K3;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_070",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { E.m();
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_071",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { E.m();
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_076",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = E.K;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_077",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = E.K;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+        expected_output: "A 0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_082",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} int q = K;
+}
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_086",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} Object o = new Object() { int z = c;
+};
+}
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_088",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} int q = m2();
+}
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_090",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} static int q = c;
+}
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_091",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} static E q = A;
+}
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_092",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} static E[] q = {A, B};
+}
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_095",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A { int f() { return c++; } }, B; static int c; int f() { return 0; } }
+void main() { IO.println(E.A.f()); }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_098",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(E.K), B(1); static final int K = 1; E(int x) { } }
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_100",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B; static final int K = 1; int v; E(int x) { v = x; } E() { this(K); } }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_101",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+class In { int q = c;
+In() { c++;
+} } static class Sn { int q = c;
+Sn() { c++;
+} } }
+void main() { IO.println(new E.Sn().q); }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_102",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static int c; static { c++; for (E e : values()) c++; } }
+void main() { IO.println(E.c); }"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_103",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static int c; void f() { c++; E x = A; } int g = 1; }
+void main() { E.A.f(); IO.println(E.c); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_104",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; E() { Cn.c++; } static class Cn { static int c; } }
+void main() { IO.println(E.A.name() + E.Cn.c); }"###,
+        expected_output: "A2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_105",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Outer { static int c; } enum E { A, B; E() { Outer.c++; } }
+void main() { IO.println(E.A.name() + Outer.c); }"###,
+        expected_output: "A2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_106",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A; static int c; E() { int c = 3; IO.println(c); } }
+void main() { IO.println(E.A); }"###,
+        expected_output: "3\nA\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_107",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(2); static int c; int v; E(int c) { v = c; c++; } }
+void main() { IO.println(E.A.v); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_108",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(2); int c; E(int c) { this.c = c; } }
+void main() { IO.println(E.A.c); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_109",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A; static int c; E() { F.X.hashCode(); F y = F.X; } enum F { X } }
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_110",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum F { X; static int d = 3; } enum E { A; static int c; E() { F y = F.X; int z = F.d; } }
+void main() { IO.println(E.A); }"###,
+        expected_output: "A\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_111",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface I { int c = 5; List<Integer> l = new ArrayList<>(); } enum E implements I { A; E() { l.add(c); } }
+void main() { IO.println(E.A + "" + I.l); }"###,
+        expected_output: "A[5]\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_112",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static int c; enum E { A; E() { c++; } }
+void main() { IO.println(E.A); IO.println(c); }"###,
+        expected_output: "A\n1\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_113",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { static int c; P() { c++; P.c++; } }
+void main() { new P(); IO.println(P.c); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_114",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record P(int x) { static int c; P { c++; } }
+void main() { new P(1); IO.println(P.c); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_116",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static int x = E.y; static final int y = 2; }
+void main() { IO.println(E.x); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_117",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static int y = 2; static int x = E.y; static { E.z = 5; } static int z; }
+void main() { IO.println(E.x + E.z); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_121",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static E d = E.B; static E[] v = E.values(); static int n = E.v.length; }
+void main() { IO.println(E.d + "" + E.n); }"###,
+        expected_output: "B2\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_123",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A { int g() { return E.z; } }, B; int g() { return z + 1; } static int z = 4; }
+void main() { IO.println(E.A.g() + E.B.g()); }"###,
+        expected_output: "9\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_124",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B(2);
+final int v;
+static final Map<Integer, E> M = new HashMap<>();
+static { for (E e : values()) M.put(e.v, e);
+} E(int v) { this.v = v;
+} static E of(int v) { return M.get(v);
+} }
+void main() { IO.println(E.of(2)); }"###,
+        expected_output: "B\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_126",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; private static final int BASE = 10; final int v; E() { v = BASE + ordinal(); } }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "11\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_127",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+private static final int BASE = 10, NEXT = BASE * 2;
+private static final String P = "p" + BASE;
+final String v;
+E() { v = P + NEXT + E.BASE;
+} }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "p102010\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_128",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; private static final long BASE = 10; final long v = BASE; }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "10\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_129",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; private static final int N = Integer.MAX_VALUE; final int v = N; }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "2147483647\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_130",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; private static final double N = Math.PI * 2; final double v = N; }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "6.283185307179586\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_131",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static final int N = K.C; final int v = N; } class K { static final int C = 3; }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_133",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static final int M = E.L;
+static final int L = 3;
+static final int N = E.L + 1;
+final int v = N;
+}
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_134",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static final char N = 'a' + 1; static final boolean Q = 1 < 2; final int v = Q ? N : 0; }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "98\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_135",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static final int N = 10 / 3 % 2; final int v = N; }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_136",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static final int N = (int) 3.5;
+static final String S = "" + 'c' + 1.5;
+final String v = N + S;
+}
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "3c1.5\n",
+    },
+    PositiveCase {
+        name: "issue328_enum_static_137",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static final int Z = 5; static final int N = 10 / Z; final int v = N; }
+void main() { IO.println(E.B.v); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String f(Object x) { return "Object";
+} static String f(Number x) { return "Number";
+} static String f(Integer x) { return "Integer";
+}
+void main() { Number n = 1; for (var q : List.of(n)) System.out.println(f(q)); }"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String f(Object x) { return "Object";
+} static String f(Number x) { return "Number";
+} static String f(Integer x) { return "Integer";
+}
+void main() { Number n = 1; var l = List.of(n); for (var q : l) System.out.println(f(q)); }"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T head(T... a) { return a[0];
+} static <T> T pick(T a, T b) { return a;
+} static <T> T sec(int i, T... a) { return a[1];
+} static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a));
+} static <T> T first(List<T> l) { return l.get(0);
+} static <T extends Comparable<T>> T mx(T... a) { return a[0];
+} static String f(Object x) { return "Object";
+} static String f(Number x) { return "Number";
+} static String f(Integer x) { return "Integer";
+}
+void main() { System.out.println(f(head(1, 2.5))); }"###,
+        expected_output: "Number\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T head(T... a) { return a[0];
+} static <T> T pick(T a, T b) { return a;
+} static <T> T sec(int i, T... a) { return a[1];
+} static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a));
+} static <T> T first(List<T> l) { return l.get(0);
+} static <T extends Comparable<T>> T mx(T... a) { return a[0];
+}
+void main() { var x = head(1, 2.5);
+System.out.println(x.intValue() + x.doubleValue());
+Number y = head(1, 2.5);
+System.out.println(y);
+}"###,
+        expected_output: "2.0\n1\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T head(T... a) { return a[0];
+} static <T> T pick(T a, T b) { return a;
+} static <T> T sec(int i, T... a) { return a[1];
+} static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a));
+} static <T> T first(List<T> l) { return l.get(0);
+} static <T extends Comparable<T>> T mx(T... a) { return a[0];
+}
+void main() { Object x = head(1, "a");
+System.out.println(x);
+Comparable<?> y = head(1, "a");
+System.out.println(y);
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Pet { } static class Animal { String n() { return "a";
+} } static class Dog extends Animal implements Pet { } static class Cat extends Animal implements Pet { } static class Bird extends Animal { } static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+} } static <T> T head(T... a) { return a[0];
+} static <T> T pick(T a, T b) { return a;
+} static <T> T sec(int i, T... a) { return a[1];
+} static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a));
+} static <T> T first(List<T> l) { return l.get(0);
+} static <T extends Comparable<T>> T mx(T... a) { return a[0];
+}
+void main() { System.out.println(head(new Dog(), new Cat()).n());
+Animal a = pick(new Dog(), new Bird());
+System.out.println(a.n());
+Pet p = head(new Dog(), new Cat());
+System.out.println(p != null);
+}"###,
+        expected_output: "a\na\ntrue\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T head(T... a) { return a[0];
+} static <T> T pick(T a, T b) { return a;
+} static <T> T sec(int i, T... a) { return a[1];
+} static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a));
+} static <T> T first(List<T> l) { return l.get(0);
+} static <T extends Comparable<T>> T mx(T... a) { return a[0];
+}
+void main() { System.out.println(mx(1, 2)); System.out.println(mx("a", "b")); }"###,
+        expected_output: "1\na\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T head(T... a) { return a[0];
+} static <T> T pick(T a, T b) { return a;
+} static <T> T sec(int i, T... a) { return a[1];
+} static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a));
+} static <T> T first(List<T> l) { return l.get(0);
+} static <T extends Comparable<T>> T mx(T... a) { return a[0];
+}
+void main() { System.out.println(head(1, 2) + 1);
+System.out.println(head("a", "b").length());
+int k = sec(0, 1, 2);
+System.out.println(k);
+System.out.println(head(new Integer[]{4, 5}) + 1);
+System.out.println(head(new Integer[]{4}) * 2);
+}"###,
+        expected_output: "2\n1\n2\n5\n8\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static <T> T head(T... a) { return a[0];
+} static <T> T pick(T a, T b) { return a;
+} static <T> T sec(int i, T... a) { return a[1];
+} static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a));
+} static <T> T first(List<T> l) { return l.get(0);
+} static <T extends Comparable<T>> T mx(T... a) { return a[0];
+}
+void main() { System.out.println(switch (head(1, 2.5)) { case Integer i -> "I"; case Double d -> "D"; default -> "O"; });
+}"###,
+        expected_output: "I\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Pet { } static class Animal { String n() { return "a";
+} } static class Dog extends Animal implements Pet { } static class Cat extends Animal implements Pet { } static class Bird extends Animal { } static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+} } static <T> T head(T... a) { return a[0];
+} static <T> T pick(T a, T b) { return a;
+} static <T> T sec(int i, T... a) { return a[1];
+} static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a));
+} static <T> T first(List<T> l) { return l.get(0);
+} static <T extends Comparable<T>> T mx(T... a) { return a[0];
+}
+void main() { var l = List.of(new Dog(), new Cat());
+for (var a : l) System.out.println(a.n());
+for (Animal a : l) System.out.println(a.n());
+List<Animal> m = List.of(new Dog(), new Bird());
+System.out.println(m.size());
+}"###,
+        expected_output: "a\na\na\na\n2\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+sealed interface Sh permits Ci, Sq { double area();
+} record Ci(double r) implements Sh { public double area() { return r;
+} } record Sq(double s) implements Sh { public double area() { return s * s;
+} } static <T> T head(T... a) { return a[0];
+} static String f(Object o) { return "O";
+} static String f(Sh s) { return "Sh";
+} static String f(Ci s) { return "Ci";
+}
+void main() { for (var s : List.of(new Ci(1), new Sq(2))) { System.out.println(s.area() + f(s));
+} System.out.println(f(head(new Ci(1), new Sq(2))));
+double t = 0;
+for (var s : List.of(new Ci(1), new Sq(2))) t += switch (s) { case Ci c -> c.r();
+default -> s.area();
+};
+System.out.println(t);
+}"###,
+        expected_output: "1.0Sh\n4.0Sh\nSh\n5.0\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static String f(Object x) { return "Object";
+} static String f(Number x) { return "Number";
+} static String f(Integer x) { return "Integer";
+}
+void main() { System.out.println(f(Optional.of(2.5).get()));
+Number n = 1;
+System.out.println(f(Optional.of(n).get()));
+for (var e : Map.of("a", n).entrySet()) System.out.println(f(e.getValue()));
+for (var v : Map.of("a", n).values()) System.out.println(f(v));
+System.out.println(f(Map.of("a", n).get("a")));
+System.out.println(f(List.of(n).getFirst()) + f(List.of(n).iterator().next()));
+}"###,
+        expected_output: "Number\nNumber\nNumber\nNumber\nNumber\nNumberNumber\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static { IO.println("init A");
+} static final int N = Integer.MAX_VALUE;
+static final int M = N - 1;
+static final double P = Math.PI;
+static final Integer Q = 5;
+}
+void main() { IO.println(A.N); IO.println(A.M); IO.println(A.P); IO.println(A.Q); }"###,
+        expected_output: "2147483647\n2147483646\n3.141592653589793\ninit A\n5\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static { IO.println("init A");
+} static final int N = B.K + 1;
+} class B { static { IO.println("init B");
+} static final int K = C.Z * 2;
+} class C { static { IO.println("init C");
+} static final int Z = 4;
+}
+void main() { IO.println(A.N); IO.println(B.K); new B(); IO.println(C.Z); }"###,
+        expected_output: "9\n8\ninit B\n4\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static final int N = B.M; static final int K = 7; } class B { static final int M = A.K; }
+void main() { IO.println(A.N + " " + B.M); }"###,
+        expected_output: "7 7\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static final int N = B.M + 1; } class B { static final int M = A.N + 1; }
+void main() { IO.println(A.N + " " + B.M); }"###,
+        expected_output: "2 1\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final int TOP = 3; enum E { A; static final int C = TOP; int v = C; }
+void main() { IO.println(E.A.v); }"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface I { int X = 5;
+int Y = X * 2;
+} class A implements I { static final int Z = Y + X;
+} enum E implements I { P;
+int v;
+E() { v = X + Y;
+} }
+void main() { IO.println(A.Z + " " + E.P.v + " " + A.X); }"###,
+        expected_output: "15 15 5\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class O { static final int R = 6;
+static class In { static { IO.println("in");
+} static final int S = R * 2;
+} }
+void main() { IO.println(O.In.S);
+switch (12) { case O.In.S -> IO.println("ok");
+default -> IO.println("ng");
+} }"###,
+        expected_output: "12\nok\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static final int Z = 0; static final int N = 1 / Z; }
+void main() { try { IO.println(A.N); } catch (Throwable t) { IO.println("err"); } IO.println(A.Z); }"###,
+        expected_output: "err\n0\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static { IO.println("init");
+} static final int Z = 5;
+static final int N = 10 / Z;
+static final int K = 10 % -Z;
+static final long L = 7L / 2L;
+}
+void main() { IO.println(A.N + " " + A.K + " " + A.L); }"###,
+        expected_output: "2 0 3\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { static { IO.println("init");
+} static final String S = "a" + 1 + 'c' + 2.5 + true;
+static final char C = (char) ('a' + 1);
+static final byte B = (byte) 200;
+static final short H = 3;
+static final float F = 1 / 2f;
+static final boolean T = S == null;
+}
+void main() { IO.println(A.C + "" + A.B + A.H + A.F); IO.println(A.S); }"###,
+        expected_output: "b-5630.5\na1c2.5true\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Integer2 { static final int MAX_VALUE = 1;
+} class A { static { IO.println("init");
+} static final int N = Integer2.MAX_VALUE;
+static final int S = Integer.SIZE + Long.BYTES;
+static final double I = Double.POSITIVE_INFINITY;
+static final double Q = 1.0 / 0;
+}
+void main() { IO.println(A.N + " " + A.S + " " + A.I + " " + A.Q); }"###,
+        expected_output: "1 40 Infinity Infinity\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class P { static final int K = 2;
+} class A extends P { static { IO.println("init A");
+} static final int J = K + 1;
+}
+void main() { IO.println(A.J); IO.println(A.K); }"###,
+        expected_output: "3\n2\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum L { LOW(L.BASE), HIGH(L.BASE * 10); static final int BASE = 2; final int v; L(int v) { this.v = v; } }
+void main() { IO.println(L.HIGH.v); }"###,
+        expected_output: "20\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class C { static int count; static final int MAX = 3; final int id; C() { id = ++count; C.count += 0; } }
+void main() { new C(); IO.println(new C().id + C.count + C.MAX); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+private static int next;
+static int take() { return ++next;
+} int id() { return next;
+} static void reset() { next = 0;
+E.next = 1;
+} }
+void main() { E.take(); E.reset(); IO.println(E.A.id()); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue328_constants_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A { void go() { count++;
+} }, B { void go() { count += 2;
+} };
+static int count;
+abstract void go();
+}
+void main() { for (E e : E.values()) e.go(); IO.println(E.count); }"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue328_mixed_args_group0",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void c0() { var l = List.of(1, 2.5);
+Number n = l.get(0);
+System.out.println(n.intValue());
+for (Number x : l) System.out.println(x);
+List<Number> k = List.of(1, 2.5);
+List<Object> o = List.of(1, "a");
+System.out.println(k + "" + o);
+}
+
+void c1() { Number n = 1;
+var l = new ArrayList<>(List.of(n));
+l.add(2.5);
+l.add(3L);
+System.out.println(l);
+}
+
+void c2() { var l = new ArrayList<>(Arrays.asList(1, 2.5)); l.add(3L); System.out.println(l); }
+
+void c3() { for (var x : List.of(1, 2.5, 3L)) System.out.println(x.intValue() + " " + x.getClass().getSimpleName());
+}
+
+void c4() { for (var x : List.of(1, "a", 'c')) { if (x instanceof String s) System.out.println("S" + s);
+else System.out.println(x);
+} }
+
+void c5() { for (var x : List.of("a", new StringBuilder("b"))) System.out.println(x.length()); }
+
+void main() { c0(); c1(); c2(); c3(); c4(); c5(); }"###,
+        expected_output: "1\n1\n2.5\n[1, 2.5][1, a]\n[1, 2.5, 3]\n[1, 2.5, 3]\n1 Integer\n2 Double\n3 Long\n1\nSa\nc\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_00047",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(List.of(1, n))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_00373",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(CharSequence x) { return "CS"; }
+ static String f(String x) { return "String"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(Arrays.asList(3L, 1))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_00463",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(List.of(3L, new Cat()))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_00564",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(CharSequence x) { return "CS"; }
+ static String f(String x) { return "String"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(Arrays.asList('c', 2.5))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_00716",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(CharSequence x) { return "CS"; }
+ static String f(String x) { return "String"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(Arrays.asList('c', List.of(1)))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_00848",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Number x) { return "Number"; }
+ static String f(Integer x) { return "Integer"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(Arrays.asList(true, new Rock()))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_00989",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(CharSequence x) { return "CS"; }
+ static String f(String x) { return "String"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(head("a", q)));
+}
+}"###,
+        expected_output: "CS\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_01135",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(Arrays.asList(n, 'c'))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_01169",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Number x) { return "Number"; }
+ static String f(Integer x) { return "Integer"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(List.of(n, q))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_01272",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Number x) { return "Number"; }
+ static String f(Integer x) { return "Integer"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(head(n, new int[]{1})));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_01327",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(sec(0, o, true)));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_01331",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Comparable x) { return "Comparable"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(pick(o, "a")));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_01423",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(ls(o, new P(1)))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_01718",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(sec(0, q, o)));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_01796",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(CharSequence x) { return "CS"; }
+ static String f(String x) { return "String"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(List.of(q, (byte) 1))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_02026",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Comparable x) { return "Comparable"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(pick(new Dog(), 1)));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_02437",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(CharSequence x) { return "CS"; }
+ static String f(String x) { return "String"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(Arrays.asList(new Bird(), "a"))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_02618",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Comparable x) { return "Comparable"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(List.of(an, "a"))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_02654",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(ls(an, q))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_03011",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Comparable x) { return "Comparable"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(List.of(Co.RED, i).get(0)));
+}
+}"###,
+        expected_output: "Comparable\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_03067",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Comparable x) { return "Comparable"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(List.of(Co.RED, new Rock()))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_03207",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(List.of(new P(1), q).get(0)));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_03488",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Number x) { return "Number"; }
+ static String f(Integer x) { return "Integer"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(head((byte) 1, new StringBuilder("b"))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_03792",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Number x) { return "Number"; }
+ static String f(Integer x) { return "Integer"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(pick(new java.math.BigDecimal("2"), an)));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_03887",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(Arrays.asList(List.of(1), 3L))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_03894",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(pick(List.of(1), 'c')));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_04221",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(CharSequence x) { return "CS"; }
+ static String f(String x) { return "String"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(List.of(new int[]{1}, List.of(1)))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_04263",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Animal x) { return "Animal"; }
+ static String f(Dog x) { return "Dog"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+System.out.println(f(first(Arrays.asList(new StringBuilder("b"), 'c'))));
+}
+}"###,
+        expected_output: "Object\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_05769",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(Comparable x) { return "Comparable"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+var l = new ArrayList<>(List.of((byte) 1, new StringBuilder("b")));
+for (var x : l) System.out.println(f(x));
+}
+}"###,
+        expected_output: "Comparable\nComparable\n",
+    },
+    PositiveCase {
+        name: "issue328_c7_05855",
+        source: r###"import java.util.*;
+class Main {
+interface Pet { }
+ static class Animal { String n() { return "a"; } }
+ static class Dog extends Animal implements Pet { }
+ static class Cat extends Animal implements Pet { }
+ static class Bird extends Animal { }
+ static class Rock { } enum Co { RED } record P(int x) implements Comparable<P> { public int compareTo(P o) { return 0;
+ } }
+ static <T> T head(T... a) { return a[0]; }
+ static <T> T pick(T a, T b) { return a; }
+ static <T> T sec(int i, T... a) { return a[1]; }
+ static <T> List<T> ls(T... a) { return new ArrayList<>(Arrays.asList(a)); }
+ static <T> T first(List<T> l) { return l.get(0); }
+ static <T extends Comparable<T>> T mx(T... a) { return a[0]; }
+ static String f(Object x) { return "Object"; }
+ static String f(CharSequence x) { return "CS"; }
+ static String f(String x) { return "String"; } 
+public static void main(String[] args) {
+Number n = 1;
+Object o = "z";
+Integer i = 7;
+Comparable<Integer> c = 3;
+CharSequence q = "u";
+String s = "s";
+double d = 1.5;
+Animal an = new Dog();
+var l = new ArrayList<>(List.of(1, true));
+for (var x : l) System.out.println(f(x));
+}
+}"###,
+        expected_output: "Object\nObject\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -84706,6 +87281,1629 @@ Pair<Integer, Comparable<String>> p = new Pair<>(1, x);
 System.out.println(f(m.get("k"))); }
 static void main(String[] a) { new Main().run(); }
 }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { E.c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { E.c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = E.c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = E.c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { c = 1;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { c = 1;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { E.c += 2;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { E.c += 2;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { this.c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { this.c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { Runnable r = () -> c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { Runnable r = () -> c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { Runnable r = () -> { c++;
+};
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { Runnable r = () -> { c++;
+};
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { E x = A;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { E x = A;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { E x = E.A;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { E x = E.A;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_034",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = K2;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_035",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = K2;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_036",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { l.add(1);
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_037",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { l.add(1);
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_038",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { E.l.add(1);
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_039",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { E.l.add(1);
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_040",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int n = l.size();
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_041",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int n = l.size();
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_042",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = this.c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_043",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = this.c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_044",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { E e = this;
+e.c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_045",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { E e = this;
+e.c++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_048",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { if (this == A) k = 1;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_049",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { if (this == A) k = 1;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_060",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { Integer q = K4;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_061",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { Integer q = K4;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_062",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = arr[0];
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_063",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = arr[0];
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_064",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { arr[0] = 1;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_065",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { arr[0] = 1;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_066",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { map.put("a", this);
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_067",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { map.put("a", this);
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_068",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { System.out.println(name() + c);
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_069",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { System.out.println(name() + c);
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_072",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { (c)++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_073",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { (c)++;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_074",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { --c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_075",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { --c;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_078",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E() { int q = K5;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_079",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Other { static int c;
+} enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} { int q = K5;
+} }
+void main() { IO.println(E.A + " " + E.c); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_080",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} int q = c;
+}
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_081",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} E q = A;
+}
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_083",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} int q = E.c + 1;
+}
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_084",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} Runnable r = () -> c++;
+}
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_085",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} Supplier<Integer> r = () -> c;
+}
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_087",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} List<Integer> q = l;
+}
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_089",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static int c;
+static final int K = 4;
+static final String S = "s";
+static final int K2 = m2();
+static final int K3 = K + 1;
+static final Integer K4 = 5;
+static final int K5;
+static { K5 = 3;
+} static int[] arr = {1};
+static List<Integer> l = new ArrayList<>();
+static Map<String, E> map = new HashMap<>();
+int k;
+static void m() { c++;
+} static int m2() { return 3;
+} int q = this.c;
+}
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_093",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A { { c++; } }, B; static int c; }
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_094",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A { int q = c; int f() { return c; } }, B; static int c; int f() { return 0; } }
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_096",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(E.c), B(1); static int c; E(int x) { } }
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_097",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(K), B(1); static final int K = 1; E(int x) { } }
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_099",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B; static int c; E(int x) { } E() { this(c); } }
+void main() { IO.println(E.A); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_115",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static int x = E.y; static int y = 2; }
+void main() { IO.println(E.x); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_118",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static { E.z++; } static int z; }
+void main() { IO.println(E.z); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_119",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static { IO.println(E.z); } static int z; }
+void main() { IO.println(E.z); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_120",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static Runnable r = () -> IO.println(E.z); static int z = 4; }
+void main() { E.r.run(); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_122",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(() -> E.z), B(() -> 1);
+final Supplier<Integer> s;
+E(Supplier<Integer> s) { this.s = s;
+} static int z = 4;
+}
+void main() { IO.println(E.A.s.get()); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_125",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B(2);
+final int v;
+static final Map<Integer, E> M = new HashMap<>();
+E(int v) { this.v = v;
+M.put(v, this);
+} }
+void main() { IO.println(E.M); }"###,
+    },
+    NegativeCase {
+        name: "issue328_enum_static_132",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B; static final int N = Math.max(1, 2); final int v = N; }
+void main() { IO.println(E.B.v); }"###,
+    },
+    NegativeCase {
+        name: "issue328_mixed_args_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { var l = List.of(1, 2.5); Integer n = l.get(0); }"###,
+    },
+    NegativeCase {
+        name: "issue328_mixed_args_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { var l = List.of(1, "a"); String n = l.get(0); }"###,
+    },
+    NegativeCase {
+        name: "issue328_mixed_args_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { Number n = 1; var l = new ArrayList<>(List.of(n)); l.add("a"); }"###,
+    },
+    NegativeCase {
+        name: "issue328_mixed_args_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { var l = new ArrayList<>(List.of(1)); l.add("a"); }"###,
+    },
+    NegativeCase {
+        name: "issue328_constants_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A, B;
+static final int N = P.K;
+int v;
+E() { v = N;
+} } class P { static { IO.println("P");
+} static final int K = Math.max(3, 4);
+}
+void main() { IO.println(E.A.v); }"###,
     },
 ];
 

@@ -259,8 +259,18 @@ impl Analyzer {
         }
     }
 
-    /// `private` な static フィールドを、ほかのクラスから使っていないか
+    /// クラス名などを付けた static フィールドの値を読めるか
     pub(super) fn check_static_access(&mut self, cid: u16, name: &str, span: Span) {
+        self.check_static_write(cid, name, span);
+        // `enum` では、`A(E.c)` のようにクラス名を付けても、後ろで宣言した static フィールドは読めない
+        let owner = self.classes[cid as usize].static_fields.get(name).filter(|_| self.classes[cid as usize].is_enum);
+        if owner.is_some_and(|f| !self.constant_slots.contains(&f.slot)) {
+            self.check_later_field(name, span);
+        }
+    }
+
+    /// `private` な static フィールドを、ほかのクラスから使っていないか
+    pub(super) fn check_static_write(&mut self, cid: u16, name: &str, span: Span) {
         let owner = self.static_owners(cid).into_iter().find(|&c| self.classes[c as usize].static_fields.contains_key(name));
         let Some(owner) = owner else { return };
         let info = &self.classes[owner as usize];
@@ -268,6 +278,25 @@ impl Analyzer {
             let message = format!("private フィールド '{}.{name}' にはクラス外からアクセスできません", info.name);
             self.error(message, span);
         }
+        let slot = self.classes[owner as usize].static_fields[name].slot;
+        self.check_enum_static(slot, name, span);
+    }
+
+    /// `enum` のコンストラクタ・初期化ブロック・フィールドの初期値から、その `enum` の、定数でない static フィールドを使っていないか。
+    /// 列挙定数は static フィールドより先に作るので、まだ初期化されていない（JLS 8.9.2）
+    pub(super) fn check_enum_static(&mut self, slot: u16, name: &str, span: Span) {
+        let Some(class) = self.ctor_of.filter(|_| self.ctor_of == self.current_class) else { return };
+        let is_own = |c: u16| {
+            let info = &self.classes[c as usize];
+            info.is_enum && info.static_fields.get(name).is_some_and(|f| f.slot == slot)
+        };
+        if self.constant_slots.contains(&slot) || !self.static_owners(class).into_iter().any(is_own) {
+            return;
+        }
+        self.error(
+            format!("enum のコンストラクタや初期化ブロックから、static フィールド '{name}' は使えません（列挙定数は、static フィールドの初期化より先に作られます）"),
+            span,
+        );
     }
 
     /// `case` に書けるのは定数だけ
