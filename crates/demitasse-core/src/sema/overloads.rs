@@ -1073,6 +1073,8 @@ impl Analyzer {
         for ((param, arg), source) in params.iter().zip(args).zip(sources) {
             let TypeAnn::Named(name) = &param.base else { continue };
             let bound = sig.type_params().iter().find(|(n, _)| n == name).and_then(|(_, bound)| bound.as_deref());
+            // `<T, U extends T>` の `T` は、ほかの引数から決まる。`T` に上限があれば、それと比べる
+            let bound = bound.and_then(|b| sig.outermost_bound(b));
             let Some(bound) = bound.filter(|&b| b != "Object" && param.dims == 0 && param.type_args.is_empty()) else { continue };
             if !matches!(source.kind, ExprKind::Ident(_) | ExprKind::FieldAccess { .. }) || !matches!(arg.ty, Type::Object | Type::Any) {
                 continue;

@@ -2140,10 +2140,13 @@ impl Parser {
                 };
                 if let Some(ty) = self.parse_type_ref() {
                     if self.peek_kind() == &TokenKind::LParen && ty.dims == 0 && ty.type_args.is_empty() {
-                        self.error(
-                            "メソッドの戻り値の型（void / int など）が必要です",
-                            member_start,
-                        );
+                        let is_generic_ctor = !m_tp.is_empty() && ty.base == TypeAnn::Named(class_name.clone());
+                        let message = if is_generic_ctor {
+                            "型パラメータを持つコンストラクタ（<T> で始まるもの）には対応していません"
+                        } else {
+                            "メソッドの戻り値の型（void / int など）が必要です"
+                        };
+                        self.error(message, member_start);
                         self.synchronize_top_level();
                     } else if let Some((member_name, member_name_span)) = self.expect_ident("メンバー名") {
                         if self.peek_kind() == &TokenKind::LParen {

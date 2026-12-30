@@ -142,6 +142,7 @@ impl Analyzer {
     /// 自作のジェネリックメソッドに渡した値が、型パラメータの上限に合うか
     pub(super) fn check_method_bounds(&mut self, g: &GenericSig, bindings: &Bindings, args: &[Type], span: Span) {
         for (name, bound) in g.type_params() {
+            let bound = bound.as_deref().and_then(|b| g.outermost_bound(b));
             let (Some(bound), Some(&found)) = (bound, bindings.get(name)) else { continue };
             // 可変長引数には、2つ以上の値を渡せる
             let rest = g.params().last().filter(|p| p.dims > 0);

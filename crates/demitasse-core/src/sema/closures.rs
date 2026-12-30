@@ -45,6 +45,19 @@ impl GenericSig {
         &self.type_params
     }
 
+    /// 上限 `bound` がほかの型パラメータなら、その上限をたどる。上限のない型パラメータに行き着けば `None`
+    pub(super) fn outermost_bound<'a>(&'a self, bound: &'a str) -> Option<&'a str> {
+        let params = || self.type_params.iter().chain(&self.class_type_params);
+        let mut bound = bound;
+        for _ in 0..=params().count() {
+            match params().find(|(n, _)| n == bound) {
+                Some((_, next)) => bound = next.as_deref()?,
+                None => return Some(bound),
+            }
+        }
+        None
+    }
+
     pub(super) fn ret(&self) -> &TypeRef {
         &self.ret
     }
