@@ -16,6 +16,7 @@ Demitasse/
 ├── web/                 # 公開サイト（プレイグラウンドと対応状況。HTML / CSS / ES Modules JS）
 ├── tools/
 │   ├── jdk-diff/        # JDK 25 と Wasm の比較ツール（Node.js）
+│   ├── version-diff/    # 前の版と新しい版の Wasm の結果を比べるツール（Node.js）
 │   ├── site-check/      # サイトのサンプルと対応状況を JDK 25 と比べるスクリプト（Node.js）
 │   └── textbook-check/  # 入門書のコードを JDK 25 と比べるスクリプト（Python）
 └── docs/                # ドキュメント
@@ -78,6 +79,14 @@ python3 -m http.server 8080 --directory web
 node tools/jdk-diff/compare.mjs path/to/cases/
 ```
 
+### 前の版との比較
+
+直したつもりのない所まで結果が変わっていないかを、リリースの前に確かめられます。詳しくは [tools/version-diff/README.md](../tools/version-diff/README.md) を参照してください。
+
+```bash
+node tools/version-diff/compare.mjs --out path/to/changed/ path/to/old-package/ web/pkg
+```
+
 ### サイトのサンプルと対応状況
 
 [公開サイト](https://nagatani.github.io/Demitasse/)は `web/` をそのまま配信しています。`main` にマージすると更新されます。
@@ -106,7 +115,7 @@ python3 tools/textbook-check/check.py path/to/techbook-java-primer
 1. [サポート言語仕様](language-support.md)などの文書と、サイトのサンプル・対応状況を、今の動作に合わせる
 2. `Cargo.toml` と `crates/demitasse-wasm/Cargo.toml` の `version` と、[Wasm 組み込みガイド](wasm-integration.md)のインストール例、[サポート言語仕様](language-support.md)と[対応範囲の決め方](support-policy.md)に書いてあるバージョンを上げ、`cargo check` で `Cargo.lock` を更新する
 3. 依存クレートを変えたときは、`THIRD-PARTY-LICENSES.txt` を更新する
-4. `RUSTFLAGS="-D warnings" DEMITASSE_REQUIRE_JDK=1 cargo test` と、入門書のコードでの確認を通す
+4. `RUSTFLAGS="-D warnings" DEMITASSE_REQUIRE_JDK=1 cargo test` と、入門書のコードでの確認を通す。前の版との比較で結果が変わったプログラムは、JDK 25 と比べる
 5. `main` にマージし、CI の通過を確認する
 6. `vX.Y.Z` のタグを付けて push する
 

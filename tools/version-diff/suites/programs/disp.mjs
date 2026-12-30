@@ -1,0 +1,7 @@
+import {rng,I} from '../fz.mjs';const out=[];
+const PT=['int','long','double','Integer','Object','String','Number','char','List<Integer>','int...'];const AR=['1','2L','3.0',"'c'",'"s"','(Object)"o"','Integer.valueOf(4)','List.of(1)','null','(Object)5'];
+for(let k=0;k<900;k++){const g=rng(k+300001);const M=['f','g'];let z=0;const meths=(cn,ifc)=>{let r='';const seen=new Set();for(let q=0,n=2+g.n(4);q<n;q++){const m=g.p(M),t=g.p(PT);if(seen.has(m+t))continue;seen.add(m+t);const key=`d${k}_${++z}`;const mod=ifc?g.p(['default ','default ','','static ','private ']):g.p(['public ','public ','public ','private ','public static ','public final ']);const call=g.c(.35)?`+${g.p(['','this.','super.'])}${g.p(M)}(${g.p(AR)})`:'';r+=mod===''?`  String ${m}(${t} a); /*${key}*/\n`:`  ${mod}String ${m}(${t} a){ if(++Dp.n>20) return "~"; return "${cn}.${m}(${t}) "${call}; } /*${key}*/\n`;}return r;};
+ const i1=g.c(.6),i2=g.c(.3);let c=`class Dp{ static int n=0; }\n`;if(i1)c+=`interface F{\n${meths('F',true)}}\n`;if(i2)c+=`interface H{\n${meths('H',true)}}\n`;c+=`class A${i1&&g.c(.5)?' implements F':''}{\n${meths('A')}}\nclass B extends A${i2?' implements H':''}{\n${meths('B')}}\nclass C extends B{\n${meths('C')}}\n`;
+ let b='A a=new C(); B b=new B(); C c=new C(); A a2=new A();\n';for(let q=0;q<10;q++){const key=`d${k}_u${q}`;b+=`Dp.n=0; System.out.println("${key}\u00a6"+${g.p(['a','b','c','c','a2','((A)c)','((B)a)',i2?'((H)b)':'b'])}.${g.p(M)}(${g.p(AR)})); /*${key}*/\n`;}
+ out.push(['d'+k,I+c+`void main(){\n${b}}\n`]);}
+export default out;
