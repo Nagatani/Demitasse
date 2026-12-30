@@ -96,9 +96,8 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `Short`・`Byte` と、`Integer` を入れた `Object`・`Number` を `==` で比べたとき | 値で比べます。`Short a = 1; Object b = 1; a == b` は、JDK では `false` ですが `true` になります |
 | `Function` の値への `instanceof UnaryOperator` | 同じ形の関数型インターフェースは区別しないので、`true` になります |
 | 可変長引数のメソッドのオーバーロードのうち、まれな形 | `f(Function<A, B> g, int... a)` と `f(BiFunction<A, B, C> g, int... a)` のように、ラムダ式を受け取る型だけが違うものは、JDK では動きますが、エラーになることがあります。`<T> void f(T a, T... b)` と `<T> void f(T... a)` があるときの `f("a", "b")` は、JDK ではあいまいでエラーになりますが、動きます |
-| ラムダ式の結果から型引数が決まるメソッドの戻り値を、オーバーロードのあるメソッドに直接渡したとき | `f(box.map(x -> number).get())`（`number` は `Number` 型の変数、`<R> Box<R> map(Function<T, R> g)`）では、`f(Number)` ではなく `f(Integer)` が選ばれるなど、違うメソッドが呼ばれるか、どれを呼ぶのか決められないというエラーになることがあります。いったん `Number n = …;` のように変数に入れてから渡してください |
+| ラムダ式の結果から型引数が決まるメソッドの戻り値を、オーバーロードのあるメソッドに直接渡したとき | ラムダ式の中に `return` が2つ以上あり、`f(box.map(x -> { if (x == null) return number; return 2; }).get())`（`number` は `Number` 型の変数、`<R> Box<R> map(Function<T, R> g)`）のように違う型の値を返すと、`f(Number)` ではなく `f(Integer)` が選ばれるなど、違うメソッドが呼ばれるか、どれを呼ぶのか決められないというエラーになることがあります。いったん `Number n = …;` のように変数に入れてから渡してください |
 | 共通の型が2つ以上ある、違うクラスの値を、同じ型引数に渡したとき | `Dog` と `Cat` が、どちらも `Animal` を継承して `Pet` を実装しているとき、`f(pick(new Dog(), new Cat()))`（`<T> T pick(T a, T b)`）では、`f(Animal)` ではなく `f(Dog)` が選ばれることがあります。いったん `Animal a = …;` のように変数に入れると、JDK と同じになります |
-| コンストラクタで値を入れる前に読んだ、`final String s = "" + 1.5;` のような、文字列と小数をつなげた定数 | JDK では `1.5` ですが、`null` になります。ほかの定数で初期化した `final` のフィールドは、JDK と同じように、値を入れる前に読んでも初期値になります |
 | クラスや `enum` の `static` の初期化の中で起きた例外 | `ExceptionInInitializerError` に包まず、起きた例外のまま投げます |
 | `HashMap` の `loadFactor` | 無視します。0.75 以外を指定すると、表示の順序が違うことがあります |
 | `StringBuffer` | `StringBuilder` と同じものとして扱います。`getClass()` では `StringBuilder` と表示し、`StringBuilder` の値への `instanceof StringBuffer` も `true` になります |

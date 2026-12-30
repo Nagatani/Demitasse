@@ -3,7 +3,7 @@
 use super::*;
 
 /// `Integer` と `Double` など、違う種類の数を同じ型引数に渡したときの型。Java のコードには書けない
-const NUMBER_COMPARABLE: &str = "Number & Comparable";
+pub(super) const NUMBER_COMPARABLE: &str = "Number & Comparable";
 
 /// `Type` では区別しない型の違い
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -195,6 +195,26 @@ fn as_type_arg(ty: TypeRef) -> TypeAnn {
 /// `Map<K, V>` の要素の型
 pub(super) fn entry_of(args: Vec<TypeAnn>) -> TypeAnn {
     TypeAnn::Parameterized(Box::new(TypeAnn::Named("Map.Entry".to_string())), args)
+}
+
+/// `Consumer<T>` などを受け取る引数に渡した、ラムダ式の引数の型。分からなければ空
+fn functional_args(param: &TypeRef) -> Vec<TypeAnn> {
+    let (base, args) = match &param.base {
+        TypeAnn::Parameterized(base, args) => (&**base, args),
+        base => (base, &param.type_args),
+    };
+    let count = match base {
+        TypeAnn::Consumer | TypeAnn::Predicate | TypeAnn::Function | TypeAnn::UnaryOperator => 1,
+        TypeAnn::BiFunction => 2,
+        TypeAnn::BinaryOperator | TypeAnn::Comparator => return args.iter().cycle().take(args.len() * 2).cloned().collect(),
+        TypeAnn::Named(name) => match name.as_str() {
+            "ToIntFunction" | "ToLongFunction" | "ToDoubleFunction" => 1,
+            "BiConsumer" | "BiPredicate" | "ToIntBiFunction" | "ToLongBiFunction" | "ToDoubleBiFunction" => 2,
+            _ => return Vec::new(),
+        },
+        _ => return Vec::new(),
+    };
+    args.iter().take(count).cloned().collect()
 }
 
 /// 型 `ty` の中に、`type_params` のどれかが出てくるか
@@ -431,6 +451,9 @@ impl Analyzer {
 
     /// 自作のメソッドが返す値の、書かれた型。`Pair<String, Number>` の `B getSecond()` なら `Number`
     fn returned_ref(&self, call: &TypedExpr, source: Option<&Expr>) -> Option<TypeRef> {
+        if let Some(either) = self.either_ref(call, source) {
+            return Some(either);
+        }
         let id = self.called_method(call)?;
         let TypedExprKind::CallVirtual { receiver, .. } = &call.kind else {
             return self.generic_ret(id, call, source);
@@ -515,6 +538,10 @@ impl Analyzer {
             }
             let mut found = Found::default();
             for ((p, arg), source) in params.iter().zip(args.iter().copied()).zip(sources).filter(|((p, _), _)| mentions_any(p, own)) {
+                if let Some(ty) = self.lambda_result_for(p, &param.0, source) {
+                    found.lower.push(ty);
+                    continue;
+                }
                 match self.value_ref(arg, source) {
                     // `null` は、型引数を決めるときに見ない
                     None if arg.ty == Type::Null || matches!(source.kind, ExprKind::NullLit) => {}
@@ -827,7 +854,8 @@ impl Analyzer {
             return ty.map_or(call.clone(), |ty| TypedExpr { ty, ..call });
         }
         let is_narrow = !matches!(call.ty, Type::Any | Type::Object | Type::Void | Type::Error);
-        if !is_narrow || !self.generic_calls.contains_key(&source.span) {
+        let is_either = matches!(&call.kind, TypedExprKind::CallNative { name, .. } if name == "Objects::requireNonNullElse");
+        if !is_narrow || !(is_either || self.generic_calls.contains_key(&source.span)) {
             return call;
         }
         let shade = self.returned_ref(&call, Some(source)).map_or(Shade::Unknown, |t| self.value_shade(&t));
@@ -913,13 +941,22 @@ impl Analyzer {
         // `List<List<Number>>` の要素から取り出した値も、区別できるようにしておく
         let is_useful = |e: &TypeRef| (ty == Type::Any && e.dims == 0 && e.base == TypeAnn::Object) || self.shade_of(&TypeRef::scalar(e.base.clone())).is_named() || self.is_type_param(e) || self.holds_numbers(e);
         let Some(element) = Some(flatten(element)).filter(is_useful) else { return };
-        if matches!(ty, Type::Any | Type::MapEntry(..) | Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Object | Type::String | Type::Array(..)) {
+        if matches!(ty, Type::Any | Type::MapEntry(..) | Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Object | Type::String | Type::Array(..) | Type::Class(_)) {
             self.note_written(name, element);
         }
     }
 
     /// `numbers.forEach(n -> …)` の `n` のように、要素を受け取るラムダ式の引数の型を、書かれた型引数から決めておく
     pub(super) fn note_lambda_items(&mut self, target: &TypedExpr, source: &Expr, name: &str, args: &[Expr]) {
+        if let Type::Class(cid) = target.ty {
+            return self.note_own_lambda_items(cid, target, source, name, args);
+        }
+        if name == "collect" && matches!(target.ty, Type::Stream(_)) {
+            if let ([element], [collector]) = (self.collection_type_args(target, source).as_slice(), args) {
+                self.note_collector_items(collector, element);
+            }
+            return;
+        }
         let is_map = matches!(target.ty, Type::Map(..));
         let is_items = matches!(target.ty, Type::List(_) | Type::Set(_) | Type::Collection(_) | Type::Stream(_) | Type::Optional(_));
         let takes_items = matches!(
@@ -941,6 +978,130 @@ impl Analyzer {
             };
             self.lambda_items.insert(lambda.span, types);
         }
+    }
+
+    /// `Collectors.groupingBy(q -> …)` のように、ストリームの要素 `element` を受け取るラムダ式
+    fn note_collector_items(&mut self, collector: &Expr, element: &TypeAnn) {
+        let ExprKind::MethodCall { target: Some(target), name, args } = &collector.kind else { return };
+        if !matches!(&target.kind, ExprKind::Ident(n) if n == "Collectors") {
+            return;
+        }
+        // 要素を受け取る引数の数と、同じ要素を集める `Collector` の引数の範囲
+        let (count, inner) = match name.as_str() {
+            "groupingBy" | "partitioningBy" | "filtering" => (1, 1..args.len()),
+            "toMap" => (2, 0..0),
+            "mapping" | "flatMapping" | "summingInt" | "summingLong" | "summingDouble" | "averagingInt" | "averagingLong"
+            | "averagingDouble" | "summarizingInt" | "summarizingLong" | "summarizingDouble" => (1, 0..0),
+            "collectingAndThen" => (0, 0..1),
+            "teeing" => (0, 0..2),
+            _ => return,
+        };
+        for lambda in args.iter().take(count).filter(|a| is_lambda(a)) {
+            self.lambda_items.insert(lambda.span, vec![TypeRef::scalar(element.clone())]);
+        }
+        for collector in args.get(inner).unwrap_or_default() {
+            self.note_collector_items(collector, element);
+        }
+    }
+
+    /// `void each(Consumer<T> c)` のような自作のメソッドに渡した、ラムダ式の引数の型
+    fn note_own_lambda_items(&mut self, class: u16, target: &TypedExpr, source: &Expr, name: &str, args: &[Expr]) {
+        let class = self.origin(class);
+        if !args.iter().any(is_lambda) {
+            return;
+        }
+        let ids: Vec<u16> = self.classes[class as usize].methods.get(name).into_iter().flatten().filter(|m| m.params.len() == args.len()).map(|m| m.func_id).collect();
+        let [id] = ids[..] else { return };
+        let found = self.ancestors(class).into_iter().find_map(|c| {
+            let decl = self.generic_decls.get(&c)?;
+            decl.written_return(id).map(|(own, params, _)| (c, decl, own, params))
+        });
+        let Some((owner, decl, own, params)) = found.filter(|f| !f.1.type_params().is_empty()) else { return };
+        let given = match source.kind {
+            ExprKind::This | ExprKind::Super => return,
+            _ => self.collection_type_args(target, source),
+        };
+        let bound: Option<Vec<TypeAnn>> = decl.type_params().iter().map(|(n, _)| self.type_arg_in(class, &given, owner, n)).collect();
+        let Some(bound) = bound else { return };
+        let mut items = Vec::new();
+        for (lambda, param) in args.iter().zip(params).filter(|(a, _)| is_lambda(a)) {
+            let types = functional_args(param);
+            if types.is_empty() || types.iter().any(|t| mentions_any(&TypeRef::scalar(t.clone()), own)) {
+                continue;
+            }
+            // `Predicate<? super T>` に渡したラムダ式の引数は、`T`
+            let types = types.iter().map(|t| if let TypeAnn::SuperOf(inner) = t { &**inner } else { t });
+            let types = types.map(|t| flatten(TypeRef::scalar(declared::substitute(t, decl.type_params(), &bound)))).collect();
+            items.push((lambda.span, types));
+        }
+        self.lambda_items.extend(items);
+    }
+
+    /// 式を1つだけ書いたラムダ式の、結果の型を覚えておく
+    pub(super) fn note_lambda_result(&mut self, lambda: Span, value: &TypedExpr, source: &Expr) {
+        let ty = self.value_ref(value, source).filter(|t| !self.is_type_param(t));
+        let args = self.collection_type_args(value, source);
+        self.lambda_results.insert(lambda, (ty, args));
+    }
+
+    /// `Function<T, R>` の引数 `param` に渡したラムダ式の結果が、型引数 `name` に当てはまるなら、その型
+    fn lambda_result_for(&self, param: &TypeRef, name: &str, lambda: &Expr) -> Option<TypeAnn> {
+        let (TypeAnn::Function | TypeAnn::BiFunction | TypeAnn::Supplier, Some(TypeAnn::Named(ret))) = (&param.base, param.type_args.last()) else { return None };
+        let (ty, _) = self.lambda_results.get(&lambda.span).filter(|_| ret == name && is_lambda(lambda))?;
+        ty.clone().map(|ty| as_type_arg(flatten(ty)))
+    }
+
+    /// `stream.map(q -> …)` の要素の型。`flatMap` なら、結果のストリームの要素の型
+    pub(super) fn mapped_args(&self, name: &str, lambda: &Expr) -> Vec<TypeAnn> {
+        match (self.lambda_results.get(&lambda.span), name) {
+            (Some((Some(ty), _)), "map" | "mapToObj") => vec![as_type_arg(flatten(ty.clone()))],
+            (Some((_, args)), "flatMap") if args.len() == 1 => args.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `T` の引数に渡した変数の、書かれた型 `Object` や `Number` が、上限に合うか。`Type` では分からないものだけを調べる
+    pub(super) fn check_written_bounds(&mut self, call: &TypedExpr, source: &Expr) {
+        let ExprKind::MethodCall { args: sources, .. } = &source.kind else { return };
+        let (TypedExprKind::CallUser { args, .. } | TypedExprKind::CallVirtual { args, .. }) = &call.kind else { return };
+        let Some(sig) = self.generic_calls.get(&source.span).filter(|_| !self.typed_calls.contains_key(&source.span)) else { return };
+        let (args, params) = unpack_varargs(args, sig.params(), sources);
+        if args.len() != sources.len() || params.len() != sources.len() {
+            return;
+        }
+        let mut found = None;
+        for ((param, arg), source) in params.iter().zip(args).zip(sources) {
+            let TypeAnn::Named(name) = &param.base else { continue };
+            let bound = sig.type_params().iter().find(|(n, _)| n == name).and_then(|(_, bound)| bound.as_deref());
+            let Some(bound) = bound.filter(|&b| b != "Object" && param.dims == 0 && param.type_args.is_empty()) else { continue };
+            if !matches!(source.kind, ExprKind::Ident(_) | ExprKind::FieldAccess { .. }) || !matches!(arg.ty, Type::Object | Type::Any) {
+                continue;
+            }
+            let shown = match self.arg_shade(arg, Some(source)) {
+                Shade::Object => "Object",
+                Shade::Number if bound != "Number" => "Number",
+                Shade::Comparable if bound == "Number" || bound == "CharSequence" => "Comparable",
+                _ => continue,
+            };
+            found = Some((format!("{shown} 型は、型パラメータ {name} の上限（extends {bound}）に合いません"), source.span));
+            break;
+        }
+        if let Some((message, span)) = found {
+            self.error(message, span);
+        }
+    }
+
+    /// `Objects.requireNonNullElse(1, 'c')` の、2つの値に共通の型
+    fn either_ref(&self, call: &TypedExpr, source: Option<&Expr>) -> Option<TypeRef> {
+        let TypedExprKind::CallNative { name, args } = &call.kind else { return None };
+        let ExprKind::MethodCall { args: sources, .. } = &source?.kind else { return None };
+        let ([a, b], [x, y]) = (args.as_slice(), sources.as_slice()) else { return None };
+        if name != "Objects::requireNonNullElse" {
+            return None;
+        }
+        let places = [(a, x), (b, y)].into_iter().filter(|(value, _)| value.ty != Type::Null);
+        let types: Option<Vec<TypeAnn>> = places.map(|(value, source)| self.value_ref(value, source).map(|ty| as_type_arg(flatten(ty)))).collect();
+        self.join(&types?).map(|ty| flatten(TypeRef::scalar(ty)))
     }
 
     fn note_written(&mut self, name: &str, ty: TypeRef) {

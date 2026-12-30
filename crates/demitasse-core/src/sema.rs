@@ -750,6 +750,9 @@ pub struct Analyzer {
     constant_fields: HashMap<(u16, String), (constants::Value, u8)>,
     /// `numbers.forEach(n -> …)` のように、要素を受け取るラムダ式の、引数の型
     lambda_items: HashMap<Span, Vec<TypeRef>>,
+    /// 式を1つだけ書いたラムダ式の、結果の書かれた型と、その型引数
+    lambda_results: HashMap<Span, (Option<TypeRef>, Vec<TypeAnn>)>,
+    conditions: assign::Conditions,
     /// 宣言した整数型の幅（`int_width`）。関数は（戻り値, 引数）
     func_widths: HashMap<u16, (u8, Vec<u8>)>,
     field_widths: HashMap<(u16, String), u8>,
@@ -925,6 +928,8 @@ impl Analyzer {
             constant_slots: HashSet::new(),
             constant_fields: HashMap::new(),
             lambda_items: HashMap::new(),
+            lambda_results: HashMap::new(),
+            conditions: HashMap::new(),
             func_widths: HashMap::new(),
             field_widths: HashMap::new(),
             global_widths: HashMap::new(),
@@ -1318,6 +1323,8 @@ impl Analyzer {
         let mut global_owner_class: Vec<Option<u16>> = Vec::new();
         let mut constant_inits = Vec::new();
         let constants = constants::Finder::find(program, &self.class_name_to_id);
+        let (assign_errors, conditions) = assign::check(program, &self.class_name_to_id);
+        self.conditions = conditions;
         let mut class_static_inits: Vec<Vec<StaticInit>> = vec![Vec::new(); program.classes.len()];
         for (n, g) in program.globals.iter().enumerate() {
             if program.globals[..n].iter().any(|o| o.name == g.name) {
@@ -2042,7 +2049,7 @@ impl Analyzer {
             .collect();
 
         if self.diagnostics.is_empty() {
-            self.diagnostics = assign::check(program);
+            self.diagnostics = assign_errors;
         }
         if self.diagnostics.is_empty() {
             Ok(TypedProgram {
@@ -2155,6 +2162,8 @@ impl Analyzer {
         let field_count = declared_count.unwrap_or(self.classes[cid as usize].fields.len());
         let own_field_offset = field_count - instance_count;
         let mut field_init_stmts = Vec::new();
+        // 定数は、親クラスのコンストラクタから読んでも初期値になるように、先に入れる（JLS 4.12.4）
+        let mut constant_stmts = Vec::new();
         // `super(16, 0.75f, true)` で作った Map を、フィールドの初期化で上書きしない
         let sets_backing = ctor_opt.and_then(|c| c.body.first()).is_some_and(|s| {
             matches!(&s.kind, StmtKind::ExprStmt(Expr { kind: ExprKind::SuperCtorCall { args }, .. }) if !args.is_empty())
@@ -2189,7 +2198,9 @@ impl Analyzer {
                 self.check_conversion(&te, init_expr, &f.ty, fty, &format!("フィールド '{}'", f.name));
                 let coerced =
                     self.coerce_declared(te, fty, !f.ty.base.is_primitive(), init_expr.span, &format!("フィールド '{}'", f.name));
-                field_init_stmts.push(TypedStmt {
+                let is_constant = self.constant_fields.contains_key(&(self.origin(cid), f.name.clone()));
+                let stmts = if is_constant { &mut constant_stmts } else { &mut field_init_stmts };
+                stmts.push(TypedStmt {
                     kind: TypedStmtKind::ExprStmt(TypedExpr {
                         kind: TypedExprKind::SetField {
                             target: Box::new(TypedExpr {
@@ -2304,12 +2315,14 @@ impl Analyzer {
             if starts_with_this_ctor {
                 self.finish_blank_fields();
             } else {
+                body.splice(0..0, constant_stmts);
                 body.extend(field_init_stmts);
             }
             for s in stmts_iter {
                 body.push(self.analyze_stmt(s));
             }
         } else {
+            body.extend(constant_stmts);
             body.extend(implicit_super);
             body.extend(field_init_stmts);
         }
@@ -2804,7 +2817,8 @@ impl Analyzer {
                         v.is_read_only = is_read_only;
                     }
                 }
-                let is_constant_type = ty.dims == 0 && (ty.base.is_primitive() || resolved_ty == Type::String);
+                let is_inferred = ty.base == TypeAnn::Var && matches!(resolved_ty, Type::Int | Type::Long | Type::Char | Type::Boolean);
+                let is_constant_type = ty.dims == 0 && (ty.base.is_primitive() || resolved_ty == Type::String || is_inferred);
                 if *is_final && is_constant_type {
                     let text = typed_init.as_ref().and_then(|e| self.constant_text(e));
                     if let (Some(text), Some(var)) = (text, self.scopes.last_mut().and_then(|s| s.get_mut(name))) {
@@ -2873,7 +2887,7 @@ impl Analyzer {
                 let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "if 文の条件");
-                let assigns = CondAssigns::of(cond);
+                let assigns = CondAssigns::of(cond, &self.conditions);
                 let after_cond = self.snapshot_initialized();
                 self.enter_outcome(&assigns, true, &pre_init, &after_cond);
                 // `if (!(o instanceof P p)) return;` の p は、then 節では使えず、else 節と後続の文で使える
@@ -2913,7 +2927,7 @@ impl Analyzer {
                 let pre_init = self.snapshot_initialized();
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "while 文の条件");
-                let assigns = CondAssigns::of(cond);
+                let assigns = CondAssigns::of(cond, &self.conditions);
                 let after_cond = self.snapshot_initialized();
                 self.enter_outcome(&assigns, true, &pre_init, &after_cond);
                 let is_const_true = matches!(tc.kind, TypedExprKind::BoolLit(true));
@@ -2946,7 +2960,7 @@ impl Analyzer {
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "do-while 文の条件");
                 let after_cond = self.snapshot_initialized();
-                self.enter_outcome(&CondAssigns::of(cond), false, &before_cond, &after_cond);
+                self.enter_outcome(&CondAssigns::of(cond, &self.conditions), false, &before_cond, &after_cond);
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
                 self.pop_scope();
                 if breaks.is_empty() {
@@ -2973,7 +2987,7 @@ impl Analyzer {
                 let ti: Vec<TypedStmt> = init.iter().map(|s| self.analyze_stmt(s)).collect();
                 let pre_init = self.snapshot_initialized();
                 let tc = cond.as_ref().map(|c| self.analyze_condition(c, "for 文の条件"));
-                let assigns = cond.as_ref().map(CondAssigns::of);
+                let assigns = cond.as_ref().map(|c| CondAssigns::of(c, &self.conditions));
                 let after_cond = self.snapshot_initialized();
                 if let Some(assigns) = &assigns {
                     self.enter_outcome(assigns, true, &pre_init, &after_cond);
@@ -3590,8 +3604,19 @@ impl Analyzer {
                 ),
                 expr.span,
             );
+            return self.unbox(te);
         }
-        self.unbox(te)
+        let mut te = self.unbox(te);
+        match (self.conditions.get(&expr.span), &te.kind) {
+            (Some(&value), _) if te.ty == Type::Boolean => te.kind = TypedExprKind::BoolLit(value),
+            // `Boolean.TRUE` は、定数式ではない
+            (None, &TypedExprKind::BoolLit(value)) if !matches!(expr.kind, ExprKind::BoolLit(_)) => {
+                let operand = Box::new(TypedExpr { kind: TypedExprKind::BoolLit(!value), ty: Type::Boolean, line: te.line });
+                te.kind = TypedExprKind::Unary { op: UnaryOp::Not, operand };
+            }
+            _ => {}
+        }
+        te
     }
 
     fn analyze_expr(&mut self, expr: &Expr) -> TypedExpr {
@@ -3623,6 +3648,7 @@ impl Analyzer {
                 }
                 self.check_ambiguous(args, expr.span);
                 self.check_lambda_args(name, &call);
+                self.check_written_bounds(&call, expr);
                 self.widen_result(call, expr)
             }
             ExprKind::Binary { op, left, right } => self.analyze_binary(*op, left, right, expr.span),
@@ -4618,8 +4644,8 @@ impl Analyzer {
                 else_expr,
             } => {
                 self.push_scope();
-                let assigns = CondAssigns::of(cond);
-                let has_assign = [cond, then_expr, else_expr].iter().any(|e| !CondAssigns::of(e).is_empty());
+                let assigns = CondAssigns::of(cond, &self.conditions);
+                let has_assign = [cond, then_expr, else_expr].iter().any(|e| !CondAssigns::of(e, &self.conditions).is_empty());
                 let pre_init = if has_assign { self.snapshot_initialized() } else { Vec::new() };
                 let tc = self.analyze_condition(cond, "三項演算子 '? :' の条件");
                 let after_cond = if has_assign { self.snapshot_initialized() } else { Vec::new() };
@@ -6596,7 +6622,7 @@ impl Analyzer {
         }
         let is_logical = |op: BinaryOp| matches!(op, BinaryOp::And | BinaryOp::Or);
         let operands = || pending.iter().map(|p| p.2).chain([first]);
-        let has_assign = pending.iter().any(|p| is_logical(p.0)) && operands().any(|e| !CondAssigns::of(e).is_empty());
+        let has_assign = pending.iter().any(|p| is_logical(p.0)) && operands().any(|e| !CondAssigns::of(e, &self.conditions).is_empty());
         let before = if has_assign { self.snapshot_initialized() } else { Vec::new() };
         let mut acc = self.analyze_expr(first);
         while let Some((op, left, right, span)) = pending.pop() {
@@ -6605,12 +6631,12 @@ impl Analyzer {
             let branches = has_assign && is_logical(op);
             let after_left = if branches { self.snapshot_initialized() } else { Vec::new() };
             if branches {
-                self.enter_outcome(&CondAssigns::of(left), op == BinaryOp::And, &before, &after_left);
+                self.enter_outcome(&CondAssigns::of(left, &self.conditions), op == BinaryOp::And, &before, &after_left);
             }
             let tr = self.analyze_expr(right);
             if branches {
                 // 右側は計算されないことがあるので、左側のあとの状態に戻してから決める
-                self.enter_outcome(&CondAssigns::of_logical(op, left, right).always(), true, &before, &after_left);
+                self.enter_outcome(&CondAssigns::of_logical(op, left, right, &self.conditions).always(), true, &before, &after_left);
             }
             self.forget_patterns(op, right);
             if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
@@ -14494,6 +14520,7 @@ impl Analyzer {
                         line,
                     });
                 } else {
+                    self.note_lambda_result(span, &te, expr);
                     if inferred_ret == Type::Object && te.ty != Type::Void {
                         inferred_ret = te.ty;
                     }
@@ -14510,6 +14537,11 @@ impl Analyzer {
             }
             LambdaBody::Block(stmts) => {
                 typed_body.extend(self.analyze_stmts(stmts));
+                if let ([Stmt { kind: StmtKind::Return(Some(source)), .. }], [TypedStmt { kind: TypedStmtKind::Return(Some(value)), .. }]) =
+                    (stmts.as_slice(), typed_body.as_slice())
+                {
+                    self.note_lambda_result(span, value, source);
+                }
                 if must_return && stmts_complete(&typed_body) {
                     self.error("ラムダ式は値を返す必要がありますが、return 文に到達しない経路があります", span);
                 }
@@ -15258,7 +15290,8 @@ impl Analyzer {
                 ty
             }
             ("Objects", "requireNonNull" | "requireNonNullElse") => {
-                typed_args.first().map(|a| a.ty).unwrap_or(Type::Object)
+                let given = typed_args.iter().find(|a| a.ty != Type::Null).or(typed_args.first());
+                given.map(|a| a.ty).unwrap_or(Type::Object)
             }
             ("Objects", "toString") => Type::String,
             ("Objects", "hash" | "hashCode" | "compare") => Type::Int,

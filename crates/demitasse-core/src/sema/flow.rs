@@ -1,5 +1,6 @@
 //! 制御の流れ・switch の網羅性・定数式・名前の解決
 
+use super::assign::Conditions;
 use super::*;
 use std::collections::HashSet;
 
@@ -135,9 +136,10 @@ pub(super) struct CondAssigns {
 }
 
 impl CondAssigns {
-    pub(super) fn of(cond: &Expr) -> Self {
+    /// `known` は、値が定数の条件
+    pub(super) fn of(cond: &Expr, known: &Conditions) -> Self {
         let mut seen = HashSet::new();
-        let (when_true, when_false) = outcomes(cond, Some(HashSet::new()), &mut seen);
+        let (when_true, when_false) = outcomes(cond, Some(HashSet::new()), &mut seen, known);
         Self { seen, when_true, when_false }
     }
 
@@ -147,14 +149,14 @@ impl CondAssigns {
     }
 
     /// `left && right` か `left || right` で代入している変数
-    pub(super) fn of_logical(op: BinaryOp, left: &Expr, right: &Expr) -> Self {
+    pub(super) fn of_logical(op: BinaryOp, left: &Expr, right: &Expr, known: &Conditions) -> Self {
         let mut seen = HashSet::new();
-        let (yes, no) = outcomes(left, Some(HashSet::new()), &mut seen);
+        let (yes, no) = outcomes(left, Some(HashSet::new()), &mut seen, known);
         let (when_true, when_false) = if op == BinaryOp::And {
-            let (both, right_no) = outcomes(right, yes, &mut seen);
+            let (both, right_no) = outcomes(right, yes, &mut seen, known);
             (both, join(no, right_no))
         } else {
-            let (right_yes, neither) = outcomes(right, no, &mut seen);
+            let (right_yes, neither) = outcomes(right, no, &mut seen, known);
             (join(yes, right_yes), neither)
         };
         Self { seen, when_true, when_false }
@@ -172,46 +174,47 @@ impl CondAssigns {
 }
 
 /// `before` から `e` を計算して、true になったときと、false になったとき
-fn outcomes(e: &Expr, before: Names, seen: &mut HashSet<String>) -> (Names, Names) {
+fn outcomes(e: &Expr, before: Names, seen: &mut HashSet<String>, known: &Conditions) -> (Names, Names) {
     match &e.kind {
         ExprKind::BoolLit(true) => (before, None),
         ExprKind::BoolLit(false) => (None, before),
+        _ if known.contains_key(&e.span) => if known[&e.span] { (before, None) } else { (None, before) },
         ExprKind::Unary { op: UnaryOp::Not, operand } => {
-            let (yes, no) = outcomes(operand, before, seen);
+            let (yes, no) = outcomes(operand, before, seen, known);
             (no, yes)
         }
         ExprKind::Binary { op: BinaryOp::And, left, right } => {
-            let (yes, no) = outcomes(left, before, seen);
-            let (both, right_no) = outcomes(right, yes, seen);
+            let (yes, no) = outcomes(left, before, seen, known);
+            let (both, right_no) = outcomes(right, yes, seen, known);
             (both, join(no, right_no))
         }
         ExprKind::Binary { op: BinaryOp::Or, left, right } => {
-            let (yes, no) = outcomes(left, before, seen);
-            let (right_yes, neither) = outcomes(right, no, seen);
+            let (yes, no) = outcomes(left, before, seen, known);
+            let (right_yes, neither) = outcomes(right, no, seen, known);
             (join(yes, right_yes), neither)
         }
         ExprKind::Ternary { cond, then_expr, else_expr } => {
-            let (yes, no) = outcomes(cond, before, seen);
-            let (a_yes, a_no) = outcomes(then_expr, yes, seen);
-            let (b_yes, b_no) = outcomes(else_expr, no, seen);
+            let (yes, no) = outcomes(cond, before, seen, known);
+            let (a_yes, a_no) = outcomes(then_expr, yes, seen, known);
+            let (b_yes, b_no) = outcomes(else_expr, no, seen, known);
             (join(a_yes, b_yes), join(a_no, b_no))
         }
         _ => {
-            let after = assigned(e, before, seen);
+            let after = assigned(e, before, seen, known);
             (after.clone(), after)
         }
     }
 }
 
 /// `before` から `e` を計算したあと
-fn assigned(e: &Expr, before: Names, seen: &mut HashSet<String>) -> Names {
-    let mut all = |exprs: &[&Expr]| exprs.iter().fold(before.clone(), |s, e| assigned(e, s, seen));
+fn assigned(e: &Expr, before: Names, seen: &mut HashSet<String>, known: &Conditions) -> Names {
+    let mut all = |exprs: &[&Expr]| exprs.iter().fold(before.clone(), |s, e| assigned(e, s, seen, known));
     match &e.kind {
         ExprKind::BoolLit(_) => before,
         ExprKind::Unary { op: UnaryOp::Not, .. }
         | ExprKind::Binary { op: BinaryOp::And | BinaryOp::Or, .. }
         | ExprKind::Ternary { .. } => {
-            let (yes, no) = outcomes(e, before, seen);
+            let (yes, no) = outcomes(e, before, seen, known);
             join(yes, no)
         }
         ExprKind::Assign { name, value, .. } => {
