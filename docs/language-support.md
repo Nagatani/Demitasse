@@ -71,6 +71,7 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 - **抽象コレクションの継承**: `AbstractList` など
 - **使う機会の少ないメソッド**: `Stream.iterator`・`Stream.builder`, `String.splitWithDelimiters`, 3つの引数の `String.indexOf`, `BitSet.size`, `Collections.newSetFromMap`, `Character.isEmoji`, `System.setProperty` など
 - **`main` からの `main(args)` の呼び出し**: クラス名を付けて、`Main.main(args)` と書けば使えます
+- **型パラメータを持つコンストラクタ**: `<U> Box(U value) { … }`（クラスの型パラメータを使う `Box(T value)` は使えます）
 - **`Writer`・`OutputStream` などを継承したクラスの自作**
 - **日本語の古い文字コード**: `Shift_JIS`, `MS932`, `EUC-JP`, `ISO-2022-JP` など。指定すると `UnsupportedEncodingException` などの例外になります（使えるのは `UTF-8`, `US-ASCII`, `ISO-8859-1`, `UTF-16`, `UTF-16BE`, `UTF-16LE`）
 - **`CharSequence` 型の変数への `StringBuilder` の代入**: `CharSequence cs = new StringBuilder()`
@@ -133,11 +134,13 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 
 ### `javac` では通るが、Demitasse ではエラーになるもの
 
-- `if (1 > 2)` や、`final boolean DEBUG = false;` の `if (DEBUG)` の中で、まだ代入していない変数を使うこと（`if (false)` の中では使えます）
+- 定数の条件の `if` を2つ並べて、同じ `final` 変数に代入すること（`final int q; if (true) q = 1; if (false) q = 2;`）
 
 ### `javac` ではエラーになるが、Demitasse では通るもの
 
 - 同じ型パラメータに、合わない型の値を渡すこと（`<T> void f(T a, List<T> b)` に、`String` と `List<Integer>` の変数を渡すなど）
+- `<T, U extends T> void f(List<T> a, U b)` に、`List<Dog>` と、その親クラスの `Animal` の変数を渡すなど、ほかの引数から決まる型を上限にした型パラメータの不一致
+- 結果がいつも `false` になる条件の `if` の中と、そのあとの両方で、同じ `final` 変数に代入すること（`final int q; if (false) q = 1; q = 2;`）
 - `java`・`javax` で始まらない、存在しないパッケージの `import`（`import jave.util.List;`）。一緒に渡すほかのファイルのパッケージと、区別できないためです
 - `StringBuilder` 型の変数への `StringBuffer` の代入
 - `List<Number> a = new ArrayList<>(List.of("s"))` や `numbers.addAll(texts)` のように、要素の型が合わないコレクションから、中身をまとめて入れること（`add`・`put` などで1つずつ入れるときや、`Number[] a = {1, "s"}` は、JDK と同じくエラーになります）

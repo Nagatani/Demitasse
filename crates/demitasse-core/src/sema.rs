@@ -2318,9 +2318,7 @@ impl Analyzer {
                 body.splice(0..0, constant_stmts);
                 body.extend(field_init_stmts);
             }
-            for s in stmts_iter {
-                body.push(self.analyze_stmt(s));
-            }
+            body.extend(self.analyze_stmts(stmts_iter));
         } else {
             body.extend(constant_stmts);
             body.extend(implicit_super);
@@ -2930,7 +2928,6 @@ impl Analyzer {
                 let assigns = CondAssigns::of(cond, &self.conditions);
                 let after_cond = self.snapshot_initialized();
                 self.enter_outcome(&assigns, true, &pre_init, &after_cond);
-                let is_const_true = matches!(tc.kind, TypedExprKind::BoolLit(true));
                 if matches!(tc.kind, TypedExprKind::BoolLit(false)) {
                     self.error("while の条件が常に false なので、中の文は実行されません（unreachable statement）", cond.span);
                 }
@@ -2946,7 +2943,7 @@ impl Analyzer {
                 if breaks.is_empty() {
                     self.show_vars(when_false);
                 }
-                self.leave_loop(&pre_init, breaks, is_const_true);
+                self.leave_loop(&pre_init, breaks, assigns.is_always_true());
                 TypedStmtKind::While { cond: tc, body: tb }
             }
             StmtKind::DoWhile { body, cond } => {
@@ -2960,7 +2957,8 @@ impl Analyzer {
                 self.push_scope();
                 let tc = self.analyze_condition(cond, "do-while 文の条件");
                 let after_cond = self.snapshot_initialized();
-                self.enter_outcome(&CondAssigns::of(cond, &self.conditions), false, &before_cond, &after_cond);
+                let assigns = CondAssigns::of(cond, &self.conditions);
+                self.enter_outcome(&assigns, false, &before_cond, &after_cond);
                 let when_false = self.hide_vars(&pattern_vars(cond, false));
                 self.pop_scope();
                 if breaks.is_empty() {
@@ -2969,7 +2967,7 @@ impl Analyzer {
                     // 条件が false になって終わるときと、break で抜けるとき
                     let mut ends = breaks;
                     let reaches_cond = stmt_completes(&tb) || flow::has_continue(&tb);
-                    if reaches_cond && !matches!(tc.kind, TypedExprKind::BoolLit(true)) {
+                    if reaches_cond && !assigns.is_always_true() {
                         ends.push(self.snapshot_initialized());
                     }
                     self.restore_initialized(&pre_init);
@@ -2992,9 +2990,6 @@ impl Analyzer {
                 if let Some(assigns) = &assigns {
                     self.enter_outcome(assigns, true, &pre_init, &after_cond);
                 }
-                let is_const_true = tc
-                    .as_ref()
-                    .map_or(true, |c| matches!(c.kind, TypedExprKind::BoolLit(true)));
                 if let (Some(c), Some(TypedExpr { kind: TypedExprKind::BoolLit(false), .. })) = (cond, &tc) {
                     self.error("for の条件が常に false なので、中の文は実行されません（unreachable statement）", c.span);
                 }
@@ -3017,7 +3012,7 @@ impl Analyzer {
                     self.enter_outcome(assigns, false, &pre_init, &after_cond);
                 }
                 let has_break = !breaks.is_empty();
-                self.leave_loop(&pre_init, breaks, is_const_true);
+                self.leave_loop(&pre_init, breaks, assigns.as_ref().is_none_or(CondAssigns::is_always_true));
                 self.pop_scope();
                 if !has_break {
                     self.show_vars(when_false);
@@ -14276,6 +14271,9 @@ impl Analyzer {
                     p || e
                 } else if else_exits && !then_exits {
                     p || t
+                } else if then_exits && else_exits && !v.is_final {
+                    // `if (T || (x = 1) < 2) return;` のあとのように、来ることがないところ
+                    p || t || e
                 } else {
                     p || (t && e)
                 };

@@ -67470,6 +67470,2128 @@ class Main {
 }"###,
         expected_output: "1\n1\n",
     },
+    PositiveCase {
+        name: "issue337_000",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(1,nu)); }"###,
+        expected_output: "1|7\n",
+    },
+    PositiveCase {
+        name: "issue337_001",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(ob,ob)); }"###,
+        expected_output: "q|q\n",
+    },
+    PositiveCase {
+        name: "issue337_002",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(ob,1)); }"###,
+        expected_output: "q|1\n",
+    },
+    PositiveCase {
+        name: "issue337_003",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(nu,nu)); }"###,
+        expected_output: "7|7\n",
+    },
+    PositiveCase {
+        name: "issue337_004",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(an,an)); }"###,
+        expected_output: "An|An\n",
+    },
+    PositiveCase {
+        name: "issue337_005",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(an,dg)); }"###,
+        expected_output: "An|Dog\n",
+    },
+    PositiveCase {
+        name: "issue337_006",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(dg,an)); }"###,
+        expected_output: "Dog|An\n",
+    },
+    PositiveCase {
+        name: "issue337_007",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(dg,dg)); }"###,
+        expected_output: "Dog|Dog\n",
+    },
+    PositiveCase {
+        name: "issue337_008",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(1,2)); }"###,
+        expected_output: "1|2\n",
+    },
+    PositiveCase {
+        name: "issue337_009",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m("a","b")); }"###,
+        expected_output: "a|b\n",
+    },
+    PositiveCase {
+        name: "issue337_010",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(li,li)); }"###,
+        expected_output: "[1]|[1]\n",
+    },
+    PositiveCase {
+        name: "issue337_011",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(ob,li)); }"###,
+        expected_output: "q|[1]\n",
+    },
+    PositiveCase {
+        name: "issue337_012",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(li,ob)); }"###,
+        expected_output: "[1]|q\n",
+    },
+    PositiveCase {
+        name: "issue337_013",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(nu,1)); }"###,
+        expected_output: "7|1\n",
+    },
+    PositiveCase {
+        name: "issue337_014",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(1,"a")); }"###,
+        expected_output: "1|a\n",
+    },
+    PositiveCase {
+        name: "issue337_015",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(cs,cs)); }"###,
+        expected_output: "cs|cs\n",
+    },
+    PositiveCase {
+        name: "issue337_016",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(st,cs)); }"###,
+        expected_output: "st|cs\n",
+    },
+    PositiveCase {
+        name: "issue337_017",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(cs,st)); }"###,
+        expected_output: "cs|st\n",
+    },
+    PositiveCase {
+        name: "issue337_018",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m(1,2.5)); }"###,
+        expected_output: "1|2.5\n",
+    },
+    PositiveCase {
+        name: "issue337_019",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m2(1,nu)); }"###,
+        expected_output: "1|7\n",
+    },
+    PositiveCase {
+        name: "issue337_020",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(m2(an,an)); }"###,
+        expected_output: "An|An\n",
+    },
+    PositiveCase {
+        name: "issue337_021",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(c(new ArrayList<>(List.of(nu)),nu)); }"###,
+        expected_output: "[7, 7]\n",
+    },
+    PositiveCase {
+        name: "issue337_022",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(c(new ArrayList<Object>(),ob)); }"###,
+        expected_output: "[q]\n",
+    },
+    PositiveCase {
+        name: "issue337_023",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(c(new ArrayList<Object>(),nu)); }"###,
+        expected_output: "[7]\n",
+    },
+    PositiveCase {
+        name: "issue337_024",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(c(new ArrayList<Number>(),nu)); }"###,
+        expected_output: "[7]\n",
+    },
+    PositiveCase {
+        name: "issue337_025",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(c(new ArrayList<An>(),dg)); }"###,
+        expected_output: "[Dog]\n",
+    },
+    PositiveCase {
+        name: "issue337_026",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(c(new ArrayList<An>(),an)); }"###,
+        expected_output: "[An]\n",
+    },
+    PositiveCase {
+        name: "issue337_027",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(cp(new ArrayList<Number>(),List.of(1))); }"###,
+        expected_output: "[1]\n",
+    },
+    PositiveCase {
+        name: "issue337_028",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(cp(new ArrayList<Object>(),List.of(nu))); }"###,
+        expected_output: "[7]\n",
+    },
+    PositiveCase {
+        name: "issue337_029",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(cp(new ArrayList<Number>(),List.of(nu))); }"###,
+        expected_output: "[7]\n",
+    },
+    PositiveCase {
+        name: "issue337_030",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(one(nu)); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue337_031",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(one(ob)); }"###,
+        expected_output: "q\n",
+    },
+    PositiveCase {
+        name: "issue337_032",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(one(an)); }"###,
+        expected_output: "An\n",
+    },
+    PositiveCase {
+        name: "issue337_033",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(one(1)); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_034",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(mn(1,nu)); }"###,
+        expected_output: "1|7\n",
+    },
+    PositiveCase {
+        name: "issue337_035",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(mn(nu,nu)); }"###,
+        expected_output: "7|7\n",
+    },
+    PositiveCase {
+        name: "issue337_036",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(mn(nu,1)); }"###,
+        expected_output: "7|1\n",
+    },
+    PositiveCase {
+        name: "issue337_037",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(mc("a","b")); }"###,
+        expected_output: "a|b\n",
+    },
+    PositiveCase {
+        name: "issue337_038",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(mc(1,2)); }"###,
+        expected_output: "1|2\n",
+    },
+    PositiveCase {
+        name: "issue337_039",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new P<>(ob,nu).b); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue337_040",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new P<>(nu,nu).b); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue337_041",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new P<>(1,nu).b); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue337_042",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new P<>(1,2).b); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue337_043",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new P<>(an,an).b); }"###,
+        expected_output: "An\n",
+    },
+    PositiveCase {
+        name: "issue337_044",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new P<>(an,dg).b); }"###,
+        expected_output: "Dog\n",
+    },
+    PositiveCase {
+        name: "issue337_045",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new P<Number,Number>(nu,nu).b); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue337_046",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new P<Object,Number>(ob,nu).b); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue337_047",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new Box<>(nu,nu).v); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue337_048",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new Box<>(an,dg).v); }"###,
+        expected_output: "Dog\n",
+    },
+    PositiveCase {
+        name: "issue337_049",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new Box<>(an,an).v); }"###,
+        expected_output: "An\n",
+    },
+    PositiveCase {
+        name: "issue337_050",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(new Box<>(1,2).v); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue337_051",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(this.<Number,Number>m(1,nu)); }"###,
+        expected_output: "1|7\n",
+    },
+    PositiveCase {
+        name: "issue337_052",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(this.<Object,Object>m(1,ob)); }"###,
+        expected_output: "1|q\n",
+    },
+    PositiveCase {
+        name: "issue337_053",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st";  var b=new Box<>(nu); b.set(nu); b.set(1); System.out.println(b.v); Box<Object> c=new Box<>(ob); c.set(ob); c.set(nu); System.out.println(c.v); }"###,
+        expected_output: "1\n7\n",
+    },
+    PositiveCase {
+        name: "issue337_054",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ final int k; Z(){ if(T) k=1; System.out.println(k); } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+        expected_output: "1\n0\n",
+    },
+    PositiveCase {
+        name: "issue337_055",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ final int k; Z(){ while(T){ k=1; break; } System.out.println(k); } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+        expected_output: "1\n0\n",
+    },
+    PositiveCase {
+        name: "issue337_056",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ final int k; Z(){ if(T) k=1; else k=2; } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_057",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(!F||(q=5)<1) return; System.out.println(1); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_058",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(!(F)||(q=5)<1) System.out.println(0); else System.out.println(q); }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_059",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(T||(q=5)<1) System.out.println(0); else System.out.println(q); }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_060",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(true||(q=5)<1) System.out.println(0); else System.out.println(q); }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_061",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(T||(q=5)<1) return; System.out.println(q); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_062",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(true||(q=5)<1) return; System.out.println(q); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_063",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(!F||(q=5)<1){ System.out.println("x"); return; } System.out.println(q); }"###,
+        expected_output: "x\n",
+    },
+    PositiveCase {
+        name: "issue337_064",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(!false||(q=5)<1) return; System.out.println(q); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_065",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; while(T){ q=1; break; } System.out.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_066",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; while(true){ q=1; break; } System.out.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_067",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; while(T||v){ q=1; break; } System.out.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_068",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; while(true||v){ q=1; break; } System.out.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_069",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; while(true||v){ q=1; break; } System.out.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_070",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; while(T||v){ q=1; break; } System.out.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_071",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; while(v||T){ if(v){ q=1; break; } } System.out.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_072",
+        source: r###"static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(T||v) q=1; System.out.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_073",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(T||(q=5)<1) return; IO.println(q); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_074",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ Z(){ int q; if(T||(q=5)<1) return; IO.println(q); } }
+void main(){ new Z(); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_075",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(true) return; IO.println(q); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_076",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(true){ return; } else { q=1; } IO.println(q); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_077",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ Z(){ int q; if(true){ return; } else { q=1; } IO.println(q); } }
+void main(){ new Z(); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_078",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(v){ q=1; } else return; IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_079",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(v) return; else return; }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_080",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(v){ return; } else { throw new RuntimeException(); } }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_081",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; if(T){ q=1; IO.println(q); return; } q=2; IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_082",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ Z(){ final int q; if(T){ q=1; IO.println(q); return; } q=2; IO.println(q); } }
+void main(){ new Z(); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_083",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; if(true){ q=1; IO.println(q); return; } q=2; }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_084",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ Z(){ final int q; if(true){ q=1; IO.println(q); return; } q=2; } }
+void main(){ new Z(); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_085",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; if(v){ q=1; IO.println(q); return; } q=2; IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_086",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; if(v){ q=1; } else { return; } IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_087",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ Z(){ final int q; if(v){ q=1; } else { return; } IO.println(q); } }
+void main(){ new Z(); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_088",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ for(int i=0;i<3;i++){ int q; if(T||(q=i)>1) continue; IO.println(q); } }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_089",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ for(int i=0;i<3;i++){ int q; if(i>1) continue; else q=i; IO.println(q); } }"###,
+        expected_output: "0\n1\n",
+    },
+    PositiveCase {
+        name: "issue337_090",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ for(int i=0;i<3;i++){ int q; if(true) break; IO.println(q); } }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_091",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; do{ if(v){ q=1; break; } }while(true||v); IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_092",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; do{ if(v){ q=1; break; } }while(v||T); IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_093",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; for(;true||v;){ q=1; break; } IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_094",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; while(v||true){ q=1; break; } IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_095",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; while(!(F&&v)){ q=1; break; } IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_096",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; for(;;){ q=1; break; } IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_097",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; do{ q=1; }while(F&&v); IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_098",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; while(T||v){ if(v){ q=1; break; } } IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_099",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; switch(1){ case 1: if(T||(q=2)>1) break; IO.println(q); default: q=3; IO.println(q); } }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_100",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(F&&(q=5)>1) IO.println(q); else IO.println("e"); }"###,
+        expected_output: "e\n",
+    },
+    PositiveCase {
+        name: "issue337_101",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; boolean b=T||(q=1)>0; IO.println(b); }"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue337_102",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(v||(q=5)<1) return; IO.println(q); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue337_103",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(v&&(q=5)>1) IO.println(q); else IO.println(0); }"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue337_104",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; if(T){ q=1; } IO.println(q); q=3; IO.println(q); }"###,
+        expected_output: "1\n3\n",
+    },
+    PositiveCase {
+        name: "issue337_105",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ return; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_106",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ return; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_107",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ return; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_108",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ return; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_109",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ x=1; return; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_110",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ x=1; return; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_111",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ x=1; return; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_112",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ x=1; return; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_113",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ if(v) return; x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_114",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ if(v) return; x=1; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_115",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ if((x==0)) return; x=1; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_116",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ if(v) return; x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_117",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ throw new RuntimeException(); } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "ex\n",
+    },
+    PositiveCase {
+        name: "issue337_118",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ throw new RuntimeException(); } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "ex\n",
+    },
+    PositiveCase {
+        name: "issue337_119",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ throw new RuntimeException(); }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "ex\n",
+    },
+    PositiveCase {
+        name: "issue337_120",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ throw new RuntimeException(); } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "ex\n",
+    },
+    PositiveCase {
+        name: "issue337_121",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z() throws RuntimeException{ throw new RuntimeException(); } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "ex\n",
+    },
+    PositiveCase {
+        name: "issue337_122",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z() throws RuntimeException{ throw new RuntimeException(); } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "ex\n",
+    },
+    PositiveCase {
+        name: "issue337_123",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z() throws RuntimeException{ throw new RuntimeException(); }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "ex\n",
+    },
+    PositiveCase {
+        name: "issue337_124",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z() throws RuntimeException{ throw new RuntimeException(); } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "ex\n",
+    },
+    PositiveCase {
+        name: "issue337_125",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ this(1); x=2; } Z(int a){ x=a; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue337_126",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ this(1); x=2; } Z(int a){ x=a; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue337_127",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ this(1); x=2; } Z(int a){ x=a; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue337_128",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ this(1); return; } Z(int a){ if(a>0){ x=a; return; } x=9; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_129",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ this(1); return; } Z(int a){ if(a>0){ x=a; return; } x=9; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_130",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ this(1); return; } Z(int a){ if(a>0){ x=a; return; } x=9; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_131",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ super(); while(true){ x++; if(x>3) break; } x=8; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "8\n",
+    },
+    PositiveCase {
+        name: "issue337_132",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ super(); while(true){ x++; if(x>3) break; } x=8; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "8\n",
+    },
+    PositiveCase {
+        name: "issue337_133",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ super(); while(true){ x++; if(x>3) break; } x=8; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "8\n",
+    },
+    PositiveCase {
+        name: "issue337_134",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ for(;;){ x++; if(x>3) return; } } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue337_135",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ for(;;){ x++; if(x>3) return; } } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue337_136",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ for(;;){ x++; if(x>3) return; } }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue337_137",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ for(;;){ x++; if(x>3) return; } } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue337_138",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ int a=1; { return; } } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_139",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ int a=1; { return; } } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_140",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ int a=1; { return; } }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_141",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ int a=1; { return; } } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_142",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ try{ return; }finally{ x=4; } } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue337_143",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ try{ return; }finally{ x=4; } } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue337_144",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ try{ return; }finally{ x=4; } }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue337_145",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ try{ return; }finally{ x=4; } } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue337_146",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ switch(1){ case 1: return; default: x=1; } x=2; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_147",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ switch(1){ case 1: return; default: x=1; } x=2; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_148",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ switch(1){ case 1: return; default: x=1; } x=2; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_149",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ switch(1){ case 1: return; default: x=1; } x=2; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_150",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ L: while(true){ while(true){ break L; } } x=6; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue337_151",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ L: while(true){ while(true){ break L; } } x=6; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue337_152",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ L: while(true){ while(true){ break L; } } x=6; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue337_153",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ L: while(true){ while(true){ break L; } } x=6; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue337_154",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; final int k; Z(){ while(T||v){ k=1; break; } x=k; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_155",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; final int k; Z(){ while(T||v){ k=1; break; } x=k; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_156",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; final int k; Z(){ while(T||(x==0)){ k=1; break; } x=k; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_157",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; final int k; Z(){ while(T||v){ k=1; break; } x=k; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue337_158",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; final int k; Z(){ if(v){ k=1; return; } k=2; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_159",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; final int k; Z(){ if(v){ k=1; return; } k=2; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_160",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; final int k; Z(){ if((x==0)){ k=1; return; } k=2; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_161",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; final int k; Z(){ if(v){ k=1; return; } k=2; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_162",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; final int k; Z(){ k=1; return; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_163",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; final int k; Z(){ k=1; return; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_164",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; final int k; Z(){ k=1; return; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_165",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; final int k; Z(){ k=1; return; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue337_166",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,nu); }"###,
+        expected_output: "7|7\n",
+    },
+    PositiveCase {
+        name: "issue337_167",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,ob); }"###,
+        expected_output: "7|q\n",
+    },
+    PositiveCase {
+        name: "issue337_168",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
+        expected_output: "7|1\n",
+    },
+    PositiveCase {
+        name: "issue337_169",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,dg); }"###,
+        expected_output: "7|an\n",
+    },
+    PositiveCase {
+        name: "issue337_170",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,nu); }"###,
+        expected_output: "s|7\n",
+    },
+    PositiveCase {
+        name: "issue337_171",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,ob); }"###,
+        expected_output: "s|q\n",
+    },
+    PositiveCase {
+        name: "issue337_172",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,in); }"###,
+        expected_output: "s|1\n",
+    },
+    PositiveCase {
+        name: "issue337_173",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,dg); }"###,
+        expected_output: "s|an\n",
+    },
+    PositiveCase {
+        name: "issue337_174",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,nu); }"###,
+        expected_output: "an|7\n",
+    },
+    PositiveCase {
+        name: "issue337_175",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,ob); }"###,
+        expected_output: "an|q\n",
+    },
+    PositiveCase {
+        name: "issue337_176",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,in); }"###,
+        expected_output: "an|1\n",
+    },
+    PositiveCase {
+        name: "issue337_177",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,dg); }"###,
+        expected_output: "an|an\n",
+    },
+    PositiveCase {
+        name: "issue337_178",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,nu); }"###,
+        expected_output: "7|7\n",
+    },
+    PositiveCase {
+        name: "issue337_179",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,ob); }"###,
+        expected_output: "7|q\n",
+    },
+    PositiveCase {
+        name: "issue337_180",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
+        expected_output: "7|1\n",
+    },
+    PositiveCase {
+        name: "issue337_181",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,dg); }"###,
+        expected_output: "7|an\n",
+    },
+    PositiveCase {
+        name: "issue337_182",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,nu); }"###,
+        expected_output: "s|7\n",
+    },
+    PositiveCase {
+        name: "issue337_183",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,ob); }"###,
+        expected_output: "s|q\n",
+    },
+    PositiveCase {
+        name: "issue337_184",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,in); }"###,
+        expected_output: "s|1\n",
+    },
+    PositiveCase {
+        name: "issue337_185",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,dg); }"###,
+        expected_output: "s|an\n",
+    },
+    PositiveCase {
+        name: "issue337_186",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,nu); }"###,
+        expected_output: "an|7\n",
+    },
+    PositiveCase {
+        name: "issue337_187",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,ob); }"###,
+        expected_output: "an|q\n",
+    },
+    PositiveCase {
+        name: "issue337_188",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,in); }"###,
+        expected_output: "an|1\n",
+    },
+    PositiveCase {
+        name: "issue337_189",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<U extends T,T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,dg); }"###,
+        expected_output: "an|an\n",
+    },
+    PositiveCase {
+        name: "issue337_190",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,nu); }"###,
+        expected_output: "7|7\n",
+    },
+    PositiveCase {
+        name: "issue337_191",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
+        expected_output: "7|1\n",
+    },
+    PositiveCase {
+        name: "issue337_192",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,nu); }"###,
+        expected_output: "7|7\n",
+    },
+    PositiveCase {
+        name: "issue337_193",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,ob); }"###,
+        expected_output: "7|q\n",
+    },
+    PositiveCase {
+        name: "issue337_194",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
+        expected_output: "7|1\n",
+    },
+    PositiveCase {
+        name: "issue337_195",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,dg); }"###,
+        expected_output: "7|an\n",
+    },
+    PositiveCase {
+        name: "issue337_196",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,nu); }"###,
+        expected_output: "s|7\n",
+    },
+    PositiveCase {
+        name: "issue337_197",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,ob); }"###,
+        expected_output: "s|q\n",
+    },
+    PositiveCase {
+        name: "issue337_198",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,in); }"###,
+        expected_output: "s|1\n",
+    },
+    PositiveCase {
+        name: "issue337_199",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,dg); }"###,
+        expected_output: "s|an\n",
+    },
+    PositiveCase {
+        name: "issue337_200",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,nu); }"###,
+        expected_output: "an|7\n",
+    },
+    PositiveCase {
+        name: "issue337_201",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,ob); }"###,
+        expected_output: "an|q\n",
+    },
+    PositiveCase {
+        name: "issue337_202",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,in); }"###,
+        expected_output: "an|1\n",
+    },
+    PositiveCase {
+        name: "issue337_203",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Object,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,dg); }"###,
+        expected_output: "an|an\n",
+    },
+    PositiveCase {
+        name: "issue337_204",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,dg); }"###,
+        expected_output: "an|an\n",
+    },
+    PositiveCase {
+        name: "issue337_205",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,nu); }"###,
+        expected_output: "7|7\n",
+    },
+    PositiveCase {
+        name: "issue337_206",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,ob); }"###,
+        expected_output: "7|q\n",
+    },
+    PositiveCase {
+        name: "issue337_207",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
+        expected_output: "7|1\n",
+    },
+    PositiveCase {
+        name: "issue337_208",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,dg); }"###,
+        expected_output: "7|an\n",
+    },
+    PositiveCase {
+        name: "issue337_209",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,nu); }"###,
+        expected_output: "s|7\n",
+    },
+    PositiveCase {
+        name: "issue337_210",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,ob); }"###,
+        expected_output: "s|q\n",
+    },
+    PositiveCase {
+        name: "issue337_211",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,in); }"###,
+        expected_output: "s|1\n",
+    },
+    PositiveCase {
+        name: "issue337_212",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,dg); }"###,
+        expected_output: "s|an\n",
+    },
+    PositiveCase {
+        name: "issue337_213",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,nu); }"###,
+        expected_output: "an|7\n",
+    },
+    PositiveCase {
+        name: "issue337_214",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,ob); }"###,
+        expected_output: "an|q\n",
+    },
+    PositiveCase {
+        name: "issue337_215",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,in); }"###,
+        expected_output: "an|1\n",
+    },
+    PositiveCase {
+        name: "issue337_216",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,dg); }"###,
+        expected_output: "an|an\n",
+    },
+    PositiveCase {
+        name: "issue337_217",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,nu); }"###,
+        expected_output: "7|7\n",
+    },
+    PositiveCase {
+        name: "issue337_218",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
+        expected_output: "7|1\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -101729,6 +103851,536 @@ class Main {
   public static void main(String[] a) { System.out.println(new Main().g(true));
   System.out.println(new Main().g(false)); }
 }"###,
+    },
+    NegativeCase {
+        name: "issue337_000",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return getClass().getSimpleName(); } } class Dog extends An{}
+<T,U extends T> String m(T a,U b){ return a+"|"+b; }
+<U extends T,T> String m2(T a,U b){ return a+"|"+b; }
+<T,U extends T> String c(List<T> a,U b){ a.add(b); return ""+a; }
+<T,U extends T> String cp(List<T> a,List<U> b){ a.addAll(b); return ""+a; }
+<T,U extends T> T one(U b){ return b; }
+<T extends Number,U extends T> String mn(T a,U b){ return a+"|"+b; }
+<T extends Comparable<T>,U extends T> String mc(T a,U b){ return a+"|"+b; }
+class Box<T>{ T v; Box(T v){this.v=v;} <U extends T> void set(U u){ v=u; } Box(T a,T b){ v=b; } }
+class P<T,U extends T>{ T a; U b; P(T a,U b){this.a=a;this.b=b;} }
+void main(){ Number nu=7; Object ob="q"; An an=new An(); Dog dg=new Dog(); List<Integer> li=List.of(1); CharSequence cs="cs"; String st="st"; System.out.println(mn(1,ob)); }"###,
+    },
+    NegativeCase {
+        name: "issue337_001",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ Z(){ while(T){ if(c++>2) return; } c=9; } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+    },
+    NegativeCase {
+        name: "issue337_002",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ Z(){ g(); } void g(){ while(T){ if(c++>2) return; } c=9; } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+    },
+    NegativeCase {
+        name: "issue337_003",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ Z(){ while(true){ if(c++>2) return; } c=9; } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+    },
+    NegativeCase {
+        name: "issue337_004",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ { while(T){ if(c++>2) throw new RuntimeException(); } c=9; } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+    },
+    NegativeCase {
+        name: "issue337_005",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ static void g(){ while(T){ if(c++>2) return; } c=9; } Z(){ g(); } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+    },
+    NegativeCase {
+        name: "issue337_006",
+        source: r###"static final boolean T=true; static int c=0;
+class Z{ Z(){ Runnable r=()->{ while(T){ if(c++>2) return; } c=9; }; r.run(); } }
+void main(){ try{ new Z(); }catch(RuntimeException e){} System.out.println(c); }"###,
+    },
+    NegativeCase {
+        name: "issue337_007",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; while(v&&T){ q=1; break; } IO.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue337_008",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ final int q; while(T||v){ q=1; if(v) break; } IO.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue337_009",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; while(T||v){ if(v) break; q=1; } IO.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue337_010",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+void main(){ int q; boolean b=T||(q=1)>0; IO.println(q); }"###,
+    },
+    NegativeCase {
+        name: "issue337_011",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ return; x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_012",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ return; x=1; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_013",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ return; x=1; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_014",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ return; x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_015",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ throw new RuntimeException(); x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_016",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ throw new RuntimeException(); x=1; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_017",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ throw new RuntimeException(); x=1; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_018",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ throw new RuntimeException(); x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_019",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ for(;;){ x++; if(x>3) return; } x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_020",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ for(;;){ x++; if(x>3) return; } x=1; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_021",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ for(;;){ x++; if(x>3) return; } x=1; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_022",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ for(;;){ x++; if(x>3) return; } x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_023",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ { return; } x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_024",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ { return; } x=1; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_025",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ { return; } x=1; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_026",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ { return; } x=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_027",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; Z(){ try{ return; }finally{ x=4; } x=5; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_028",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; Z(){ try{ return; }finally{ x=4; } x=5; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_029",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; Z(){ try{ return; }finally{ x=4; } x=5; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_030",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; Z(){ try{ return; }finally{ x=4; } x=5; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_031",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class Z{ int x; final int k; Z(){ if(v) return; k=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_032",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class O{ class Z{ int x; final int k; Z(){ if(v) return; k=1; } } }
+void main(){ try{ IO.println(new O().new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_033",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; 
+enum Z{ A; static final boolean T=true;  int x; final int k; Z(){ if((x==0)) return; k=1; }  }
+void main(){ try{ IO.println(Z.A.x); }catch(Throwable e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_034",
+        source: r###"import java.util.*;import java.util.function.*;
+static final boolean T=true,F=false; static boolean v=true;
+class B{ B(){} } class Z extends B{ int x; final int k; Z(){ if(v) return; k=1; } }
+void main(){ try{ IO.println(new Z().x); }catch(RuntimeException e){ IO.println("ex"); } }"###,
+    },
+    NegativeCase {
+        name: "issue337_035",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_036",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,dg); }"###,
+    },
+    NegativeCase {
+        name: "issue337_037",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_038",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_039",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_040",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,dg); }"###,
+    },
+    NegativeCase {
+        name: "issue337_041",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_042",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_043",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_044",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,dg); }"###,
+    },
+    NegativeCase {
+        name: "issue337_045",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_046",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_047",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_048",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,dg); }"###,
+    },
+    NegativeCase {
+        name: "issue337_049",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_050",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_051",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_052",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,dg); }"###,
+    },
+    NegativeCase {
+        name: "issue337_053",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_054",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_055",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends An,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_056",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_057",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_058",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_059",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,dg); }"###,
+    },
+    NegativeCase {
+        name: "issue337_060",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_061",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_062",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_063",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_064",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_065",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends CharSequence,U extends T> void m(T a,U b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_066",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_067",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,dg); }"###,
+    },
+    NegativeCase {
+        name: "issue337_068",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_069",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_070",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_071",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(st,dg); }"###,
+    },
+    NegativeCase {
+        name: "issue337_072",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,nu); }"###,
+    },
+    NegativeCase {
+        name: "issue337_073",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,ob); }"###,
+    },
+    NegativeCase {
+        name: "issue337_074",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,in); }"###,
+    },
+    NegativeCase {
+        name: "issue337_075",
+        source: r###"import java.util.*;import java.util.function.*;
+class An{ public String toString(){ return "an"; } } class Dog extends An{}
+<T extends Number,U extends T,W extends U> void m(T a,W b){ IO.println(a+"|"+b); }
+void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(an,dg); }"###,
     },
 ];
 

@@ -392,8 +392,8 @@ impl SwitchCoverage {
 
 impl Analyzer {
     /// 文の並びを解析し、到達できない文をエラーにする
-    pub(super) fn analyze_stmts(&mut self, stmts: &[Stmt]) -> Vec<TypedStmt> {
-        let mut typed = Vec::with_capacity(stmts.len());
+    pub(super) fn analyze_stmts<'a>(&mut self, stmts: impl IntoIterator<Item = &'a Stmt>) -> Vec<TypedStmt> {
+        let mut typed = Vec::new();
         let mut terminated = false;
         for s in stmts {
             if terminated {
