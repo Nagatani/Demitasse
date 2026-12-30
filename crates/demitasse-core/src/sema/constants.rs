@@ -119,6 +119,8 @@ impl Value {
         if matches!(left, Self::Str(_)) || matches!(right, Self::Str(_)) {
             return Some(match (op, left.text(), right.text()) {
                 (Add, Some(a), Some(b)) => Some(Self::Str(a + &b)),
+                // `"a" == 1` は、型の誤り
+                (Eq | Ne, ..) if std::mem::discriminant(left) != std::mem::discriminant(right) => None,
                 (Eq, Some(a), Some(b)) => Some(Self::Bool(a == b)),
                 (Ne, Some(a), Some(b)) => Some(Self::Bool(a != b)),
                 _ => None,
@@ -223,10 +225,29 @@ impl Constants {
     }
 }
 
+/// メソッドの中で宣言した変数。最後は、定数なら、その値
+pub(super) struct Local {
+    pub(super) name: String,
+    /// 初期値のない final 変数か
+    pub(super) is_blank: bool,
+    pub(super) value: Option<Value>,
+}
+
+/// 名前だけで使えるもの
+enum Visible {
+    Field(Place),
+    Local(Option<Value>),
+}
+
+/// 式を書いたクラス（トップレベルなら `None`）と、`static` フィールドの初期値か
+pub(super) type Scope = (Option<usize>, bool);
+
 pub(super) struct Finder<'a> {
     program: &'a Program,
     class_ids: &'a HashMap<String, u16>,
     constants: Constants,
+    /// 匿名クラスやローカルクラスを書いたところで使える変数と、その値
+    pub(super) outer_locals: HashMap<usize, HashMap<String, Option<Value>>>,
 }
 
 /// `Integer.MAX_VALUE` や `Math.PI` など、標準クラスの定数の値
@@ -270,8 +291,12 @@ fn library_constant(class: &str, name: &str) -> Option<Value> {
 }
 
 impl<'a> Finder<'a> {
+    pub(super) fn new(program: &'a Program, class_ids: &'a HashMap<String, u16>) -> Self {
+        Self { program, class_ids, constants: Constants::default(), outer_locals: HashMap::new() }
+    }
+
     pub(super) fn find(program: &'a Program, class_ids: &'a HashMap<String, u16>) -> Constants {
-        let mut finder = Self { program, class_ids, constants: Constants::default() };
+        let mut finder = Self::new(program, class_ids);
         for g in 0..program.globals.len() {
             finder.field((None, g));
         }
@@ -298,7 +323,7 @@ impl<'a> Finder<'a> {
         self.constants.found.insert(place, None);
         let field = self.decl(place);
         let value = match &field.init {
-            Some(init) if is_constant_type(field) => self.expr((place.0, field.is_static), init),
+            Some(init) if is_constant_type(field) => self.expr((place.0, field.is_static), &[], init),
             _ => None,
         };
         let value = value.map(|v| v.cast(&field.ty.base));
@@ -310,8 +335,14 @@ impl<'a> Finder<'a> {
         value
     }
 
-    /// 定数式の値。定数式でなければ `None`。`scope` は、式を書いたクラスと、`static` フィールドの初期値か
-    fn expr(&mut self, scope: (Option<usize>, bool), expr: &Expr) -> Option<Value> {
+    /// `final` の変数の初期値が定数なら、その値
+    pub(super) fn local(&mut self, scope: Scope, locals: &[Local], ty: &TypeRef, init: &Expr) -> Option<Value> {
+        let may_be_constant = ty.dims == 0 && (ty.base.is_primitive() || matches!(ty.base, TypeAnn::String | TypeAnn::Var));
+        self.expr(scope, locals, init).filter(|_| may_be_constant).map(|v| v.cast(&ty.base))
+    }
+
+    /// 定数式の値。定数式でなければ `None`。`locals` は、そこで使える変数
+    pub(super) fn expr(&mut self, scope: Scope, locals: &[Local], expr: &Expr) -> Option<Value> {
         match &expr.kind {
             ExprKind::IntLit(n) => Some(Value::Int(*n)),
             ExprKind::LongLit(n) => Some(Value::Long(*n)),
@@ -321,8 +352,13 @@ impl<'a> Finder<'a> {
             ExprKind::BoolLit(b) => Some(Value::Bool(*b)),
             ExprKind::StringLit(s) => Some(Value::Str(s.clone())),
             ExprKind::Ident(name) => {
-                let place = self.visible(scope, name)?;
-                self.field(place)
+                if let Some(local) = locals.iter().rev().find(|l| l.name == *name) {
+                    return local.value.clone();
+                }
+                match self.visible(scope, name)? {
+                    Visible::Field(place) => self.field(place),
+                    Visible::Local(value) => value,
+                }
             }
             ExprKind::FieldAccess { target, name } => {
                 let (ExprKind::Ident(owner) | ExprKind::FieldAccess { name: owner, .. }) = &target.kind else { return None };
@@ -334,14 +370,23 @@ impl<'a> Finder<'a> {
                     None => library_constant(owner, name),
                 }
             }
-            ExprKind::Unary { op, operand } => self.expr(scope, operand).map(|v| Value::unary(*op, &v)),
+            ExprKind::Unary { op, operand } => self.expr(scope, locals, operand).map(|v| Value::unary(*op, &v)),
             // 整数を 0 で割る式は、定数ではない
-            ExprKind::Binary { op, left, right } => {
-                let (left, right) = (self.expr(scope, left)?, self.expr(scope, right)?);
-                Value::binary(*op, &left, &right)
+            ExprKind::Binary { .. } => {
+                // `a + b + c + ...` は左に深くなるので、再帰せずにたどる
+                let (mut first, mut rest) = (expr, Vec::new());
+                while let ExprKind::Binary { op, left, right } = &first.kind {
+                    rest.push((*op, right));
+                    first = left;
+                }
+                let mut value = self.expr(scope, locals, first)?;
+                for (op, right) in rest.into_iter().rev() {
+                    value = Value::binary(op, &value, &self.expr(scope, locals, right)?)?;
+                }
+                Some(value)
             }
             ExprKind::Ternary { cond, then_expr, else_expr } => {
-                let (cond, a, b) = (self.expr(scope, cond)?, self.expr(scope, then_expr)?, self.expr(scope, else_expr)?);
+                let (cond, a, b) = (self.expr(scope, locals, cond)?, self.expr(scope, locals, then_expr)?, self.expr(scope, locals, else_expr)?);
                 Some(match cond {
                     // `true ? 1 : 2.5` のように、両方の型を合わせるものは計算しない
                     _ if std::mem::discriminant(&a) != std::mem::discriminant(&b) => Value::Unknown,
@@ -351,7 +396,7 @@ impl<'a> Finder<'a> {
                 })
             }
             ExprKind::Cast { target_ty, expr } if target_ty.is_primitive() || *target_ty == TypeAnn::String => {
-                self.expr(scope, expr).map(|v| v.cast(target_ty))
+                self.expr(scope, locals, expr).map(|v| v.cast(target_ty))
             }
             _ => None,
         }
@@ -363,22 +408,28 @@ impl<'a> Finder<'a> {
     }
 
     /// `class` の中で、名前だけで使えるフィールド。内側のクラスから順に探し、最後にトップレベルを見る
-    fn visible(&self, (class, is_static): (Option<usize>, bool), name: &str) -> Option<Place> {
+    fn visible(&self, (class, is_static): Scope, name: &str) -> Option<Visible> {
         let mut next = class;
         let mut depth = 0;
         while let Some(c) = next.filter(|_| depth < 64) {
             if let Some(found) = self.inherited(c, name) {
-                return Some(found);
+                return Some(Visible::Field(found));
             }
-            // ローカルクラスや匿名クラスの外側では、同じ名前のローカル変数かもしれない
-            if !is_static && self.is_local(c) {
-                return None;
+            if self.is_local(c) {
+                match self.outer_locals.get(&c) {
+                    Some(locals) => if let Some(value) = locals.get(name) {
+                        return Some(Visible::Local(value.clone()));
+                    },
+                    // 外側に、同じ名前のローカル変数があるかもしれない
+                    None if !is_static => return None,
+                    None => {}
+                }
             }
             let outer = self.program.classes[c].enclosing_class.as_ref();
             next = outer.and_then(|o| self.class_ids.get(o)).map(|&o| o as usize);
             depth += 1;
         }
-        self.program.globals.iter().position(|g| g.name == name).map(|g| (None, g))
+        self.program.globals.iter().position(|g| g.name == name).map(|g| Visible::Field((None, g)))
     }
 
     /// 継承したものも含めた、クラスのフィールド

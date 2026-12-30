@@ -1177,7 +1177,7 @@ impl Analyzer {
     fn is_hidden(&self, ty: &TypeAnn) -> bool {
         match ty {
             TypeAnn::String | TypeAnn::Object => true,
-            TypeAnn::Named(n) => n == "CharSequence" || self.is_object_like(n),
+            TypeAnn::Named(n) => n == "CharSequence" || n == overloads::NUMBER_COMPARABLE || self.is_object_like(n),
             TypeAnn::Parameterized(base, args) => self.is_hidden(base) || args.iter().any(|a| self.is_hidden(a)),
             TypeAnn::Array(base, _) => self.is_hidden(base),
             _ => false,

@@ -334,6 +334,24 @@ impl Analyzer {
                     _ => owner,
                 }
             }
+            ExprKind::MethodCall { target: Some(target), name, args }
+                if matches!(value.ty, Type::Stream(_) | Type::Optional(_))
+                    && matches!(name.as_str(), "map" | "flatMap" | "mapToObj")
+                    && self.called_method(value).is_none() =>
+            {
+                let owner = match &value.kind {
+                    TypedExprKind::CallBuiltin { args, .. } => args.first(),
+                    _ => None,
+                };
+                match args.first().map(|a| &a.kind) {
+                    // `flatMap(List::stream)`
+                    Some(ExprKind::MethodRef { method, .. }) if name == "flatMap" && method == "stream" => {
+                        let element = owner.map_or_else(Vec::new, |o| self.collection_type_args(o, target));
+                        element.first().map_or_else(Vec::new, |e| type_args_of(&TypeRef::scalar(e.clone())))
+                    }
+                    _ => args.first().map_or_else(Vec::new, |lambda| self.mapped_args(name, lambda)),
+                }
+            }
             ExprKind::NewObject { type_args, .. } if type_args.is_empty() => self.inferred_ctor_args(value, source).unwrap_or_default(),
             ExprKind::MethodCall { .. } if matches!(value.kind, TypedExprKind::BuildList(_) | TypedExprKind::BuildSet(_) | TypedExprKind::BuildMap(_) | TypedExprKind::CallNative { .. } | TypedExprKind::CallBuiltin { .. }) => {
                 self.listed_args(value, source).unwrap_or_else(|| self.declared_ref(value, Some(source)).as_ref().map_or_else(Vec::new, type_args_of))

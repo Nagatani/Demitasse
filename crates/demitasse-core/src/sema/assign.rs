@@ -1,11 +1,14 @@
 //! final 変数に2回以上代入される可能性がないか（JLS 16章の "definitely unassigned"）の検査
 //!
 //! 文を実行の順にたどり、「すでに代入されたかもしれない」変数を集める。
+//! 条件が定数かどうかも、同じようにたどりながら調べる。
 
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
-use std::collections::BTreeSet;
+use super::closures::is_anon_class_name;
+use super::constants::{Finder, Local, Scope, Value};
+use std::collections::{BTreeSet, HashMap};
 
 /// すでに代入されたかもしれない変数。`None` は、実行がそこに届かないことを表す
 type State = Option<BTreeSet<String>>;
@@ -30,13 +33,19 @@ struct Frame {
     continues: State,
 }
 
-#[derive(Default)]
-struct Flow {
+/// 値が定数の条件（`while (LOOP)` など）と、その値
+pub(super) type Conditions = HashMap<Span, bool>;
+
+struct Flow<'a> {
+    finder: Finder<'a>,
+    class_ids: &'a HashMap<String, u16>,
+    scope: Scope,
+    conditions: Conditions,
     errors: Vec<Diagnostic>,
     /// 初期値のない final フィールド
     fields: Vec<String>,
-    /// 宣言した変数と、初期値のない final 変数かどうか
-    locals: Vec<(String, bool)>,
+    /// 宣言した変数
+    locals: Vec<Local>,
     frames: Vec<Frame>,
     yields: Vec<State>,
     /// 代入した変数と場所（見つけた順）
@@ -45,12 +54,32 @@ struct Flow {
     label: Option<String>,
 }
 
-pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
-    let mut flow = Flow::default();
+fn plain(name: &str) -> Local {
+    Local { name: name.to_string(), is_blank: false, value: None }
+}
+
+pub(super) fn check<'a>(program: &'a Program, class_ids: &'a HashMap<String, u16>) -> (Vec<Diagnostic>, Conditions) {
+    let mut flow = Flow {
+        finder: Finder::new(program, class_ids),
+        class_ids,
+        scope: (None, false),
+        conditions: Conditions::new(),
+        errors: Vec::new(),
+        fields: Vec::new(),
+        locals: Vec::new(),
+        frames: Vec::new(),
+        yields: Vec::new(),
+        assigned: Vec::new(),
+        label: None,
+    };
+    flow.field_values(&program.globals);
     for m in &program.methods {
+        flow.scope.0 = m.enclosing_class.as_ref().and_then(|c| class_ids.get(c)).map(|&c| c as usize);
         flow.method(m);
     }
-    for cls in &program.classes {
+    for (c, cls) in program.classes.iter().enumerate() {
+        flow.scope.0 = Some(c);
+        flow.field_values(&cls.fields);
         for m in &cls.methods {
             flow.method(m);
         }
@@ -65,17 +94,41 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
         flow.fields = blanks(false);
         let start = flow.initializers(&cls.instance_inits);
         for c in &cls.constructors {
-            flow.locals = c.params.iter().map(|p| (p.name.clone(), false)).collect();
+            flow.locals = c.params.iter().map(|p| plain(&p.name)).collect();
             flow.block(&c.body, start.clone());
         }
         flow.fields.clear();
     }
-    flow.errors
+    (flow.errors, flow.conditions)
 }
 
-impl Flow {
+impl Flow<'_> {
+    /// フィールドの初期値の、ラムダ式の中の条件
+    fn field_values(&mut self, fields: &[FieldDecl]) {
+        self.locals.clear();
+        for init in fields.iter().filter_map(|f| f.init.as_ref()) {
+            self.expr(init, Some(BTreeSet::new()));
+        }
+    }
+
+    /// 条件が定数なら、その値
+    fn constant(&mut self, cond: &Expr) -> Option<bool> {
+        match self.finder.expr(self.scope, &self.locals, cond)? {
+            Value::Bool(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// メソッドの中に書いたクラス `name` から見える変数を、覚えておく
+    fn enter_class(&mut self, name: &str) {
+        let Some(&class) = self.class_ids.get(name) else { return };
+        let mut seen = self.scope.0.and_then(|c| self.finder.outer_locals.get(&c)).cloned().unwrap_or_default();
+        seen.extend(self.locals.iter().map(|l| (l.name.clone(), l.value.clone())));
+        self.finder.outer_locals.insert(class as usize, seen);
+    }
+
     fn method(&mut self, m: &MethodDecl) {
-        self.locals = m.params.iter().map(|p| (p.name.clone(), false)).collect();
+        self.locals = m.params.iter().map(|p| plain(&p.name)).collect();
         self.block(&m.body, Some(BTreeSet::new()));
     }
 
@@ -85,7 +138,7 @@ impl Flow {
     }
 
     fn declare(&mut self, name: &str, is_blank: bool, s: &mut State) {
-        self.locals.push((name.to_string(), is_blank));
+        self.locals.push(Local { name: name.to_string(), is_blank, value: None });
         if let Some(set) = s {
             set.remove(name);
         }
@@ -93,8 +146,8 @@ impl Flow {
 
     /// 調べる対象の変数なら、`State` で使う名前（フィールドは `this.` を付ける）
     fn key(&self, name: &str) -> Option<String> {
-        match self.locals.iter().rev().find(|(n, _)| n == name) {
-            Some((_, is_blank)) => is_blank.then(|| name.to_string()),
+        match self.locals.iter().rev().find(|l| l.name == name) {
+            Some(local) => local.is_blank.then(|| name.to_string()),
             None => self.field_key(name),
         }
     }
@@ -141,7 +194,7 @@ impl Flow {
     fn check_loop(&mut self, entry: &State, back: &State, first: usize) {
         let (Some(entry), Some(back)) = (entry, back) else { return };
         for key in back.difference(entry) {
-            let is_outside = key.starts_with("this.") || self.locals.iter().any(|(n, is_blank)| n == key && *is_blank);
+            let is_outside = key.starts_with("this.") || self.locals.iter().any(|l| l.name == *key && l.is_blank);
             let place = self.assigned[first..].iter().find(|(k, _)| k == key);
             if let Some((_, span)) = place.filter(|_| is_outside) {
                 let name = key.trim_start_matches("this.");
@@ -157,11 +210,18 @@ impl Flow {
             self.label = None;
         }
         match &stmt.kind {
-            StmtKind::VarDecl { is_final, name, init, .. } => {
+            StmtKind::VarDecl { is_final, name, init, ty } => {
+                let mut value = None;
                 if let Some(init) = init {
                     s = self.expr(init, s);
+                    if *is_final {
+                        value = self.finder.local(self.scope, &self.locals, ty, init);
+                    }
                 }
                 self.declare(name, *is_final && init.is_none(), &mut s);
+                if let Some(local) = self.locals.last_mut() {
+                    local.value = value;
+                }
                 s
             }
             StmtKind::Block(stmts) => self.block(stmts, s),
@@ -306,7 +366,11 @@ impl Flow {
                 self.jump(label.as_ref(), true, s);
                 None
             }
-            StmtKind::Assert { .. } | StmtKind::LocalClass(_) | StmtKind::Empty => s,
+            StmtKind::LocalClass(name) => {
+                self.enter_class(name);
+                s
+            }
+            StmtKind::Assert { .. } | StmtKind::Empty => s,
         }
     }
 
@@ -344,16 +408,18 @@ impl Flow {
 
     fn pattern(&mut self, pattern: &Pattern) {
         match pattern {
-            Pattern::Binding { var_name, .. } => self.locals.push((var_name.clone(), false)),
+            Pattern::Binding { var_name, .. } => self.locals.push(plain(var_name)),
             Pattern::Record { components, .. } => components.iter().for_each(|c| self.pattern(c)),
         }
     }
 
     /// 条件が true になったときと、false になったときの状態
     fn cond(&mut self, e: &Expr, s: State) -> (State, State) {
+        if let Some(value) = self.constant(e) {
+            self.conditions.insert(e.span, value);
+            return if value { (s, None) } else { (None, s) };
+        }
         match &e.kind {
-            ExprKind::BoolLit(true) => (s, None),
-            ExprKind::BoolLit(false) => (None, s),
             ExprKind::Unary { op: UnaryOp::Not, operand } => {
                 let (yes, no) = self.cond(operand, s);
                 (no, yes)
@@ -442,7 +508,7 @@ impl Flow {
             ExprKind::Lambda { params, body, .. } => {
                 let outer = (std::mem::take(&mut self.frames), std::mem::take(&mut self.yields));
                 let (scope, first) = (self.locals.len(), self.assigned.len());
-                self.locals.extend(params.iter().map(|p| (p.clone(), false)));
+                self.locals.extend(params.iter().map(|p| plain(p)));
                 match body {
                     LambdaBody::Expr(e) => self.expr(e, s.clone()),
                     LambdaBody::Block(stmts) => self.block(stmts, s.clone()),
@@ -462,7 +528,7 @@ impl Flow {
             }
             ExprKind::InstanceOf { expr, binding, record_pattern, .. } => {
                 let s = self.expr(expr, s);
-                self.locals.extend(binding.iter().map(|b| (b.clone(), false)));
+                self.locals.extend(binding.iter().map(|b| plain(b)));
                 if let Some(p) = record_pattern {
                     self.pattern(p);
                 }
@@ -476,7 +542,13 @@ impl Flow {
                 let s = self.exprs(target.as_deref(), s);
                 self.exprs(args, s)
             }
-            ExprKind::SuperCtorCall { args } | ExprKind::NewObject { args, .. } => self.exprs(args, s),
+            ExprKind::NewObject { class_name, args, .. } => {
+                if is_anon_class_name(class_name) {
+                    self.enter_class(class_name);
+                }
+                self.exprs(args, s)
+            }
+            ExprKind::SuperCtorCall { args } => self.exprs(args, s),
             ExprKind::NewArray { sizes: list, .. } | ExprKind::ArrayLiteral { elements: list, .. } => self.exprs(list, s),
             ExprKind::NewList { init, .. }
             | ExprKind::NewSet { init, .. }

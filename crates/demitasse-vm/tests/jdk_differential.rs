@@ -64223,6 +64223,3253 @@ void main() {
 }"###,
         expected_output: "Number\nNumber\nNumber\n",
     },
+    PositiveCase {
+        name: "issue334_conditions_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 1;
+int x = 1;
+switch (x) { case c -> IO.println("one");
+default -> IO.println("other"); } }"###,
+        expected_output: "one\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 'a';
+char x = 'a';
+switch (x) { case c -> IO.println("one");
+default -> IO.println("other"); } }"###,
+        expected_output: "one\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = "s";
+String x = "s";
+switch (x) { case c -> IO.println("one");
+default -> IO.println("other"); } }"###,
+        expected_output: "one\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 1 + 2;
+final var d = c * 2;
+int x = 6;
+switch (x) { case c -> IO.println("one");
+case d -> IO.println("six");
+default -> IO.println("other"); } }"###,
+        expected_output: "six\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 100; byte b = c; IO.println(b); }"###,
+        expected_output: "100\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 'x'; IO.println("a" + c + 1); }"###,
+        expected_output: "ax1\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 1; IO.println(("a" + c) == "a1"); }"###,
+        expected_output: "true\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 1; String r = switch (1) { case c -> "one"; default -> "no"; }; IO.println(r); }"###,
+        expected_output: "one\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int c = 0; while (Boolean.TRUE) { if (c++ > 2) break; } IO.println("b" + c); }"###,
+        expected_output: "b4\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { int c = 0; while (Boolean.TRUE) { if (c++ > 2) System.exit(0); } IO.println("b"); }"###,
+        expected_output: "",
+    },
+    PositiveCase {
+        name: "issue334_conditions_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { if (Boolean.TRUE) IO.println("t");
+if (Boolean.FALSE) IO.println("f");
+IO.println(Boolean.TRUE + " " + !Boolean.TRUE + " " + (Boolean.TRUE ? 1 : 2));
+assert Boolean.TRUE; }"###,
+        expected_output: "t\ntrue false 1\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean LOOP = true; int read() { while (LOOP) { int n = 5; if (n > 0) return n; } }
+void main() { IO.println(read()); }"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+final boolean LOOP = true; int read() { while (LOOP) { int n = 5; if (n > 0) return n; } }
+void main() { IO.println(read()); }"###,
+        expected_output: "5\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean T = true;
+void main() { int q; if (T) q = 1; IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean DEBUG = false;
+void main() { if (DEBUG) { IO.println("x"); } IO.println("y"); }"###,
+        expected_output: "y\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_025",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean DEBUG = false;
+void main() { if (DEBUG) { return; } IO.println("y"); }"###,
+        expected_output: "y\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final int MAX = 3; int f() { int i = 0; for (; MAX > 0; i++) { if (i == MAX) return i; } }
+void main() { IO.println(f()); }"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class R implements Runnable { static final boolean ON = true;
+int n;
+public void run() { while (ON) { if (n++ > 2) return; } } }
+void main() { R r = new R(); r.run(); IO.println(r.n); }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean ON = true;
+void main() { Runnable r = new Runnable() { int n;
+int g() { while (ON) { if (n++ > 2) return n; } }
+public void run() { IO.println(g()); } };
+r.run(); }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final boolean ON = true;
+Runnable r = new Runnable() { int n;
+int g() { while (ON) { if (n++ > 2) return n; } }
+public void run() { IO.println(g()); } };
+r.run(); }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_031",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean ON = true;
+void main() { class L { int n; int g() { while (ON) { if (n++ > 2) return n; } } } IO.println(new L().g()); }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_032",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean ON = true; static final Supplier<Integer> S = () -> { while (ON) { return 3; } };
+void main() { IO.println(S.get()); }"###,
+        expected_output: "3\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_033",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+interface Cfg { boolean ON = true;
+int M = 2; }
+class U implements Cfg { int g() { int i = 0;
+while (ON) { if (i++ > M) return i; } } }
+void main() { IO.println(new U().g()); }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_034",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class V { private static final boolean P = true; }
+void main() { int q; if (V.P) q = 1; IO.println(q); }"###,
+        expected_output: "1\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_035",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class V { private static final boolean P = true; class I { int g() { while (P) { return 2; } } } }
+void main() { IO.println(new V().new I().g()); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_038",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean T = true;
+void main() { boolean T = false; int c = 0; while (T) { c++; } IO.println(c); }"###,
+        expected_output: "0\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_040",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean T = true;
+void main() { IntPredicate p = x -> { while (T) { return x > 1; } };
+IO.println(p.test(3));
+Predicate<Boolean> q = T -> { while (T) { return true; }
+return false; };
+IO.println(q.test(false)); }"###,
+        expected_output: "true\nfalse\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_041",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+record P(int x) { static final boolean C = true; int g() { do { if (x > 0) return x; } while (C); } }
+void main() { IO.println(new P(4).g()); }"###,
+        expected_output: "4\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_042",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A; static final boolean C = true; int g() { while (C) { return 6; } } }
+void main() { IO.println(E.A.g()); }"###,
+        expected_output: "6\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_043",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean T = true;
+void main() { Object o = "s";
+String r = switch (o) { case String s when T -> "S" + s;
+default -> "d"; };
+IO.println(r); }"###,
+        expected_output: "Ss\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_044",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean T = true;
+void main() { Object o = "s";
+if (T && o instanceof String s) IO.println(s);
+if (!(T && o instanceof String t)) return;
+IO.println(t); }"###,
+        expected_output: "s\ns\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_045",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean T = true;
+void main() { Object o = "s"; while (T || o == null) { IO.println("once"); break; } IO.println("end"); }"###,
+        expected_output: "once\nend\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_046",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { A() { show(); }
+void show() { } }
+class B extends A { final int w = 7;
+void show() { B o = this;
+IO.println(o.w); } }
+void main() { new B(); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_047",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { A() { show(); }
+void show() { } }
+class B extends A { final String w = "s" + 1.5;
+final String v = "k";
+final Integer z = 3;
+final int[] y = {1};
+void show() { B o = this;
+IO.println(o.w + o.v + o.z + o.y + w + v); } }
+void main() { new B(); B b = new B(); IO.println(b.w + b.z); }"###,
+        expected_output: "s1.5knullnulls1.5k\ns1.5knullnulls1.5k\ns1.53\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_048",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { A() { show(); }
+void show() { } }
+class B extends A { final int w = 7;
+int u = 5;
+B() { this(1);
+IO.println("c"); }
+B(int k) { super();
+IO.println(w + u + k); }
+void show() { B o = this;
+IO.println(o.w + " " + u); } }
+void main() { new B(); new B(2); }"###,
+        expected_output: "7 0\n13\nc\n7 0\n14\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_049",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class B { int v = other(this);
+final int w = 7;
+final long z = 8;
+static int other(B b) { return b.w + (int) b.z; } }
+void main() { IO.println(new B().v); }"###,
+        expected_output: "15\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_050",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+abstract class A { A() { IO.println(name()); } abstract String name(); }
+void main() { A a = new A() { final String n = "anon"; String name() { return n; } }; IO.println(a.name()); }"###,
+        expected_output: "anon\nanon\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_051",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { A() { show(); } void show() { } }
+void main() { class L extends A { final int w = 7; void show() { L o = this; IO.println(o.w); } } new L(); }"###,
+        expected_output: "7\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_052",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class G<T> { T t;
+G(T t) { this.t = t;
+show(); }
+void show() { } }
+class H extends G<String> { final char c = 'q';
+H() { super("x"); }
+void show() { H o = this;
+IO.println(o.c + t); } }
+void main() { new H(); }"###,
+        expected_output: "qx\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_053",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class A { final int w = 1;
+A() { show(); }
+void show() { IO.println(w); } }
+class B extends A { final int w = 7;
+void show() { B o = this;
+IO.println(o.w + " " + ((A) o).w);
+super.show(); } }
+void main() { new B(); }"###,
+        expected_output: "7 1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_054",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class O { int k = 2; class I { final int w = 9; I() { p(this); } void p(I i) { IO.println(i.w + k); } } }
+void main() { new O().new I(); }"###,
+        expected_output: "11\n",
+    },
+    PositiveCase {
+        name: "issue334_conditions_055",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+enum E { A(1), B(2);
+final int w = 7;
+final int k;
+E(int k) { this.k = k;
+E e = this;
+IO.println(e.w + k + name()); } }
+void main() { IO.println(E.B.w); }"###,
+        expected_output: "8A\n9B\n7\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List.of(1, 2.5).stream().map(q -> q).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Box<>(1, 2.5).each(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().collect(Collectors.groupingBy(q -> f(q)))); }"###,
+        expected_output: "{N=[1, 2.5]}\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Stream.of(List.of(1, 2.5)).flatMap(q -> q.stream()).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(f(Objects.requireNonNullElse(1, 'c'))); }"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(f(Objects.requireNonNullElse(1, 2))); }"###,
+        expected_output: "I\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(f(Objects.requireNonNullElse(1, 2.5))); }"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(f(Objects.requireNonNullElse(null, 2))); }"###,
+        expected_output: "I\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(f(Objects.requireNonNullElse("a", 2))); }"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Number n = 1; IO.println(f(Objects.requireNonNullElse(n, 2))); }"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Number n = 1; IO.println(f(Objects.requireNonNullElse(2, n))); }"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Integer n = null;
+int k = Objects.requireNonNullElse(n, 2);
+IO.println(k + f(Objects.requireNonNullElse(n, 3))); }"###,
+        expected_output: "2I\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { String s = Objects.requireNonNullElse(null, "d");
+IO.println(s.length());
+IO.println(Objects.requireNonNullElse(s, "z").length()); }"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Integer> l = Objects.requireNonNullElse(null, List.of());
+IO.println(l.size());
+IO.println(f(Objects.requireNonNullElse(l, List.of()))); }"###,
+        expected_output: "0\nL\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { var q = Objects.requireNonNullElse(1, 'c'); IO.println(f(q)); IO.println(q); }"###,
+        expected_output: "O\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Box<>(1, 2).each(q -> IO.println(f(q))); }"###,
+        expected_output: "I\nI\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Box<Number>(1, 2).each(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Box<Number> b = new Box<>(1, 2);
+b.each(q -> IO.println(f(q)));
+b.both((x, y) -> IO.println(f(x) + f(y)));
+IO.println(b.into(q -> f(q)) + b.any(q -> f(q).equals("N"))); }"###,
+        expected_output: "N\nN\nNN\nNtrue\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Box<Object> b = new Box<>(1, 2);
+b.each(q -> IO.println(f(q)));
+IO.println(b.into(q -> f(q))); }"###,
+        expected_output: "O\nO\nO\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Box<>("a", 2).each(q -> IO.println(f(q))); }"###,
+        expected_output: "O\nO\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Box<>(1, 2.5).map(q -> f(q)).each(q -> IO.println(q)); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_021",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Box<>(1, 2.5).map(q -> q).each(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new NB().each(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Two<>(1, "a").each((x, y) -> IO.println(f(x) + f(y))); }"###,
+        expected_output: "IO\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_024",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Number n = 3; new Two<>(n, 4).each((x, y) -> IO.println(f(x) + f(y))); }"###,
+        expected_output: "NI\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_025",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Two<Number, Object> t = new Two<>(1, 2); t.each((x, y) -> IO.println(f(x) + f(y))); }"###,
+        expected_output: "NO\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_026",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Box<>(List.of(1), List.of(2)).each(q -> IO.println(f(q) + q.size())); }"###,
+        expected_output: "L1\nL1\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_027",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { new Box<>(new Box<>(1, 2.5), new Box<>(2, 3.5)).each(q -> q.each(r -> IO.println(f(r)))); }"###,
+        expected_output: "N\nN\nN\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_028",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(new Box<>(1, 2).cmp((x, y) -> x - y));
+Box<Number> b = new Box<>(1, 2);
+IO.println(b.cmp((x, y) -> f(x).length() + y.intValue())); }"###,
+        expected_output: "-1\n3\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_029",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Number> l = List.of(1, 2); l.stream().map(q -> q).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_030",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Number> l = List.of(1, 2);
+l.stream().map(q -> q.intValue()).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "I\nI\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_031",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Number> l = List.of(1, 2);
+l.stream().map(q -> { return q; }).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_032",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Object> l = List.of(1, 2);
+l.stream().map(q -> q).forEach(q -> IO.println(f(q)));
+l.stream().map(q -> (Integer) q).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "O\nO\nI\nI\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_033",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Integer> l = List.of(1, 2);
+l.stream().map(q -> q * 2.5).forEach(q -> IO.println(f(q)));
+l.stream().map(q -> q + 1).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\nI\nI\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_034",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Integer> l = List.of(1, 2);
+l.stream().map(q -> (Number) q).forEach(q -> IO.println(f(q)));
+l.stream().map(q -> (Object) q).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\nO\nO\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_035",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Integer> l = List.of(1, 2);
+l.stream().map(q -> q > 1 ? q : 2.5).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_036",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Integer> l = List.of(1, 2);
+l.stream().map(q -> List.of(q)).forEach(q -> IO.println(f(q)));
+l.stream().map(q -> new Box<>(q, 1.5)).forEach(q -> IO.println(f(q.get()))); }"###,
+        expected_output: "L\nL\nN\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_037",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<List<Number>> l = List.of(List.of(1));
+l.stream().flatMap(q -> q.stream()).map(q -> q).forEach(q -> IO.println(f(q)));
+l.stream().flatMap(List::stream).forEach(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_038",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { Optional.of(1).map(q -> (Number) q).ifPresent(q -> IO.println(f(q)));
+Number n = 1;
+Optional.of(n).map(q -> q).ifPresent(q -> IO.println(f(q))); }"###,
+        expected_output: "N\nN\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_039",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(f(List.of(1, 2.5).stream().map(q -> q).findFirst().get())); }"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_040",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().map(q -> q).toList().size() + f(List.of(1, 2.5).stream().map(q -> q).toList().get(0))); }"###,
+        expected_output: "2N\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_041",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().collect(Collectors.partitioningBy(q -> f(q).equals("N")))); }"###,
+        expected_output: "{false=[], true=[1, 2.5]}\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_042",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().collect(Collectors.toMap(q -> q, q -> f(q))).get(1)); }"###,
+        expected_output: "N\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_043",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().collect(Collectors.groupingBy(q -> f(q), Collectors.mapping(q -> f(q), Collectors.toList())))); }"###,
+        expected_output: "{N=[N, N]}\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_044",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().collect(Collectors.groupingBy(q -> f(q), Collectors.counting()))); }"###,
+        expected_output: "{N=2}\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_045",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().collect(Collectors.mapping(q -> f(q), Collectors.joining(",")))); }"###,
+        expected_output: "N,N\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_046",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().collect(Collectors.collectingAndThen(Collectors.groupingBy(q -> f(q)), m -> f(m)))); }"###,
+        expected_output: "O\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_047",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().collect(Collectors.summingInt(q -> f(q).equals("N") ? 1 : 10))); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_048",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2.5).stream().filter(q -> f(q).equals("N")).collect(Collectors.toSet()).size()); }"###,
+        expected_output: "2\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_049",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(List.of(1, 2).stream().collect(Collectors.groupingBy(q -> f(q))));
+IO.println(List.of("a", "bb").stream().collect(Collectors.groupingBy(q -> q.length()))); }"###,
+        expected_output: "{I=[1, 2]}\n{1=[a], 2=[bb]}\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_050",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { List<Number> l = List.of(1, 2);
+IO.println(l.stream().collect(Collectors.toMap(q -> f(q), q -> q, (a, b) -> b))); }"###,
+        expected_output: "{N=2}\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_items_051",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+String f(List<?> x) { return "L"; }
+class Box<T> { T v;
+T w;
+Box(T a, T b) { v = a;
+w = b; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v);
+c.accept(w); }
+<R> R into(Function<T, R> g) { return g.apply(v); }
+boolean any(Predicate<? super T> p) { return p.test(v); }
+void both(BiConsumer<T, T> c) { c.accept(v, w); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v), g.apply(w)); }
+int cmp(Comparator<T> c) { return c.compare(v, w); } }
+class Two<A, B> { A a;
+B b;
+Two(A a, B b) { this.a = a;
+this.b = b; }
+void each(BiConsumer<A, B> c) { c.accept(a, b); } }
+class NB extends Box<Number> { NB() { super(1, 2); } }
+void main() { IO.println(IntStream.range(0, 2).mapToObj(i -> (Number) i).map(q -> f(q)).toList());
+IO.println(IntStream.range(0, 2).mapToObj(i -> i).map(q -> f(q)).toList()); }"###,
+        expected_output: "[N, N]\n[I, I]\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends CharSequence> void m(T a, T b) { IO.println(a); }
+void main() { CharSequence o = "x"; m("a", o); m(o, o); m("a", "b"); }"###,
+        expected_output: "a\nx\na\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> void m(T a, T b) { IO.println(a); }
+void main() { Integer n = 1; m(1, n); var k = 2; m(k, n); m("a", "b"); }"###,
+        expected_output: "1\n2\na\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_006",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void m(T a, T b) { IO.println(a); }
+void main() { Number n = 1; m(1, n); m(n, 2.5); m(1, 2.5); }"###,
+        expected_output: "1\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_007",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void m(T a) { IO.println(a); }
+void main() { Object n = 1; m((Integer) n); if (n instanceof Integer i) m(i); m((Number) n); }"###,
+        expected_output: "1\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void m(T... a) { IO.println(a.length); }
+void main() { Number n = 1; m(1, n); m(); m(n); }"###,
+        expected_output: "2\n0\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_010",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void m(T a) { IO.println(a); } <T extends Number> void k(T a) { m(a); T b = a; m(b); }
+void main() { k(3);  }"###,
+        expected_output: "3\n3\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_011",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> T mx(T a, T b) { return a.compareTo(b) > 0 ? a : b; }
+<T extends Comparable<T>> T m3(T a, T b, T c) { T r = mx(a, b);
+return mx(r, c); }
+void main() { IO.println(m3(1, 5, 3)); IO.println(m3("a", "z", "c")); }"###,
+        expected_output: "5\nz\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class An { } class Dg extends An { } <T extends An> void m(T a, T b) { IO.println("ok"); }
+void main() { An o = new Dg(); m(new Dg(), o); var v = o; m(v, v); }"###,
+        expected_output: "ok\nok\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_015",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> void m(List<T> a, T b) { IO.println(b); }
+void main() { List<Integer> l = List.of(1); m(l, 1); for (var x : l) m(l, x); l.forEach(x -> m(l, x)); }"###,
+        expected_output: "1\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_016",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<K, V extends Comparable<V>> void m(Map<K, V> a, V b) { IO.println(b); }
+void main() { Map<String, Integer> l = Map.of("a", 1);
+for (var e : l.entrySet()) m(l, e.getValue());
+Integer v = l.get("a");
+m(l, v); }"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Bx<T extends Number> { T v;
+Bx(T v) { this.v = v; }
+<U extends Comparable<U>> U id(U u) { return u; }
+void p() { q(v); }
+<W extends Number> void q(W w) { IO.println(w); } }
+void main() { Bx<Integer> b = new Bx<>(3);
+b.p();
+b.q(b.v);
+IO.println(b.id(b.v));
+Object o = 1;
+IO.println(b.id("s")); }"###,
+        expected_output: "3\n3\n3\ns\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_019",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Object> void m(T a, T b) { IO.println(a); }
+void main() { Object o = 1; m(o, 1); Number n = 2; m(n, o); }"###,
+        expected_output: "1\n2\n",
+    },
+    PositiveCase {
+        name: "issue334_bounds_020",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> void sort(T[] a) { Arrays.sort(a);
+IO.println(a[0]); }
+<T extends Comparable<T>> void m(T a) { IO.println(a); }
+void main() { Integer[] a = {3, 1}; sort(a); m(a[0]); Comparable<Integer> c = 1; IO.println(c); }"###,
+        expected_output: "1\n1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_results_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T, R> List<R> conv(List<T> l, Function<T, R> g) { List<R> r = new ArrayList<>();
+for (T t : l) r.add(g.apply(t));
+return r; }
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+void main() { Number n = 1;
+for (var q : conv(List.of("a"), x -> n)) IO.println(f(q));
+for (var q : conv(List.of("a"), x -> x.length())) IO.println(f(q));
+IO.println(conv(List.of("a"), x -> x + "b").get(0).length());
+for (String s : conv(List.of(1), x -> "k" + x)) IO.println(s); }"###,
+        expected_output: "N\nI\n2\nk1\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_results_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Animal { String n() { return "a"; } }
+class Dog extends Animal { String n() { return "d"; } }
+class Box<T> { T v;
+Box(T v) { this.v = v; }
+T get() { return v; }
+void each(Consumer<T> c) { c.accept(v); }
+<R> Box<R> map(Function<T, R> g) { return new Box<>(g.apply(v)); } }
+void main() { new Box<Animal>(new Dog()).each(a -> IO.println(a.n()));
+IO.println(new Box<>(new Dog()).map(d -> d.n()).get().toUpperCase());
+new Box<>(List.of(new Dog())).each(l -> l.forEach(d -> IO.println(d.n())));
+new Box<>(new Box<>("s")).each(b -> IO.println(b.get().length()));
+new Box<>(1).map(x -> new Box<>(x + 1)).each(b -> IO.println(b.get() + 1)); }"###,
+        expected_output: "d\nD\nd\n1\n3\n",
+    },
+    PositiveCase {
+        name: "issue334_lambda_results_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Tree<K extends Comparable<K>, V> { K k;
+V v;
+Tree(K k, V v) { this.k = k;
+this.v = v; }
+void walk(BiConsumer<K, V> c) { c.accept(k, v); } }
+void main() { Tree<String, List<Integer>> t = new Tree<>("a", List.of(1, 2));
+t.walk((k, v) -> { for (int x : v) IO.println(k + x); });
+Tree<String, Integer> u = new Tree<>("a", 4);
+u.walk((k, v) -> { int w = v + 1; IO.println(k.length() + w); }); }"###,
+        expected_output: "a1\na2\n6\n",
+    },
+    PositiveCase {
+        name: "issue334_c9_00799",
+        source: r###"class K { static final int A = 2;
+static final long L = 6;
+static final char C = 'a';
+static final double D = 0.75;
+static final String S = "k";
+static final int N = Integer.parseInt("9");
+static final Integer W = 8;
+static { System.out.println("K init"); } }
+class R { static final int v = 10 % (K.A + 1); int g() { while (v == 10 % (K.A + 1)) { } } }
+class Main { public static void main(String[] a) { System.out.println("ok"); } }"###,
+        expected_output: "ok\n",
+    },
+    PositiveCase {
+        name: "issue334_c9_00803",
+        source: r###"class K { static final int A = 2;
+static final long L = 6;
+static final char C = 'a';
+static final double D = 0.75;
+static final String S = "k";
+static final int N = Integer.parseInt("9");
+static final Integer W = 8;
+static { System.out.println("K init"); } }
+class R { static final int v = K.C - 90; int g() { while (v == K.C - 90) { } } }
+class Main { public static void main(String[] a) { System.out.println("ok"); } }"###,
+        expected_output: "ok\n",
+    },
+    PositiveCase {
+        name: "issue334_c9_00814",
+        source: r###"class K { static final int A = 2;
+static final long L = 6;
+static final char C = 'a';
+static final double D = 0.75;
+static final String S = "k";
+static final int N = Integer.parseInt("9");
+static final Integer W = 8;
+static { System.out.println("K init"); } }
+class R { static final long v = 3; int g() { while (v == 3) { } } }
+class Main { public static void main(String[] a) { System.out.println("ok"); } }"###,
+        expected_output: "ok\n",
+    },
+    PositiveCase {
+        name: "issue334_c9_00820",
+        source: r###"class K { static final int A = 2;
+static final long L = 6;
+static final char C = 'a';
+static final double D = 0.75;
+static final String S = "k";
+static final int N = Integer.parseInt("9");
+static final Integer W = 8;
+static { System.out.println("K init"); } }
+class R { static final double v = K.D * 2; int g() { while (v == K.D * 2) { } } }
+class Main { public static void main(String[] a) { System.out.println("ok"); } }"###,
+        expected_output: "ok\n",
+    },
+    PositiveCase {
+        name: "issue334_c9_00821",
+        source: r###"class K { static final int A = 2;
+static final long L = 6;
+static final char C = 'a';
+static final double D = 0.75;
+static final String S = "k";
+static final int N = Integer.parseInt("9");
+static final Integer W = 8;
+static { System.out.println("K init"); } }
+class R { static final double v = 1 / 3.0; int g() { while (v == 1 / 3.0) { } } }
+class Main { public static void main(String[] a) { System.out.println("ok"); } }"###,
+        expected_output: "ok\n",
+    },
+    PositiveCase {
+        name: "issue334_c9_00830",
+        source: r###"class K { static final int A = 2;
+static final long L = 6;
+static final char C = 'a';
+static final double D = 0.75;
+static final String S = "k";
+static final int N = Integer.parseInt("9");
+static final Integer W = 8;
+static { System.out.println("K init"); } }
+class R { static final boolean v = true; int g() { while (v == true) { } } }
+class Main { public static void main(String[] a) { System.out.println("ok"); } }"###,
+        expected_output: "ok\n",
+    },
+    PositiveCase {
+        name: "issue334_c9_00836",
+        source: r###"class K { static final int A = 2;
+static final long L = 6;
+static final char C = 'a';
+static final double D = 0.75;
+static final String S = "k";
+static final int N = Integer.parseInt("9");
+static final Integer W = 8;
+static { System.out.println("K init"); } }
+class R { static final String v = K.S + K.C + true; int g() { while (v == K.S + K.C + true) { } } }
+class Main { public static void main(String[] a) { System.out.println("ok"); } }"###,
+        expected_output: "ok\n",
+    },
+    PositiveCase {
+        name: "issue334_c9_00841",
+        source: r###"class K { static final int A = 2;
+static final long L = 6;
+static final char C = 'a';
+static final double D = 0.75;
+static final String S = "k";
+static final int N = Integer.parseInt("9");
+static final Integer W = 8;
+static { System.out.println("K init"); } }
+class R { static final byte v = 5; int g() { while (v == 5) { } } }
+class Main { public static void main(String[] a) { System.out.println("ok"); } }"###,
+        expected_output: "ok\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00006",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    do { if (cnt++ > 2) return 1; } while (T);
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00087",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    byte b = !T ? 1 : 2; return b;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "2\n2\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00099",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    for (; !F; ) { if (cnt++ > 2) return 2; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "2\n2\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00108",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; int r = (!F) ? (q = 1) : 3; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00177",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    byte b = N < 0 ? 1 : 2; return b;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "2\n2\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00210",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    while ("a" == S) { if (cnt++ > 2) return 5; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "5\n5\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00318",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; int r = (T || x) ? (q = 1) : 3; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00334",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; if (x && F) cnt++; else q = 1; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00362",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; if (x || T) q = 1; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00577",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    do { if (cnt++ > 2) return 1; } while (Boolean.TRUE); return 7;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00580",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    for (int i = 0; Boolean.TRUE; i++) { if (i > 2) return i; } return 9;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "3\n3\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00648",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; int r = (IT) ? (q = 1) : 3; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00701",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while (K.T) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00752",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; if (T == true) q = 1; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00759",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    for (; T == true; ) { if (cnt++ > 2) return 2; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "2\n2\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00768",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; int r = (T == true) ? (q = 1) : 3; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00780",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    while ((T)) { if (cnt++ > 2) return 5; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "5\n5\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00810",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    while (T ? true : false) { if (cnt++ > 2) return 5; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "5\n5\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00816",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    do { if (cnt++ > 2) return 1; } while (T ? true : false);
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00862",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while (T ^ F) { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00881",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while (LN > 2) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00911",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while (LV) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00933",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; if (LW > 0) q = 1; else cnt++; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00936",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    do { if (cnt++ > 2) return 1; } while (LW > 0);
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00941",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while (LW > 0) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00948",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; int r = (LW > 0) ? (q = 1) : 3; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_00952",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while (LW > 0) { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01026",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    do { if (cnt++ > 2) return 1; } while ('c' > N);
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01038",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; int r = ('c' > N) ? (q = 1) : 3; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01091",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while (K.D > 0.5) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01102",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while (K.D > 0.5) { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01121",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while ((int) 2.9 == 2) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01132",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while ((int) 2.9 == 2) { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01140",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    while (Integer.MAX_VALUE > 0) { if (cnt++ > 2) return 5; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "5\n5\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01142",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; if (Integer.MAX_VALUE > 0) q = 1; return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
+    PositiveCase {
+        name: "issue334_c10_01192",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while (S + 1 == "a1") { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+        expected_output: "1\n1\n",
+    },
 ];
 
 /// 異常系コーパス:
@@ -97791,6 +101038,697 @@ void main() { IO.println(nm(1, "a")); }"###,
         name: "issue331_case",
         source: r###"class Q { static final int V = Math.max(1, 2); }
 void main() { switch (2) { case Q.V: IO.println("hit"); break; default: IO.println("no"); } }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = Integer.valueOf(1);
+int x = 1;
+switch (x) { case c -> IO.println("one");
+default -> IO.println("other"); } }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_004",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { var c = 1;
+int x = 1;
+switch (x) { case c -> IO.println("one");
+default -> IO.println("other"); } }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = Math.max(1, 2);
+int x = 1;
+switch (x) { case c -> IO.println("one");
+default -> IO.println("other"); } }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 1000; byte b = c; IO.println(b); }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_009",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final var c = 5L; int b = c; IO.println(b); }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_013",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { final Integer c = 1;
+int x = 1;
+switch (x) { case c -> IO.println("one");
+default -> IO.println("other"); } }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final Integer W = 3;
+void main() { final var c = W;
+int x = 3;
+switch (x) { case c -> IO.println("one");
+default -> IO.println("other"); } }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_017",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+int g() { while (Boolean.TRUE) { return 1; } }
+void main() { IO.println(g()); }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_022",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean T = true;
+void main() { while (T) { IO.println("x"); return; } IO.println("y"); }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_023",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { while (!true) { IO.println("x"); } }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_026",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean DEBUG = false;
+void main() { while (DEBUG) { IO.println("x"); } IO.println("y"); }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_036",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+void main() { while (1 == "a") { } IO.println("x"); }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_037",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final int N = 1;
+void main() { while (N) { break; } IO.println("x"); }"###,
+    },
+    NegativeCase {
+        name: "issue334_conditions_039",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+static final boolean T = true; int g(boolean T) { while (T) { return 1; } }
+void main() { IO.println(g(true)); }"###,
+    },
+    NegativeCase {
+        name: "issue334_bounds_000",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends CharSequence> void m(T a, T b) { IO.println(a); }
+void main() { Object o = "x"; m("a", o); }"###,
+    },
+    NegativeCase {
+        name: "issue334_bounds_002",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> void m(T a, T b) { IO.println(a); }
+void main() { Number n = 1; m(1, n); }"###,
+    },
+    NegativeCase {
+        name: "issue334_bounds_003",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> void m(T a, T b) { IO.println(a); }
+void main() { Object n = 1; m(n, n); }"###,
+    },
+    NegativeCase {
+        name: "issue334_bounds_005",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void m(T a, T b) { IO.println(a); }
+void main() { Object n = 1; m(1, n); }"###,
+    },
+    NegativeCase {
+        name: "issue334_bounds_008",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Number> void m(T... a) { IO.println(a.length); }
+void main() { Object n = 1; m(1, n); }"###,
+    },
+    NegativeCase {
+        name: "issue334_bounds_012",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class An { } class Dg extends An { } <T extends An> void m(T a, T b) { IO.println("ok"); }
+void main() { Object o = new Dg(); m(new Dg(), o); }"###,
+    },
+    NegativeCase {
+        name: "issue334_bounds_014",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+<T extends Comparable<T>> void m(List<T> a, T b) { IO.println(b); }
+void main() { Object o = 1; m(List.of(1), o); }"###,
+    },
+    NegativeCase {
+        name: "issue334_bounds_018",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+class Bx<T extends Number> { T v; Bx(T v) { this.v = v; } <U extends Comparable<U>> U id(U u) { return u; } }
+void main() { Object o = 1; IO.println(new Bx<>(1).id(o)); }"###,
+    },
+    NegativeCase {
+        name: "issue334_lambda_results_001",
+        source: r###"import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+String f(Object x) { return "O"; }
+String f(Number x) { return "N"; }
+String f(Integer x) { return "I"; }
+class Box<T> { T v;
+Box(T v) { this.v = v; }
+T get() { return v; }
+<R> Box<R> map(Function<? super T, ? extends R> g) { return new Box<>(g.apply(v)); }
+static <U> Box<U> of(Supplier<U> s) { return new Box<>(s.get()); } }
+void main() { Number number = 1;
+Box<String> box = new Box<>("a");
+IO.println(f(box.map(x -> number).get()));
+IO.println(f(Box.of(() -> number).get()));
+IO.println(f(Box.of(() -> 1).get()));
+IO.println(box.map(x -> x + "b").get().length()); }"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00030",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    while (F) { if (cnt++ > 2) return 5; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00052",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while (F) { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00059",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    switch (1) { case 1: while (F) { if (cnt++ > 2) return 8; } default: return 6; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00083",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    final int q; while (!T) { q = 1; break; } return cnt;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00091",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    while (!F) { if (cnt++ > 2) return 5; } return 1;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00161",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while (N < 0) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00173",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    final int q; while (N < 0) { q = 1; break; } return cnt;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00187",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    do { if (cnt++ > 2) return 1; } while (N == 3); return 7;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00190",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    for (int i = 0; N == 3; i++) { if (i > 2) return i; } return 9;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00299",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    switch (1) { case 1: while (T && F) { if (cnt++ > 2) return 8; } default: return 6; }
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00461",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while (LF) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00490",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    for (int i = 0; !LT; i++) { if (i > 2) return i; } return 9;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00592",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while (Boolean.TRUE) { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00742",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while (K.F) { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00847",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    do { if (cnt++ > 2) return 1; } while (T ^ F); return 7;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_00871",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    while (LN > 2) { if (cnt++ > 2) return 5; } return 1;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_01001",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    int q; while (T & F) { q = 1; break; } return q;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_01012",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    Supplier<Integer> s = () -> { while (T & F) { if (cnt++ > 2) return 1; } }; return s.get();
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_01015",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    a: while (T & F) { while (true) { if (cnt++ > 2) break a; } } return cnt;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
+    },
+    NegativeCase {
+        name: "issue334_c10_01111",
+        source: r###"import java.util.function.*;
+class K { static final boolean T = true, F = false;
+static final double D = 0.75;
+static { System.out.println("K init"); } }
+class Main {
+  static final boolean T = true, F = false;
+  static final int N = 3;
+  static final String S = "a";
+  static final Boolean BT = true;
+  final boolean IT = true; static boolean nt = true; int cnt;
+  int g(boolean x) {
+    final boolean LT = true, LF = false;
+    final int LN = 3;
+    final var LV = true;
+    final var LW = 4;
+    boolean en = true;
+    while ((int) 2.9 == 2) { if (cnt++ > 2) return 5; } return 1;
+  }
+  public static void main(String[] a) { System.out.println(new Main().g(true));
+  System.out.println(new Main().g(false)); }
+}"###,
     },
 ];
 
