@@ -1,0 +1,11 @@
+import {rng,I} from '../fz.mjs';const out=[];
+for(let k=0;k<1100;k++){const g=rng(k+7001);let depth=0,loops=[],lab=0;const fin=g.c(.25);
+ const T=()=>g.p(['a()','b()','n>1','true','false','T','!a()','(x=1)>0','(y=2)>n','a()&&(x=3)>0','b()||(x=4)<0','!(a()&&(y=1)>0)','(a()?(x=1)>0:b())','n>0&&a()']);
+ const S=d=>{const o=g.n(d<=0?7:20);const B=()=>'{ '+L(d-1)+'}';const lp=(f)=>{loops.push(null);const r=f();loops.pop();return r;};
+ switch(o){case 0:case 1:return `x=${g.p(['1','n','y','x+1'])};`;case 2:return `y=${g.p(['1','n','x'])};`;case 3:return g.p(['p(x);','p(y);']);case 4:return g.p(['n++;','p(n);']);case 5:return loops.length?g.p(['break;','continue;']):'n--;';case 6:return g.c(.4)?g.p(['return;','throw new RuntimeException("r");']):'p(0);';
+ case 7:case 8:case 9:return `if(${T()}) ${B()} else ${B()}`;case 10:case 11:return `if(${T()}) ${B()}`;case 12:return lp(()=>`while(${T()}&&n++<9) ${B()}`);case 13:return lp(()=>g.c(.5)?`while(true) { if(n++>5) break; ${L(d-1)}}`:`for(;;) { if(n++>5) ${g.p(['break;','return;'])} ${L(d-1)}}`);case 14:return lp(()=>`do ${B()} while(${T()}&&n++<9);`);case 15:return lp(()=>`for(int i=0;${g.p(['i<3','i<3&&'+T()])};i++) ${B()}`);
+ case 16:return `try ${B()} catch(RuntimeException e) ${B()}`+(g.c(.4)?` finally ${B()}`:'');case 17:return `try ${B()} finally ${B()}`;case 18:return `switch(n){ case 1->${B()} case 2->${B()} ${g.c(.6)?`default->${B()}`:''} }`;default:{const s=loops;loops=[];const r=`switch(n){ case 1: ${S(0)} ${g.c(.6)?'break;':''} case 2: ${S(0)} ${g.c(.4)?'break;':''} ${g.c(.6)?`default: ${S(0)}`:''} }`;loops=s;return r;}}};
+ const L=d=>{let r='';const c=1+g.n(2);for(let q=0;q<c;q++)r+=S(d)+'\n';return r;};
+ let body='';const c=2+g.n(3);for(let q=0;q<c;q++)body+=S(2)+'\n';
+ out.push(['f'+k,`static final boolean T=true;\nint n=1;\nboolean a(){return n%2==1;}\nboolean b(){return n%3==0;}\nvoid p(int v){IO.println(v);}\n${g.c(.3)?'int m(){':'void m(){'}\n${fin?'final ':''}int x; int y${g.c(.3)?'=0':''};\n${body}}\nvoid main(){ try{ m(); }catch(RuntimeException e){ IO.println(e.getMessage()); } IO.println(n); }\n`.replace(/int m\(\)\{([\s\S]*?)void main/,(s,b)=>'int m(){'+b.replace(/return;/g,'return 1;').replace(/\}\n$/,g.c(.5)?'return x;\n}\n':'}\n')+'void main')]);}
+export default out;
