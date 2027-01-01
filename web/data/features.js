@@ -1054,7 +1054,7 @@ void main() {
       {
         id: "ng-thread",
         status: "ng",
-        title: "スレッド",
+        title: "スレッド（今後も対応しません）",
         code: String.raw`void main() {
     Thread t = new Thread(() -> IO.println("別のスレッド"));
     t.start();
@@ -1091,7 +1091,7 @@ void main() throws IOException {
       {
         id: "ng-url",
         status: "ng",
-        title: "ネットワーク（java.net）",
+        title: "ネットワーク（java.net。今後も対応しません）",
         code: String.raw`import java.net.URI;
 
 void main() {

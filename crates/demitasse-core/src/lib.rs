@@ -12,6 +12,7 @@ pub mod parser;
 pub mod sema;
 pub mod span;
 pub mod types;
+mod unsupported;
 
 use ast::Program;
 use bytecode::BytecodeProgram;

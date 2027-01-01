@@ -59,10 +59,18 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 
 ## 3. 非対応（スコープ外）
 
-使うと、コンパイルエラーになります。
+使うと、コンパイルエラーになります。スレッドとネットワークのクラスでは、次のように、対応していないことを表示します。
 
-- **スレッド・並行処理**: `Thread`（`Thread.sleep` を除く）, `ExecutorService`, `CompletableFuture`, `CopyOnWriteArrayList` など。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません（`strictfp` も、JDK 17 以降と同じく何もしません）
-- **ファイル・ネットワーク**: `File`, `Files`, `Path`, `FileReader`, `FileWriter`, `FileInputStream`, `BufferedInputStream`, `StreamTokenizer`, ソケット, HTTP 通信など
+```text
+Demitasse はスレッドなどの並行処理に対応していないので、'Thread' は使えません
+Demitasse はネットワーク通信に対応していないので、'Socket' は使えません
+```
+
+対応しない理由は[対応範囲の決め方](support-policy.md#4-スレッドとネットワークに対応しない理由)に書いてあります。
+
+- **スレッド・並行処理（今後も対応しません）**: `Thread`（`Thread.sleep` を除く）, `ExecutorService`, `CompletableFuture`, `CopyOnWriteArrayList` など。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません（`strictfp` も、JDK 17 以降と同じく何もしません）
+- **ネットワーク（今後も対応しません）**: `Socket`, `ServerSocket`, `HttpClient`, `URI`, `URL` など、`java.net` と `java.net.http` のすべて
+- **ファイル**: `File`, `Files`, `Path`, `FileReader`, `FileWriter`, `FileInputStream`, `BufferedInputStream`, `StreamTokenizer` など
 - **GUI**: Swing, AWT, JavaFX
 - **リフレクション**: `java.lang.reflect.*`, `Class.forName`, アノテーションの実行時取得
 - **古いクラス**: `Date`, `Calendar`, `SimpleDateFormat`（`java.time` を使います）, `Enumeration`（`Iterator` を使います）
