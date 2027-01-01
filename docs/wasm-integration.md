@@ -20,7 +20,7 @@ Rust 環境がない場合でも、[GitHub Releases](https://github.com/Nagatani
 `.tar.gz` は npm パッケージ形式（`package/` ルート）になっているため、Node.js / Vite プロジェクトから直接インストールできます。
 
 ```bash
-npm install https://github.com/Nagatani/Demitasse/releases/download/v0.4.29/demitasse-wasm-web-v0.4.29.tar.gz
+npm install https://github.com/Nagatani/Demitasse/releases/download/v0.4.30/demitasse-wasm-web-v0.4.30.tar.gz
 ```
 
 静的サイトに配置する場合は `.zip` を展開し、`demitasse_wasm.js` と `demitasse_wasm_bg.wasm` を公開ディレクトリへコピーしてください。
@@ -205,6 +205,29 @@ try {
 ```
 
 コンパイルエラーでも実行時エラーでも、`file` フィールドに該当ファイル名（例: `"Student.java"`）が、`line` にそのファイルの中での行番号が入ります。エディタのタブや行番号ハイライトに、そのまま紐付けられます。`main` がないときのように、どのファイルのエラーとも言えないものでは `null` になります。
+
+---
+
+### ファイルの受け渡し
+
+プログラムが読み書きするファイルは、メモリー上の[仮想ファイル](language-support.md#ファイルの読み書き)です。実行前に置いておくことも、実行後に取り出すこともできます。
+
+```ts
+const session = new DemitasseSession(source, 1_000_000, null);
+session.write_file("scores.csv", new TextEncoder().encode("山田,80\n佐藤,95\n"));
+const result = JSON.parse(session.run());
+
+for (const name of session.file_names()) {
+  const bytes = session.read_file(name); // Uint8Array。ファイルがなければ undefined
+  console.log(name, new TextDecoder().decode(bytes));
+}
+session.free();
+```
+
+- `write_file` は、`run()` などで実行を始める前に呼びます。途中のフォルダーは自動で作ります。実行を始めたあとや、フォルダーと同じ名前など、置けないときは `false` を返します。
+- `file_names` は、フォルダーを除いたファイルの名前を返します。カレントフォルダーの中は `data/a.txt` のような相対パス、ほかは `/tmp/…` のような絶対パスです。先に置いたファイルも、消していなければ含みます。
+- 実行時エラーで終わったときや、入力待ちの間も読めます。`flush` も `close` もしていない `BufferedWriter` などの内容は、JDK と同じく、まだ書かれていません。
+- ファイルはセッションごとに別です。次の実行に引き継ぐには、取り出して置き直してください。
 
 ---
 

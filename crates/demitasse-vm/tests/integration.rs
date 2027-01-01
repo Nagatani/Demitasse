@@ -4975,3 +4975,54 @@ fn threads_and_network_are_reported_as_unsupported() {
     // ふつうの書き間違いは、今までどおり
     assert_eq!(messages("void main() { Strin s = null; }"), ["未定義の型 'Strin' です"]);
 }
+
+#[test]
+fn host_places_and_reads_files() {
+    let vm_of = |source: &str| Vm::new(compile(source).expect("コンパイルに失敗しました"), VmConfig::default());
+    let names = |vm: &Vm| vm.file_names().join(" ");
+    let text = |vm: &Vm, path: &str| vm.read_file(path).map(|b| String::from_utf8(b).unwrap());
+    let header = "import java.io.*; import java.nio.file.*;\n";
+
+    let mut vm = vm_of(&format!(
+        r#"{header}void main() throws IOException {{
+            IO.println(Files.readString(Path.of("data/in.txt")) + Files.isDirectory(Path.of("data")));
+            Files.delete(Path.of("old.txt"));
+            Files.writeString(Path.of("over.txt"), "AB", StandardOpenOption.CREATE);
+            Files.writeString(Path.of("log.txt"), "2", StandardOpenOption.APPEND);
+            try (var out = new FileOutputStream("b.bin")) {{ out.write(255); out.write(0); }}
+            Files.writeString(Path.of("/tmp/t.txt"), "t");
+            Files.createDirectory(Path.of("empty"));
+            Files.move(Path.of("data"), Path.of("moved"));
+            var w = new BufferedWriter(new FileWriter("unflushed.txt"));
+            w.write("x");
+        }}"#
+    ));
+    for (path, content) in [("data/in.txt", "あ"), ("./old.txt", "o"), ("over.txt", "12345"), ("/work/x/../log.txt", "1")] {
+        assert!(vm.write_file(path, content.into()), "{path}");
+    }
+    for path in ["", "/", "/work", "/tmp", ".", "data", "data/in.txt/x", "dir/"] {
+        assert!(!vm.write_file(path, Vec::new()), "{path}");
+    }
+    assert_eq!(names(&vm), "data/in.txt log.txt old.txt over.txt");
+    assert!(matches!(vm.run(), VmOutcome::Finished { .. }), "{}", vm.stderr());
+    assert_eq!(vm.output(), "あtrue\n");
+    assert_eq!(names(&vm), "/tmp/t.txt b.bin log.txt moved/in.txt over.txt unflushed.txt");
+    assert_eq!(text(&vm, "over.txt").as_deref(), Some("AB345"));
+    assert_eq!(text(&vm, "/work/log.txt").as_deref(), Some("12"));
+    assert_eq!(text(&vm, "unflushed.txt").as_deref(), Some(""));
+    assert_eq!(vm.read_file("b.bin"), Some(vec![255, 0]));
+    assert_eq!((vm.read_file("empty"), vm.read_file("old.txt")), (None, None));
+    // 実行を始めたあとは置けない
+    assert!(!vm.write_file("late.txt", Vec::new()));
+
+    // ファイルを使わないプログラムでは、置いたまま残る
+    let mut vm = vm_of("void main() { IO.println(1); }");
+    assert!(vm.write_file("a.txt", b"a".to_vec()));
+    assert!(matches!(vm.run(), VmOutcome::Finished { .. }));
+    assert_eq!((names(&vm), text(&vm, "a.txt")), ("a.txt".to_string(), Some("a".to_string())));
+
+    // 途中で例外になっても、そこまでに書いたものを読める
+    let mut vm = vm_of(&format!(r#"{header}void main() throws IOException {{ Files.writeString(Path.of("a"), "1"); Files.readString(Path.of("b")); }}"#));
+    assert!(matches!(vm.run(), VmOutcome::RuntimeError(_)));
+    assert_eq!(names(&vm), "a");
+}

@@ -112,6 +112,11 @@ impl Analyzer {
                 let (suffix, ty) = if wide { ("Long", Type::Long) } else { ("", Type::Int) };
                 Some(native(&format!("Math::{name}{suffix}"), typed, ty, line))
             }
+            // `files.java` だけが使う
+            ("__HostFiles", "path" | "content", [index]) => {
+                let ty = if name == "path" { Type::String } else { Type::Array(ElemType::Int, 1) };
+                Some(native(&format!("__HostFiles::{name}"), vec![self.analyze_expr(index)], ty, line))
+            }
             ("Thread", "sleep", [millis]) => {
                 self.check_thrown_exception("InterruptedException", span);
                 let value = self.analyze_expr(millis);

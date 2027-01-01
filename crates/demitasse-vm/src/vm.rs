@@ -187,6 +187,8 @@ pub struct Vm {
     restart: Option<Restart>,
     /// 実行中の `values_equal_vm` の入れ子の深さ
     pub(crate) nested_comparisons: usize,
+    /// 実行前に置かれたファイル（`host_files.rs`）。正規化した絶対パスから引く
+    pub(crate) host_files: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -289,6 +291,7 @@ impl Vm {
             total_output_bytes: 0,
             stdin_buffer: None,
             slept_millis: 0,
+            host_files: Default::default(),
             stdin_pos: 0,
             waiting_for_input: false,
             stream_waits: false,
@@ -585,6 +588,14 @@ impl Vm {
     /// 標準エラー出力バッファを参照する
     pub fn stderr(&self) -> &str {
         &self.stderr
+    }
+
+    pub(crate) fn globals(&self) -> &[Value] {
+        &self.globals
+    }
+
+    pub(crate) fn is_class_initialized(&self, class: usize) -> bool {
+        self.initialized_classes[class]
     }
 
     /// 標準入力全体を一括設定する（採点・バッチ実行用）
@@ -4878,6 +4889,9 @@ impl Vm {
         }
         if name == "Stream::used" {
             return Ok(Value::Native(crate::value::NativeValue::UsedStream));
+        }
+        if let Some(value) = crate::host_files::dispatch(self, name, &args) {
+            return Ok(value);
         }
         if name == "Stream::close" {
             return Ok(Value::Null);
