@@ -4928,3 +4928,50 @@ fn errors_in_java_libraries_point_at_the_caller() {
     let program = compile_files(&[("Main.java", main), ("Helper.java", helper)]).expect("コンパイルできる");
     assert_eq!(line(program), (2, Some("Helper.java".to_string())));
 }
+
+#[test]
+fn threads_and_network_are_reported_as_unsupported() {
+    let messages = |src: &str| -> Vec<String> { compile(src).unwrap_err().into_iter().map(|d| d.message).collect() };
+    let thread = |name: &str| format!("Demitasse はスレッドなどの並行処理に対応していないので、'{name}' は使えません");
+    let network = |name: &str| format!("Demitasse はネットワーク通信に対応していないので、'{name}' は使えません");
+
+    // 同じ型のエラーは、1回だけ
+    assert_eq!(messages("void main() { Thread t = new Thread(() -> IO.println(1)); t.start(); }"), [thread("Thread")]);
+    assert_eq!(
+        messages("import java.util.concurrent.*; void main() { ExecutorService e = Executors.newFixedThreadPool(2); e.shutdown(); }"),
+        [thread("ExecutorService"), thread("Executors")]
+    );
+    assert_eq!(
+        messages("import java.util.concurrent.*; void main() { try { IO.println(1); } catch (ExecutionException e) { } }"),
+        [thread("ExecutionException")]
+    );
+    // 継承したときは、`start` などが見つからないというエラーを並べない
+    assert_eq!(
+        messages("class W extends Thread { @Override public void run() { setName(\"a\"); } } void main() { new W().start(); }"),
+        [thread("Thread")]
+    );
+    assert_eq!(messages("void main() { new Thread() { public void run() { } }.start(); }"), [thread("Thread")]);
+    assert_eq!(messages("void main() throws Exception { Object o = new Object(); o.wait(); }"), [thread("wait()")]);
+    assert_eq!(messages("class Q { synchronized void a() { notifyAll(); } } void main() { new Q().notify(); }"), [
+        thread("notify()"),
+        thread("notifyAll()")
+    ]);
+    assert_eq!(
+        messages("import java.net.*; void main() throws Exception { var s = new Socket(\"localhost\", 80); }"),
+        [network("Socket")]
+    );
+    assert_eq!(
+        messages("import java.net.http.*; void main() { var c = HttpClient.newHttpClient(); }"),
+        [network("HttpClient")]
+    );
+
+    // 自分で宣言したクラスやメソッドは使える
+    let own = r#"
+        class Thread { void start() { IO.println("start"); } void wait(String s) { IO.println(s); } }
+        class Socket { void notify(int n) { IO.println(n); } }
+        void main() { var t = new Thread(); t.start(); t.wait("a"); new Socket().notify(3); }
+    "#;
+    assert_eq!(run_ok(own), "start\na\n3\n");
+    // ふつうの書き間違いは、今までどおり
+    assert_eq!(messages("void main() { Strin s = null; }"), ["未定義の型 'Strin' です"]);
+}

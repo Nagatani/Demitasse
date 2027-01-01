@@ -8,6 +8,7 @@ use crate::exceptions;
 use crate::functional;
 use crate::parser::LOCK_CHECK;
 use crate::span::Span;
+use crate::unsupported;
 use crate::types::{push_class_name, qualified_name, reset_tables, BuiltinClass, ElemType, SimpleElemType, Type};
 
 mod closures;
@@ -1059,6 +1060,7 @@ impl Analyzer {
         }
 
         // Resolve parent classes and implemented interfaces
+        let mut extends_unsupported = false;
         for (i, cls) in program.classes.iter().enumerate() {
             // Compute top-level nest host (JLS 6.6.1)
             let mut host = cls.name.clone();
@@ -1168,10 +1170,9 @@ impl Analyzer {
                         } else if is_anon_class_name(&cls.name) && functional::method_of(sup_name).is_some() {
                             self.classes[i].builtin_interfaces.push(sup_name.clone());
                         } else {
-                            self.error(
-                                format!("親クラス '{}' が見つかりません", sup_name),
-                                cls.span,
-                            );
+                            extends_unsupported |= unsupported::type_message(sup_name).is_some();
+                            let message = format!("親クラス '{}' が見つかりません", sup_name);
+                            self.unknown_type_error(sup_name, message, cls.span);
                         }
                     }
                 }
@@ -1213,12 +1214,15 @@ impl Analyzer {
                         self.cloneable_classes.insert(i as u16);
                     }
                 } else {
-                    self.error(
-                        format!("インターフェース '{}' が見つかりません", iname),
-                        cls.span,
-                    );
+                    extends_unsupported |= unsupported::type_message(iname).is_some();
+                    self.unknown_type_error(iname, format!("インターフェース '{}' が見つかりません", iname), cls.span);
                 }
             }
+        }
+
+        // 継承したメソッドが分からないので、続きを調べても、関係のないエラーが並ぶだけになる
+        if extends_unsupported {
+            return Err(self.into_diagnostics());
         }
 
         // 1. Register top-level method signatures
@@ -1792,7 +1796,7 @@ impl Analyzer {
                     "エントリポイントとなる 'void main()' または 'public static void main(String[] args)' が見つかりません",
                     Span::new(0, 0, 1, 1),
                 );
-                return Err(self.diagnostics);
+                return Err(self.into_diagnostics());
             }
         };
 
@@ -2068,7 +2072,7 @@ impl Analyzer {
                 class_origins: self.classes.iter().map(|c| c.origin).collect(),
             })
         } else {
-            Err(self.diagnostics)
+            Err(self.into_diagnostics())
         }
     }
 
@@ -3433,7 +3437,7 @@ impl Analyzer {
                         let is_user_exception =
                             self.class_name_to_id.get(p).is_some_and(|&cid| self.exception_root(cid).is_some());
                         if !is_user_exception && !is_builtin_exception_name(p) {
-                            self.error(format!("'{}' は例外クラスではないため catch できません", p), c.span);
+                            self.unknown_type_error(p, format!("'{}' は例外クラスではないため catch できません", p), c.span);
                         }
                     }
                     // 自作例外なら、そのクラスのメソッドやフィールドを使えるようにする
@@ -3834,7 +3838,7 @@ impl Analyzer {
                             expr.span,
                         );
                     } else {
-                        self.error(format!("未定義の変数 '{}' です", name), expr.span);
+                        self.unknown_type_error(name, format!("未定義の変数 '{}' です", name), expr.span);
                     }
                     TypedExpr {
                         kind: TypedExprKind::NullLit,
@@ -5494,7 +5498,7 @@ impl Analyzer {
                         return self.analyze_new_entry(args, type_args, class_name != "SimpleEntry", expected, expr.span);
                     }
                     None => {
-                        self.error(format!("未定義のクラス '{}' です", class_name), expr.span);
+                        self.unknown_type_error(class_name, format!("未定義のクラス '{}' です", class_name), expr.span);
                         return TypedExpr { kind: TypedExprKind::NullLit, ty: Type::Error, line };
                     }
                 };
@@ -8193,6 +8197,12 @@ impl Analyzer {
             if let Some(call) = self.analyze_throwable_state(&tt, name, args, span) {
                 return call;
             }
+            if !matches!(tt.ty, Type::Class(_) | Type::Error) {
+                if let Some(message) = unsupported::method_message(name, args.len()) {
+                    self.error(message, span);
+                    return error_typed_expr(line);
+                }
+            }
             if tt.ty == Type::Object
                 && !matches!(name, "toString" | "equals" | "hashCode" | "getClass")
                 && self.is_declared_object(target_expr)
@@ -9222,13 +9232,10 @@ impl Analyzer {
             };
         }
 
-        self.error(
-            format!(
-                "クラス '{}' にメソッド '.{}' は存在しません",
-                self.classes[cid as usize].name, name
-            ),
-            span,
-        );
+        let message = unsupported::method_message(name, typed_args.len()).unwrap_or_else(|| {
+            format!("クラス '{}' にメソッド '.{}' は存在しません", self.classes[cid as usize].name, name)
+        });
+        self.error(message, span);
         TypedExpr {
             kind: TypedExprKind::NullLit,
             ty: Type::Error,
@@ -12805,7 +12812,8 @@ impl Analyzer {
                         span,
                     );
                 } else {
-                    self.error(format!("未定義のメソッド '{}' です", name), span);
+                    let message = unsupported::method_message(name, args.len());
+                    self.error(message.unwrap_or_else(|| format!("未定義のメソッド '{}' です", name)), span);
                 }
                 return TypedExpr {
                     kind: TypedExprKind::NullLit,
@@ -13836,7 +13844,7 @@ impl Analyzer {
                             } else if let Some(ty) = functional::resolve(name, &[]) {
                                 Some(type_to_elem_opt(ty).unwrap_or(ElemType::Object))
                             } else {
-                                self.error(format!("未定義の型 '{}' です", name), span);
+                                self.unknown_type_error(name, format!("未定義の型 '{}' です", name), span);
                                 None
                             }
                         }
@@ -14059,7 +14067,7 @@ impl Analyzer {
                             } else if let Some(ty) = functional::resolve(name, &[]) {
                                 ty
                             } else {
-                                self.error(format!("未定義の型 '{}' です", name), span);
+                                self.unknown_type_error(name, format!("未定義の型 '{}' です", name), span);
                                 Type::Error
                             }
                         }
@@ -16308,6 +16316,19 @@ impl Analyzer {
 
     fn error(&mut self, message: impl Into<String>, span: Span) {
         self.diagnostics.push(Diagnostic::type_err(message, span));
+    }
+
+    /// 見つからない型の名前。スレッドなどの、対応する予定のない型なら、そのことを伝える
+    fn unknown_type_error(&mut self, name: &str, message: String, span: Span) {
+        self.error(unsupported::type_message(name).unwrap_or(message), span);
+    }
+
+    /// 対応していない型のエラーは、`Thread t = new Thread(…)` のように何度も出るので、型ごとに最初の1つだけにする
+    fn into_diagnostics(self) -> Vec<Diagnostic> {
+        let mut shown = HashSet::new();
+        let mut found = self.diagnostics;
+        found.retain(|d| !unsupported::is_unsupported(&d.message) || shown.insert(d.message.clone()));
+        found
     }
 }
 

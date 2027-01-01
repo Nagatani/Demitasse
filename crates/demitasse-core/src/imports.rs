@@ -43,6 +43,11 @@ pub(crate) fn is_jdk_type(name: &str) -> bool {
     OTHERS.contains(&name) || packages().any(|(p, types)| p != "MODULES" && types.split(' ').any(|t| t == name))
 }
 
+/// `package` にある型の名前か
+pub(crate) fn is_type_in(package: &str, name: &str) -> bool {
+    packages().any(|(p, types)| p == package && types.split(' ').any(|t| t == name))
+}
+
 fn packages() -> impl Iterator<Item = (&'static str, &'static str)> {
     JDK_TYPES.lines().map(|l| l.split_once(' ').unwrap_or((l, "")))
 }
