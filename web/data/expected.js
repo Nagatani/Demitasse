@@ -226,6 +226,11 @@ export const EXPECTED = {
     "output": "PT1H35M30S 1時間35分\ntrue\nP1Y1M15D 13\n",
     "error": ""
   },
+  "files": {
+    "status": "finished",
+    "output": "メモ\n",
+    "error": ""
+  },
   "try-f": {
     "status": "finished",
     "output": "For input string: \"abc\"\nfinally\n",
@@ -385,11 +390,6 @@ export const EXPECTED = {
   "ng-executor": {
     "status": "finished",
     "output": "実行\n",
-    "error": ""
-  },
-  "ng-files": {
-    "status": "finished",
-    "output": "メモ\n",
     "error": ""
   },
   "ng-url": {

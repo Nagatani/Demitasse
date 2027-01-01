@@ -54,6 +54,16 @@ Demitasse は、Java 25 の入門〜中級で使う構文と標準 API に対応
 | `java.time` | `LocalDate`, `LocalTime`, `LocalDateTime`, `Instant`, `Duration` / `Period`（計算・比較・`toMinutesPart` などの取り出し。`LocalDateTime.plus(Duration)` のように日時にも足せる）, `withHour`・`truncatedTo`・`datesUntil` など, `DateTimeFormatter`, `ResolverStyle`, `TextStyle`, `DayOfWeek` / `Month`（`getDisplayName` は日本語と英語だけ）, `ChronoUnit`, `ChronoField`（`date.get(ChronoField.YEAR)` など）, `TemporalAdjusters`（`LocalDate.with` で使う）, `Year`, `YearMonth`, `MonthDay`, `ZoneId`（主な地域と、`+09:00` のような時差だけ）, `ZoneOffset`, `ZonedDateTime`（`of`・`now`・`format`・`getOffset`・`withZoneSameInstant`・`plusDays`・`isBefore`・`toInstant` など。`parse` と `withHour` などはできません） |
 | `java.text` | `DecimalFormat`, `NumberFormat`（通貨は日本・米国・英国など、円・ドル・ポンドの地域だけ。小数の桁数・桁区切り・丸め方の設定に対応。`parse` は非対応） |
 | `java.io` / `java.nio.charset` | 標準入出力とメモリーの読み書き。入力は `BufferedReader`, `InputStreamReader`（文字コードの指定も可）, `StringReader`, `ByteArrayInputStream`、出力は `PrintWriter`, `BufferedWriter`, `OutputStreamWriter`, `StringWriter`, `PrintStream`, `BufferedOutputStream`, `ByteArrayOutputStream`。親の `Reader`・`Writer`・`InputStream`・`OutputStream` 型の変数にも入れられ、`System.setOut`・`System.setIn` も使える。`flush` や `close` を忘れると表示されない点も JDK と同じ, `StandardCharsets`, `Charset` |
+| `java.nio.file` / `java.io`（ファイル） | メモリー上の[仮想ファイル](#ファイルの読み書き)の読み書き。`Path` / `Paths`, `Files`（`readString`・`writeString`・`readAllLines`・`write`・`lines`・`newBufferedReader`・`newBufferedWriter`・`copy`・`move`・`delete`・`list`・`walk`・`createDirectories`・`createTempFile` など）, `StandardOpenOption`, `StandardCopyOption`, `File`, `FileReader`, `FileWriter`, `FileInputStream`, `FileOutputStream`, `BufferedInputStream`, `DataInputStream`, `DataOutputStream`。`Scanner`・`PrintWriter`・`PrintStream` にも、ファイルを渡せる |
+
+### ファイルの読み書き
+
+ファイルは、プログラムを実行している間だけメモリー上にあります。PC のファイルは読み書きしません（CLI でも同じ）。
+
+- 実行するたびに、空の状態から始まります。プログラムが終わると、書いた内容は消えます
+- 区切りは `/` だけです（Mac や Linux の JDK と同じ）。カレントフォルダーは `/work`、`createTempFile` が使うフォルダーは `/tmp` です
+- `Files.list`・`Files.walk`・`File.listFiles` は、名前順に返します。JDK の順番は OS によって変わります
+- 例外の種類とメッセージは、Linux の JDK に合わせています
 
 ---
 
@@ -70,7 +80,8 @@ Demitasse はネットワーク通信に対応していないので、'Socket' �
 
 - **スレッド・並行処理（今後も対応しません）**: `Thread`（`Thread.sleep` を除く）, `ExecutorService`, `CompletableFuture`, `CopyOnWriteArrayList` など。`synchronized`・`volatile`・`transient` は書けますが、スレッドがないので何もしません（`strictfp` も、JDK 17 以降と同じく何もしません）
 - **ネットワーク（今後も対応しません）**: `Socket`, `ServerSocket`, `HttpClient`, `URI`, `URL` など、`java.net` と `java.net.http` のすべて
-- **ファイル**: `File`, `Files`, `Path`, `FileReader`, `FileWriter`, `FileInputStream`, `BufferedInputStream`, `StreamTokenizer` など
+- **ファイルの機能の一部**: 更新日時・権限・所有者, `Files.walkFileTree`, `RandomAccessFile`, `FileChannel`, `WatchService`, `StreamTokenizer`, `Path` を `for` でたどること。`DataInputStream` / `DataOutputStream` を `InputStream` / `OutputStream` 型の変数に入れること
+- **シリアライズ**: `ObjectInputStream`, `ObjectOutputStream`
 - **GUI**: Swing, AWT, JavaFX
 - **リフレクション**: `java.lang.reflect.*`, `Class.forName`, アノテーションの実行時取得
 - **古いクラス**: `Date`, `Calendar`, `SimpleDateFormat`（`java.time` を使います）, `Enumeration`（`Iterator` を使います）

@@ -111,7 +111,7 @@ fn uses_prelude(tokens: &[lexer::Token]) -> bool {
 }
 
 /// Java で書いた標準ライブラリ（宣言するクラス、ソース）。使うプログラムにだけ加える
-const JAVA_LIBRARIES: [(&[&str], &str); 7] = [
+const JAVA_LIBRARIES: [(&[&str], &str); 9] = [
     (&["ChronoField"], include_str!("chrono_field.java")),
     (&["AtomicInteger", "AtomicLong", "AtomicBoolean"], include_str!("atomic.java")),
     (&["AutoCloseable", "Closeable"], include_str!("closeable.java")),
@@ -119,12 +119,32 @@ const JAVA_LIBRARIES: [(&[&str], &str); 7] = [
     (&["TemporalAdjuster", "TemporalAdjusters"], include_str!("temporal_adjusters.java")),
     (&["TimeZone"], include_str!("time_zone.java")),
     (&["Logger", "Level", "Handler", "LogRecord", "ConsoleHandler"], include_str!("logging.java")),
+    (FILE_TYPES, include_str!("files.java")),
+    (&["DataInputStream", "DataOutputStream"], include_str!("data_streams.java")),
 ];
+
+const FILE_TYPES: &[&str] =
+    &["Files", "Path", "Paths", "File", "OpenOption", "CopyOption", "StandardOpenOption", "StandardCopyOption"];
+
+/// `files.java` の中で作るもの（`sema/streams.rs`）を使っているか
+fn opens_file(tokens: &[lexer::Token]) -> bool {
+    use lexer::TokenKind;
+    uses_any(tokens, &["FileReader", "FileWriter", "FileInputStream", "FileOutputStream"])
+        // `new PrintWriter("out.txt")`
+        || tokens.windows(2).any(|w| {
+            w[0].kind == TokenKind::KwNew && matches!(&w[1].kind, TokenKind::Ident(s) if s == "PrintWriter" || s == "PrintStream")
+        })
+}
 
 /// `Logger` や `Level` は自作のクラスにも多い名前なので、`java.util.logging` の import があるときだけ加える
 fn uses_library(tokens: &[lexer::Token], names: &[&str]) -> bool {
     use lexer::TokenKind;
     let is_logging = |t: &lexer::Token| matches!(&t.kind, TokenKind::Ident(s) if s == "logging");
+    if names == FILE_TYPES {
+        // 互いに使い合っているので、同じ名前のクラスを自分で宣言していれば、どれも加えない
+        let is_own = declared_types(tokens).iter().any(|t| names.contains(&t.as_str()));
+        return !is_own && (uses_any(tokens, names) || opens_file(tokens));
+    }
     if !names.contains(&"Logger") {
         return uses_any(tokens, names);
     }
@@ -304,6 +324,9 @@ fn compile_marked(files: &[(Option<&str>, &str)]) -> Result<BytecodeProgram, Vec
         return Err(all_errors);
     }
 
+    for (is_used, (names, _)) in used_libraries.iter_mut().zip(JAVA_LIBRARIES) {
+        *is_used &= names != FILE_TYPES || !names.iter().any(|n| declared_types.contains(*n));
+    }
     let prelude = merged.has_prelude.then_some(include_str!("prelude.java"));
     let used = used_libraries.iter().zip(JAVA_LIBRARIES).filter(|(is_used, _)| **is_used).map(|(_, (_, source))| source);
     for source in prelude.into_iter().chain(used).chain(extras::sources(used_extras)) {

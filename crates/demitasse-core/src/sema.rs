@@ -5493,6 +5493,16 @@ impl Analyzer {
                     };
                 }
                 let cid = match self.class_name_to_id.get(class_name).copied() {
+                    // `files.java` のクラス。JDK の `Path` はインターフェースなので、`new` では作れない
+                    Some(id)
+                        if matches!(class_name.as_str(), "Path" | "Paths" | "Files")
+                            && self.current_class != Some(id)
+                            && self.class_name_to_id.contains_key(streams::FILE_STORE) =>
+                    {
+                        let hint = if class_name == "Path" { "（Path.of(\"a.txt\") のように書きます）" } else { "" };
+                        self.error(format!("'{class_name}' は new で作れません{hint}"), expr.span);
+                        return error_typed_expr(line);
+                    }
                     Some(id) => id,
                     None if class_name.starts_with("Simple") && class_name.ends_with("Entry") && args.len() == 2 => {
                         return self.analyze_new_entry(args, type_args, class_name != "SimpleEntry", expected, expr.span);
@@ -15045,7 +15055,7 @@ impl Analyzer {
         span: Span,
     ) -> TypedExpr {
         let line = span.line;
-        let typed_args: Vec<TypedExpr> = if bc == BuiltinClass::PriorityQueue {
+        let mut typed_args: Vec<TypedExpr> = if bc == BuiltinClass::PriorityQueue {
             let elem = match (type_args.first(), expected) {
                 (Some(a), _) => self.resolve_elem_type(a, span),
                 (None, Some(Type::List(e))) => Some(e),
@@ -15058,12 +15068,19 @@ impl Analyzer {
         } else {
             args.iter().map(|a| self.analyze_expr(a)).collect()
         };
+        if let Some(opened) = self.analyze_file_open(bc, args, &typed_args, span) {
+            return opened;
+        }
         self.check_exception_args(bc.display_name(), &typed_args, span);
         self.check_null_constructor(bc.display_name(), &typed_args, span);
         if streams::is_stream(bc) && !streams::is_abstract(bc) {
             // 文字コードを文字列で渡すと、検査例外が起きることがある
             if typed_args.len() > 1 && typed_args.last().is_some_and(|a| a.ty == Type::String) {
                 self.check_thrown_exception("UnsupportedEncodingException", span);
+            }
+            // 標準入力もメモリー上のファイルも、もともとまとめて読む
+            if bc == BuiltinClass::BufferedInputStream && !typed_args.is_empty() {
+                return TypedExpr { ty: Type::Builtin(bc), ..typed_args.swap_remove(0) };
             }
             let kind = TypedExprKind::CallNative { name: format!("{}::new", bc.display_name()), args: typed_args };
             return TypedExpr { kind, ty: Type::Builtin(bc), line };

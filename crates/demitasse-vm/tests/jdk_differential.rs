@@ -73,7 +73,7 @@ const JAVA_OPTIONS: [&str; 5] = [
 
 /// JVM 全体の状態（標準入出力や既定のロケール）を使うケースは、ほかのケースに影響するので、まとめて動かさない。
 /// ここに書き忘れても、結果が合わないケースは個別の JVM で調べ直すので、遅くなるだけで済む
-const OWN_JVM_WORDS: [&str; 7] = [
+const OWN_JVM_WORDS: [&str; 8] = [
     "setDefault",
     "System.exit",
     "System.setOut",
@@ -81,6 +81,7 @@ const OWN_JVM_WORDS: [&str; 7] = [
     "System.setIn",
     "System.in",
     "IO.read",
+    "java.nio.file", // ファイルを作るので、カレントフォルダーを分ける
 ];
 
 /// JDK 25 でコンパイル・実行した結果
@@ -69592,11 +69593,328 @@ class An{ public String toString(){ return "an"; } } class Dog extends An{}
 void main(){ Number nu=7; Object ob="q"; Integer in=1; String st="s"; Comparable<String> cs="c"; List<Integer> li=List.of(1); An an=new An(); Dog dg=new Dog(); m(nu,in); }"###,
         expected_output: "7|1\n",
     },
+    PositiveCase {
+        name: "files_operations",
+        source: r###"import java.io.*; import java.nio.file.*; import java.nio.charset.*; import java.util.*; import java.util.stream.*;
+interface Act { void run() throws Exception; }
+void t(String n, Act a) { try { a.run(); IO.println(n + " ok"); } catch (Exception e) { IO.println(n + " " + e); } }
+void main() throws Exception {
+  Path d = Path.of("d1"); Path f = d.resolve("a.txt");
+  t("read missing", () -> Files.readString(f)); t("write missing parent", () -> Files.writeString(f, "a"));
+  t("mkdir", () -> Files.createDirectory(d)); t("mkdir2", () -> Files.createDirectory(d)); t("mkdirs", () -> Files.createDirectories(d.resolve("x/y/z")));
+  t("mkdirdeep", () -> Files.createDirectory(Path.of("q/w")));
+  t("w", () -> Files.writeString(f, "hello\nworld\n")); t("mkdirs file", () -> Files.createDirectories(f));
+  t("under file", () -> Files.writeString(f.resolve("b"), "a"));
+  t("read dir", () -> Files.readString(d)); t("write dir", () -> Files.writeString(d, "a")); t("lines dir", () -> Files.readAllLines(d));
+  t("create", () -> Files.createFile(f)); t("delete nonempty", () -> Files.delete(d)); t("delete missing", () -> Files.delete(Path.of("zz")));
+  IO.println(Files.deleteIfExists(Path.of("zz")));
+  t("copy missing", () -> Files.copy(Path.of("zz"), f)); t("copy exists", () -> Files.copy(f, d.resolve("x"))); t("copy", () -> Files.copy(f, d.resolve("b.txt")));
+  t("copy2", () -> Files.copy(f, d.resolve("b.txt"))); t("copy3", () -> Files.copy(f, d.resolve("b.txt"), StandardCopyOption.REPLACE_EXISTING));
+  t("replace nonempty", () -> Files.copy(f, d, StandardCopyOption.REPLACE_EXISTING));
+  t("move", () -> Files.move(d.resolve("b.txt"), d.resolve("c.txt"))); t("move dir", () -> Files.move(d.resolve("x"), d.resolve("m")));
+  t("move missing", () -> Files.move(Path.of("zz"), Path.of("yy")));
+  t("list file", () -> Files.list(f)); t("list missing", () -> Files.list(Path.of("zz")));
+  try (Stream<Path> s = Files.list(d)) { s.sorted().forEach(IO::println); }
+  try (Stream<Path> s = Files.walk(d)) { s.sorted().forEach(p -> IO.println(p + " " + Files.isDirectory(p))); }
+  try (var s = Files.walk(d, 1)) { IO.println(s.count()); }
+  t("opt create", () -> Files.writeString(f, "ABC", StandardOpenOption.CREATE)); IO.print(Files.readString(f));
+  t("opt append", () -> Files.writeString(f, "end\n", StandardOpenOption.APPEND)); IO.print(Files.readString(f));
+  t("opt append missing", () -> Files.writeString(d.resolve("n"), "end", StandardOpenOption.APPEND));
+  t("opt write missing", () -> Files.writeString(d.resolve("n"), "end", StandardOpenOption.WRITE));
+  t("opt trunc missing", () -> Files.writeString(d.resolve("n"), "end", StandardOpenOption.TRUNCATE_EXISTING));
+  t("opt new", () -> Files.writeString(f, "end", StandardOpenOption.CREATE_NEW));
+  t("opt app+trunc", () -> Files.writeString(f, "end", StandardOpenOption.APPEND, StandardOpenOption.TRUNCATE_EXISTING));
+  t("opt read", () -> Files.writeString(f, "end", StandardOpenOption.READ));
+  t("write list", () -> Files.write(f, List.of("a", "b"))); IO.print(Files.readString(f)); IO.println(Files.size(f));
+  t("write set", () -> Files.write(f, new TreeSet<>(List.of("b", "a")), StandardOpenOption.APPEND)); IO.println(Files.readAllLines(f));
+  t("bytes", () -> Files.write(f, new byte[]{(byte) 0xff, 65})); t("malformed", () -> Files.readString(f)); t("malformed2", () -> Files.readAllLines(f));
+  t("malformed3", () -> { try (var r = Files.newBufferedReader(f)) { r.readLine(); } });
+  IO.println(Files.readAllBytes(f).length + " " + Files.readAllLines(f, StandardCharsets.ISO_8859_1));
+  try (var w = Files.newBufferedWriter(f, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) { w.write("zz"); IO.println(Files.size(f)); w.flush(); IO.println(Files.size(f)); }
+  try (var w = Files.newOutputStream(f)) { w.write(65); w.write(new byte[]{66, 67}); }
+  try (InputStream in = Files.newInputStream(f)) { IO.println(in.read() + " " + new String(in.readAllBytes())); }
+  IO.println(Files.lines(f).map(String::toLowerCase).toList());
+  Path tmp = Files.createTempFile("pre", ".txt"); IO.println(tmp.getFileName().toString().startsWith("pre") + " " + tmp.toString().endsWith(".txt") + " " + Files.exists(tmp)); Files.delete(tmp);
+  Path td = Files.createTempDirectory("dd"); IO.println(Files.isDirectory(td)); Files.delete(td);
+  Files.writeString(f, new StringBuilder("sb")); IO.println(Files.readString(f)); IO.println(Files.exists(Path.of("")) + " " + Files.isDirectory(Path.of("."))+ " " + Files.notExists(Path.of("d1/../d1/a.txt")));
+  try { Files.readString(Path.of("nofile")); } catch (NoSuchFileException e) { IO.println("NSF " + e.getMessage()); } catch (IOException e) { IO.println("IO"); }
+}"###,
+        expected_output: r###"read missing java.nio.file.NoSuchFileException: d1/a.txt
+write missing parent java.nio.file.NoSuchFileException: d1/a.txt
+mkdir ok
+mkdir2 java.nio.file.FileAlreadyExistsException: d1
+mkdirs ok
+mkdirdeep java.nio.file.NoSuchFileException: q/w
+w ok
+mkdirs file java.nio.file.FileAlreadyExistsException: d1/a.txt
+under file java.nio.file.FileSystemException: d1/a.txt/b: Not a directory
+read dir java.io.IOException: Is a directory
+write dir java.nio.file.FileSystemException: d1: Is a directory
+lines dir java.io.IOException: Is a directory
+create java.nio.file.FileAlreadyExistsException: d1/a.txt
+delete nonempty java.nio.file.DirectoryNotEmptyException: d1
+delete missing java.nio.file.NoSuchFileException: zz
+false
+copy missing java.nio.file.NoSuchFileException: zz
+copy exists java.nio.file.FileAlreadyExistsException: d1/x
+copy ok
+copy2 java.nio.file.FileAlreadyExistsException: d1/b.txt
+copy3 ok
+replace nonempty java.nio.file.DirectoryNotEmptyException: d1
+move ok
+move dir ok
+move missing java.nio.file.NoSuchFileException: zz
+list file java.nio.file.NotDirectoryException: d1/a.txt
+list missing java.nio.file.NoSuchFileException: zz
+d1/a.txt
+d1/c.txt
+d1/m
+d1 true
+d1/a.txt false
+d1/c.txt false
+d1/m true
+d1/m/y true
+d1/m/y/z true
+4
+opt create ok
+ABClo
+world
+opt append ok
+ABClo
+world
+end
+opt append missing java.nio.file.NoSuchFileException: d1/n
+opt write missing java.nio.file.NoSuchFileException: d1/n
+opt trunc missing java.nio.file.NoSuchFileException: d1/n
+opt new java.nio.file.FileAlreadyExistsException: d1/a.txt
+opt app+trunc java.lang.IllegalArgumentException: APPEND + TRUNCATE_EXISTING not allowed
+opt read java.lang.IllegalArgumentException: READ not allowed
+write list ok
+a
+b
+4
+write set ok
+[a, b, a, b]
+bytes ok
+malformed java.nio.charset.MalformedInputException: Input length = 1
+malformed2 java.nio.charset.MalformedInputException: Input length = 1
+malformed3 java.nio.charset.MalformedInputException: Input length = 1
+2 [ÿA]
+2
+4
+65 BC
+[abc]
+true true true
+true
+sb
+true true false
+NSF nofile
+"###,
+    },
+    PositiveCase {
+        name: "files_path",
+        source: r###"import java.nio.file.*; import java.util.*;
+void main() {
+  for (String s : List.of("a/b/c.txt", "/a/b", "/", "", "a", "a//b/", "../x", "./a/./b/../c", "/../a", "a/..")) {
+    Path p = Path.of(s);
+    IO.println(p + "|" + p.getFileName() + "|" + p.getParent() + "|" + p.getRoot() + "|" + p.getNameCount() + "|" + p.isAbsolute() + "|" + p.normalize() + "|" + p.resolve("z") + "|" + p.resolveSibling("y") + "|" + p.resolve("/r") + "|" + p.resolve(""));
+    if (p.getNameCount() > 0) IO.println(p.getName(0) + " " + p.subpath(0, 1));
+  }
+  IO.println(Path.of("a", "b", "", "c/d")); IO.println(Paths.get("x").resolve(Path.of("y")));
+  IO.println(Path.of("a/b").relativize(Path.of("a/c/d")) + " " + Path.of("a").relativize(Path.of("a")) + "." + Path.of("").relativize(Path.of("k")));
+  IO.println(Path.of("a/b").startsWith("a") + " " + Path.of("ab").startsWith("a") + " " + Path.of("a/b.txt").endsWith("b.txt") + " " + Path.of("a/b.txt").endsWith(".txt") + " " + Path.of("/a").endsWith("/a"));
+  IO.println(Path.of("a").equals(Path.of("a/")) + " " + Path.of("a").compareTo(Path.of("b")) + " " + new TreeSet<>(List.of(Path.of("b"), Path.of("a"))));
+  Map<Path, Integer> m = new HashMap<>(); m.put(Path.of("k"), 1); IO.println(m.get(Path.of("k")));
+  try { Path.of("a").relativize(Path.of("/a")); } catch (IllegalArgumentException e) { IO.println(e.getMessage()); }
+  try { Path.of("a").getName(3); } catch (IllegalArgumentException e) { IO.println(e.getMessage()); }
+  IO.println(StandardOpenOption.CREATE + " " + StandardOpenOption.values().length + " " + StandardCopyOption.valueOf("ATOMIC_MOVE").ordinal());
+}"###,
+        expected_output: r###"a/b/c.txt|c.txt|a/b|null|3|false|a/b/c.txt|a/b/c.txt/z|a/b/y|/r|a/b/c.txt
+a a
+/a/b|b|/a|/|2|true|/a/b|/a/b/z|/a/y|/r|/a/b
+a a
+/|null|null|/|0|true|/|/z|y|/r|/
+||null|null|1|false||z|y|/r|
+ 
+a|a|null|null|1|false|a|a/z|y|/r|a
+a a
+a/b|b|a|null|2|false|a/b|a/b/z|a/y|/r|a/b
+a a
+../x|x|..|null|2|false|../x|../x/z|../y|/r|../x
+.. ..
+./a/./b/../c|c|./a/./b/..|null|6|false|a/c|./a/./b/../c/z|./a/./b/../y|/r|./a/./b/../c
+. .
+/../a|a|/..|/|2|true|/a|/../a/z|/../y|/r|/../a
+.. ..
+a/..|..|a|null|2|false||a/../z|a/y|/r|a/..
+a a
+a/b/c/d
+x/y
+../c/d .k
+true false true false true
+true -1 [a, b]
+1
+'other' is different type of Path
+null
+CREATE 10 2
+"###,
+    },
+    PositiveCase {
+        name: "files_java_io",
+        source: r###"import java.io.*; import java.util.*; import java.nio.charset.StandardCharsets; import java.nio.file.*;
+interface Act { void run() throws Exception; }
+void t(String n, Act a) { try { a.run(); IO.println(n + " ok"); } catch (Exception e) { IO.println(n + " " + e); } }
+void main() throws Exception {
+  File f = new File("x.txt");
+  IO.println(f.exists() + " " + f.createNewFile() + " " + f.createNewFile() + " " + f.length() + " " + f.isFile() + " " + f.isDirectory());
+  t("fr", () -> new FileReader("none.txt")); t("fr2", () -> new FileReader(new File("no/none.txt"))); t("fis", () -> new FileInputStream("none"));
+  t("fw", () -> new FileWriter("no/dir.txt")); t("fw under file", () -> new FileWriter("x.txt/y")); t("pw", () -> new PrintWriter("no/dir.txt")); t("sc", () -> new Scanner(new File("none"))); t("sc2", () -> new Scanner(Path.of("none")));
+  t("cnf", () -> new File("no/a").createNewFile()); t("empty", () -> new FileWriter(""));
+  File d = new File("dir/sub"); IO.println(d.mkdir() + " " + d.mkdirs() + " " + d.mkdirs() + " " + d.getParent() + " " + d.getName() + " " + d.getParentFile().isDirectory());
+  t("fw dir", () -> new FileWriter("dir")); t("fr dir", () -> new FileReader("dir").read());
+  try (PrintWriter w = new PrintWriter(new FileWriter(f))) { w.println("あ 1"); w.printf("%d%n", 23); }
+  try (PrintWriter w = new PrintWriter(new BufferedWriter(new FileWriter("x.txt", true)))) { w.println("more"); }
+  try (PrintWriter w = new PrintWriter("p.txt")) { w.print("3 4.5 abc"); } try (PrintStream w = new PrintStream(new File("ps.txt"))) { w.println(5); }
+  try (PrintWriter w = new PrintWriter("p8.txt", "UTF-8")) { w.print("8"); } try (PrintWriter w = new PrintWriter(new File("p8b.txt"), StandardCharsets.UTF_8)) { w.print("88"); }
+  try (Scanner s = new Scanner(new File("p.txt"))) { IO.println(s.nextInt() + s.nextDouble() + s.next() + s.hasNext()); }
+  try (Scanner s = new Scanner(f)) { while (s.hasNextLine()) IO.println("[" + s.nextLine() + "]"); } try (Scanner s = new Scanner(Path.of("ps.txt"))) { IO.println(s.nextInt()); }
+  try (FileReader r = new FileReader("x.txt", StandardCharsets.UTF_8)) { int c; while ((c = r.read()) != -1) IO.print((char) c + ","); } IO.println("");
+  try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream("x.txt"), "UTF-8"))) { String l; while ((l = r.readLine()) != null) IO.println(l); }
+  try (FileOutputStream o = new FileOutputStream("b.bin"); BufferedOutputStream b = new BufferedOutputStream(o)) { for (int i = 250; i < 260; i++) b.write(i); }
+  try (InputStream in = new BufferedInputStream(new FileInputStream("b.bin"))) { byte[] buf = new byte[4]; int n; while ((n = in.read(buf)) != -1) IO.println(n + Arrays.toString(buf)); }
+  try (OutputStream o = new FileOutputStream("b.bin", true)) { o.write(1); } IO.println(new File("b.bin").length());
+  File[] fs = new File(".").listFiles(); Arrays.sort(fs); for (File g : fs) if (g.getName().endsWith(".txt")) IO.println(g); String[] ns = new File("dir").list(); IO.println(Arrays.toString(ns)); IO.println(new File("none").listFiles() == null);
+  IO.println(new File("dir").delete() + " " + d.delete() + " " + new File("dir").delete() + " " + f.renameTo(new File("y.txt")) + " " + f.exists() + " " + new File("y.txt").delete());
+  IO.println(new File("a", "b") + " " + new File(new File("a"), "b/").getPath() + " " + new File("a//b").equals(new File("a/b")) + " " + File.separator + File.separatorChar + " " + new File("q").toPath());
+  FileWriter w = new FileWriter("z"); w.write("abc"); IO.println(new File("z").length()); w.close(); IO.println(new File("z").length()); t("closed", () -> w.write("a"));
+  Writer ww = new FileWriter("z", true); ww.append("X").append('Y'); ww.close(); Reader rr = new FileReader("z"); char[] cs = new char[10]; IO.println(rr.read(cs) + new String(cs, 0, 5)); rr.close();
+  try (var r = new LineR("z")) { IO.println(r.r.readLine()); }
+}
+class LineR implements AutoCloseable { BufferedReader r; LineR(String n) throws FileNotFoundException { r = new BufferedReader(new FileReader(n)); } public void close() throws IOException { r.close(); } }"###,
+        expected_output: r###"false true false 0 true false
+fr java.io.FileNotFoundException: none.txt (No such file or directory)
+fr2 java.io.FileNotFoundException: no/none.txt (No such file or directory)
+fis java.io.FileNotFoundException: none (No such file or directory)
+fw java.io.FileNotFoundException: no/dir.txt (No such file or directory)
+fw under file java.io.FileNotFoundException: x.txt/y (Not a directory)
+pw java.io.FileNotFoundException: no/dir.txt (No such file or directory)
+sc java.io.FileNotFoundException: none (No such file or directory)
+sc2 java.nio.file.NoSuchFileException: none
+cnf java.io.IOException: No such file or directory
+empty java.io.FileNotFoundException:  (No such file or directory)
+false true false dir sub true
+fw dir java.io.FileNotFoundException: dir (Is a directory)
+fr dir java.io.FileNotFoundException: dir (Is a directory)
+7.5abcfalse
+[あ 1]
+[23]
+[more]
+5
+あ, ,1,
+,2,3,
+,m,o,r,e,
+,
+あ 1
+23
+more
+4[-6, -5, -4, -3]
+4[-2, -1, 0, 1]
+2[2, 3, 0, 1]
+11
+./p.txt
+./p8.txt
+./p8b.txt
+./ps.txt
+./x.txt
+[sub]
+true
+false true true true false true
+a/b a/b true // q
+0
+3
+closed java.io.IOException: Stream closed
+5abcXY
+abcXY
+"###,
+    },
+    PositiveCase {
+        name: "files_data_streams",
+        source: r###"import java.io.*;
+void main() throws IOException {
+  var bo = new ByteArrayOutputStream(); var o = new DataOutputStream(bo);
+  o.writeInt(-123456789); o.writeLong(-9876543210L); o.writeDouble(3.14159); o.writeFloat(-1.5f); o.writeBoolean(true); o.writeChar('あ'); o.writeShort(-5); o.writeByte(200); o.writeUTF("aé\0こ😀"); o.writeBytes("xy"); o.writeChars("z"); o.write(new byte[]{1, 2, 3});
+  IO.println(o.size()); byte[] b = bo.toByteArray(); IO.println(java.util.Arrays.toString(b));
+  var i = new DataInputStream(new BufferedInputStream(new ByteArrayInputStream(b)));
+  IO.println(i.readInt() + " " + i.readLong() + " " + i.readDouble() + " " + i.readFloat() + " " + i.readBoolean() + " " + i.readChar() + " " + i.readShort() + " " + i.readUnsignedByte() + " " + i.readUTF().equals("aé\0こ😀"));
+  byte[] k = new byte[2]; i.readFully(k); IO.println(k[0] + " " + i.readChar() + " " + i.available()); i.skipBytes(2); IO.println(i.readByte()); IO.println(i.read());
+  try { i.readInt(); } catch (EOFException e) { IO.println(e); }
+}"###,
+        expected_output: r###"53
+[-8, -92, 50, -21, -1, -1, -1, -3, -77, 79, -23, 22, 64, 9, 33, -7, -16, 27, -122, 110, -65, -64, 0, 0, 1, 48, 66, -1, -5, -56, 0, 14, 97, -61, -87, -64, -128, -29, -127, -109, -19, -96, -67, -19, -72, -128, 120, 121, 0, 122, 1, 2, 3]
+-123456789 -9876543210 3.14159 -1.5 true あ -5 200 true
+120 z 3
+3
+-1
+java.io.EOFException
+"###,
+    },
+    PositiveCase {
+        name: "files_own_classes_with_same_names",
+        source: r###"import java.util.*; import java.io.PrintWriter; import java.io.StringWriter;
+class File { String n; File(String n) { this.n = n; } String getName() { return n; } }
+record Path(int x) {}
+void main() { IO.println(new File("a").getName() + new Path(3)); var sw = new StringWriter(); var pw = new PrintWriter(sw); pw.print("k"); pw.flush(); IO.println(sw); }"###,
+        expected_output: "aPath[x=3]\nk\n",
+    },
 ];
 
 /// 異常系コーパス:
 /// すべて JDK 25 でも Demitasse でもコンパイルエラーにならなければならない（False Negative 防止）。
 const NEGATIVE_CASES: &[NegativeCase] = &[
+    NegativeCase {
+        name: "files_unhandled_io_exception",
+        source: r###"import java.nio.file.*; import java.io.*;
+void main() { Files.writeString(Path.of("x"), "a"); }"###,
+    },
+    NegativeCase {
+        name: "files_unhandled_file_not_found",
+        source: r###"import java.nio.file.*; import java.io.*;
+void main() { new FileReader("x"); }"###,
+    },
+    NegativeCase {
+        name: "files_string_as_path",
+        source: r###"import java.nio.file.*; import java.io.*;
+void main() throws IOException { Files.readString("x"); }"###,
+    },
+    NegativeCase {
+        name: "files_new_path",
+        source: r###"import java.nio.file.*; import java.io.*;
+void main() { Path p = new Path("x"); }"###,
+    },
+    NegativeCase {
+        name: "files_path_to_string",
+        source: r###"import java.nio.file.*; import java.io.*;
+void main() { String s = Path.of("x"); }"###,
+    },
+    NegativeCase {
+        name: "files_size_is_long",
+        source: r###"import java.nio.file.*; import java.io.*;
+void main() throws IOException { int n = Files.size(Path.of("x")); }"###,
+    },
+    NegativeCase {
+        name: "files_reader_int_argument",
+        source: r###"import java.nio.file.*; import java.io.*;
+void main() throws IOException { new FileReader(3); }"###,
+    },
+    NegativeCase {
+        name: "files_missing_import",
+        source: r###"public class Main { public static void main(String[] a) { System.out.println(Path.of("x")); } }"###,
+    },
+    NegativeCase {
+        name: "files_wrong_option",
+        source: r###"import java.nio.file.*; import java.io.*;
+void main() throws IOException { Files.writeString(Path.of("x"), "a", StandardCopyOption.REPLACE_EXISTING); }"###,
+    },
     NegativeCase {
         name: "private_access_other_top_level_class",
         source: r#"

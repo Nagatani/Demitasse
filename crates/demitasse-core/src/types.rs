@@ -91,6 +91,11 @@ pub enum BuiltinClass {
     BufferedReader,
     ByteArrayInputStream,
     ByteArrayOutputStream,
+    FileReader,
+    FileWriter,
+    FileInputStream,
+    FileOutputStream,
+    BufferedInputStream,
     Charset,
     DecimalFormat,
     NumberFormat,
@@ -157,6 +162,11 @@ impl BuiltinClass {
             "BufferedReader" => Some(Self::BufferedReader),
             "ByteArrayInputStream" => Some(Self::ByteArrayInputStream),
             "ByteArrayOutputStream" => Some(Self::ByteArrayOutputStream),
+            "FileReader" => Some(Self::FileReader),
+            "FileWriter" => Some(Self::FileWriter),
+            "FileInputStream" => Some(Self::FileInputStream),
+            "FileOutputStream" => Some(Self::FileOutputStream),
+            "BufferedInputStream" => Some(Self::BufferedInputStream),
             "Charset" => Some(Self::Charset),
             "DecimalFormat" => Some(Self::DecimalFormat),
             "NumberFormat" => Some(Self::NumberFormat),
@@ -177,10 +187,10 @@ impl BuiltinClass {
     /// 標準ライブラリの中での親クラス。Demitasse が扱うものだけ
     pub fn parent(self) -> Option<Self> {
         Some(match self {
-            Self::StringReader | Self::InputStreamReader | Self::BufferedReader => Self::Reader,
-            Self::StringWriter | Self::PrintWriter | Self::BufferedWriter | Self::OutputStreamWriter => Self::Writer,
-            Self::ByteArrayInputStream => Self::InputStream,
-            Self::ByteArrayOutputStream | Self::PrintStream | Self::BufferedOutputStream => Self::OutputStream,
+            Self::StringReader | Self::InputStreamReader | Self::BufferedReader | Self::FileReader => Self::Reader,
+            Self::StringWriter | Self::PrintWriter | Self::BufferedWriter | Self::OutputStreamWriter | Self::FileWriter => Self::Writer,
+            Self::ByteArrayInputStream | Self::FileInputStream | Self::BufferedInputStream => Self::InputStream,
+            Self::ByteArrayOutputStream | Self::PrintStream | Self::BufferedOutputStream | Self::FileOutputStream => Self::OutputStream,
             Self::ZoneOffset => Self::ZoneId,
             Self::DecimalFormat => Self::NumberFormat,
             _ => return None,
@@ -237,6 +247,11 @@ impl BuiltinClass {
             Self::BufferedReader => "BufferedReader",
             Self::ByteArrayInputStream => "ByteArrayInputStream",
             Self::ByteArrayOutputStream => "ByteArrayOutputStream",
+            Self::FileReader => "FileReader",
+            Self::FileWriter => "FileWriter",
+            Self::FileInputStream => "FileInputStream",
+            Self::FileOutputStream => "FileOutputStream",
+            Self::BufferedInputStream => "BufferedInputStream",
             Self::Charset => "Charset",
             Self::DecimalFormat => "DecimalFormat",
             Self::NumberFormat => "NumberFormat",
@@ -707,7 +722,8 @@ pub fn qualified_name(simple: &str) -> String {
         "Function" | "BiFunction" | "Predicate" | "BiPredicate" | "Consumer" | "BiConsumer" | "Supplier"
         | "UnaryOperator" | "BinaryOperator" => "java.util.function",
         "StringReader" | "StringWriter" | "PrintWriter" | "BufferedReader" | "InputStreamReader" | "Reader" | "InputStream" | "Writer" | "OutputStream" | "BufferedWriter" | "OutputStreamWriter" | "PrintStream" | "BufferedOutputStream"
-        | "ByteArrayInputStream" | "ByteArrayOutputStream" => "java.io",
+        | "ByteArrayInputStream" | "ByteArrayOutputStream" | "FileReader" | "FileWriter" | "FileInputStream" | "FileOutputStream"
+        | "BufferedInputStream" => "java.io",
         _ => match crate::exceptions::index_of(simple) {
             Some(i) => crate::exceptions::BUILTIN_EXCEPTIONS[i].package,
             None => "java.util",

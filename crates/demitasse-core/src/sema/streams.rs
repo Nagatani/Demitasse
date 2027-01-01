@@ -3,9 +3,13 @@
 use super::*;
 
 use BuiltinClass::{
-    BufferedReader, BufferedWriter, ByteArrayInputStream, ByteArrayOutputStream, InputStream, OutputStream, PrintStream, PrintWriter,
+    BufferedInputStream, BufferedReader, BufferedWriter, ByteArrayInputStream, ByteArrayOutputStream, FileInputStream, FileOutputStream,
+    FileReader, FileWriter, InputStream, OutputStream, PrintStream, PrintWriter,
     Reader, StringReader, StringWriter, Writer,
 };
+
+/// 仮想ファイルの表を持つ、`files.java` のクラス
+pub(super) const FILE_STORE: &str = "__ExtraFileStore";
 
 /// 文字かバイトを読み書きするクラスか
 pub(super) fn is_stream(bc: BuiltinClass) -> bool {
@@ -21,7 +25,7 @@ pub(super) fn method_of(bc: BuiltinClass, method: &str, args: usize) -> Option<(
     let is_writer = bc == Writer || bc.parent() == Some(Writer);
     let is_output = bc == OutputStream || bc.parent() == Some(OutputStream);
     let is_reader = bc == Reader || bc.parent() == Some(Reader);
-    let is_input = bc == InputStream || bc == ByteArrayInputStream;
+    let is_input = bc == InputStream || bc.parent() == Some(InputStream);
     let is_print = matches!(bc, PrintWriter | PrintStream);
     let own = Type::Builtin(bc);
     let bytes = Type::Array(ElemType::Int, 1);
@@ -61,13 +65,51 @@ pub(super) fn method_of(bc: BuiltinClass, method: &str, args: usize) -> Option<(
         ByteArrayOutputStream => matches!(method, "close" | "writeTo") || (method == "write" && args == 1),
         ByteArrayInputStream => method == "close" || (method == "read" && args == 1),
         StringReader => method != "close",
-        InputStream => !matches!(method, "mark" | "markSupported"),
+        InputStream | FileInputStream | BufferedInputStream => !matches!(method, "mark" | "markSupported"),
         _ => !matches!(method, "lines" | "markSupported"),
     };
     Some((ty, throws))
 }
 
+/// ファイルを読み書きするクラスは、VM では、メモリーを読み書きするクラスと同じもの
+fn vm_class(bc: BuiltinClass) -> &'static str {
+    match bc {
+        FileReader => "InputStreamReader",
+        FileWriter => "OutputStreamWriter",
+        FileInputStream | BufferedInputStream => "InputStream",
+        FileOutputStream => "OutputStream",
+        _ => bc.display_name(),
+    }
+}
+
 impl Analyzer {
+    /// `new FileReader("a.txt")` などを、仮想ファイルを開く `files.java` のメソッドの呼び出しに直す
+    pub(super) fn analyze_file_open(&mut self, bc: BuiltinClass, args: &[Expr], typed: &[TypedExpr], span: Span) -> Option<TypedExpr> {
+        let is_file = |names: &[&str]| match typed.first()?.ty {
+            Type::Class(cid) => names.contains(&self.classes[cid as usize].name.as_str()).then_some(()),
+            _ => None,
+        };
+        let method = match bc {
+            FileReader => "reader",
+            FileWriter => "writer",
+            FileInputStream => "input",
+            FileOutputStream => "output",
+            PrintWriter | PrintStream if is_file(&["File"]).is_some() || typed.first().is_some_and(|a| a.ty == Type::String) => {
+                if bc == PrintWriter { "printWriter" } else { "printStream" }
+            }
+            BuiltinClass::Scanner if is_file(&["File", "Path"]).is_some() => "scanner",
+            _ => return None,
+        };
+        let reported = self.diagnostics.len();
+        self.check_exception_args(bc.display_name(), typed, span);
+        if self.diagnostics.len() > reported {
+            return Some(error_typed_expr(span.line));
+        }
+        let target = Some(Box::new(Expr { kind: ExprKind::Ident(FILE_STORE.to_string()), span }));
+        let opened = self.analyze_expr(&Expr { kind: ExprKind::MethodCall { target, name: method.to_string(), args: args.to_vec() }, span });
+        Some(if opened.ty == Type::Error { opened } else { TypedExpr { ty: Type::Builtin(bc), ..opened } })
+    }
+
     /// `args` の先頭は、呼び出す対象
     pub(super) fn analyze_stream_call(
         &mut self,
@@ -111,7 +153,7 @@ impl Analyzer {
             }
             _ => {}
         }
-        let kind = TypedExprKind::CallNative { name: format!("{}::{method}", bc.display_name()), args };
+        let kind = TypedExprKind::CallNative { name: format!("{}::{method}", vm_class(bc)), args };
         TypedExpr { kind, ty, line }
     }
 

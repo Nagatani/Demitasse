@@ -652,6 +652,20 @@ void main() {
 }
 `,
       },
+      {
+        id: "files",
+        status: "ok",
+        title: "ファイルの読み書き（メモリー上の仮想ファイル）",
+        code: String.raw`import java.io.IOException;
+import java.nio.file.*;
+
+void main() throws IOException {
+    Path path = Path.of("memo.txt");
+    Files.writeString(path, "メモ");
+    IO.println(Files.readString(path));
+}
+`,
+      },
     ],
   },
   {
@@ -1071,20 +1085,6 @@ void main() {
     try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
         pool.submit(() -> IO.println("実行"));
     }
-}
-`,
-      },
-      {
-        id: "ng-files",
-        status: "ng",
-        title: "ファイルの読み書き",
-        code: String.raw`import java.io.IOException;
-import java.nio.file.*;
-
-void main() throws IOException {
-    Path path = Path.of("memo.txt");
-    Files.writeString(path, "メモ");
-    IO.println(Files.readString(path));
 }
 `,
       },
