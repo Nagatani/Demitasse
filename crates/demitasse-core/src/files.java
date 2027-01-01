@@ -55,6 +55,14 @@ class __ExtraFileStore {
 
     static {
         for (String folder : List.of("/", HOME, TEMP)) NODES.put(folder, new __ExtraFileNode(true));
+        // 実行前に、VM を使う側が置いたファイル
+        for (int i = 0; __HostFiles.path(i) != null; i++) {
+            String path = __HostFiles.path(i);
+            for (int end = path.indexOf('/', 1); end > 0; end = path.indexOf('/', end + 1)) {
+                NODES.putIfAbsent(path.substring(0, end), new __ExtraFileNode(true));
+            }
+            add(path, false).written.writeBytes(__HostFiles.content(i));
+        }
     }
 
     static String key(String path) {

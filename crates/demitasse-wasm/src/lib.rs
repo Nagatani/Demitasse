@@ -118,6 +118,21 @@ impl DemitasseSession {
         }
     }
 
+    /// プログラムが使うファイルを、メモリー上に置く（実行を始める前だけ）。置けなければ false を返す
+    pub fn write_file(&mut self, path: &str, content: Vec<u8>) -> bool {
+        self.vm.as_mut().is_some_and(|vm| vm.write_file(path, content))
+    }
+
+    /// いまあるファイルの名前（カレントフォルダーの中は相対パス、ほかは絶対パス）
+    pub fn file_names(&self) -> Vec<String> {
+        self.vm.as_ref().map(|vm| vm.file_names()).unwrap_or_default()
+    }
+
+    /// ファイルの内容（UTF-8 とは限らない）。なければ undefined を返す
+    pub fn read_file(&self, path: &str) -> Option<Vec<u8>> {
+        self.vm.as_ref().and_then(|vm| vm.read_file(path))
+    }
+
     /// 終了・入力待ち・エラーのいずれかまで実行し、結果を JSON 文字列で返す
     pub fn run(&mut self) -> String {
         if let Some(ref err_json) = self.compile_errors_json {
