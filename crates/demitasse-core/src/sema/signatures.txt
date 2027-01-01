@@ -1370,7 +1370,7 @@
 #write i|S|A|A,i,i|S,i,i
 #append c|Q|Q,i,i
 @PrintWriter
-.new Writer|Writer,z|OutputStream|OutputStream,z|OutputStream,z,Charset
+.new S|File|S,S|File,S|S,Charset|File,Charset|Writer|Writer,z|OutputStream|OutputStream,z|OutputStream,z,Charset
 #write i|S|A|A,i,i|S,i,i
 #append c|Q|Q,i,i
 #print *
@@ -1385,7 +1385,7 @@
 #write i|S|A|A,i,i|S,i,i
 #append c|Q|Q,i,i
 @PrintStream
-.new OutputStream|OutputStream,z|OutputStream,z,S|OutputStream,z,Charset
+.new S|File|OutputStream|OutputStream,z|OutputStream,z,S|OutputStream,z,Charset
 #write i|A|A,i,i
 #append c|Q|Q,i,i
 #print *
@@ -1402,3 +1402,30 @@
 #toString |S|Charset
 @BitSet
 .new |i
+@FileReader
+.new S|File|S,Charset|File,Charset
+#read |A|A,i,i
+#skip j
+#mark i
+#transferTo Writer
+@FileWriter
+.new S|File|S,z|File,z|S,Charset|File,Charset|S,Charset,z|File,Charset,z
+#write i|S|A|A,i,i|S,i,i
+#append c|Q|Q,i,i
+@FileInputStream
+.new S|File
+#read |A|A,i,i
+#skip j
+#mark i
+#readNBytes i|A,i,i
+#transferTo OutputStream
+@FileOutputStream
+.new S|File|S,z|File,z
+#write i|A|A,i,i
+@BufferedInputStream
+.new InputStream|InputStream,i
+#read |A|A,i,i
+#skip j
+#mark i
+#readNBytes i|A,i,i
+#transferTo OutputStream

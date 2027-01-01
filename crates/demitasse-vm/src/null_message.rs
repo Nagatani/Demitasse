@@ -113,7 +113,7 @@ const METHODS: &[(&str, &str)] = &[
          skip(String) toString() tokens() useDelimiter(String) useLocale(%u.Locale) useRadix(int)",
     ),
     (
-        "Writer StringWriter PrintWriter BufferedWriter OutputStreamWriter PrintStream",
+        "Writer StringWriter PrintWriter BufferedWriter OutputStreamWriter FileWriter PrintStream",
         "append(char) append(%l.CharSequence) append(%l.CharSequence,int,int) checkError() close() flush() \
          format(String,Object[]) getBuffer() newLine() print(Object) print(String) print(boolean) print(char) print(char[]) \
          print(double) print(float) print(int) print(long) printf(String,Object[]) println() println(Object) println(String) \
@@ -121,16 +121,16 @@ const METHODS: &[(&str, &str)] = &[
          write(String) write(String,int,int) write(char[]) write(char[],int,int) write(int)",
     ),
     (
-        "OutputStream BufferedOutputStream ByteArrayOutputStream",
+        "OutputStream BufferedOutputStream ByteArrayOutputStream FileOutputStream",
         "close() flush() reset() size() toByteArray() write(byte[]) write(byte[],int,int) write(int)",
     ),
     (
-        "Reader StringReader InputStreamReader BufferedReader",
+        "Reader StringReader InputStreamReader BufferedReader FileReader",
         "close() lines() mark(int) read() read(char[]) read(char[],int,int) readAllAsString() readAllLines() readLine() \
          ready() reset() skip(long)",
     ),
     (
-        "InputStream ByteArrayInputStream",
+        "InputStream ByteArrayInputStream FileInputStream BufferedInputStream",
         "available() close() mark(int) read() read(byte[]) read(byte[],int,int) readAllBytes() readNBytes(int) reset() skip(long)",
     ),
     (

@@ -6587,7 +6587,28 @@ pub(crate) fn stdlib_package_for(name: &str) -> Option<&'static str> {
         | "UnsupportedEncodingException"
         | "EOFException"
         | "Closeable"
+        | "FileReader"
+        | "FileWriter"
+        | "FileInputStream"
+        | "FileOutputStream"
+        | "BufferedInputStream"
+        | "DataInputStream"
+        | "DataOutputStream"
+        | "File"
         | "UncheckedIOException" => Some("java.io"),
+        "Files"
+        | "Path"
+        | "Paths"
+        | "OpenOption"
+        | "CopyOption"
+        | "StandardOpenOption"
+        | "StandardCopyOption"
+        | "FileSystemException"
+        | "NoSuchFileException"
+        | "FileAlreadyExistsException"
+        | "DirectoryNotEmptyException"
+        | "NotDirectoryException" => Some("java.nio.file"),
+        "CharacterCodingException" | "MalformedInputException" => Some("java.nio.charset"),
         "ConcurrentHashMap" | "ConcurrentMap" | "Callable" => Some("java.util.concurrent"),
         "MathContext" => Some("java.math"),
         "TemporalAdjuster" | "TemporalAdjusters" | "ChronoUnit" | "ChronoField" | "UnsupportedTemporalTypeException" => Some("java.time.temporal"),

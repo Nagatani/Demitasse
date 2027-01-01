@@ -4879,6 +4879,9 @@ impl Vm {
         if name == "Stream::used" {
             return Ok(Value::Native(crate::value::NativeValue::UsedStream));
         }
+        if name == "Stream::close" {
+            return Ok(Value::Null);
+        }
         if name == "Stream::take" {
             let mut stream = args.first().cloned().unwrap_or(Value::Null);
             if let Value::Native(crate::value::NativeValue::SharedStream(shared)) = &stream {

@@ -357,6 +357,8 @@ impl Analyzer {
             }
             // 順番に処理しても、結果は同じ
             (Type::Stream(_), "parallel" | "sequential" | "unordered", []) => Some(receiver.clone()),
+            // `try (Stream<Path> s = Files.list(dir))` のため。閉じるものはないので、何もしない
+            (Type::Stream(_), "close", []) => Some(native("Stream::close", vec![receiver.clone()], Type::Void, line)),
             (Type::Optional(elem), "or", [supplier]) => {
                 let supplier = self.analyze_expr_with_expected(supplier, Some(Type::Supplier(ElemType::Object)));
                 Some(native("Optional::or", vec![receiver.clone(), supplier], Type::Optional(elem), line))

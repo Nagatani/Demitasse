@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CLI = os.path.join(ROOT, "target", "release", "demitasse-cli")
-LAST_CHAPTER = 13
+LAST_CHAPTER = 14
 # Demitasse の既定に合わせた設定
 JAVA_OPTIONS = ["-Dstdout.encoding=UTF-8", "-Dstdin.encoding=UTF-8", "-Duser.language=ja", "-Duser.country=JP"]
 # `Scanner` や `IO.readln` に渡す入力
@@ -25,7 +25,10 @@ SKIPPED = {
     "sample-code/chapter06/06-02": "Thread",
     "sample-code/chapter11/11-11": "Thread",
     "sample-code/chapter11/11-12": "ExecutorService",
-    "sample-code/chapter13/13-03": "ファイルの読み書き",
+    "sample-code/chapter14/14-04": "対応していない文字コード（Shift_JIS）",
+    "sample-code/chapter14/14-08": "GUI（JFileChooser）",
+    "exercises/chapter14/advanced/task2-encoding": "対応していない文字コード（Windows-31J）",
+    "exercises/chapter14/challenge": "シリアライズ（ObjectOutputStream）",
     "sample-code/chapter13/13-08": "乱数を使うので、実行するたびに結果が変わる",
 }
 

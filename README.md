@@ -5,7 +5,7 @@
 - **軽量・高速起動**: Rust 製カスタムコンパイラ＋スタックマシン VM（Wasm 約 2.0 MB、gzip 圧縮時 約 760 KB）
 - **教育向けの安全設計**: 命令数上限・再帰深さ上限による無限ループ/無限再帰の安全停止、分かりやすい日本語エラー表示
 - **対話 I/O・複数ファイル対応**: `IO.readln()` の Yield/Resume 実行と、複数 `.java` ファイルの同時コンパイルに対応
-- **JDK 25 との比較で確認**: [Java 入門書](https://github.com/Nagatani/techbook-java-primer)の第1〜13章のコードが、スレッド・ファイル・乱数を使うものを除いて JDK 25 と同じ結果になることを確認しています
+- **JDK 25 との比較で確認**: [Java 入門書](https://github.com/Nagatani/techbook-java-primer)の第1〜14章のコードが、スレッド・乱数などを使うものを除いて JDK 25 と同じ結果になることを確認しています
 
 ビルド済みのパッケージは [GitHub Releases](https://github.com/Nagatani/Demitasse/releases) から、動作は[プレイグラウンド](https://nagatani.github.io/Demitasse/)で試せます。JDK 25 との結果の比較は[対応状況](https://nagatani.github.io/Demitasse/features.html)で見られます。
 
